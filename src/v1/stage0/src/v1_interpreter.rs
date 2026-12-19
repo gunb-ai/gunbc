@@ -25582,6 +25582,149 @@ fn require_permitted_transport(
     }
 }
 
+fn emit_host_admitted_names(
+    operation: &str,
+    environment_arg: Option<&Value>,
+) -> InterpResult<Vec<String>> {
+    let val = environment_arg.ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
+        })?;
+    let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: environment must be a List<String> of admitted variable names"),
+    })?;
+    items
+        .iter()
+        .map(|v| {
+            free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
+                msg: format!("{operation}: environment entries must be Strings"),
+            })
+        })
+        .collect()
+}
+
+struct EmitHostProcess {
+    workspace_files: Vec<(String, String)>,
+    build_argvs: Vec<Vec<String>>,
+    run_argv: Vec<String>,
+}
+
+fn decode_emit_host_process(
+    operation: &str,
+    arguments: &str,
+    files_arg: Option<&Value>,
+    build_arg: Option<&Value>,
+    run_arg: Option<&Value>,
+    ctx: &InterpContext,
+) -> InterpResult<EmitHostProcess> {
+    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: files must be a List of {{path, text}} records"),
+    })?;
+    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
+    for f in &files {
+        match f {
+            Value::Record { fields, .. } => {
+                let path = ctx
+                    .field(fields, "path")
+                    .and_then(free_monoid_to_string)
+                    .ok_or_else(|| InterpError::TypeError {
+                        msg: format!("{operation}: workspace file missing String path"),
+                    })?;
+                let text = ctx
+                    .field(fields, "text")
+                    .and_then(free_monoid_to_string)
+                    .ok_or_else(|| InterpError::TypeError {
+                        msg: format!("{operation}: workspace file missing String text"),
+                    })?;
+                workspace_files.push((path, text));
+            }
+            other => {
+                return Err(InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: workspace entry must be a record, got {}",
+                        other.type_label()
+                    ),
+                })
+            }
+        }
+    }
+
+    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: build must be a List of argv Lists"),
+    })?;
+    let argv = |items: Vec<Value>, kind: &str| -> InterpResult<Vec<String>> {
+        if items.is_empty() {
+            return Err(InterpError::TypeError {
+                msg: format!("{operation}: empty {kind} argv"),
+            });
+        }
+        items
+            .iter()
+            .map(|item| {
+                free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: {kind} argv element must be String, got {}",
+                        item.type_label()
+                    ),
+                })
+            })
+            .collect()
+    };
+    let mut build_argvs = Vec::with_capacity(build_lists.len());
+    for value in &build_lists {
+        let items = free_monoid_to_vec(value).ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation}: build argv must be a List<String>"),
+        })?;
+        build_argvs.push(argv(items, "build")?);
+    }
+    let items = run_arg
+        .and_then(free_monoid_to_vec)
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation}: run must be a List<String>"),
+        })?;
+    let run_argv = argv(items, "run")?;
+    Ok(EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    })
+}
+
+#[test]
+fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution() {
+    let ctx = witness_carrier::test_ctx();
+    let empty = list_value(Vec::new());
+    let run = list_value(vec![str_value("tool"), str_value("two words")]);
+    let build = list_value(vec![run.clone()]);
+    for op in ["emit_host_run_transport", "emit_host_run_transport_cached"] {
+        let decode = |build, run| {
+            decode_emit_host_process(
+                op,
+                "files, build, run",
+                Some(&empty),
+                Some(build),
+                Some(run),
+                &ctx,
+            )
+        };
+        let spec = decode(&build, &run).unwrap();
+        assert_eq!(spec.run_argv, ["tool", "two words"]);
+        assert_eq!(spec.build_argvs, [spec.run_argv]);
+        let bad_build = list_value(vec![empty.clone()]);
+        assert!(
+            matches!(decode(&bad_build,&run), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty build argv"))
+        );
+        assert!(
+            matches!(decode(&empty,&empty), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty run argv"))
+        );
+    }
+}
+
 fn eval_emit_host_run_transport_builtin(
     admission_arg: Option<&Value>,
     files_arg: Option<&Value>,
@@ -25593,112 +25736,21 @@ fn eval_emit_host_run_transport_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("emit_host_run_transport: environment entries must be Strings"),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
+    let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: files must be a List of {path, text} records".to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport: empty run argv".to_string(),
-        });
-    }
-
+    let EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    } = decode_emit_host_process(
+        "emit_host_run_transport",
+        "files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
+        ctx,
+    )?;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let workspace = std::env::temp_dir().join(format!(
@@ -25881,7 +25933,6 @@ mod native_cache_root_tests {
     }
 }
 
-/// Evict one native-cache workspace (the witness content-change/cold legs' evictor). Beside
 fn eval_emit_host_run_transport_cached_builtin(
     admission_arg: Option<&Value>,
     workspace_dir_arg: Option<&Value>,
@@ -25894,25 +25945,8 @@ fn eval_emit_host_run_transport_cached_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport_cached")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: environment entries must be Strings"
-                    ),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
-
+    let admitted_names =
+        emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
     let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
         InterpError::TypeError {
             msg:
@@ -25924,97 +25958,18 @@ fn eval_emit_host_run_transport_cached_builtin(
         msg: "emit_host_run_transport_cached: workspace_dir must be String".to_string(),
     })?;
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: files must be a List of {path, text} records"
-            .to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport_cached: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: empty run argv".to_string(),
-        });
-    }
-
+    let EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    } = decode_emit_host_process(
+        "emit_host_run_transport_cached",
+        "workspace_dir, files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
+        ctx,
+    )?;
     run_cached_process_spec(
         ctx,
         workspace_dir,
@@ -26443,9 +26398,43 @@ pub(crate) fn emit_host_materialize_workspace_files_for_test(
     emit_host_materialize_workspace_files(workspace, files)
 }
 
+fn emit_host_command<'a>(
+    operation: &'static str,
+    workspace: &'a std::path::Path,
+    build_environment: &'a EmitHostBuildEnvironment,
+) -> impl Fn(&[String]) -> InterpResult<std::process::Output> + 'a {
+    let target_dir = workspace.join("target");
+    move |argv: &[String]| -> InterpResult<std::process::Output> {
+        let program = resolve_host_tool_program(&argv[0])?;
+        let mut command = std::process::Command::new(&program);
+        command.args(&argv[1..]).current_dir(workspace);
+        emit_host_apply_build_environment(&mut command, build_environment);
+        command.env("CARGO_TARGET_DIR", &target_dir);
+        command
+            .output()
+            .map_err(|e| host_tool_spawn_failure(operation, &argv[0], &program, &e))
+    }
+}
+
 fn emit_host_materialize_workspace_files(
     workspace: &std::path::Path,
     files: &[(String, String)],
+) -> InterpResult<()> {
+    materialize_emit_host_files(
+        workspace,
+        files,
+        "emit_host_run_transport_cached",
+        "emit_host_run_transport_cached: mkdir",
+        "emit_host_run_transport_cached: write",
+    )
+}
+
+fn materialize_emit_host_files(
+    workspace: &std::path::Path,
+    files: &[(String, String)],
+    operation: &str,
+    mkdir: &'static str,
+    write: &'static str,
 ) -> InterpResult<()> {
     use std::path::Component;
 
@@ -26453,20 +26442,14 @@ fn emit_host_materialize_workspace_files(
         let p = std::path::Path::new(rel);
         if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: workspace path escapes workspace: {rel}"
-                ),
+                msg: format!("{operation}: workspace path escapes workspace: {rel}"),
             });
         }
         let full = workspace.join(p);
         if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                InterpError::host_io("emit_host_run_transport_cached: mkdir", parent, &e)
-            })?;
+            std::fs::create_dir_all(parent).map_err(|e| InterpError::host_io(mkdir, parent, &e))?;
         }
-        std::fs::write(&full, text).map_err(|e| {
-            InterpError::host_io("emit_host_run_transport_cached: write", &full, &e)
-        })?;
+        std::fs::write(&full, text).map_err(|e| InterpError::host_io(write, &full, &e))?;
     }
     Ok(())
 }
@@ -26510,18 +26493,11 @@ fn emit_host_run_transport_cached_in_workspace(
         cold_control
     );
 
-    let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        command.args(&argv[1..]).current_dir(workspace);
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command.env("CARGO_TARGET_DIR", &target_dir);
-        command.output().map_err(|e| {
-            host_tool_spawn_failure("emit_host_run_transport_cached", &argv[0], &program, &e)
-        })
-    };
-
+    let run_command = emit_host_command(
+        "emit_host_run_transport_cached",
+        workspace,
+        build_environment,
+    );
     if !compile_skipped {
         emit_host_materialize_workspace_files(workspace, files)?;
 
@@ -26605,39 +26581,14 @@ fn emit_host_run_transport_in_workspace(
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    use std::path::Component;
-
-    for (rel, text) in files {
-        let p = std::path::Path::new(rel);
-        if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(InterpError::TypeError {
-                msg: format!("emit_host_run_transport: workspace path escapes workspace: {rel}"),
-            });
-        }
-        let full = workspace.join(p);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| InterpError::host_io("emit_host_run_transport: mkdir", parent, &e))?;
-        }
-        std::fs::write(&full, text)
-            .map_err(|e| InterpError::host_io("emit_host_run_transport: write", &full, &e))?;
-    }
-
-    let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        // The uncached transport inherited the WHOLE ambient environment until gunbc#9727;
-        // it now receives exactly the declared admitted rows, as the cached transport does.
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command
-            .args(&argv[1..])
-            .current_dir(workspace)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .output()
-            .map_err(|e| host_tool_spawn_failure("emit_host_run_transport", &argv[0], &program, &e))
-    };
-
+    materialize_emit_host_files(
+        workspace,
+        files,
+        "emit_host_run_transport",
+        "emit_host_run_transport: mkdir",
+        "emit_host_run_transport: write",
+    )?;
+    let run_command = emit_host_command("emit_host_run_transport", workspace, build_environment);
     let mut build_log: Vec<Value> = Vec::new();
     for argv in build_argvs {
         let out = run_command(argv)?;
