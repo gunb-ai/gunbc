@@ -21780,6 +21780,7 @@ pub fn peel_alias_once_for_field_access(
             module_name.clone(),
             0,
             false,
+            Rc::new(vec![]),
         );
         let resolved_once = once.resolved.clone();
         if ((resolved_once.connective.clone() == Connective::Conj)
