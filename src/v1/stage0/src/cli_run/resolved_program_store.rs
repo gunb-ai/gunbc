@@ -1752,6 +1752,29 @@ mod key_algebra_tests {
         assert!(err.contains("outside"), "{err}");
     }
 
+    #[test]
+    fn a_private_service_store_is_selected_only_for_its_owner() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let scratch = Scratch::new("private-service");
+        let root = scratch.0.join(STORE_LEAF);
+        let service = root.join(SERVICE_LEAF);
+        std::fs::create_dir_all(&service).unwrap();
+        let owner = service.metadata().unwrap().uid();
+        let other = owner.wrapping_add(1);
+        let select = |uid| provisioned_store(root.clone(), uid);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::set_permissions(&service, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(service.clone()));
+        assert_eq!(select(other).unwrap(), None);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o731)).unwrap();
+        assert!(select(owner).is_err());
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::remove_dir(&service).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(root.clone()));
+        std::os::unix::fs::symlink(&scratch.0, &service).unwrap();
+        assert!(select(owner).is_err());
+    }
+
     /// THE STORE IS BESIDE THE BINARY: the leaf next to the executable's own path.
     #[test]
     fn the_store_root_is_the_leaf_beside_the_executable() {
