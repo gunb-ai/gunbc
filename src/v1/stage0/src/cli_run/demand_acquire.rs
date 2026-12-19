@@ -1497,7 +1497,7 @@ fn source_root_identity(root: &str) -> std::path::PathBuf {
     } else {
         workspace_root().join(anchored)
     };
-    std::fs::canonicalize(&anchored).unwrap_or(anchored)
+    anchored
 }
 
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
