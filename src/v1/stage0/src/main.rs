@@ -237,6 +237,10 @@ fn main() {
     // invocation rows on its return path (see `cli_run::pre_entry_phase`).
     v1_compiler::cli_run::pre_entry_phase::record_invocation_start();
     v1_compiler::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);
+    if let Err(why) = v1_compiler::cli_run::install_output_policy_from_environment() {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     let cli = parse_cli();
     let host = RetainedCliHost {
         dry_run: cli.dry_run,
@@ -254,11 +258,25 @@ const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 fn cli_command() -> clap::Command {
     <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
         .version(GUNBC_BUILD_IDENTITY)
+        .arg(
+            clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .help("Refuse unless an output policy was installed from GUNBC_OUTPUT_POLICY")
+                .global(true)
+                .action(clap::ArgAction::SetTrue),
+        )
 }
 
 fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     let mut command = cli_command();
     let mut matches = command.clone().get_matches();
+    if let Err(why) = v1_compiler::cli_run::output_policy_requirement(
+        matches.get_flag(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG),
+        v1_compiler::v1_interpreter::output_policy_installed(),
+    ) {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     match <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(
         &mut matches,
     ) {
@@ -877,8 +895,16 @@ fn render_diagnostics(result: &PipelineResult) {
         .map(|idx| (idx.file.clone(), idx.clone()))
         .collect();
 
+    // An advisory is written only where the installed output policy lets its channel through;
+    // a blocking diagnostic always is. The counts below still cover the whole population, so a
+    // suppressed advisory is counted, never silent.
+    let advisories_written = v1_compiler::v1_interpreter::output_decision(
+        v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
+    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
     for d in result.diagnostics.iter() {
-        render_one_diagnostic(d, &index_map, "");
+        if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
+            render_one_diagnostic(d, &index_map, "");
+        }
     }
 
     let hard = blocking_diagnostic_count(result.diagnostics.as_ref());
@@ -887,7 +913,12 @@ fn render_diagnostics(result: &PipelineResult) {
     let advisory = result.diagnostics.len() - hard;
     if advisory > 0 {
         eprintln!(
-            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)"
+            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy){}",
+            if advisories_written {
+                ""
+            } else {
+                "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
+            }
         );
     } else {
         eprintln!("\n{hard} error(s)");
