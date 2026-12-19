@@ -6,6 +6,12 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { Atom, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
 import v2.std.compilers.target_model {
   FunctionBoundaryParam,
+  TargetAtomRealizationRowDecodeInvalid,
+  TargetAtomRealizationRowHit,
+  TargetAtomRealizationRowRefused,
+  TargetFunctionSignatureRealizationRowDecodeInvalid,
+  TargetFunctionSignatureRealizationRowHit,
+  TargetFunctionSignatureRealizationRowRefused,
   target_atom_realization_lookup_in_catalog_node,
   target_function_boundary_site_from_node,
   target_function_signature_realization_lookup_in_catalog_node,
@@ -71,8 +77,10 @@ test fn sg1b_fc_atom_catalog_non_conj_rejects_decode_invalid() -> Bool {
     source_carrier: sg1b_fc_probe_node(),
     host_target_model: rust_sg2_mode2_shared_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == ^target_atom_realization_catalog_row_decode_invalid
+    TargetAtomRealizationRowHit { row: _ } => false
+    TargetAtomRealizationRowRefused { cause: TargetAtomRealizationRowDecodeInvalid, diagnostics: d } =>
+      d.head.reason == ^target_atom_realization_catalog_row_decode_invalid
+    TargetAtomRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
 }
 
@@ -83,8 +91,10 @@ test fn sg1b_fc_signature_catalog_non_conj_rejects_decode_invalid() -> Bool {
     boundary_site: FunctionBoundaryParam,
     host_target_model: rust_sg2_mode2_shared_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == ^target_function_signature_realization_row_decode_invalid
+    TargetFunctionSignatureRealizationRowHit { row: _ } => false
+    TargetFunctionSignatureRealizationRowRefused { cause: TargetFunctionSignatureRealizationRowDecodeInvalid, diagnostics: d } =>
+      d.head.reason == ^target_function_signature_realization_row_decode_invalid
+    TargetFunctionSignatureRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
 }
 

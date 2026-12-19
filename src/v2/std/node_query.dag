@@ -1,6 +1,6 @@
 module v2.std.node_query
 
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, Outcome, Rejected, Unavailable, node_locus, outcome_accepted, outcome_rejected, bind_outcome, outcome_with_diagnostics }
+import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, node_locus, outcome_accepted, outcome_rejected, bind_outcome, outcome_with_diagnostics, diagnostics_singleton }
 import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, is_empty, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape, collection_count_shape, list_head }
 import std.optional { Absent, Present, Optional, optional_absent, optional_present }
 import std.types { Map, List }
@@ -710,6 +710,55 @@ type NamedChildLookup
   | NamedChildMissing
   | NamedChildAmbiguous
 
+type ChildLookupCause
+  = ChildLookupMissing
+  | ChildLookupAmbiguous
+
+type ChildLookupVerdict
+  = ChildLookupFound { target: Node }
+  | ChildLookupRefused { cause: ChildLookupCause, diagnostics: NonEmptyDiagnostics }
+
+type ArrowBodyChildCause
+  = ArrowBodyChildMissing
+  | ArrowBodyChildNotArrow
+  | ArrowBodyChildAmbiguous
+
+type ArrowBodyChildVerdict
+  = ArrowBodyChildFound { body: Node }
+  | ArrowBodyChildRefused { cause: ArrowBodyChildCause, diagnostics: NonEmptyDiagnostics }
+
+fn node_query_diagnostic(root: Node, reason: Symbol) -> Diagnostic {
+  Diagnostic {
+    reason: reason,
+    at: node_locus(node: root),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
+}
+
+fn child_lookup_verdict(root: Node, lookup: NamedChildLookup) -> ChildLookupVerdict {
+  match lookup {
+    NamedChildFound { target: target } => ChildLookupFound { target: target }
+    NamedChildMissing =>
+      ChildLookupRefused {
+        cause: ChildLookupMissing,
+        diagnostics: diagnostics_singleton(d: node_query_diagnostic(root: root, reason: ^named_child_missing))
+      }
+    NamedChildAmbiguous =>
+      ChildLookupRefused {
+        cause: ChildLookupAmbiguous,
+        diagnostics: diagnostics_singleton(d: node_query_diagnostic(root: root, reason: ^named_child_ambiguous))
+      }
+  }
+}
+
+fn child_lookup_outcome(root: Node, lookup: NamedChildLookup) -> Outcome<Node> {
+  match child_lookup_verdict(root: root, lookup: lookup) {
+    ChildLookupFound { target: target } => outcome_accepted(value: target)
+    ChildLookupRefused { cause: _, diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
+  }
+}
+
+
 fn child_lookup_step(acc: NamedChildLookup, hit: Bool, target: Node) -> NamedChildLookup {
   if hit {
     match acc {
@@ -748,30 +797,20 @@ fn find_labeled_child(root: Node, label: EdgeLabel) -> Outcome<Node> {
   child_lookup_outcome(root: root, lookup: labeled_child_lookup(root: root, label: label))
 }
 
+fn labeled_child_verdict(root: Node, label: EdgeLabel) -> ChildLookupVerdict {
+  child_lookup_verdict(root: root, lookup: labeled_child_lookup(root: root, label: label))
+}
+
+fn named_child_verdict(root: Node, name: Symbol) -> ChildLookupVerdict {
+  child_lookup_verdict(root: root, lookup: named_child_lookup(root: root, name: name))
+}
+
 fn find_core_child(root: Node, marker: CoreEdgeLabel) -> Outcome<Node> {
   child_lookup_outcome(root: root, lookup: core_child_lookup(root: root, marker: marker))
 }
 
 fn find_named_child(root: Node, name: Symbol) -> Outcome<Node> {
   child_lookup_outcome(root: root, lookup: named_child_lookup(root: root, name: name))
-}
-
-fn child_lookup_outcome(root: Node, lookup: NamedChildLookup) -> Outcome<Node> {
-  match lookup {
-    NamedChildFound { target: target } => outcome_accepted(value: target)
-    NamedChildMissing =>
-      outcome_rejected(d: Diagnostic {
-        reason: ^named_child_missing,
-        at: node_locus(node: root),
-        correction: Unavailable { reason: ExternalContractUnknown }
-      })
-    NamedChildAmbiguous =>
-      outcome_rejected(d: Diagnostic {
-        reason: ^named_child_ambiguous,
-        at: node_locus(node: root),
-        correction: Unavailable { reason: ExternalContractUnknown }
-      })
-  }
 }
 
 fn find_binder_type(root: Node, name: Symbol) -> Outcome<Node> {
@@ -788,38 +827,44 @@ fn find_binder_type(root: Node, name: Symbol) -> Outcome<Node> {
   })
 }
 
-fn find_arrow_body_child(root: Node) -> Outcome<Node> {
-  match root.kind {
-    TypeNode { connective: Arrow } =>
-      match arrow_body_target_lookup(children: root.children) {
-        Found { target: body } => outcome_accepted(value: body)
-        Ambiguous =>
-          outcome_rejected(d: Diagnostic {
-            reason: ^arrow_body_child_ambiguous,
-            at: node_locus(node: root),
-            correction: Unavailable { reason: ExternalContractUnknown }
-          })
-        NotFound =>
-          outcome_rejected(d: Diagnostic {
-            reason: ^arrow_body_child_missing,
-            at: node_locus(node: root),
-            correction: Unavailable { reason: ExternalContractUnknown }
-          })
-      }
-    TypeNode { connective: Atom { identity: _ } } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Conj } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Disj } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Instantiation } => find_arrow_body_child_otherwise(root: root)
-    ComputationNode { behavior: _ } => find_arrow_body_child_otherwise(root: root)
+fn arrow_body_child_refused(
+  root: Node,
+  cause: ArrowBodyChildCause,
+  reason: Symbol
+) -> ArrowBodyChildVerdict {
+  ArrowBodyChildRefused {
+    cause: cause,
+    diagnostics: diagnostics_singleton(d: node_query_diagnostic(root: root, reason: reason))
   }
 }
 
-fn find_arrow_body_child_otherwise(root: Node) -> Outcome<Node> {
-  outcome_rejected(d: Diagnostic {
-    reason: ^arrow_body_child_not_arrow,
-    at: node_locus(node: root),
-    correction: Unavailable { reason: ExternalContractUnknown }
-  })
+fn arrow_body_child_not_arrow(root: Node) -> ArrowBodyChildVerdict {
+  arrow_body_child_refused(root: root, cause: ArrowBodyChildNotArrow, reason: ^arrow_body_child_not_arrow)
+}
+
+fn arrow_body_child_verdict(root: Node) -> ArrowBodyChildVerdict {
+  match root.kind {
+    TypeNode { connective: Arrow } =>
+      match arrow_body_target_lookup(children: root.children) {
+        Found { target: body } => ArrowBodyChildFound { body: body }
+        Ambiguous =>
+          arrow_body_child_refused(root: root, cause: ArrowBodyChildAmbiguous, reason: ^arrow_body_child_ambiguous)
+        NotFound =>
+          arrow_body_child_refused(root: root, cause: ArrowBodyChildMissing, reason: ^arrow_body_child_missing)
+      }
+    TypeNode { connective: Atom { identity: _ } } => arrow_body_child_not_arrow(root: root)
+    TypeNode { connective: Conj } => arrow_body_child_not_arrow(root: root)
+    TypeNode { connective: Disj } => arrow_body_child_not_arrow(root: root)
+    TypeNode { connective: Instantiation } => arrow_body_child_not_arrow(root: root)
+    ComputationNode { behavior: _ } => arrow_body_child_not_arrow(root: root)
+  }
+}
+
+fn find_arrow_body_child(root: Node) -> Outcome<Node> {
+  match arrow_body_child_verdict(root: root) {
+    ArrowBodyChildFound { body: body } => outcome_accepted(value: body)
+    ArrowBodyChildRefused { cause: _, diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
+  }
 }
 
 fn node_query_domain_malformed_diagnostic(domain: Node) -> Diagnostic {

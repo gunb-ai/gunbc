@@ -12,7 +12,8 @@ import v2.std.diagnostic {
   Rejected,
   Unavailable,
   outcome_rejected,
-  diagnostics_fatal_reason
+  NonEmptyDiagnostics,
+  diagnostics_singleton
 }
 import v2.std.constraint_satisfaction_predicate {
   constraint_satisfaction_preservation_holds
@@ -53,6 +54,35 @@ type TargetSelectionPolicy
 type MultiplicityPolicy
   = UniqueOnly
   | TargetSelection { policy: TargetSelectionPolicy }
+
+type FindWitnessRefusal
+  = FindWitnessNoCandidate
+  | FindWitnessAmbiguousCandidate
+  | FindWitnessInvalidWitness
+  | FindWitnessNotRealized
+
+type FindWitnessStanding
+  = FindWitnessFound { result: FindWitnessResult }
+  | FindWitnessRefused { cause: FindWitnessRefusal, diagnostics: NonEmptyDiagnostics }
+
+fn find_witness_refused(cause: FindWitnessRefusal, source_facts: Node) -> FindWitnessStanding {
+  FindWitnessRefused {
+    cause: cause,
+    diagnostics: diagnostics_singleton(
+      d: find_witness_refusal_diagnostic(cause: cause, source_facts: source_facts)
+    )
+  }
+}
+
+fn find_witness_refusal_diagnostic(cause: FindWitnessRefusal, source_facts: Node) -> Diagnostic {
+  match cause {
+    FindWitnessNoCandidate => find_witness_no_candidate_diagnostic(source_facts: source_facts)
+    FindWitnessAmbiguousCandidate =>
+      find_witness_ambiguous_candidate_diagnostic(source_facts: source_facts)
+    FindWitnessInvalidWitness => find_witness_invalid_witness_diagnostic(source_facts: source_facts)
+    FindWitnessNotRealized => find_witness_not_realized_diagnostic(source_facts: source_facts)
+  }
+}
 fn preservation_rule_is_realized(rule: Symbol) -> Bool {
   contains(
     xs: realized_preservation_rules(),
@@ -158,7 +188,7 @@ fn only_passing_candidate(
   source_facts: Node,
   candidates: CandidateSet,
   predicate: PreservationPredicate
-) -> Outcome<Node> {
+) -> FindWitnessStanding {
   match fold(enumeration_candidate_list(candidates: candidates, predicate: predicate), init: NoPassingCandidate, f: fn(acc, candidate) {
     if preservation_predicate_holds(
       source_facts: source_facts,
@@ -175,11 +205,11 @@ fn only_passing_candidate(
     }
   }) {
     NoPassingCandidate =>
-      outcome_rejected(find_witness_no_candidate_diagnostic(source_facts: source_facts))
+      find_witness_refused(cause: FindWitnessNoCandidate, source_facts: source_facts)
     OnePassingCandidate { candidate: only } =>
-      Accepted { value: only, diagnostics: None }
+      FindWitnessFound { result: witness_result(candidate: only, candidates: candidates, predicate: predicate) }
     ManyPassingCandidates =>
-      outcome_rejected(find_witness_ambiguous_candidate_diagnostic(source_facts: source_facts))
+      find_witness_refused(cause: FindWitnessAmbiguousCandidate, source_facts: source_facts)
   }
 }
 fn selected_candidate_count(
@@ -200,21 +230,18 @@ fn selected_candidate_count(
     }
   })
 }
-fn accepted_witness_result(
+fn witness_result(
   candidate: Node,
   candidates: CandidateSet,
   predicate: PreservationPredicate
-) -> Outcome<FindWitnessResult> {
-  Accepted {
-    value: FindWitnessResult {
-      candidate: candidate,
-      witness: StructuralPropertyWitness {
-        property: predicate.preservation_rule,
-        evidence: candidate
-      },
-      closedness: candidates.closedness
+) -> FindWitnessResult {
+  FindWitnessResult {
+    candidate: candidate,
+    witness: StructuralPropertyWitness {
+      property: predicate.preservation_rule,
+      evidence: candidate
     },
-    diagnostics: None
+    closedness: candidates.closedness
   }
 }
 fn resolve_selected_candidate(
@@ -222,28 +249,26 @@ fn resolve_selected_candidate(
   candidates: CandidateSet,
   predicate: PreservationPredicate,
   selection: Node
-) -> Outcome<FindWitnessResult> {
+) -> FindWitnessStanding {
   match selected_candidate_count(
     source_facts: source_facts,
     candidates: candidates,
     predicate: predicate,
     selection: selection
   ) {
-    1 => accepted_witness_result(
-      candidate: selection,
-      candidates: candidates,
-      predicate: predicate
-    )
-    0 => outcome_rejected(find_witness_no_candidate_diagnostic(source_facts: source_facts))
-    _ => outcome_rejected(find_witness_ambiguous_candidate_diagnostic(source_facts: source_facts))
+    1 => FindWitnessFound {
+      result: witness_result(candidate: selection, candidates: candidates, predicate: predicate)
+    }
+    0 => find_witness_refused(cause: FindWitnessNoCandidate, source_facts: source_facts)
+    _ => find_witness_refused(cause: FindWitnessAmbiguousCandidate, source_facts: source_facts)
   }
 }
-fn find_witness(
+fn find_witness_verdict(
   source_facts: Node,
   candidates: CandidateSet,
   predicate: PreservationPredicate,
   multiplicity_policy: MultiplicityPolicy
-) -> Outcome<FindWitnessResult> {
+) -> FindWitnessStanding {
   if preservation_rule_is_realized(rule: predicate.preservation_rule) {
     find_witness_realized(
       source_facts: source_facts,
@@ -252,7 +277,24 @@ fn find_witness(
       multiplicity_policy: multiplicity_policy
     )
   } else {
-    outcome_rejected(find_witness_not_realized_diagnostic(source_facts: source_facts))
+    find_witness_refused(cause: FindWitnessNotRealized, source_facts: source_facts)
+  }
+}
+
+fn find_witness(
+  source_facts: Node,
+  candidates: CandidateSet,
+  predicate: PreservationPredicate,
+  multiplicity_policy: MultiplicityPolicy
+) -> Outcome<FindWitnessResult> {
+  match find_witness_verdict(
+    source_facts: source_facts,
+    candidates: candidates,
+    predicate: predicate,
+    multiplicity_policy: multiplicity_policy
+  ) {
+    FindWitnessFound { result: result } => Accepted { value: result, diagnostics: None }
+    FindWitnessRefused { cause: _, diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 fn derivation_predicate_for_rule(
@@ -273,29 +315,26 @@ fn derivation_predicate_for_rule(
   }
 }
 
-fn find_witness_rejection_priority(reason: Symbol) -> Int {
-  if reason == ^find_witness_reason_invalid_witness {
-    3
-  } else if reason == ^find_witness_reason_ambiguous_candidate {
-    2
-  } else if reason == ^find_witness_reason_not_realized {
-    1
-  } else {
-    0
+fn find_witness_rejection_priority(cause: FindWitnessRefusal) -> Int {
+  match cause {
+    FindWitnessInvalidWitness => 3
+    FindWitnessAmbiguousCandidate => 2
+    FindWitnessNotRealized => 1
+    FindWitnessNoCandidate => 0
   }
 }
 
 fn find_witness_derivation_rejection_better(
-  current: Outcome<FindWitnessResult>,
-  candidate: Outcome<FindWitnessResult>
-) -> Outcome<FindWitnessResult> {
+  current: FindWitnessStanding,
+  candidate: FindWitnessStanding
+) -> FindWitnessStanding {
   match current {
-    Accepted { value: _, diagnostics: _ } => current
-    Rejected { diagnostics: current_diagnostics } =>
+    FindWitnessFound { result: _ } => current
+    FindWitnessRefused { cause: current_cause, diagnostics: _ } =>
       match candidate {
-        Accepted { value: _, diagnostics: _ } => candidate
-        Rejected { diagnostics: candidate_diagnostics } =>
-          if find_witness_rejection_priority(reason: diagnostics_fatal_reason(d: candidate_diagnostics)) > find_witness_rejection_priority(reason: diagnostics_fatal_reason(d: current_diagnostics)) {
+        FindWitnessFound { result: _ } => candidate
+        FindWitnessRefused { cause: candidate_cause, diagnostics: _ } =>
+          if find_witness_rejection_priority(cause: candidate_cause) > find_witness_rejection_priority(cause: current_cause) {
             candidate
           } else {
             current
@@ -310,14 +349,14 @@ fn find_witness_derives(
   derivation_algebra: Node,
   multiplicity_policy: MultiplicityPolicy
 ) -> Outcome<FindWitnessResult> {
-  fold(
+  match fold(
     realized_preservation_rules(),
-    init: outcome_rejected(find_witness_no_candidate_diagnostic(source_facts: source_facts)),
+    init: find_witness_refused(cause: FindWitnessNoCandidate, source_facts: source_facts),
     f: fn(acc, rule) {
 	      match acc {
-	        Accepted { value: _, diagnostics: _ } => acc
-	        Rejected { diagnostics: _ } =>
-	          match find_witness(
+	        FindWitnessFound { result: _ } => acc
+	        FindWitnessRefused { cause: _, diagnostics: _ } =>
+	          match find_witness_verdict(
 	            source_facts: source_facts,
 	            candidates: candidates,
             predicate: derivation_predicate_for_rule(
@@ -327,25 +366,28 @@ fn find_witness_derives(
             ),
 	            multiplicity_policy: multiplicity_policy
 	          ) {
-	            Accepted { value: fw, diagnostics: d } => Accepted { value: fw, diagnostics: d }
-	            Rejected { diagnostics: r } =>
+	            FindWitnessFound { result: found } => FindWitnessFound { result: found }
+	            FindWitnessRefused { cause: cause, diagnostics: r } =>
 	              find_witness_derivation_rejection_better(
 	                current: acc,
-	                candidate: Rejected { diagnostics: r }
+	                candidate: FindWitnessRefused { cause: cause, diagnostics: r }
 	              )
 	          }
 	      }
 	    }
-  )
+  ) {
+    FindWitnessFound { result: result } => Accepted { value: result, diagnostics: None }
+    FindWitnessRefused { cause: _, diagnostics: r } => Rejected { diagnostics: r }
+  }
 }
 fn find_witness_realized(
   source_facts: Node,
   candidates: CandidateSet,
   predicate: PreservationPredicate,
   multiplicity_policy: MultiplicityPolicy
-) -> Outcome<FindWitnessResult> {
+) -> FindWitnessStanding {
   if preservation_rule_is_realized(rule: predicate.preservation_rule) == false {
-    outcome_rejected(find_witness_not_realized_diagnostic(source_facts: source_facts))
+    find_witness_refused(cause: FindWitnessNotRealized, source_facts: source_facts)
   } else {
   let passing_count = passing_candidate_count(
     source_facts: source_facts,
@@ -353,22 +395,15 @@ fn find_witness_realized(
     predicate: predicate
   )
   match passing_count {
-    0 => outcome_rejected(find_witness_no_candidate_diagnostic(source_facts: source_facts))
-    1 => match only_passing_candidate(
+    0 => find_witness_refused(cause: FindWitnessNoCandidate, source_facts: source_facts)
+    1 => only_passing_candidate(
       source_facts: source_facts,
       candidates: candidates,
       predicate: predicate
-    ) {
-      Accepted { value: only, diagnostics: _ } => accepted_witness_result(
-        candidate: only,
-        candidates: candidates,
-        predicate: predicate
-      )
-      Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    }
+    )
     _ => match multiplicity_policy {
       UniqueOnly =>
-        outcome_rejected(find_witness_ambiguous_candidate_diagnostic(source_facts: source_facts))
+        find_witness_refused(cause: FindWitnessAmbiguousCandidate, source_facts: source_facts)
       TargetSelection { policy: p } => match p {
         TargetDeclaredPriority { priority: priority } =>
           resolve_selected_candidate(

@@ -106,7 +106,18 @@ import v2.std.node { positional_child_target_nodes,
 import v2.std.type_binder {
   type_param_names
 }
-import v2.std.node_query { binder_node_parts, find_binder_type, member_edge_type_node, find_arrow_body_child, find_named_child }
+import v2.std.node_query {
+  ArrowBodyChildAmbiguous,
+  ArrowBodyChildFound,
+  ArrowBodyChildMissing,
+  ArrowBodyChildNotArrow,
+  ArrowBodyChildRefused,
+  arrow_body_child_verdict,
+  binder_node_parts,
+  find_binder_type,
+  member_edge_type_node,
+  find_named_child
+}
 import v2.std.fold_assembly {
   node_list_from_node
 }
@@ -159,6 +170,11 @@ import v2.std.compilers.target_model {
 }
 import v2.std.compilers.target_model {
   TargetAtomRealization,
+  TargetAtomRealizationCatalogUnreadable,
+  TargetAtomRealizationRefusal,
+  TargetAtomRealizationRowHit,
+  TargetAtomRealizationRowMissing,
+  TargetAtomRealizationRowRefused,
   source_atom_value_for_realization_row,
   target_atom_realization_lookup_in_catalog_node,
   target_atom_realization_lookup_miss_diagnostic,
@@ -634,10 +650,14 @@ fn translate_arrow_body_not_a_type_expression_diagnostic(node: Node) -> Diagnost
   }
 }
 fn translate_arrow_carries_body(node: Node) -> Bool {
-  match find_arrow_body_child(root: node) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: r } =>
-      !((diagnostics_fatal_reason(d: r) == ^arrow_body_child_missing) || (diagnostics_fatal_reason(d: r) == ^arrow_body_child_not_arrow))
+  match arrow_body_child_verdict(root: node) {
+    ArrowBodyChildFound { body: _ } => true
+    ArrowBodyChildRefused { cause: cause, diagnostics: _ } =>
+      match cause {
+        ArrowBodyChildMissing => false
+        ArrowBodyChildNotArrow => false
+        ArrowBodyChildAmbiguous => true
+      }
   }
 }
 fn target_collection_choice_from_node(node: Node) -> Outcome<TargetRepresentationChoice> {
@@ -1546,12 +1566,6 @@ fn type_expr_carrier_identity(node: Node) -> Outcome<Symbol> {
     Absent => type_expr_atom_binding(node: node)
   }
 }
-fn translate_outcome_is_catalog_lookup_miss(
-  diagnostics: NonEmptyDiagnostics
-) -> Bool {
-  diagnostics_fatal_reason(d: diagnostics) == ^target_atom_realization_lookup_miss
-}
-
 fn translate_apply_wrap_gate_to_value_expression(
   expr: TargetValueExpression,
   gate: WrapDecisionGate,
@@ -1750,17 +1764,15 @@ fn translate_coerced_shell_base(coerced: Node, target: TargetModel) -> Outcome<N
     target: target,
     source_carrier: coerced
   ) {
-    Accepted { value: row, diagnostics: d } =>
+    TargetAtomRealizationResolved { row: row, diagnostics: d } =>
       Accepted {
         value: row.type_form.node,
         diagnostics: d
       }
-    Rejected { diagnostics: r } =>
-      if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        outcome_accepted(node_rebuild(n: coerced, children: []))
-      } else {
-        Rejected { diagnostics: r }
-      }
+    TargetAtomRealizationUnresolved { cause: TargetAtomRealizationRowMissing, diagnostics: _ } =>
+      outcome_accepted(node_rebuild(n: coerced, children: []))
+    TargetAtomRealizationUnresolved { cause: _, diagnostics: r } =>
+      Rejected { diagnostics: r }
   }
 }
 
@@ -1862,23 +1874,38 @@ fn target_atom_realizations_catalog_from_model(
       Rejected { diagnostics: r }
   }
 }
+type TargetAtomRealizationStanding
+  = TargetAtomRealizationResolved { row: TargetAtomRealization, diagnostics: Diagnostics }
+  | TargetAtomRealizationUnresolved { cause: TargetAtomRealizationRefusal, diagnostics: NonEmptyDiagnostics }
+
 fn translate_target_atom_realization_for_carrier(
   target: TargetModel,
   source_carrier: Node
-) -> Outcome<TargetAtomRealization> {
-  bind_outcome(
-    o: target_atom_realizations_catalog_from_model(
-      target: target,
-      source_carrier: source_carrier
-    ),
-    f: fn(catalog) {
-      target_atom_realization_lookup_in_catalog_node(
+) -> TargetAtomRealizationStanding {
+  match target_atom_realizations_catalog_from_model(
+    target: target,
+    source_carrier: source_carrier
+  ) {
+    Rejected { diagnostics: r } =>
+      TargetAtomRealizationUnresolved {
+        cause: TargetAtomRealizationCatalogUnreadable,
+        diagnostics: r
+      }
+    Accepted { value: catalog, diagnostics: pending } =>
+      match target_atom_realization_lookup_in_catalog_node(
         catalog: catalog,
         source_carrier: source_carrier,
         host_target_model: target
-      )
-    }
-  )
+      ) {
+        TargetAtomRealizationRowHit { row: row } =>
+          TargetAtomRealizationResolved { row: row, diagnostics: pending }
+        TargetAtomRealizationRowRefused { cause: cause, diagnostics: r } =>
+          TargetAtomRealizationUnresolved {
+            cause: cause,
+            diagnostics: rejected_with_pending(pending: pending, rejected: r)
+          }
+      }
+  }
 }
 fn translate_shell_attach_value_expression(shell: Node, value: Node) -> Node {
   match shell.kind {
@@ -1931,7 +1958,7 @@ fn translate_atom_realization_value_from_source_at_use_site(
     target: target,
     source_carrier: coerced
   ) {
-    Accepted { value: row, diagnostics: d } =>
+    TargetAtomRealizationResolved { row: row, diagnostics: d } =>
       match source_atom_value_for_realization_row(source: source, row: row) {
         Absent =>
           Accepted {
@@ -1958,12 +1985,10 @@ fn translate_atom_realization_value_from_source_at_use_site(
             }
           )
       }
-    Rejected { diagnostics: r } =>
-      if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        outcome_accepted(optional_absent())
-      } else {
-        Rejected { diagnostics: r }
-      }
+    TargetAtomRealizationUnresolved { cause: TargetAtomRealizationRowMissing, diagnostics: _ } =>
+      outcome_accepted(optional_absent())
+    TargetAtomRealizationUnresolved { cause: _, diagnostics: r } =>
+      Rejected { diagnostics: r }
   }
 }
 

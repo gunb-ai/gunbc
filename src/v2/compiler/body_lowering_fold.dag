@@ -3457,14 +3457,11 @@ fn body_lower_string_template_text(text: StringTemplateText) -> Node {
 }
 
 fn body_lower_string_template_hole(expr: Node) -> Outcome<Node> {
-  match body_lower_value_read(value: expr) {
-    Accepted { value: lowered, diagnostics: d } => Accepted { value: lowered, diagnostics: d }
-    Rejected { diagnostics: r } =>
-      if diagnostics_fatal_reason(d: r) == ^body_lowering_reason_value_unlowered {
-        outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr))
-      } else {
-        Rejected { diagnostics: r }
-      }
+  match body_lower_value_read_verdict(value: expr) {
+    BodyLoweredValueCarried { lowered: lowered, diagnostics: d } => Accepted { value: lowered, diagnostics: d }
+    BodyLoweredValueUnlowered =>
+      outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_string_template_hole_unlowered, n: expr))
+    BodyLoweredValueInnerRefused { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 
@@ -4676,13 +4673,27 @@ fn body_lower_call_arg_capture_is_named(arg_capture: Node) -> Bool {
   }
 }
 
-fn body_lower_value_read(value: Node) -> Outcome<Node> {
+type BodyLoweredValueStanding
+  = BodyLoweredValueCarried { lowered: Node, diagnostics: Diagnostics }
+  | BodyLoweredValueUnlowered
+  | BodyLoweredValueInnerRefused { diagnostics: NonEmptyDiagnostics }
+
+fn body_lower_value_read_verdict(value: Node) -> BodyLoweredValueStanding {
   match body_lower_value_lowered(node: value) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    Rejected { diagnostics: r } => BodyLoweredValueInnerRefused { diagnostics: r }
     Accepted { value: Present { value: lowered }, diagnostics: d } =>
+      BodyLoweredValueCarried { lowered: lowered, diagnostics: d }
+    Accepted { value: Absent, diagnostics: _ } => BodyLoweredValueUnlowered
+  }
+}
+
+fn body_lower_value_read(value: Node) -> Outcome<Node> {
+  match body_lower_value_read_verdict(value: value) {
+    BodyLoweredValueCarried { lowered: lowered, diagnostics: d } =>
       outcome_with_diagnostics(value: lowered, diagnostics: d)
-    Accepted { value: Absent, diagnostics: _ } =>
+    BodyLoweredValueUnlowered =>
       outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered, n: value))
+    BodyLoweredValueInnerRefused { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 

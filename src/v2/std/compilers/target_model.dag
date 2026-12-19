@@ -8,7 +8,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, list_snoc_item, Equal, Greater, Less, Ordering, fold_list, fold_list_right, is_empty, length, list_tail, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape, collection_count_shape, list_map }
 import v2.std.text { String, string_replace, Char }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Diagnostics, ExternalContractUnknown, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_merge, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus, rejected_with_pending, None, outcome_with_diagnostics }
+import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Diagnostics, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_merge, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus, rejected_with_pending, None, outcome_with_diagnostics }
 import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
 import v2.std.compilers.lexing { AnnotationRule, KeywordPattern, LexPattern, LexRule, LexRules, LexicalPhrase, LiteralPattern, ModeledLexRules, TokenRule, ModeTransitionTokenRule, NotFollowedByPattern, lex_rule_set_matching_rules, lex_rule_token_class_optional, TriviaRule, VoidLexRules, CharClassPattern, CharPattern, ChoicePattern, DelimitedPattern, EmptyPattern, OneOrMorePattern, OptionalPattern, RepeatPattern, SequencePattern }
 import v2.std.find_witness { CandidateSet, PreservationPredicate, UniqueOnly, find_witness }
@@ -10363,11 +10363,28 @@ fn target_atom_realization_display_name_decode_invalid(source_carrier: Node) -> 
   )
 }
 
+type TargetAtomRealizationRefusal
+  = TargetAtomRealizationCatalogUnreadable
+  | TargetAtomRealizationRowMissing
+  | TargetAtomRealizationRowAmbiguous
+  | TargetAtomRealizationRowDecodeInvalid
+
+type TargetAtomRealizationRowVerdict
+  = TargetAtomRealizationRowHit { row: TargetAtomRealization }
+  | TargetAtomRealizationRowRefused { cause: TargetAtomRealizationRefusal, diagnostics: NonEmptyDiagnostics }
+
+fn target_atom_realization_row_refused(
+  cause: TargetAtomRealizationRefusal,
+  diagnostic: Diagnostic
+) -> TargetAtomRealizationRowVerdict {
+  TargetAtomRealizationRowRefused { cause: cause, diagnostics: diagnostics_singleton(d: diagnostic) }
+}
+
 fn target_atom_realization_lookup_in_catalog_node(
   catalog: Node,
   source_carrier: Node,
   host_target_model: TargetModel
-) -> Outcome<TargetAtomRealization> {
+) -> TargetAtomRealizationRowVerdict {
   match catalog.kind {
     TypeNode { connective: Conj } =>
       match fold(
@@ -10383,14 +10400,27 @@ fn target_atom_realization_lookup_in_catalog_node(
         }
       ) {
         NoPassingCandidate =>
-          outcome_rejected(target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier))
+          target_atom_realization_row_refused(
+            cause: TargetAtomRealizationRowMissing,
+            diagnostic: target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
+          )
         OnePassingCandidate { candidate: row_node } =>
-          target_atom_realization_from_row_node(
+          match target_atom_realization_from_row_node(
             row_node: row_node,
             host_target_model: host_target_model
-          )
+          ) {
+            Accepted { value: row, diagnostics: _ } => TargetAtomRealizationRowHit { row: row }
+            Rejected { diagnostics: r } =>
+              TargetAtomRealizationRowRefused {
+                cause: TargetAtomRealizationRowDecodeInvalid,
+                diagnostics: r
+              }
+          }
         ManyPassingCandidates =>
-          outcome_rejected(target_atom_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier))
+          target_atom_realization_row_refused(
+            cause: TargetAtomRealizationRowAmbiguous,
+            diagnostic: target_atom_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
+          )
       }
     TypeNode { connective: Atom { identity: _ } } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
     TypeNode { connective: Disj } => target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
@@ -10400,9 +10430,12 @@ fn target_atom_realization_lookup_in_catalog_node(
   }
 }
 
-fn target_atom_realization_lookup_in_catalog_node_otherwise(source_carrier: Node) -> Outcome<TargetAtomRealization> {
-  outcome_rejected(
-    target_atom_realization_catalog_row_decode_invalid_diagnostic(source_carrier: source_carrier)
+fn target_atom_realization_lookup_in_catalog_node_otherwise(
+  source_carrier: Node
+) -> TargetAtomRealizationRowVerdict {
+  target_atom_realization_row_refused(
+    cause: TargetAtomRealizationRowDecodeInvalid,
+    diagnostic: target_atom_realization_catalog_row_decode_invalid_diagnostic(source_carrier: source_carrier)
   )
 }
 
@@ -10659,12 +10692,28 @@ fn target_function_signature_realization_catalog_lookup_step(
   }
 }
 
+type TargetFunctionSignatureRealizationRefusal
+  = TargetFunctionSignatureRealizationRowMissing
+  | TargetFunctionSignatureRealizationRowAmbiguous
+  | TargetFunctionSignatureRealizationRowDecodeInvalid
+
+type TargetFunctionSignatureRealizationRowVerdict
+  = TargetFunctionSignatureRealizationRowHit { row: TargetFunctionSignatureRealization }
+  | TargetFunctionSignatureRealizationRowRefused { cause: TargetFunctionSignatureRealizationRefusal, diagnostics: NonEmptyDiagnostics }
+
+fn target_function_signature_realization_row_refused(
+  cause: TargetFunctionSignatureRealizationRefusal,
+  diagnostic: Diagnostic
+) -> TargetFunctionSignatureRealizationRowVerdict {
+  TargetFunctionSignatureRealizationRowRefused { cause: cause, diagnostics: diagnostics_singleton(d: diagnostic) }
+}
+
 fn target_function_signature_realization_lookup_in_catalog_node(
   catalog: Node,
   source_carrier: Node,
   boundary_site: FunctionBoundarySite,
   host_target_model: TargetModel
-) -> Outcome<TargetFunctionSignatureRealization> {
+) -> TargetFunctionSignatureRealizationRowVerdict {
   match catalog.kind {
     TypeNode { connective: Conj } =>
       match fold(
@@ -10681,18 +10730,21 @@ fn target_function_signature_realization_lookup_in_catalog_node(
         }
       ) {
         TargetFunctionSignatureRealizationCatalogMissing =>
-          outcome_rejected(
-            target_function_signature_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
+          target_function_signature_realization_row_refused(
+            cause: TargetFunctionSignatureRealizationRowMissing,
+            diagnostic: target_function_signature_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
           )
         TargetFunctionSignatureRealizationCatalogUnique { row: row } =>
-          Accepted { value: row, diagnostics: None }
+          TargetFunctionSignatureRealizationRowHit { row: row }
         TargetFunctionSignatureRealizationCatalogAmbiguous =>
-          outcome_rejected(
-            target_function_signature_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
+          target_function_signature_realization_row_refused(
+            cause: TargetFunctionSignatureRealizationRowAmbiguous,
+            diagnostic: target_function_signature_realization_lookup_ambiguous_diagnostic(source_carrier: source_carrier)
           )
         TargetFunctionSignatureRealizationCatalogInvalid =>
-          outcome_rejected(
-            target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
+          target_function_signature_realization_row_refused(
+            cause: TargetFunctionSignatureRealizationRowDecodeInvalid,
+            diagnostic: target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
           )
       }
     TypeNode { connective: Atom { identity: _ } } => target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: source_carrier)
@@ -10703,9 +10755,12 @@ fn target_function_signature_realization_lookup_in_catalog_node(
   }
 }
 
-fn target_function_signature_realization_lookup_in_catalog_node_otherwise(source_carrier: Node) -> Outcome<TargetFunctionSignatureRealization> {
-  outcome_rejected(
-    target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
+fn target_function_signature_realization_lookup_in_catalog_node_otherwise(
+  source_carrier: Node
+) -> TargetFunctionSignatureRealizationRowVerdict {
+  target_function_signature_realization_row_refused(
+    cause: TargetFunctionSignatureRealizationRowDecodeInvalid,
+    diagnostic: target_function_signature_realization_row_decode_invalid_diagnostic(source_carrier: source_carrier)
   )
 }
 

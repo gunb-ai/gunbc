@@ -18,6 +18,9 @@ import v2.std.logic { bool_node }
 import v2.std.node { Atom, Conj, Edge, Node, Positional, TypeNode, NotADeclaration }
 import v2.std.compilers.target_model {
   symbol_kernel_type_node,
+  TargetAtomRealizationRowHit,
+  TargetAtomRealizationRowDecodeInvalid,
+  TargetAtomRealizationRowRefused,
   target_atom_realization_lookup_in_catalog,
   target_atom_realization_lookup_in_catalog_node,
   target_atom_realization_to_node
@@ -75,8 +78,10 @@ test fn atom_lookup_in_catalog_node_non_conj_rejects_decode_invalid() -> Bool {
     source_carrier: atom_lookup_dissolution_probe_node(),
     host_target_model: ts_sg2_type_expr_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == ^target_atom_realization_catalog_row_decode_invalid
+    TargetAtomRealizationRowHit { row: _ } => false
+    TargetAtomRealizationRowRefused { cause: TargetAtomRealizationRowDecodeInvalid, diagnostics: d } =>
+      d.head.reason == ^target_atom_realization_catalog_row_decode_invalid
+    TargetAtomRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
 }
 
