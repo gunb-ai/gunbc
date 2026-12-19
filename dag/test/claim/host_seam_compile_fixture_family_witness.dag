@@ -93,12 +93,16 @@ fn definition_refusal_names(declaration: std.decl_ref.DeclarationRef) -> Bool {
     && std.algebra.string_contains(s: emitted, pattern: "panic!(")
 }
 
-fn definition_refusal_is_the_realization_authority(declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity) -> Bool {
-  extdeps.languages.rust.emit.rust_host_seam_unrealized_definition_refusal_message(
-    selection: extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: declaration))
-    == extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
-      declaration: declaration,
-      primitive: primitive)
+fn definition_refusal_is_the_realization_authority(declaration: std.decl_ref.DeclarationRef) -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: declaration) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
+      extdeps.languages.rust.emit.rust_host_seam_unrealized_definition_refusal_message(
+        selection: extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: missing })
+        == extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
+          declaration: refused,
+          primitive: missing)
+    _ => false
+  }
 }
 
 fn unrostered_self_call_refusal_is_accurate(module_path: String, decl_name: String) -> Bool {
@@ -164,12 +168,8 @@ test fn the_emission_refusal_names_the_seam_and_the_missing_bridge_row() -> Bool
 test fn the_definition_side_refusal_names_the_seam_without_the_stale_cure() -> Bool {
   definition_refusal_names(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
     && definition_refusal_names(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
-    && definition_refusal_is_the_realization_authority(
-      declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"),
-      primitive: primitive_identity(name: "gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture"))
-    && definition_refusal_is_the_realization_authority(
-      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"),
-      primitive: primitive_identity(name: "gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture"))
+    && definition_refusal_is_the_realization_authority(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && definition_refusal_is_the_realization_authority(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn the_unrostered_self_call_refusal_names_the_missing_roster_row() -> Bool {
