@@ -12,8 +12,9 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_attempt, RestrictedCompileAttempt, RestrictedCompileAttemptOpened, RestrictedCompileAttemptUnopened,
   restricted_compile_reservation_reference,
   restricted_compile_producer, restricted_compile_producer_release, RestrictedCompileProducer, RestrictedCompileProducerHeld, RestrictedCompileProducerRefused,
-  restricted_compile_seated, RestrictedCompileBuilt, RestrictedCompileBuildRefusedAtStart,
+  restricted_compile_seated, RestrictedCompileBuilt, RestrictedCompileBuildRefusedAtStart, restricted_compile_records_root,
 }
+import extdeps.filesystem.filesystem_io { listed_entry_presence, FilesystemEntryAbsent }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.remote_build {
@@ -157,4 +158,26 @@ test fn a_seat_asked_for_an_identity_whose_producer_holds_its_lease_answers_in_f
   let verdict = root != "" && attached && first_released
   let removed = shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
+}
+
+test fn a_door_on_a_host_with_no_compute_directory_takes_the_lease_and_opens_the_attempt_by_real_execution() -> Bool {
+  let bare = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_restricted_fresh_host.XXXXXX").path as String
+  let ledger = fresh_root()
+  let instance = instance_at(root: bare)
+  let id = "wet-fresh-host-identity"
+  let compute_absent = match listed_entry_presence(directory: bare, name: "compute") {
+    FilesystemEntryAbsent(_) => true
+    _ => false
+  }
+  let producer = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/fresh-host-request", term: 600)
+  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = kibibyte(count: one_gibibyte_in_kibibytes)
+  let attempt = restricted_compile_attempt(records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: id as NonEmptyStr, reserve: r => reserve_with_room(subject: subject_at(root: ledger), appropriation: app, request: req, reference: r))
+  let attempt_back = attempt_released(a: attempt)
+  let producer_back = producer_held_then_released(p: producer)
+  let verdict = bare != "" && ledger != "" && compute_absent
+    && producer_back
+    && attempt_ordinal(a: attempt) == 1 && attempt_reserved(a: attempt) == one_gibibyte_in_kibibytes && attempt_back
+  let removed = shell.Remove.RecursiveForce(path: bare).success && shell.Remove.RecursiveForce(path: ledger).success
+  verdict && removed
 }
