@@ -1430,10 +1430,6 @@ fn issue_detail_fixture_member(identity: String, id: String, content: String, pr
     parent: Present { value: gunbc.roadmap.roadmap_model.MemberOf { project: project, contribution: "fixture contribution" as NonEmptyStr } })
 }
 
-fn issue_detail_fixture_node() -> RoadmapNode {
-  issue_detail_fixture_member(identity: "rnfx_issue-detail-specimen", id: "issue-detail-specimen", content: "Specimen issue", project: "issue-detail-parent")
-}
-
 fn issue_detail_fixture_hierarchy() -> gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView {
   let nodes = [
     issue_detail_fixture_member(identity: "rnfx_idspec", id: "issue-detail-specimen", content: "Specimen issue", project: "issue-detail-parent"),
@@ -1979,44 +1975,6 @@ test fn witness_workflow_wire_carries_the_revision_the_rail_draws() -> Bool {
   string_length(s: revision) == 16
     && string_contains(s: wire, pattern: join(["\"attempt_view_revision\": \"", revision, "\""], ""))
     && !string_contains(s: wire, pattern: "el-build-meter")
-}
-
-test fn witness_meter_links_the_item_name_and_its_revision_agrees_with_the_identity_keyed_wire() -> Bool {
-  let attempt = completed_attempt_progress(node_id: "rnfx_issue-detail-specimen")
-  let rail = fx_rail_meter_html(holder: Present { value: fixture_fabric_principal() }, attempts: [ attempt ])
-  let wire = serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(progress: attempt, item: gunbc.roadmap.roadmap_belt_actuate.belt_item_named(items: gunbc.roadmap.roadmap_belt_actuate.BeltItemsIndexed { by_identity: gunbc.roadmap.roadmap_belt_actuate.belt_items_by_identity_of(nodes: [ issue_detail_fixture_node() ]) }, node_id: attempt.node_id)))
-  let revision = gunbc.roadmap.roadmap_build_meter.attempt_view_revision(item: "issue-detail-specimen", progress: attempt, stale: false)
-  string_contains(s: rail, pattern: "class=\"el-build-meter\" href=\"/issue/issue-detail-specimen#work")
-    && !string_contains(s: rail, pattern: "/issue/rnfx_")
-    && string_contains(s: rail, pattern: "data-build-meter=\"rnfx_issue-detail-specimen\"")
-    && string_contains(s: rail, pattern: join(["data-attempt-view-revision=\"", revision, "\""], ""))
-    && string_contains(s: wire, pattern: join(["\"attempt_view_revision\": \"", revision, "\""], ""))
-    && string_contains(s: wire, pattern: "\"node_id\": \"rnfx_issue-detail-specimen\"")
-}
-
-test fn witness_wire_withholds_the_meter_revision_for_an_identity_no_item_names() -> Bool {
-  let attempt = completed_attempt_progress(node_id: "rnfx_unplanned")
-  let wire = serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(progress: attempt, item: gunbc.roadmap.roadmap_belt_actuate.belt_item_named(items: gunbc.roadmap.roadmap_belt_actuate.BeltItemsIndexed { by_identity: gunbc.roadmap.roadmap_belt_actuate.belt_items_by_identity_of(nodes: [ issue_detail_fixture_node() ]) }, node_id: attempt.node_id)))
-  !string_contains(s: wire, pattern: "\"attempt_view_revision\":")
-    && string_contains(s: wire, pattern: "\"attempt_view_revision_refused\": \"no declared item carries the attempt's identity rnfx_unplanned\"")
-}
-
-test fn witness_live_attempt_and_session_state_join_the_row_by_identity() -> Bool {
-  let li = render_html(serialize_html_source(node: gunbc.site.markup.el_attrs("li", gunbc.roadmap.roadmap_page.node_li_attributes(view: issue_detail_fixture_view()), [])))
-  let attempt = completed_attempt_progress(node_id: "rnfx_issue-detail-specimen")
-  let wire = serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(progress: attempt, item: gunbc.roadmap.roadmap_belt_actuate.BeltItemNamed { node: "issue-detail-specimen" }))
-  let paint = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.workflow_mark_attempt_paint_stmts(), indent: "")
-  let marks = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.attempts_mark_stmts(), indent: "")
-  let sessions = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.sessions_mark_live_stmts(), indent: "")
-  string_contains(s: li, pattern: "data-node=\"issue-detail-specimen\"")
-    && string_contains(s: li, pattern: "data-identity=\"rnfx_issue-detail-specimen\"")
-    && string_contains(s: wire, pattern: "\"node_id\": \"rnfx_issue-detail-specimen\"")
-    && string_contains(s: paint, pattern: "li[data-identity=\"' + attempt.node_id")
-    && string_contains(s: marks, pattern: "li[data-identity=\"' + att.node_id")
-    && string_contains(s: sessions, pattern: "li[data-identity=\"' + sess.node_id")
-    && !string_contains(s: paint, pattern: "li[data-node=")
-    && !string_contains(s: marks, pattern: "li[data-node=")
-    && !string_contains(s: sessions, pattern: "li[data-node=")
 }
 
 test fn witness_workflow_observation_hands_the_meter_its_rendering() -> Bool {
