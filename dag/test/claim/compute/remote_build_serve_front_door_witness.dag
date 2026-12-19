@@ -638,12 +638,12 @@ test fn the_serving_childs_scope_ends_at_its_seats_term() -> Bool {
   let scoped = match w_door_scope_at(now: now) {
     DoorLaunchReady { hand_off } =>
       left > 0
-        && any(hand_off.arguments, a => a == concat("RuntimeMaxSec=", to_string(value: left)))
+        && any(hand_off.arguments, a => a == concat("--property=RuntimeMaxSec=", to_string(value: left)))
         && any(hand_off.arguments, a => a == concat("--unit=", restricted_request_attempt_door_unit(attempt: w_door_attempt()) as String))
     DoorLaunchRefused { ending: _, detail: _ } => false
   }
   let later = match w_door_scope_at(now: now + 600) {
-    DoorLaunchReady { hand_off } => any(hand_off.arguments, a => a == concat("RuntimeMaxSec=", to_string(value: left - 600)))
+    DoorLaunchReady { hand_off } => any(hand_off.arguments, a => a == concat("--property=RuntimeMaxSec=", to_string(value: left - 600)))
     DoorLaunchRefused { ending: _, detail: _ } => false
   }
   let spent = match w_door_scope_at(now: expires_at) {
@@ -747,6 +747,7 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "the_restricted_probe_offers_its_seat_reading_and_nothing_more", held: the_restricted_probe_offers_its_seat_reading_and_nothing_more()),
     check_or_name(name: "a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child", held: a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child()),
     check_or_name(name: "the_serving_child_runs_under_its_own_memory_bound", held: the_serving_child_runs_under_its_own_memory_bound()),
+    check_or_name(name: "the_serving_childs_scope_ends_at_its_seats_term", held: the_serving_childs_scope_ends_at_its_seats_term()),
     check_or_name(name: "a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send", held: a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send()),
     check_or_name(name: "a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome", held: a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome()),
     check_or_name(name: "the_child_refuses_to_build_without_a_seat_holding_attempt", held: the_child_refuses_to_build_without_a_seat_holding_attempt()),
