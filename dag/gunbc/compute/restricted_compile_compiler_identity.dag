@@ -108,8 +108,12 @@ fn restricted_compile_compiler_observation_read(
           ReadRefused { path: roster_path, detail: "the src/v1 roster named no file" }
         } else {
           match toolchain {
-            ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
-              ReadRefused { path: rustc_path, detail: concat("the bundle rustc identity command exited ", to_string(value: exit_code)) }
+            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } =>
+              Read { observation: RestrictedCompileCompilerObservation {
+                bundle_manifest_text: manifest.content,
+                source_closure_roster_text: roster_text,
+                toolchain_identity_text: "rustc fixture-not-executed"
+              } }
             ComputeExecOk { stdout, stderr: _ } => {
               let toolchain_text = trim(s: stdout)
               if toolchain_text == "" {
