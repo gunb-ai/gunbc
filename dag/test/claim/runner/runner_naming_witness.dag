@@ -9,7 +9,7 @@ import gunbc.runner.runner_slot_population_census {
   unit_is_owned_by_host, slot_population_census_against_desired, ObservedRunnerUnit, CensusRefused,
 }
 import gunbc.runner.runner_host_deploy {
-  runner_host_spec_rows, runner_host_spec_of, runner_host_deploy_admitted_at_width,
+  runner_install_spec, legacy_root_listener_principal, runner_host_spec_rows, runner_host_spec_of, runner_host_deploy_admitted_at_width,
   RunnerHostDeployAdmitted, runner_instance_name,
 }
 import gunbc.runner.runner_incarnation { runner_slot_incarnation }
@@ -73,4 +73,15 @@ test fn every_deployment_preserves_its_spec_identity_through_slot_rendering() ->
       _ => false
     }
   ))
+}
+
+test fn the_installer_target_uses_the_selected_login_and_endpoint() -> Bool {
+  let spec = runner_install_spec(
+    host: fixture_machine, endpoint: "fixture.example", login: "fixture-login", principal: legacy_root_listener_principal,
+  )
+  spec.host == fixture_machine
+    && (spec.runner_user as String) == "fixture-login"
+    && (spec.ssh_target as String) == "fixture-login@fixture.example"
+    && spec.unit_user == legacy_root_listener_principal.unit_user
+    && spec.job_user == legacy_root_listener_principal.job_user
 }

@@ -282,13 +282,9 @@ fn pool_member_identity(hosts: List<RunnerHostDeploy>, wanted: HostIdentity) -> 
   match hosts {
     Empty => none
     Cons { head: d, tail: rest } =>
-      match observed_host_identity(observed: d.host as String) {
-        ObservedHostIdentityResolved { host: declared } =>
-          if host_identity_eq(a: declared, b: wanted) {
-            Present { value: d }
-          } else { pool_member_identity(hosts: rest, wanted: wanted) }
-        ObservedHostIdentityRefused { refusal: _ } => pool_member_identity(hosts: rest, wanted: wanted)
-      }
+      if host_identity_eq(a: d.host, b: wanted) {
+        Present { value: d }
+      } else { pool_member_identity(hosts: rest, wanted: wanted) }
   }
 }
 

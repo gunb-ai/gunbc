@@ -51,7 +51,7 @@ test fn the_pool_is_exactly_the_rostered_hosts_that_register_the_floor_labels() 
     BrowserToolchainPoolDerived { hosts: pool } =>
       length(floor_labels()) > 0
         && fold(fleet_runner_host_deploys, init: true, f: (acc, d) => {
-          let covering = match runner_declared_registration_labels(host: (d.host as String) as HostIdentity) {
+          let covering = match runner_declared_registration_labels(host: d.host) {
             RegistrationLabelsResolved { labels: ls } => covers(have: ls, want: floor_labels())
             RegistrationLabelsRefused { host: _, cause: _ } => false
           }
@@ -105,7 +105,7 @@ test fn a_resolvable_host_outside_the_pool_is_refused_as_a_host_it_is() -> Bool 
 }
 
 test fn an_undefined_pool_refuses_every_host_rather_than_admitting_none_silently() -> Bool {
-  match runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPoolUndefined { cause: "no fleet target" }, host: "srv1") {
+  match runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPoolUndefined { cause: "no fleet target" }, host: "fixture-unavailable") {
     BrowserToolchainHostRefused { host: _, cause: c } => c == "no fleet target"
     BrowserToolchainHostAdmitted { deploy: _, location: _ } => false
   }
