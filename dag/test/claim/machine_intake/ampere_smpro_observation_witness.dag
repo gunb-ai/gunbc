@@ -2,7 +2,11 @@ module test.claim.machine_intake.ampere_smpro_observation_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_classes_eq, row_count, rows_all, selector_located,
+  cmp_at_least, measure_occurrences, severity_blocking,
+}
 import std.optional { Present }
 import extdeps.bmc.ipmi_master_write_read {
   MasterWriteReadBus, PrivateBus, PublicBus, CompletionNakOnWrite,
@@ -396,34 +400,44 @@ data forged_smpro_probe_source: String = "module probe_ampere_smpro_forged\n\nim
 
 data smpro_harness_control_source: String = "module probe_ampere_smpro_control\nimport gunbc.machine_intake.ampere_smpro_observation { SmproSiteStanding }\nimport gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }\nfn site() -> SmproSiteStanding { mtcollins1_smpro_site() }\n"
 
-fn class_subject_count(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => 0 - 1
-    CensusObserved { rows: rows } => fold(filter(rows, r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking), init: 0, f: (acc, r) => acc + r.count)
-  }
+fn class_subject_row(source: String, wanted: String, subject: String) -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(content: source)),
+    selector_located(
+      diagnostic_class: wanted,
+      subject_name: subject,
+      severity: severity_blocking(),
+    ),
+    cmp_at_least(),
+    1,
+    measure: measure_occurrences(),
+  )
 }
 
-fn class_count(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => 0 - 1
-    CensusObserved { rows: rows } => fold(filter(rows, r => (r.diagnostic_class as String) == wanted && r.blocking), init: 0, f: (acc, r) => acc + r.count)
-  }
+fn class_absent_row(source: String, wanted: String) -> CompileFixtureRow {
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    classes: [wanted],
+    severity: severity_blocking(),
+    k: 0,
+  )
 }
 
-test fn the_smpro_harness_runs_and_a_clean_source_emits_neither_wall_class() -> Bool {
-  let c = compile_dag_diagnostic_census(smpro_harness_control_source)
-  class_count(c: c, wanted: "SoleConstructorViolation") == 0 && class_count(c: c, wanted: "ConstructorCallAdmissionRefused") == 0
-}
+test data the_smpro_harness_runs_and_a_clean_source_emits_neither_wall_class: CompileFixtureRow =
+  rows_all(rows: [
+    class_absent_row(source: smpro_harness_control_source, wanted: "SoleConstructorViolation"),
+    class_absent_row(source: smpro_harness_control_source, wanted: "ConstructorCallAdmissionRefused"),
+  ])
 
-test fn a_forged_site_subject_or_observation_is_refused_at_its_literal() -> Bool {
-  let c = compile_dag_diagnostic_census(forged_smpro_probe_source)
-  class_subject_count(c: c, wanted: "SoleConstructorViolation", subject: "SmproSite") >= 1
-    && class_subject_count(c: c, wanted: "SoleConstructorViolation", subject: "SmproPassSubject") >= 1
-    && class_subject_count(c: c, wanted: "SoleConstructorViolation", subject: "SmproPassObservation") >= 1
-}
+test data a_forged_site_subject_or_observation_is_refused_at_its_literal: CompileFixtureRow =
+  rows_all(rows: [
+    class_subject_row(source: forged_smpro_probe_source, wanted: "SoleConstructorViolation", subject: "SmproSite"),
+    class_subject_row(source: forged_smpro_probe_source, wanted: "SoleConstructorViolation", subject: "SmproPassSubject"),
+    class_subject_row(source: forged_smpro_probe_source, wanted: "SoleConstructorViolation", subject: "SmproPassObservation"),
+  ])
 
-test fn the_subject_mint_and_the_observation_fixture_refuse_an_outside_caller() -> Bool {
-  let c = compile_dag_diagnostic_census(forged_smpro_probe_source)
-  class_subject_count(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "smpro_pass_subject") >= 1
-    && class_subject_count(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "smpro_pass_observation_fixture") >= 1
-}
+test data the_subject_mint_and_the_observation_fixture_refuse_an_outside_caller: CompileFixtureRow =
+  rows_all(rows: [
+    class_subject_row(source: forged_smpro_probe_source, wanted: "ConstructorCallAdmissionRefused", subject: "smpro_pass_subject"),
+    class_subject_row(source: forged_smpro_probe_source, wanted: "ConstructorCallAdmissionRefused", subject: "smpro_pass_observation_fixture"),
+  ])
