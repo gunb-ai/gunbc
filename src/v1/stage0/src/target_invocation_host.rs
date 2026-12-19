@@ -5217,11 +5217,8 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Ok(classes) => classes,
         Err(refused) => return refused,
     };
-    if classes
-        .exact
-        .iter()
-        .all(|label| instrument_registry_binds(label))
-    {
+    // MUTATION STUB: gate removed -- checks run pre-promotion, as the regression did.
+    if true {
         // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
         // claim-mode, blank-root, single-operand and unknown-bound-subject refusals all run here,
         // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
