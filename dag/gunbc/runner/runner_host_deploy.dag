@@ -26,7 +26,7 @@ import extdeps.container.nvidia_container_toolkit {
 }
 import gunbc.fleet.fleet_intent { fleet_intent_known_hosts }
 import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { runner_slot_index_suffix, RunnerSlotIdentity }
+import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix, RunnerSlotIdentity }
 import gunbc.runner.runner_unit { runner_unit_name_of_registration }
 import gunbc.runner.runner_slot_allocation {
   gunbc_runner_committed_width,
@@ -449,7 +449,7 @@ fn runner_host_installer_command(
 }
 
 fn runner_instance_name(deploy: RunnerHostDeploy, index: Int) -> String {
-  join([deploy.host_label as String, "-", runner_slot_index_suffix(index: index)], "")
+  runner_slot_instance_from_prefix(prefix: runner_slot_prefix_for_name(name: deploy.host_label as String), index: index)
 }
 
 fn runner_index_seq(n: Int) -> List<Int> {
