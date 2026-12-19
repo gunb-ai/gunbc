@@ -6,7 +6,7 @@ import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
 import std.optional { Absent, Present }
 import v2.std.node { node_subtree_nodes }
-import std.algebra { fold_list, concat }
+import std.algebra { fold_list }
 
 fn tag(d_reason: Symbol) -> String {
   if d_reason == ^resolve_reason_kernel_type_spelling_names_a_foreign_declaration { "kernel_foreign" }
@@ -18,14 +18,14 @@ fn tag(d_reason: Symbol) -> String {
 
 fn refs_of(src: String) -> String {
   match fmi_assemble(src: src) {
-    Rejected { diagnostics: d } => concat(left: "REJECT:", right: tag(d_reason: diagnostics_fatal_reason(d: d)))
+    Rejected { diagnostics: d } => join(["REJECT:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
     Accepted { value: tree, diagnostics: _ } =>
       fold_list(
         xs: node_subtree_nodes(root: tree.root),
         empty: "OK:",
         cons: fn(acc, n) {
           match declaration_reference_path_optional(node: n) {
-            Present { value: q } => concat(left: acc, right: concat(left: " ", right: qualified_name_to_dotted_string(qn: q)))
+            Present { value: q } => join([acc, " ", qualified_name_to_dotted_string(qn: q)], "")
             Absent => acc
           }
         }
@@ -50,9 +50,5 @@ test fn probe_ccc() -> String { refs_of(src: pf_ccc) }
 test fn probe_kodi() -> String { refs_of(src: pf_kodi) }
 
 test fn probe_all() -> String {
-  fold_list(
-    xs: [refs_of(src: pf_qual), refs_of(src: pf_bare), refs_of(src: pf_ccc), refs_of(src: pf_kodi)],
-    empty: "ALL[",
-    cons: fn(acc, part) { concat(left: acc, right: concat(left: " || ", right: part)) }
-  )
+  join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "]"], "")
 }
