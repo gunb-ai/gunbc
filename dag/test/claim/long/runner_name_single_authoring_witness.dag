@@ -1,33 +1,17 @@
 module test.claim.long.runner_name_single_authoring_witness
 
 import std.types { Bool, List, String }
-import std.optional { Absent, Present }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.module_file_read { home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node }
-import v2.extdeps.languages.dag { dag_string_literal_value_optional, dag_string_template_part_value_optional }
-import test.claim.runner.runner_name_copy_witness { reserved_machine_forms, runner_resource_spells_machine }
-
-fn authored_texts(root: Node) -> List<String> {
-  match dag_string_literal_value_optional(node: root) {
-    Present { value: text } => [text]
-    Absent =>
-      match dag_string_template_part_value_optional(node: root) {
-        Present { value: text } => [text]
-        Absent => flat_map(root.children, edge => authored_texts(root: edge.target))
-      }
-  }
-}
+import gunbc.fleet.machine_name_source { machine_name_inventory, MachineNameSites, MachineNameSourceUnread }
 
 fn runner_home_has_no_name_copies(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Bool {
-  match home_module_read(home: home, prepared: prepared, lex: lex) {
-    HomeModuleUnread { home: _, file: _, cause: _ } => false
-    HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } =>
-      let texts = authored_texts(root: root)
-      count(texts) > 0 && !any(texts, text => runner_resource_spells_machine(value: text, forms: reserved_machine_forms))
+  match machine_name_inventory(read: home_module_read(home: home, prepared: prepared, lex: lex)) {
+    MachineNameSourceUnread { cause: _ } => false
+    MachineNameSites { sites: sites } => count(sites) == 0
   }
 }
 
@@ -42,6 +26,7 @@ test fn migrated_runner_modules_do_not_reintroduce_machine_name_strings() -> Boo
         "gunbc.runner.runner_slot_population_census",
         "gunbc.runner.runner_unit",
         "gunbc.runner.runner_registration_host",
+        "gunbc.runner.runner_machine_name",
         "gunbc.fleet.machine_name_projection",
         "gunbc.serving.strata_names",
         "gunbc.harness.harness_operator_credential",
