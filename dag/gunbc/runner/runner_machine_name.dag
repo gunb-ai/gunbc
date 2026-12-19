@@ -5,10 +5,8 @@ import std.optional { Absent, Present }
 import std.allocation_roster { AllocationAdmission, AllocationAdmitted, allocation_lookup }
 import extdeps.dns.domain_name { DnsLabel }
 import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { hostname_allocation_admission, fleet_machine_registry }
+import gunbc.hostname_allocation { fleet_name_admission }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_183527, operator_host_3dde7f }
-
-data runner_machine_names: AllocationAdmission<DnsLabel> = hostname_allocation_admission(allocations: fleet_machine_registry)
 
 data pre_cutover_runner_keys: List<HostIdentity> = [
   operator_host_srv14, operator_host_183527, operator_host_3dde7f,
@@ -38,11 +36,11 @@ fn runner_host_label_in(
 }
 
 fn runner_host_label(host: HostIdentity) -> String? {
-  runner_host_label_in(names: runner_machine_names, retained: pre_cutover_runner_keys, host: host)
+  runner_host_label_in(names: fleet_name_admission, retained: pre_cutover_runner_keys, host: host)
 }
 
 fn runner_dispatch_selector(hosts: List<HostIdentity>, input: String) -> String {
-  runner_dispatch_selector_in(hosts: hosts, input: input, names: runner_machine_names, retained: pre_cutover_runner_keys)
+  runner_dispatch_selector_in(hosts: hosts, input: input, names: fleet_name_admission, retained: pre_cutover_runner_keys)
 }
 
 fn runner_dispatch_selector_in(
