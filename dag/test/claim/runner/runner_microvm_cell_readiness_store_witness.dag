@@ -1,4 +1,5 @@
 module test.claim.runner.runner_microvm_cell_readiness_store_witness
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload, WorkspaceWorkload, in_flight_attempt_same }
@@ -202,7 +203,7 @@ test fn an_ordinary_cell_addresses_a_file_in_the_store_directory() -> Bool {
 
 test fn a_filename_and_a_body_that_name_different_cells_refuse() -> Bool {
   let srv1_07 = CellSettled { cell: witness_cell, generation: 3, readiness: CellReady { cell: witness_cell } }
-  let srv1_08 = CellSettled { cell: "srv1-08" as CellId, generation: 3, readiness: CellReady { cell: "srv1-08" as CellId } }
+  let srv1_08 = CellSettled { cell: fixture_srv1_storage(index: 8) as CellId, generation: 3, readiness: CellReady { cell: fixture_srv1_storage(index: 8) as CellId } }
   disagrees(named: witness_cell, record: srv1_08)
     && disagrees(named: "srv1-08" as CellId, record: srv1_07)
     && !disagrees(named: witness_cell, record: srv1_07)

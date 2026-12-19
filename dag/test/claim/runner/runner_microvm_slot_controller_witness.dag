@@ -1,5 +1,6 @@
 module test.claim.runner.runner_microvm_slot_controller_witness
 
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import gunbc.runner.runner_jit_perform { JitMintDispatchAuthorized, JitMintDispatchRefused, dispatch_jit_mint, receive_jit_mint }
 import gunbc.runner.jit_registration_subject { microvm_registration_subject }
 import gunbc.runner.runner_microvm_attempt { bind_owned_attempt }
@@ -283,11 +284,11 @@ test fn the_shakedown_demand_and_offer_are_derived_from_the_slot_and_name_the_sh
 }
 
 test fn the_controller_selects_only_a_fabric_member_out_of_its_instance_name() -> Bool {
-  let shakedown = match slot_of_instance(instance: "srv1-13") {
+  let shakedown = match slot_of_instance(instance: fixture_srv1_storage(index: 13)) {
     Present { value: s } => (s.host as String) == (operator_host_srv1 as String) && s.slot_index == 13
     Absent => false
   }
-  let github_slot = match slot_of_instance(instance: "srv1-01") { Present { value: _ } => false  Absent => true }
+  let github_slot = match slot_of_instance(instance: fixture_srv1_storage(index: 1)) { Present { value: _ } => false  Absent => true }
   let every_member_selects = fold(fabric_execution_slot_identities(), init: true, f: (acc, m) =>
     acc && match slot_of_instance(instance: runner_slot_storage_key(slot: m)) {
       Present { value: s } => (s.host as String) == (m.host as String) && s.slot_index == m.slot_index
@@ -366,10 +367,10 @@ test fn the_attempt_unit_is_bound_to_the_slot_unit_that_supervises_it() -> Bool 
 
 test fn a_reservation_refusal_names_why_the_store_could_not_be_read() -> Bool {
   let unreadable = refusal_text(r: ReservationNotObserved {
-    observation: ReservationUnreadable { slot_key: "srv1-13" as NonEmptyStr, cause: CasUnreadableReadRefused { detail: "No such file or directory" as NonEmptyStr } },
+    observation: ReservationUnreadable { slot_key: fixture_srv1_storage(index: 13), cause: CasUnreadableReadRefused { detail: "No such file or directory" as NonEmptyStr } },
   })
   let undecodable = refusal_text(r: ReservationNotObserved {
-    observation: ReservationPayloadUndecodable { slot_key: "srv1-13" as NonEmptyStr, detail: "not a hold payload" as NonEmptyStr },
+    observation: ReservationPayloadUndecodable { slot_key: fixture_srv1_storage(index: 13), detail: "not a hold payload" as NonEmptyStr },
   })
   string_contains(s: unreadable, pattern: "No such file or directory")
     && string_contains(s: undecodable, pattern: "not a hold payload")

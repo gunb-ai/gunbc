@@ -1,5 +1,6 @@
 module test.claim.runner.runner_microvm_witness
 
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import gunbc.compute.vm { vm_vmm_realization_allowance }
 import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload }
 
@@ -951,12 +952,12 @@ fn witness_store(cell: String, readiness_ready: Bool) -> CellReadinessStoreRead 
 }
 
 fn witness_admitted_cell() -> CellIncarnationAdmission {
-  cell_incarnation_admission(store: witness_store(cell: "srv1-01", readiness_ready: true), cell: "srv1-01" as CellId, allocation_generation: 1)
+  cell_incarnation_admission(store: witness_store(cell: fixture_srv1_storage(index: 1), readiness_ready: true), cell: fixture_srv1_storage(index: 1) as CellId, allocation_generation: 1)
 }
 
 test fn a_quarantined_cell_refuses_an_otherwise_admissible_microvm() -> Bool {
   let quarantined = runner_microvm_admission(
-    cell: cell_incarnation_admission(store: witness_store(cell: "srv1-01", readiness_ready: false), cell: "srv1-01" as CellId, allocation_generation: 1),
+    cell: cell_incarnation_admission(store: witness_store(cell: fixture_srv1_storage(index: 1), readiness_ready: false), cell: fixture_srv1_storage(index: 1) as CellId, allocation_generation: 1),
     topology: VmmUnderLifecycleController,
     intent: repaired_lifecycle_intent,
     main_exits_when_incarnation_ends: true,
@@ -982,7 +983,7 @@ test fn a_quarantined_cell_refuses_an_otherwise_admissible_microvm() -> Bool {
 
 test fn host_withdrawal_and_recovery_required_are_not_a_cell_refusal() -> Bool {
   let host = match runner_microvm_admission(
-    cell: cell_incarnation_admission(store: StoreUnreadable { reason: "EACCES" as NonEmptyStr }, cell: "srv1-01" as CellId, allocation_generation: 1),
+    cell: cell_incarnation_admission(store: StoreUnreadable { reason: "EACCES" as NonEmptyStr }, cell: fixture_srv1_storage(index: 1) as CellId, allocation_generation: 1),
     topology: VmmUnderLifecycleController,
     intent: repaired_lifecycle_intent,
     main_exits_when_incarnation_ends: true,
