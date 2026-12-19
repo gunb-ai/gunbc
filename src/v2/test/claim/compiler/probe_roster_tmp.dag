@@ -5,16 +5,10 @@ import std.types { Bool, Int }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
 import std.optional { Absent, Present }
-import v2.std.node { node_subtree_nodes }
+import v2.std.node { node_subtree_nodes, symbol_lexeme }
 import std.algebra { fold_list }
 
-fn tag(d_reason: Symbol) -> String {
-  if d_reason == ^resolve_reason_kernel_type_spelling_names_a_foreign_declaration { "kernel_foreign" }
-    else if d_reason == ^resolve_reason_unbound_symbol { "unbound" }
-    else if d_reason == ^resolve_reason_unbound_import_symbol { "unbound_import" }
-    else if d_reason == ^infer_reason_projection_receiver_declares_no_fields { "proj_no_fields" }
-    else { "other" }
-}
+fn tag(d_reason: Symbol) -> String { symbol_lexeme(sym: d_reason) }
 
 fn refs_of(src: String) -> String {
   match fmi_assemble(src: src) {
