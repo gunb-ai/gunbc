@@ -3,6 +3,9 @@ module gunbc.build_cache.build_cache_latency_probe
 import std.types { NonEmptyStr, String, Int, Bool, List }
 import std.measure { Millisecond, millisecond, measure_count }
 import std.disposition { ConstructionMechanism, Disposition, Terminal, SingleAuthority }
+import gunbc.runner.runner_incarnation { parse_jit_registration_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
+import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_registry, allocated_canonical_hostname }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
@@ -170,18 +173,43 @@ fn actions_build_job_matches(
     && (job.conclusion as String) == (conclusion as String)
 }
 
-fn host_from_runner_name(runner: NonEmptyStr) -> HostIdentity? {
-  if starts_with(s: runner as String, prefix: "srv1-") {
-    Present { value: operator_host_srv1 }
-  } else if starts_with(s: runner as String, prefix: "srv2-") {
-    Present { value: operator_host_srv2 }
-  } else if starts_with(s: runner as String, prefix: "srv3-") {
-    Present { value: operator_host_srv3 }
-  } else if starts_with(s: runner as String, prefix: "srv4-") {
-    Present { value: operator_host_srv4 }
+fn registration_belongs_to_allocation(runner: String, machine: HostnameAllocation) -> Bool {
+  let prefix = runner_slot_prefix_for_name(name: allocated_canonical_hostname(allocation: machine) as String)
+  if !starts_with(s: runner, prefix: prefix) {
+    false
   } else {
-    none
+    let rest = substring(s: runner, start: string_length(s: prefix), end: string_length(s: runner))
+    match split(s: rest, delimiter: "-").first() {
+      Absent => false
+      Present { value: token } =>
+        match parse_int(s: token) {
+          Absent => false
+          Present { value: index } =>
+            if index <= 0 {
+              false
+            } else {
+              let instance = runner_slot_instance_from_prefix(prefix: prefix, index: index)
+              runner == instance || match parse_jit_registration_name(name: runner, slot_instance: instance) {
+                Present { value: _ } => true
+                Absent => false
+              }
+            }
+        }
+    }
   }
+}
+
+fn host_from_runner_in(runner: NonEmptyStr, machines: List<HostnameAllocation>) -> HostIdentity? {
+  let matches = filter(machines, m => registration_belongs_to_allocation(runner: runner as String, machine: m))
+  if count(matches) != 1 {
+    none
+  } else {
+    map(matches, m => m.fleet_slot).first()
+  }
+}
+
+fn host_from_runner_name(runner: NonEmptyStr) -> HostIdentity? {
+  host_from_runner_in(runner: runner, machines: fleet_machine_registry)
 }
 
 fn build_latency_population_for_host(
@@ -214,34 +242,12 @@ fn build_latency_population_from_actions_api(
   jobs: List<ActionsBuildJobObservation>,
   window: NonEmptyStr,
 ) -> List<BuildLatencyPopulation> {
-  [
-    build_latency_population_for_host(
-      jobs: jobs,
-      host: operator_host_srv1,
-      job_name: gunbc_ci_build_job_name,
-      conclusion: gunbc_ci_build_success_conclusion,
-      window: window,
-    ),
-    build_latency_population_for_host(
-      jobs: jobs,
-      host: operator_host_srv2,
-      job_name: gunbc_ci_build_job_name,
-      conclusion: gunbc_ci_build_success_conclusion,
-      window: window,
-    ),
-    build_latency_population_for_host(
-      jobs: jobs,
-      host: operator_host_srv3,
-      job_name: gunbc_ci_build_job_name,
-      conclusion: gunbc_ci_build_success_conclusion,
-      window: window,
-    ),
-    build_latency_population_for_host(
-      jobs: jobs,
-      host: operator_host_srv4,
-      job_name: gunbc_ci_build_job_name,
-      conclusion: gunbc_ci_build_success_conclusion,
-      window: window,
-    ),
-  ]
+  let population = concat([srv1_build_latency.host], map(peer_build_latency_references, reference => reference.host))
+  map(population, host => build_latency_population_for_host(
+    jobs: jobs,
+    host: host,
+    job_name: gunbc_ci_build_job_name,
+    conclusion: gunbc_ci_build_success_conclusion,
+    window: window,
+  ))
 }

@@ -1,5 +1,6 @@
 module gunbc.host.host_layout
 
+import extdeps.dns.domain_name { DnsLabel }
 import std.types { String, NonEmptyStr, FilePath }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
@@ -97,17 +98,25 @@ data gunbc_compile_pool_placement: CompilePoolPlacement = CompilePoolInRunnerSlo
 
 data belt_spawn_workdir_env_var: NonEmptyStr = "GUNBC_BELT_SPAWN_WORKDIR" as NonEmptyStr
 
+fn bmc_known_hosts_path_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("/etc/gunbc/bmc-known-hosts/", name as String) as NonEmptyStr
+}
+
 fn bmc_known_hosts_path(machine: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-known-hosts/", name as String) as NonEmptyStr }
+    Present { value: name } => Present { value: bmc_known_hosts_path_of_name(name: name) }
   }
+}
+
+fn bmc_identity_path_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as NonEmptyStr
 }
 
 fn bmc_identity_path(machine: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as NonEmptyStr }
+    Present { value: name } => Present { value: bmc_identity_path_of_name(name: name) }
   }
 }
 

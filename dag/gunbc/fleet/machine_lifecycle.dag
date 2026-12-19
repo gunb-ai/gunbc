@@ -6,7 +6,9 @@ import std.algebra { list_flat_map }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.annotation_reference { segment_is_identifier, segment_is_module_path }
 import product.host_identity { HostIdentity, host_identity_eq }
+import gunbc.fleet.machine_name_projection { MachineNameProjection, projected_name_derivations }
 import gunbc.hostname_allocation {
+  allocated_canonical_hostname,
   AllocatedHostName,
   AllocationAdmitted,
   AllocationPrimaryKeyRepeated,
@@ -237,10 +239,7 @@ fn machine_registry_row(machine: HostIdentity) -> HostnameAllocation? {
 }
 
 fn canonical_of(allocation: HostnameAllocation) -> NonEmptyStr {
-  match allocation.name {
-    LegacyHostname { label: l } => l as NonEmptyStr
-    DrawnHumanName { name: n, draw: _ } => human_name_canonical_hostname(name: n) as NonEmptyStr
-  }
+  allocated_canonical_hostname(allocation: allocation) as NonEmptyStr
 }
 
 fn canonical_name_of(name: AllocatedHostName) -> NonEmptyStr {
@@ -443,8 +442,8 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
             producer: real_producer(module_path: "gunbc.fleet.fleet_naming", decl: "linux_hostname", detail: "the projected Linux hostname, read from the allocation rather than stored beside it"),
           },
           TransitionLeg {
-            what: "re-derive the remaining projected names of 2.3 (secret ids, per-host paths, tailnet name) that are still literal per host",
-            producer: planned_producer(module_path: "gunbc.fleet.fleet_naming", decl: "projected_name_derivations", step: StepP4),
+            what: "derive both sides of the rename before changing any consumer",
+            producer: real_producer(module_path: "gunbc.fleet.machine_name_projection", decl: "projected_name_derivations", detail: "the admitted row projects the runner prefix, tailnet name, BMC secret identifiers and per-machine paths"),
           },
         ],
       }
@@ -627,6 +626,7 @@ type MachineTransitionRefusal
   | MachineAlreadyRetired { machine: HostIdentity }
   | MachineNotRetired { machine: HostIdentity }
   | RenameWithoutPendingName { machine: HostIdentity }
+  | RenameAllocationConflict { machine: HostIdentity }
   | RebindWithoutCurrentBinding { machine: HostIdentity }
   | RebindKeyRefused { machine: HostIdentity, cause: UnitKeyRefusalCause }
   | RebindToSameUnit { machine: HostIdentity, unit: UnitKey }
@@ -641,7 +641,7 @@ type MachineTransitionAdmission
   | TransitionRefused { transition: MachineTransition, cause: MachineTransitionRefusal }
 
 type TransitionEffect
-  = NameAdvanced { machine: HostIdentity, from: NonEmptyStr, to: NonEmptyStr }
+  = NameAdvanced { before: MachineNameProjection, after: MachineNameProjection }
   | NameReleased { machine: HostIdentity, released: NonEmptyStr }
   | UnitRebound { machine: HostIdentity, superseded: UnitKey, replacement: UnitKey, receipts_now_refused: List<NonEmptyStr> }
   | MachineProvisioned { machine: HostIdentity, handle_held: NonEmptyStr, name_held: NonEmptyStr }
@@ -763,14 +763,14 @@ fn admit_transition_body(t: MachineTransition) -> MachineTransitionAdmission {
           match next_name_for_fleet_slot(fleet_slot: m) {
             Absent => TransitionRefused { transition: t, cause: RenameWithoutPendingName { machine: m } }
             Present { value: pending } =>
-              match roster_admits_renamed(machine: m, to: canonical_name_of(name: pending)) {
-                false => TransitionRefused { transition: t, cause: RetiredHandleReissued { machine: m } }
+              let renamed = HostnameAllocation { fleet_slot: row.fleet_slot, name: pending, next_name: Absent }
+              match roster_admits_renamed(renamed: renamed) {
+                false => TransitionRefused { transition: t, cause: RenameAllocationConflict { machine: m } }
                 true => TransitionAdmitted {
                   transition: t,
                   effect: NameAdvanced {
-                    machine: m,
-                    from: canonical_of(allocation: row),
-                    to: canonical_name_of(name: pending),
+                    before: projected_name_derivations(machine: row),
+                    after: projected_name_derivations(machine: renamed),
                   },
                   route: machine_transition_route(t: t),
                 }
@@ -812,22 +812,15 @@ fn admit_transition_body(t: MachineTransition) -> MachineTransitionAdmission {
   }
 }
 
-fn roster_admits_renamed(machine: HostIdentity, to: NonEmptyStr) -> Bool {
-  let renamed = map(fleet_machine_registry, a =>
-    match host_identity_eq(a: a.fleet_slot, b: machine) {
-      true => HostnameAllocation { fleet_slot: a.fleet_slot, name: legacy_name_of(label: to), next_name: Absent }
-      false => HostnameAllocation { fleet_slot: a.fleet_slot, name: a.name, next_name: a.next_name }
-    }
+fn roster_admits_renamed(renamed: HostnameAllocation) -> Bool {
+  let proposed = map(fleet_machine_registry, a =>
+    if host_identity_eq(a: a.fleet_slot, b: renamed.fleet_slot) { renamed } else { a }
   )
-  match hostname_allocation_admission(allocations: renamed) {
+  match hostname_allocation_admission(allocations: proposed) {
     AllocationAdmitted { roster: _ } => true
     AllocationPrimaryKeyRepeated { key: _ } => false
     AllocationSecondaryKeyRepeated { key: _ } => false
   }
-}
-
-fn legacy_name_of(label: NonEmptyStr) -> AllocatedHostName {
-  LegacyHostname { label: label as DnsLabel }
 }
 
 fn admit_rebind(

@@ -1,7 +1,11 @@
 module test.claim.runner.runner_naming_witness
 
 import std.types { Bool, String }
+import std.optional { Absent, Present }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.dns.domain_name { DnsLabel }
+import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname }
+import gunbc.build_cache.build_cache_latency_probe { host_from_runner_in }
 import product.host_identity { HostIdentity }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.runner.runner_unit { runner_slot_unit_name, runner_host_slots_unit_glob, runner_unit_name_round_trips }
@@ -84,4 +88,20 @@ test fn the_installer_target_uses_the_selected_login_and_endpoint() -> Bool {
     && (spec.ssh_target as String) == "fixture-login@fixture.example"
     && spec.unit_user == legacy_root_listener_principal.unit_user
     && spec.job_user == legacy_root_listener_principal.job_user
+}
+
+test fn observations_resolve_only_complete_unambiguous_current_registrations() -> Bool {
+  let row = HostnameAllocation {
+    fleet_slot: fixture_machine,
+    name: LegacyHostname { label: "new-west" as DnsLabel },
+    next_name: none,
+  }
+  let resolved = host_from_runner_in(runner: "new-west-09-1700000000-22", machines: [row])
+  resolved == Present { value: fixture_machine }
+    && host_from_runner_in(runner: "new-west-09", machines: [row]) == resolved
+    && host_from_runner_in(runner: "new-west-09", machines: [row, row]) == Absent
+    && host_from_runner_in(runner: "fixture-west-09", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-lab-09", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-9", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-09-junk", machines: [row]) == Absent
 }
