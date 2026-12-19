@@ -106,7 +106,7 @@ fn witness_pool_declared_instance(host: HostIdentity) -> BuildCacheInstance {
 }
 
 fn witness_ready_readiness(deploy: RunnerHostDeploy) -> RunnerActivationReadiness {
-  let host = deploy.host_label as HostIdentity
+  let host = deploy.host
   let instance = witness_pool_declared_instance(host: host)
   ActivationReadinessObserved {
     cache_ready: BuildCacheInstanceReady {
@@ -164,15 +164,15 @@ fn witness_standings(deploy: RunnerHostDeploy, active: Bool, enabled: Bool) -> R
 
 fn witness_request(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness) -> FleetConvergeRequest {
   FullHostConverge {
-    host: deploy.host_label,
+    host: deploy.host as NonEmptyStr,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: deploy.host_label as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: deploy.host),
     observed_activation_readiness: readiness,
     observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
     observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-    observed_host_grants: witness_grants_rendered(host: deploy.host_label),
+    observed_host_grants: witness_grants_rendered(host: deploy.host as NonEmptyStr),
   }
 }
 
@@ -465,7 +465,7 @@ test fn unobserved_standings_refuse_both_transitions_over_every_unit() -> Bool {
 
 fn wt_missing_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wt-unadmitted",
+    host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",
@@ -578,7 +578,7 @@ test fn the_masked_fabric_slots_plan_the_three_commands_the_grants_name() -> Boo
          ],
   )
     && activation_line_count(
-         content: activation_sudoers_text(host: wt_srv3_deploy().host_label),
+         content: activation_sudoers_text(host: wt_srv3_deploy().host),
          line: activation_grant_line(
            grantee: runner_host_spec_of(deploy: wt_srv3_deploy()).job_user,
            argv: [
@@ -589,7 +589,7 @@ test fn the_masked_fabric_slots_plan_the_three_commands_the_grants_name() -> Boo
          ),
        ) == 1
     && activation_line_count(
-         content: activation_sudoers_text(host: wt_srv4_deploy().host_label),
+         content: activation_sudoers_text(host: wt_srv4_deploy().host),
          line: activation_grant_line(
            grantee: runner_host_spec_of(deploy: wt_srv4_deploy()).job_user,
            argv: [

@@ -986,7 +986,7 @@ fn fleet_converge_slot_family_of(
   match resolution {
     RunnerHostDeployUnmodeled { host: h } => SlotFamilyUnmodeledHost { host: h }
     RunnerHostDeployRefused { host: h, cause: c } => SlotFamilyHostRefused { host: h, cause: c }
-    RunnerHostDeployZeroWidth { spec: sp } => SlotFamilyZeroWidth { host: sp.host_label as HostIdentity }
+    RunnerHostDeployZeroWidth { spec: sp } => SlotFamilyZeroWidth { host: sp.host }
     RunnerHostDeployFound { deploy: d } =>
       {
         match fleet_runner_slot_artifact() {
@@ -1566,7 +1566,7 @@ type FleetConvergeCapAxis
 fn fleet_converge_cap_axis(host: NonEmptyStr, observed_caps: List<CapMember>) -> FleetConvergeCapAxis {
   match runner_host_deploy_for(host: host as HostIdentity) {
     RunnerHostDeployRefused { host: h, cause: c } => CapAxisHostRefused { host: h, cause: c }
-    RunnerHostDeployZeroWidth { spec: sp } => CapAxisZeroWidth { host: sp.host_label as HostIdentity }
+    RunnerHostDeployZeroWidth { spec: sp } => CapAxisZeroWidth { host: sp.host }
     RunnerHostDeployUnmodeled { host: h } =>
       CapAxisHostRefused {
         host: h,

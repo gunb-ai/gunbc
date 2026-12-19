@@ -602,7 +602,7 @@ fn runner_host_unit_files_desired(
           }
         RunnerHostDeployZeroWidth { spec: sp } =>
           RunnerHostFilesDesiredRefused {
-            cause: join(["runner_file_converge: ", sp.host_label as String, " derives to zero slots, so there is no fragment or depriv drop-in to deliver and none is retired by this pass"], "") as NonEmptyStr,
+            cause: join(["runner_file_converge: ", sp.host as String, " derives to zero slots, so there is no fragment or depriv drop-in to deliver and none is retired by this pass"], "") as NonEmptyStr,
           }
         RunnerHostDeployRefused { host: h, cause: c } =>
           RunnerHostFilesDesiredRefused {
@@ -704,7 +704,7 @@ fn runner_host_file_subject(host: HostIdentity) -> RunnerHostFileSubjectAdmissio
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       RunnerHostFileSubjectRefused {
-        cause: join(["runner_host_file_converge: ", sp.host_label as String, " derives to zero slots, so it has no unit the teardown could be verified on and no runner file to converge"], ""),
+        cause: join(["runner_host_file_converge: ", sp.host as String, " derives to zero slots, so it has no unit the teardown could be verified on and no runner file to converge"], ""),
       }
     RunnerHostDeployRefused { host: h, cause: c } =>
       RunnerHostFileSubjectRefused {
@@ -2041,7 +2041,7 @@ type RunnerSlotTreeTarget {
 
 fn runner_slot_tree_targets_of(deploy: RunnerHostDeploy) -> List<RunnerSlotTreeTarget> {
   map(desired_runner_slot_members(deploy: deploy), m => {
-    let role = runner_instance_job_role(host: deploy.host_label as HostIdentity, instance_name: m.instance_name)
+    let role = runner_instance_job_role(host: deploy.host, instance_name: m.instance_name)
     RunnerSlotTreeTarget {
       unit: runner_unit_name_of_registration(registration_name: m.instance_name),
       slot_dir: m.slot_dir,

@@ -303,6 +303,7 @@ import gunbc.fleet.host_credential_custody_converge { host_custody_credential_op
 import gunbc.spark.credential_workflow { spark_administrator_credential_roster_hosts }
 import gunbc.fleet.fleet_runner_connectivity { fleet_hosts }
 import gunbc.runner.runner_slot_allocation { runner_host_label, revision_job_slots }
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_srv1 }
 import gunbc.ci.deploy_slot_tenancy { deploy_slot_runner_group_name }
 import gunbc.host.hostname_converge_step {
   gunbc_ci_hostname_converge_apply_target,
@@ -1045,7 +1046,7 @@ data fleet_converge_host_runner_expression: String = join(["${{ ", fleet_converg
 
 data fleet_converge_deploy_slot_runner_expression: String = join([
   "${{ github.event.inputs.host == '", runner_host_label(host: operator_host_srv1) as String, "' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"",
-  runner_host_label(host: operator_host_srv1) as String, "\",\"", deploy_slot_runner_group_name as String, "\"]') || ",
+  allocated_canonical_hostname(allocation: fleet_machine_srv1) as String, "\",\"", deploy_slot_runner_group_name as String, "\"]') || ",
   fleet_converge_host_runner_expression_body, " }}",
 ], "")
 

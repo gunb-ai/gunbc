@@ -94,7 +94,7 @@ import extdeps.posix.test_utility { test_regular_file_command }
 import extdeps.languages.bash.invocation { bash_program_command }
 import gunbc.command_runner { run_shell_command_observe_outcome, run_shell_command_capture, run_shell_commands, process_outcome_admitted }
 import gunbc.host.host_axis_caps { CapMember, caps_managed_dropin_paths }
-import gunbc.runner.runner_unit { runner_unit_dropin_dir }
+import gunbc.runner.runner_unit { runner_slot_name_in_host_grammar, runner_unit_dropin_dir }
 import gunbc.runner.runner_slot_retirement {
   SlotRetirementEvidence,
   SlotRetirementEvidenceAbsent,
@@ -105,7 +105,6 @@ import gunbc.runner.runner_slot_retirement {
 }
 import gunbc.runner.runner_slot_provision {
   runner_slot_member_observed,
-  runner_slot_name_in_host_grammar,
   RunnerSlotProvenance,
   SlotProvenanceObserved,
   RunnerSlotRegistration, SlotUnregistered, SlotRegisteredPersistent, SlotRegisteredEphemeral, SlotRegistrationUnreadable,
@@ -499,7 +498,7 @@ fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvid
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       SlotRetirementEvidenceAbsent {
-        cause: join([sp.host_label as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
+        cause: join([sp.host as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
       }
     RunnerHostDeployFound { deploy: _ } =>
       match interruption_authorization_for_host(host: host as HostIdentity) {
@@ -593,7 +592,7 @@ fn observe_runner_unit_standings_wet(host: NonEmptyStr) -> RunnerUnitStandings
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       UnitStandingsUnobserved {
-        reason: join([sp.host_label as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
+        reason: join([sp.host as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
       }
     RunnerHostDeployFound { deploy: d } => {
       let reads = map(runner_host_activation_units(deploy: d), u => observe_runner_unit_standing_wet(unit: u))

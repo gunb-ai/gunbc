@@ -28,7 +28,6 @@ import gunbc.runner.runner_host_deploy {
 import gunbc.runner.runner_slot_provision {
   runner_slot_member_ownership,
   runner_slot_member_observed,
-  runner_slot_name_in_host_grammar,
   RunnerSlotProvenance,
   SlotProvenanceObserved,
   SlotProvenanceUnobserved,
@@ -97,7 +96,7 @@ import gunbc.runner.runner_slot_retirement {
   CgroupUnobserved,
 }
 import std.nat { nat_range_inclusive }
-import gunbc.runner.runner_unit { read_runner_unit_name, runner_slot_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
+import gunbc.runner.runner_unit { runner_slot_name_in_host_grammar, read_runner_unit_name, runner_slot_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.runner.runner_width_transition {
   required_retirees_for_host,
@@ -144,7 +143,7 @@ test fn witness_srv3_deploy_row_names_its_declared_slots() -> Bool {
 
 fn fixture_five_slot_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wfix",
+    host: "wfix",
     ssh_target: "fixture@invalid.example",
     runner_user: "fixture",
     unit_user: "root",
@@ -228,7 +227,7 @@ fn roster_names_are_distinct(names: List<String>) -> Bool {
 }
 
 data authored_three_slot_deploy: RunnerHostDeploy = RunnerHostDeploy {
-  host_label: "fixture-host",
+  host: "fixture-host",
   ssh_target: "fixture@203.0.113.1",
   runner_user: "fixture",
   unit_user: "root",
@@ -294,10 +293,10 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
   all(
     [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
     h => match runner_host_deploy_for(host: h) {
-      RunnerHostDeployFound { deploy: d } => (d.host_label as String) == (h as String)
+      RunnerHostDeployFound { deploy: d } => (d.host as String) == (h as String)
       RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
       RunnerHostDeployUnmodeled { host: _ } => false
-      RunnerHostDeployZeroWidth { spec: sp } => (sp.host_label as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
+      RunnerHostDeployZeroWidth { spec: sp } => (sp.host as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
     }
   )
 }
@@ -305,7 +304,7 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
 test fn srv2_resolves_as_its_ruled_zero_width_and_the_others_as_rows() -> Bool {
   match runner_host_deploy_for(host: operator_host_srv2) {
     RunnerHostDeployZeroWidth { spec: sp } =>
-      (sp.host_label as String) == (operator_host_srv2 as String)
+      (sp.host as String) == (operator_host_srv2 as String)
         && host_ci_width_is_ruled_zero(host: operator_host_srv2)
         && all([operator_host_srv1, operator_host_srv3, operator_host_srv4],
           h => match runner_host_deploy_for(host: h) {
@@ -330,15 +329,15 @@ test fn an_unmodeled_host_has_no_deploy_row() -> Bool {
 }
 
 fn deploy_row_within_memory(d: RunnerHostDeploy) -> Bool {
-  match memory_admitted_total_width(host: d.host_label as HostIdentity) {
+  match memory_admitted_total_width(host: d.host) {
     RunnerWidthUnresolved { cause: _ } => false
     RunnerWidthDerived { slots: total } =>
       d.runner_count > 0
         && (d.runner_count <= total
           || plan_admits_count_under_declared_overcommit(
-               host: d.host_label as HostIdentity,
+               host: d.host,
                count: d.runner_count,
-               standing: runner_host_deployment_for(p: runner_deployment_plan(), host: d.host_label as HostIdentity),
+               standing: runner_host_deployment_for(p: runner_deployment_plan(), host: d.host),
              ))
   }
 }
@@ -1012,7 +1011,7 @@ test fn absent_evidence_emits_neither_mask_nor_removal() -> Bool {
 
 fn wt_missing_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wt-unadmitted",
+    host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",

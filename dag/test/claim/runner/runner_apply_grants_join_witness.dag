@@ -1,6 +1,6 @@
 module test.claim.runner.runner_apply_grants_join_witness
 
-import std.types { Bool, String, List }
+import std.types { Bool, String, NonEmptyStr, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
@@ -45,9 +45,9 @@ fn join_srv1_evidence(host: HostIdentity, units: List<String>) -> SlotRetirement
 }
 
 fn join_apply_text_over(deploy: RunnerHostDeploy, slots: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> String {
-  let host = deploy.host_label as HostIdentity
+  let host = deploy.host
   let request = FullHostConverge {
-    host: deploy.host_label,
+    host: deploy.host as NonEmptyStr,
     observed_timers: [],
     observed_caps: [],
     observed_slots: slots,
@@ -55,7 +55,7 @@ fn join_apply_text_over(deploy: RunnerHostDeploy, slots: List<RunnerSlotMember>,
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
     observed_retirement: evidence,
-    observed_host_grants: witness_grants_rendered(host: deploy.host_label),
+    observed_host_grants: witness_grants_rendered(host: deploy.host as NonEmptyStr),
   }
   fleet_converge_apply_shell(request: request, terminal: fleet_converge_apply_terminal(request: request))
 }
@@ -64,7 +64,7 @@ fn join_inside() -> String { "actions-runner@srv1-30.service" }
 fn join_outside() -> String { "actions-runner@srv1-60.service" }
 
 fn join_apply_text(deploy: RunnerHostDeploy) -> String {
-  let host = deploy.host_label as HostIdentity
+  let host = deploy.host
   join_apply_text_over(
     deploy: deploy,
     slots: [join_retired_member(instance_name: "srv1-30"), join_retired_member(instance_name: "srv1-60")],
