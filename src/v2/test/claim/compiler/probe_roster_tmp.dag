@@ -60,6 +60,35 @@ test fn probe_ccc_main() -> ProcessExit { probe_report(label: "CCCMAIN", truth: 
 
 test fn probe_listonly() -> ProcessExit { probe_report(label: "LISTONLY", truth: refs_of(src: pf_listonly)) }
 
+
+data pf_bare_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid, fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_qual_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_qual_map_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
+
+data pf_own_concat_fm: String = "module p\n\nimport std.algebra { FreeMonoid, concat_roster_signature }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+
+data pf_bare_noimp_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\nfn f(a: FreeMonoid<Int>, b: FreeMonoid<Int>) -> FreeMonoid<Int> {\n  concat(a, b)\n}\n"
+
+data pf_record_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: FreeMonoid<Pair>) -> Bool {\n  fold(xs, init: false, f: fn(found, e) { found || e.target == 0 })\n}\n"
+
+test fn probe_bare_fold_fm() -> ProcessExit { probe_report(label: "BAREFOLD", truth: refs_of(src: pf_bare_fold_fm)) }
+
+test fn probe_qual_fold_fm() -> ProcessExit { probe_report(label: "QUALFOLD", truth: refs_of(src: pf_qual_fold_fm)) }
+
+test fn probe_qual_map_fm() -> ProcessExit { probe_report(label: "QUALMAP", truth: refs_of(src: pf_qual_map_fm)) }
+
+test fn probe_own_concat_fm() -> ProcessExit { probe_report(label: "OWNCONCAT", truth: refs_of(src: pf_own_concat_fm)) }
+
+test fn probe_bare_noimp_fm() -> ProcessExit { probe_report(label: "NOIMP", truth: refs_of(src: pf_bare_noimp_fm)) }
+
+test fn probe_record_fold_fm() -> ProcessExit { probe_report(label: "RECFOLD", truth: refs_of(src: pf_record_fold_fm)) }
+
+test fn probe_all2() -> ProcessExit {
+  probe_report(label: "ALL2", truth: join(["BAREFOLD[", refs_of(src: pf_bare_fold_fm), "] QUALFOLD[", refs_of(src: pf_qual_fold_fm), "] QUALMAP[", refs_of(src: pf_qual_map_fm), "] OWNCONCAT[", refs_of(src: pf_own_concat_fm), "] NOIMP[", refs_of(src: pf_bare_noimp_fm), "] RECFOLD[", refs_of(src: pf_record_fold_fm), "]"], ""))
+}
+
 test fn probe_all() -> ProcessExit {
   probe_report(label: "ALL", truth: join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "] MIN[", refs_of(src: pf_min), "] CCCMAIN[", refs_of(src: pf_ccc_main), "] LISTONLY[", refs_of(src: pf_listonly), "]"], ""))
 }

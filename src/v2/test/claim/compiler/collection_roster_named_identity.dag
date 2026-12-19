@@ -368,13 +368,13 @@ fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
   }
 }
 
-data crni_qual_fold_src: String = "module p\n\nimport v2.std.collection { List }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+data crni_qual_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
 
-data crni_bare_fold_src: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+data crni_bare_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
 
-data crni_qual_map_src: String = "module p\n\nimport v2.std.collection { List }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: List<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
+data crni_qual_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
 
-data crni_bare_map_src: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { map_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: List<Pair>) -> Int {\n  map(xs, f: fn(x) { x.target })\n}\n"
+data crni_bare_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { map_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  map(xs, f: fn(x) { x.target })\n}\n"
 
 test fn crni_fold_qualified_lowers_via_direct_route() -> Bool {
   crni_lower_direct_route(src: crni_qual_fold_src, head_path: "std.algebra.fold")
