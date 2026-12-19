@@ -177,3 +177,156 @@ fn two_mode_flags_refuse_over_a_valid_fixture_store() {
     );
     let _ = std::fs::remove_dir_all(&store);
 }
+
+/// THE CANARY LABEL IS ADMITTED, NOT REFUSED AS A REGISTRY REQUEST (round 3, review P1-1).
+/// `//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed` is an exact
+/// label outside both universes whose module resolves in the roots: the promotion moves it to the
+/// claim route BEFORE any option refusal can call it an instrument subject. ADMITTED is what this
+/// control asserts -- the sentinel this oracle reads is `data roadmap_launch_canary_sentinel:
+/// NonEmptyStr = "pending:FRYKV2DT7ZMYQ6NCMZSQ"`, so the claim's predicate is DESIGNED not to hold
+/// until a roadmap launch flips it; the semantic DID-NOT-HOLD verdict, with the claim route naming
+/// exactly one claim selected, is the admission evidence (a registry-route refusal or a mixed
+/// refusal would mean no claim ran at all). A hoist that refuses claim-route options pre-promotion
+/// turns this red (stub branch `red/18210-pre-exact-refusal`).
+#[test]
+fn the_exact_canary_label_is_admitted_as_a_claim_after_promotion() {
+    const CANARY: &str =
+        "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
+    let out = gunbc(&["test", "--local", "--hermetic", CANARY]);
+    let t = text(&out);
+    assert!(
+        !t.contains("is a claim-route option"),
+        "the canary is promoted to the claim route before any option refusal; output: {t}"
+    );
+    assert!(
+        !t.contains("one invocation runs one route's batch"),
+        "the canary alone is one route's batch; output: {t}"
+    );
+    assert!(
+        !t.contains("bound to no instrument") && !t.contains("TargetIsUnknown"),
+        "the canary must not be answered as a registry request; output: {t}"
+    );
+    assert!(
+        t.contains("claim route:") && t.contains("1 claim"),
+        "the claim route selected exactly the promoted canary -- that selection IS the admission; output: {t}"
+    );
+    assert!(
+        t.contains("roadmap_launch_canary_oracle_completed"),
+        "the promoted label is the claim that ran; output: {t}"
+    );
+}
+
+/// A CANARY MIXED WITH A CLAIM PATTERN IS ONE CLAIM BATCH (round 3, review P1-1's mixed case):
+/// promotion moves the canary to the claim route, so the batch never answers as mixed. What it
+/// DOES answer is the claim route's own refusal -- the absent witness operand selected no
+/// discovered claim -- which is only reachable by a batch the claim route took.
+#[test]
+fn a_canary_mixed_with_a_claim_pattern_is_not_refused_as_mixed() {
+    const CANARY: &str =
+        "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
+    let out = gunbc(&["test", "--local", "--hermetic", CANARY, CLAIM]);
+    let t = text(&out);
+    assert!(
+        !t.contains("one invocation runs one route's batch"),
+        "after promotion both operands are claims; a pre-promotion mixed refusal is the regression; output: {t}"
+    );
+    assert!(
+        t.contains("selected no discovered claim"),
+        "the claim route answered the batch, so the batch WAS admitted to it; output: {t}"
+    );
+}
+
+/// A CLASSIFICATION REFUSAL NEVER REACHES THE PRELUDE (round 3, review P1-2). The manager's exact
+/// input: a claim-route mode conflict spelled on a claim pattern. Whatever the fold answers, the
+/// hoisted checks decide it -- the fold's own refusals are RETURNED, not discarded into the body
+/// (`red/18210-classification-discarded` restores the discard and this goes red: the prelude notes
+/// appear).
+#[test]
+fn a_claim_mode_conflict_refuses_before_any_host_effect() {
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "--wet",
+        "--dry-run",
+        "//test/claim/x:all-targets",
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        t.contains("REFUSED") || t.contains("gunbc test:"),
+        "the refusal names itself; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "an option-decidable refusal must not pay for the cgroup prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "an option-decidable refusal must not pay for the user-work re-exec; output: {t}"
+    );
+}
+
+/// THE UNANIMOUS COMBINATION REFUSES EVEN ON AN UNBOUND EXACT LABEL (round 3, operator ruling).
+/// `--wet --dry-run` is refused under EVERY class the promotion could produce -- on the claim batch
+/// (a mocked batch has no real effects) and on a non-claim batch (a claim-route option the route
+/// cannot receive) -- so it is decidable without the probe and refuses before the prelude. The
+/// canary label keeps the batch probe-dependent for every OTHER combination; this control proves
+/// the unanimous arm fires.
+#[test]
+fn the_canary_label_with_wet_and_dry_run_refuses_before_any_host_effect() {
+    const CANARY: &str =
+        "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
+    let out = gunbc(&["test", "--local", "--wet", "--dry-run", CANARY]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
+    );
+}
+
+/// THE FOLD'S OWN REFUSAL IS RETURNED BEFORE THE PRELUDE (round 3, review P1-2, second input).
+/// An operand the fold cannot read -- a set form outside both universes -- is refused by
+/// `classify_test_operands` itself. The pre-hoist code DISCARDED that `Err` into the body, which
+/// re-reported it only after the prelude; `red/18210-classification-discarded` restores the
+/// discard and this control goes red on the prelude notes.
+#[test]
+fn an_unreadable_operand_refuses_before_any_host_effect() {
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "--wet",
+        "--dry-run",
+        "//outside/universe:...",
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        t.contains("not an admitted target pattern") || t.contains("set form"),
+        "the fold's own refusal must be reported, not discarded; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a classification refusal must not pay for the cgroup prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "a classification refusal must not pay for the user-work re-exec; output: {t}"
+    );
+}

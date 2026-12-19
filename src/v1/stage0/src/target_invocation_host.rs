@@ -4936,7 +4936,7 @@ impl TestInvocationOptions {
 
     /// THE OPTION SURFACE, ADMITTED ONCE FOR THE WHOLE BATCH. THE DECISION is
     /// `gunbc.target_invocation` `admit_test_execution_mode`; this function is its arm-for-arm host
-    /// mirror, and `tests/test_execution_mode_differential.rs` runs BOTH realizations over every
+    /// mirror, and the in-file witness module `admission_differential` runs BOTH realizations over every
     /// combination of the input bits and refuses on any variant-name or payload divergence -- the
     /// two cannot drift without a cargo test going red. The result is TYPED (`TestExecutionModeAdmissionHost`
     /// mirrors the .dag union variant for variant); prose appears only in
@@ -5125,19 +5125,6 @@ impl TestInvocationOptions {
         }
         Ok(self.source_roots.clone())
     }
-
-    /// Whether ANY option that belongs to the claim route was spelled. Checked on a native, registry or
-    /// mixed batch, where there is no claim evaluation for the option to reach.
-    fn claim_route_option_spelled(&self) -> Option<&'static str> {
-        match self.spelled_mode_flag() {
-            Some(flag) => Some(flag),
-            None if self.fixture_store.is_some() => Some("--fixture-store"),
-            None if !self.source_roots.is_empty() => Some("--source-root"),
-            None if self.eval_step_standing => Some("--eval-step-standing"),
-            None if self.dry_run => Some("--dry-run"),
-            None => None,
-        }
-    }
 }
 
 /// WHY ONE INVOCATION RUNS ONE ROUTE. The counts are in the message because the remedy is to pass
@@ -5193,44 +5180,50 @@ fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome 
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
-    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1). Everything
-    // this block refuses, the body below refuses again with the same message (the checks stay --
-    // defence in depth); what the pre-check guarantees is that an option-decidable incompatibility
-    // (a claim-route option on a batch whose route cannot receive it, a mixed batch, an empty
-    // batch, `--dry-run` spelled with an effects mode, a fixture store without a mode) never pays
-    // for -- or is masked by -- the host effects the prelude may perform: the user-work re-exec and
-    // the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
-    // state, and a request that was always going to refuse must not cause those effects first.
-    // Classification is pure reads of the generated native boundary and the claim universe; when it
-    // cannot answer, the body reports that refusal exactly as it always has.
-    if let Ok(native_universe) = native_route_default_pattern() {
-        let claim_universe = claim_route_universe();
-        if let Ok(classes) =
-            classify_test_operands(&options.operands, &native_universe, &claim_universe)
-        {
-            if classes.selected_is_empty() {
+    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1, round 3).
+    // THE RULE: everything refused here is decided WITHOUT the promotion probe, so no answer here
+    // can turn on what the roots hold. The prelude may do real host work -- the user-work re-exec
+    // and the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
+    // state -- and a request that was ALWAYS going to refuse must not pay for it. The body below
+    // repeats every check (defence in depth); what this block guarantees is ORDER.
+    //   * The boundary read, the operand fold and the empty-batch refusal are pure (the fold reads
+    //     only the generated boundary and universes), so their refusals -- including a classification
+    //     refusal, which round 2 found being discarded and re-reported after the prelude -- return
+    //     here, before any host effect.
+    //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
+    //     the option, mixed-batch and claim-mode refusals are pure too and run here.
+    //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
+    //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
+    //     claim batch AND on a non-claim batch) is still decidable and is refused here; only
+    //     refusals whose answer DEPENDS on the promoted class wait, and the body runs them after the
+    //     prelude and before any producer. The probe itself -- a census walk and module reads in
+    //     `cli_run::demand_acquire`, read-only unless `GUNBC_READ_SET_OUT` asks for a receipt, which
+    //     an ordinary invocation does not -- never runs outside the envelope this line would open.
+    let classes = match classify_decidable(options) {
+        Ok(classes) => classes,
+        Err(refused) => return refused,
+    };
+    if classes
+        .exact
+        .iter()
+        .all(|label| instrument_registry_binds(label))
+    {
+        if let Some(refused) = claim_route_option_refusal(&classes, options) {
+            return refused;
+        }
+        if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
+            return refused;
+        }
+        if !classes.claim.is_empty() {
+            if let Err(reason) = options.admitted_execution_mode() {
                 return InvocationOutcome {
                     termination: Termination::Refused,
-                    message:
-                        "gunbc test: an invocation names at least one target; nothing was supplied"
-                            .to_string(),
+                    message: format!("gunbc test: {reason}"),
                 };
             }
-            if let Some(refused) = claim_route_option_refusal(&classes, options) {
-                return refused;
-            }
-            if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
-                return refused;
-            }
-            if !classes.claim.is_empty() {
-                if let Err(reason) = options.admitted_execution_mode() {
-                    return InvocationOutcome {
-                        termination: Termination::Refused,
-                        message: format!("gunbc test: {reason}"),
-                    };
-                }
-            }
         }
+    } else if let Some(refused) = unanimous_promotion_refusal(&classes, options) {
+        return refused;
     }
     cli_run::user_work_scope::reexec_into_user_work_slice_if_owed();
     // THE SECOND ACT, BEFORE ANY PRODUCER: bind this process to a kernel memory limit when the
@@ -5915,7 +5908,7 @@ fn instrument_registry_binds(label: &Label) -> bool {
 /// the route it landed on.
 /// THE TYPED ADMISSION OUTCOME, a variant-for-variant mirror of `gunbc.target_invocation`
 /// `TestExecutionModeAdmission` / `TestExecutionModeRefusal`. The variant NAMES are the differential
-/// witness's comparison key (`tests/test_execution_mode_differential.rs` compares the .dag
+/// witness's comparison key (`admission_differential`, below in this file, compares the .dag
 /// interpreter's `Value::Variant` name and payload against these, per combination, with no expected
 /// values written down); the .dag is the authority and this realization must agree everywhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5963,6 +5956,122 @@ pub fn test_execution_mode_refusal_text(cause: &TestExecutionModeRefusalHost) ->
     }
 }
 
+/// THE PURE FRONT OF THE ROUTING DECISION (round 3): the native-boundary read, the operand fold and
+/// the empty-batch refusal, in ONE function shared by the pre-check in `test_verb_checked` and the
+/// body in `test_verb`, so the two can never disagree about what the batch is before the probe
+/// speaks. Every refusal it returns is a refusal the body has always returned for the same input;
+/// nothing is discarded on the way -- an `Err` here is the caller's last word.
+fn classify_decidable(
+    options: &TestInvocationOptions,
+) -> Result<TestOperandClasses, InvocationOutcome> {
+    let native_universe = match native_route_default_pattern() {
+        Ok(universe) => universe,
+        Err(cause) => {
+            return Err(InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!(
+                    "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
+                     src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
+                     gunbc.native_route_universe native_route_default_pattern by \
+                     gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
+                    crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
+                    target_pattern_refusal_text(&cause)
+                ),
+            });
+        }
+    };
+    let claim_universe = claim_route_universe();
+    let classes = classify_test_operands(&options.operands, &native_universe, &claim_universe)?;
+    if classes.selected_is_empty() {
+        return Err(InvocationOutcome {
+            termination: Termination::Refused,
+            message: "gunbc test: an invocation names at least one target; nothing was supplied"
+                .to_string(),
+        });
+    }
+    Ok(classes)
+}
+
+/// WHAT THE BODY WOULD ANSWER for one finished class reading, refusing or running: `None` means the
+/// reading RUNS (a pure claim batch with an admitted mode, one native pattern, one bound subject).
+fn reading_outcome(
+    reading: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Option<InvocationOutcome> {
+    if let Some(refused) = claim_route_option_refusal(reading, options) {
+        return Some(refused);
+    }
+    if let Some(refused) = mixed_batch_refusal_if_mixed(reading) {
+        return Some(refused);
+    }
+    if !reading.claim.is_empty() {
+        return match options.admitted_execution_mode() {
+            Ok(_) => None,
+            Err(reason) => Some(InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("gunbc test: {reason}"),
+            }),
+        };
+    }
+    if !reading.native.is_empty() {
+        return if reading.native.len() != 1 {
+            Some(single_operand_route_refusal(
+                "native test",
+                reading.native.len(),
+            ))
+        } else {
+            None
+        };
+    }
+    if reading.exact.len() != 1 {
+        return Some(single_operand_route_refusal(
+            "instrument registry",
+            reading.exact.len(),
+        ));
+    }
+    None
+}
+
+/// THE UNANIMOUS REFUSAL (round 3, operator-ruled): with an unbound exact label in the batch the
+/// class is the probe's answer -- but a combination REFUSED UNDER EVERY CLASS the promotion could
+/// produce is decidable without the probe, and refusing it before the prelude cannot be wrong. The
+/// readings enumerated are the two extremes of promotion; the middle (some unbound labels resolve,
+/// some do not) keeps a surviving exact label and so takes the non-claim side's answer, which is
+/// one of the two readings already. If BOTH readings refuse -- for any reason the body refuses for
+/// -- the request was always going to refuse and the prelude is not its price. The message is the
+/// PROMOTED reading's, the one under which the request could ever run.
+fn unanimous_promotion_refusal(
+    classes: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Option<InvocationOutcome> {
+    let bound: Vec<Label> = classes
+        .exact
+        .iter()
+        .filter(|label| instrument_registry_binds(label))
+        .cloned()
+        .collect();
+    let mut promoted_claim = classes.claim.clone();
+    promoted_claim.extend(
+        classes
+            .exact
+            .iter()
+            .filter(|label| !instrument_registry_binds(label))
+            .cloned()
+            .map(TargetPattern::SingleTarget),
+    );
+    let promoted = TestOperandClasses {
+        exact: bound,
+        native: classes.native.clone(),
+        claim: promoted_claim,
+        selected: classes.selected,
+    };
+    if reading_outcome(classes, options).is_none() {
+        return None;
+    }
+    let promoted_refused = reading_outcome(&promoted, options)?;
+    Some(promoted_refused)
+}
+
 fn claim_route_option_refusal(
     classes: &TestOperandClasses,
     options: &TestInvocationOptions,
@@ -5970,7 +6079,24 @@ fn claim_route_option_refusal(
     if classes.is_claim_selection() {
         return None;
     }
-    let option = options.claim_route_option_spelled()?;
+    // THE DECISION IS THE TYPED JUDGMENT, consumed verbatim (round 3 P1-3): the non-claim arm of
+    // `gunbc.target_invocation` `admit_test_execution_mode` is what the native and registry routes
+    // decide on -- production calls THIS function, so the differential witness over
+    // `admit_test_execution_mode_typed` covers what production decides for those routes, variant to
+    // variant, and not a shadow. Only the RENDERING is route-specific here.
+    let cause = match options.admit_test_execution_mode_typed(false) {
+        TestExecutionModeAdmissionHost::Denied { cause } => cause,
+        _ => return None,
+    };
+    let option = match &cause {
+        TestExecutionModeRefusalHost::OptionOnOtherRoute { option } => *option,
+        other => {
+            return Some(InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("gunbc test: {}", test_execution_mode_refusal_text(other)),
+            })
+        }
+    };
     let route = if !classes.native.is_empty() {
         "the native route compiles and builds under the native compiler's own authority"
     } else if !classes.exact.is_empty() {
@@ -5999,27 +6125,11 @@ fn mixed_batch_refusal_if_mixed(classes: &TestOperandClasses) -> Option<Invocati
 }
 
 pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
-    // THE NATIVE ROUTE'S BOUNDARY IS READ FIRST, AND ITS OWN FAILURE IS REPORTED AS ITSELF: the
-    // boundary is a generated artifact of the seed build, and a batch cannot be routed without it.
-    let native_universe = match native_route_default_pattern() {
-        Ok(universe) => universe,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: Termination::Refused,
-                message: format!(
-                    "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
-                     src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
-                     gunbc.native_route_universe native_route_default_pattern by \
-                     gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
-                    crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
-                    target_pattern_refusal_text(&cause)
-                ),
-            };
-        }
-    };
-    let claim_universe = claim_route_universe();
-    let classes = match classify_test_operands(&options.operands, &native_universe, &claim_universe)
-    {
+    // THE PURE FRONT (boundary read, operand fold, empty-batch refusal), in the ONE function the
+    // pre-check in `test_verb_checked` uses too -- the two paths cannot disagree about what the
+    // batch is. The boundary's own failure is reported as itself: it is a generated artifact of the
+    // seed build, and a batch cannot be routed without it.
+    let classes = match classify_decidable(options) {
         Ok(classes) => classes,
         Err(refused) => return refused,
     };
@@ -6073,13 +6183,8 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         classes
     };
 
-    if classes.selected_is_empty() {
-        return InvocationOutcome {
-            termination: Termination::Refused,
-            message: "gunbc test: an invocation names at least one target; nothing was supplied"
-                .to_string(),
-        };
-    }
+    // THE EMPTY-BATCH REFUSAL lives in `classify_decidable` (it runs before the probe too); the
+    // promotion cannot change `selected`, so there is no second copy to keep honest here.
 
     // THE ROUTE, DECIDED FROM WHAT THE BATCH CONTAINS. An option that belongs to the claim route is
     // refused on every other route, because there is no claim evaluation there for it to reach -- and it
