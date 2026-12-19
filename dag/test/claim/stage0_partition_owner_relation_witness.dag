@@ -26,6 +26,19 @@ import gunbc.stage0.stage0_emitted_edge_admission {
 }
 import gunbc.rust_emitted_edge { semantic_source_reference_edge }
 import gunbc.rust_crate_package_ident { PackageIdentBinding }
+import gunbc.crate_partition {
+  CompilationUnitId,
+  Stage0EmitCoreCrate,
+  Stage0FoundationCrate,
+  Stage0LayeredCoreCrate,
+  Stage0PartitionCrateKind,
+  Stage0PartitionCrateRow
+}
+import v2.workflow.rust_crate_partition {
+  stage0_module_bearing_crate_rows,
+  stage0_module_owner_resolved_in_rows,
+  stage0_v2_partition_row_to_owner_input
+}
 data fixture_host_package: String = "fixture-host"
 
 fn row(package: String, kind: GeneratedPartitionCrateKind, modules: List<String>) -> GeneratedPartitionCrateRow {
@@ -158,4 +171,51 @@ test fn the_host_shell_still_owns_a_module_outside_every_partition_row() -> Bool
 
 fn has(xs: List<String>, wanted: String) -> Bool {
   any(xs: xs, predicate: fn(x) { x == wanted })
+}
+
+fn v2_row(unit: String, package: String, kind: Stage0PartitionCrateKind, modules: List<String>) -> Stage0PartitionCrateRow {
+  Stage0PartitionCrateRow {
+    unit_id: unit as CompilationUnitId,
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: kind,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+test fn the_decider_accepts_a_unique_module_bearing_owner() -> Bool {
+  stage0_module_owner_resolved_in_rows(
+    rows: [v2_row(unit: "fixture-unit-alpha", package: "alpha", kind: Stage0FoundationCrate, modules: ["alpha_module", "probe_module"])],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_rejects_two_claimants() -> Bool {
+  !stage0_module_owner_resolved_in_rows(
+    rows: [
+      v2_row(unit: "fixture-unit-alpha", package: "alpha", kind: Stage0FoundationCrate, modules: ["alpha_module", "probe_module"]),
+      v2_row(unit: "fixture-unit-beta", package: "beta", kind: Stage0LayeredCoreCrate, modules: ["beta_module", "probe_module"])
+    ],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_rejects_a_module_in_no_module_bearing_row() -> Bool {
+  !stage0_module_owner_resolved_in_rows(
+    rows: [v2_row(unit: "fixture-unit-emit", package: "emit_core", kind: Stage0EmitCoreCrate, modules: ["probe_module"])],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_agrees_with_the_relation_on_live_rows() -> Bool {
+  stage0_module_bearing_crate_rows()
+    |> all(row => row.modules |> all(m =>
+      stage0_module_owner_resolved_in_rows(rows: stage0_module_bearing_crate_rows(), module_basename: m)
+        == match stage0_partition_module_owner_package_name(
+             module_basename: m,
+             rows: stage0_module_bearing_crate_rows() |> map(r => stage0_v2_partition_row_to_owner_input(row: r))
+           ) {
+             Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+             Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+             Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+           }))
 }

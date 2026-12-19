@@ -8,6 +8,17 @@ import gunbc.crate_partition {
   Stage0PartitionCrateRow
 }
 
+import gunbc.stage0.stage0_emitted_edge_admission {
+  PartitionEmitCore,
+  PartitionModuleBearingFoundation,
+  PartitionModuleBearingLayeredCore,
+  Stage0PartitionModuleOwnerAmbiguous,
+  Stage0PartitionModuleOwnerMissing,
+  Stage0PartitionModuleOwnerOwned,
+  Stage0PartitionOwnerRow,
+  stage0_partition_module_owner_package_name
+}
+
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape }
 import std.disposition { RealizationDispatch }
 import std.types { List, String, Bool, Int }
@@ -307,9 +318,34 @@ fn stage0_module_bearing_unit_count() -> Int {
   stage0_module_bearing_crate_rows() |> count
 }
 
+fn stage0_v2_partition_row_to_owner_input(row: Stage0PartitionCrateRow) -> Stage0PartitionOwnerRow {
+  Stage0PartitionOwnerRow {
+    package_name: row.package_name,
+    kind: match row.kind {
+      Stage0FoundationCrate => PartitionModuleBearingFoundation
+      Stage0LayeredCoreCrate => PartitionModuleBearingLayeredCore
+      Stage0EmitCoreCrate => PartitionEmitCore
+    },
+    modules: row.modules
+  }
+}
+
+fn stage0_module_owner_resolved_in_rows(
+  rows: List<Stage0PartitionCrateRow>,
+  module_basename: String
+) -> Bool {
+  match stage0_partition_module_owner_package_name(
+    module_basename: module_basename,
+    rows: rows |> map(row => stage0_v2_partition_row_to_owner_input(row: row))
+  ) {
+    Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+    Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+  }
+}
+
 fn stage0_module_owner_resolved_in_module_bearing_rows(module_basename: String) -> Bool {
-  stage0_module_bearing_crate_rows()
-    |> any(row => row.modules |> any(m => m == module_basename))
+  stage0_module_owner_resolved_in_rows(rows: stage0_module_bearing_crate_rows(), module_basename: module_basename)
 }
 
 fn stage0_package_resolved_in_partition_rows(package_name: String) -> Bool {
