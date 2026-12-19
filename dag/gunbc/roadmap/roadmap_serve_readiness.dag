@@ -1,10 +1,12 @@
 module gunbc.roadmap.roadmap_serve_readiness
 
+
 import std.types { String, Int, Bool, NonEmptyStr, CommitSha }
 import std.measure { second_count }
 import std.optional { Present, Absent }
 import gunbc.readiness { Readiness, Ready, Pending, Refused }
 import extdeps.clock { ClockUnixMillisRead, clock_unix_millis_read }
+import gunbc.served_clock_members { ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ServedClockLocation, InJsonDocument, ClockUnixMillis, DigitsOrNull }
 import extdeps.http.server { ServeHttpResponse, application_json_utf8 }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
 import extdeps.languages.json.parse {
@@ -31,6 +33,10 @@ import gunbc.roadmap.roadmap_served_observation {
 }
 
 data roadmap_serve_readiness_path: NonEmptyStr = "/readyz"
+
+data served_readiness_age_member: String = "age_secs"
+data served_readiness_age_word: String = "served_provenance_age_word"
+data served_readiness_age_emitter_word: String = "dag/gunbc/roadmap/roadmap_serve_readiness.dag roadmap_serve_readiness_json_value"
 
 data served_readiness_surface_name: String = "serve_readiness"
 
@@ -206,6 +212,20 @@ fn roadmap_serve_readiness_for_instance(instance: HostDashboardInstance, plan: R
   roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: clock_unix_millis_read())
 }
 
+fn served_readiness_clock_declaration() -> ServedClockDerivedMember {
+  ServedClockDerivedMember {
+    route: roadmap_serve_readiness_path,
+    parent_members: [],
+    member: served_readiness_age_member,
+    value_form: DigitsOrNull,
+    source: ClockUnixMillis { read: fn() { clock_unix_millis_read() } },
+    reading_word: served_readiness_age_word,
+    emitter_word: served_readiness_age_emitter_word,
+    follower_word: "",
+    location: InJsonDocument,
+  }
+}
+
 fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonValue {
   match readiness {
     Ready { evidence: e } =>
@@ -219,7 +239,7 @@ fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonV
         json_kv(key: "source_head", value: json_string(s: e.source_head)),
         json_kv(key: "release_identity", value: json_string(s: e.release_identity)),
         json_kv(key: "acceptance_log", value: json_string(s: e.acceptance_log)),
-        json_kv(key: "age_secs", value: json_string(s: e.age_secs)),
+        json_kv(key: served_readiness_age_member, value: json_string(s: e.age_secs)),
         json_kv(key: "freshness_horizon_secs", value: json_string(s: e.horizon_secs)),
       ]),
     Pending { cause: p } =>
@@ -346,8 +366,8 @@ fn served_readiness_ready_reply(doc: JsonValue) -> RoadmapServeReadinessReply {
                   match served_readiness_required_member(doc: doc, key: "acceptance_log") {
                     Absent => served_readiness_missing("a ready served readiness reply names no acceptance_log")
                     Present { value: acceptance_log } =>
-                      match served_readiness_required_member(doc: doc, key: "age_secs") {
-                        Absent => served_readiness_missing("a ready served readiness reply names no age_secs")
+                      match served_readiness_required_member(doc: doc, key: served_readiness_age_member) {
+                        Absent => served_readiness_missing(join(["a ready served readiness reply names no ", served_readiness_age_member], ""))
                         Present { value: age_secs } =>
                           match served_readiness_required_member(doc: doc, key: "freshness_horizon_secs") {
                             Absent => served_readiness_missing("a ready served readiness reply names no freshness_horizon_secs")

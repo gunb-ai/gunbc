@@ -33,6 +33,7 @@ import std.list { distinct_by_key }
 import std.measure { Millisecond, millisecond, millisecond_count, second_to_millisecond }
 import std.checked_arithmetic { checked_int_magnitude, CheckedNatReady, CheckedNatOverflow }
 import extdeps.clock { clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import gunbc.served_clock_members { ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ServedClockLocation, InJsonDocument, ClockUnixMillis, DigitsOrNull }
 import extdeps.tools.curl { curl_localhost_max_time }
 import extdeps.http.client
 import extdeps.tailscale.whois { WhoIsNodeName, WhoIsNodeNamed, WhoIsNodeUnreadable, whois_node_name }
@@ -82,6 +83,7 @@ import gunbc.live_deploy.member_observe {
   EntryAbsent,
   EntryPresenceIndeterminate,
 }
+
 
 type RoleSingletonMember
   = BrokerUnitMember
@@ -537,6 +539,10 @@ data role_singleton_self_report_schema: String = "role-singleton-self-report/v1"
 data role_singleton_self_report_member: String = "role_singletons"
 data role_singleton_self_report_route: String = "/instance.json"
 
+data role_singleton_observed_at_member: String = "observed_at_unix_millis"
+data role_singleton_clock_reading_word: String = "clock_unix_millis_read"
+data role_singleton_clock_emitter_word: String = "dag/gunbc/live_deploy/role_singleton_convergence.dag role_singleton_self_report_json"
+
 type RoleSingletonSelfReport {
   host: NonEmptyStr
   observed_at_unix_millis: EpochMs?
@@ -625,11 +631,25 @@ fn reading_json(r: HostRoleSingletonReading) -> JsonValue {
   }
 }
 
+fn role_singleton_clock_declaration() -> ServedClockDerivedMember {
+  ServedClockDerivedMember {
+    route: role_singleton_self_report_route,
+    parent_members: [role_singleton_self_report_member],
+    member: role_singleton_observed_at_member,
+    value_form: DigitsOrNull,
+    source: ClockUnixMillis { read: fn() { clock_unix_millis_read() } },
+    reading_word: role_singleton_clock_reading_word,
+    emitter_word: role_singleton_clock_emitter_word,
+    follower_word: "",
+    location: InJsonDocument,
+  }
+}
+
 fn role_singleton_self_report_json(report: RoleSingletonSelfReport) -> JsonValue {
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: role_singleton_self_report_schema)),
     json_kv(key: "host", value: json_string(s: report.host as String)),
-    json_kv(key: "observed_at_unix_millis", value: match report.observed_at_unix_millis { Present { value: at } => json_int(n: at)  Absent => json_null() }),
+    json_kv(key: role_singleton_observed_at_member, value: match report.observed_at_unix_millis { Present { value: at } => json_int(n: at)  Absent => json_null() }),
     json_kv(key: "reading", value: reading_json(r: report.reading)),
   ])
 }
@@ -749,14 +769,14 @@ type ObservedInstant
   | InstantUndecodable { cause: String }
 
 fn observed_instant(v: JsonValue) -> ObservedInstant {
-  match json_member_presence(obj: v, key: "observed_at_unix_millis") {
-    JsonMemberMissing => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
+  match json_member_presence(obj: v, key: role_singleton_observed_at_member) {
+    JsonMemberMissing => InstantUndecodable { cause: join([role_singleton_observed_at_member, " is missing"], "") }
     JsonMemberUnreadable { cause } => InstantUndecodable { cause: cause }
     JsonMemberNull => InstantDecoded { at: none }
-    JsonMemberValue { value: _ } => match json_field_int(obj: v, key: "observed_at_unix_millis") {
-      FieldAbsent => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
+    JsonMemberValue { value: _ } => match json_field_int(obj: v, key: role_singleton_observed_at_member) {
+      FieldAbsent => InstantUndecodable { cause: join([role_singleton_observed_at_member, " is missing"], "") }
       FieldMalformed { cause } => InstantUndecodable { cause: cause }
-      FieldRead { value: at } => if at < 0 { InstantUndecodable { cause: join(["observed_at_unix_millis is negative: ", to_string(at)], "") } } else { InstantDecoded { at: Present { value: at } } }
+      FieldRead { value: at } => if at < 0 { InstantUndecodable { cause: join([role_singleton_observed_at_member, " is negative: ", to_string(at)], "") } } else { InstantDecoded { at: Present { value: at } } }
     }
   }
 }

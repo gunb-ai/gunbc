@@ -158,6 +158,13 @@ import gunbc.roadmap.roadmap_workflow_stage {
   workflow_segment_detail_bounded,
 }
 import gunbc.v1.v1_deletion_plan { V1FinishLineSpec, v1_exit_finish_lines, v1_finish_line_accepted, v1_finish_lines_accepted_count }
+import gunbc.served_clock_members {
+  ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ServedClockLocation, AfterEmitterWord,
+  ProbedInstant, Iso8601UtcInstantOrRefused,
+}
+import gunbc.clock_read { clock_now_probed_at }
+import gunbc.roadmap.roadmap_belt_actuate { belt_tick_clock_refusal_word }
+import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_daily_url_path }
 
 fn roadmap_page_max_depth() -> Int { 12 }
 
@@ -2469,17 +2476,36 @@ fn roadmap_daily_workspace_footer(source: RoadmapRenderSource) -> Fragment {
   el_class("footer", activity_located_reason_class, [ txt(roadmap_render_source_text(source: source)) ])
 }
 
+data roadmap_render_source_emitter_word: String = "rendered at "
+data roadmap_render_source_follower_word: String = " from source "
+data roadmap_render_source_member: String = "rendered_at"
+data roadmap_render_source_reading_word: String = "the instant the belt tick read the clock"
+
 fn roadmap_render_source_text(source: RoadmapRenderSource) -> String {
   match source {
     RenderSourceRecorded { observed_at, source_head, release_identity, acceptance_log } =>
       join([
-        "rendered at ", observed_at,
-        " from source ", source_head,
+        roadmap_render_source_emitter_word, observed_at,
+        roadmap_render_source_follower_word, source_head,
         " under release ", release_identity,
         "; acceptance log ", acceptance_log,
       ], "")
     RenderSourceUnrecorded { reason } =>
       join(["rendered with no recorded source: ", reason], "")
+  }
+}
+
+fn roadmap_render_source_clock_declaration() -> ServedClockDerivedMember {
+  ServedClockDerivedMember {
+    route: roadmap_site_daily_url_path as String,
+    parent_members: [],
+    member: roadmap_render_source_member,
+    value_form: Iso8601UtcInstantOrRefused { refused: belt_tick_clock_refusal_word },
+    source: ProbedInstant { read: fn() { clock_now_probed_at() } },
+    reading_word: roadmap_render_source_reading_word,
+    emitter_word: roadmap_render_source_emitter_word,
+    follower_word: roadmap_render_source_follower_word,
+    location: AfterEmitterWord,
   }
 }
 

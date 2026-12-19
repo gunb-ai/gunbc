@@ -1,8 +1,14 @@
 module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
 import std.types { Int, String, List }
-import std.algebra { length }
-import std.host_text { chars }
+import std.algebra { length, string_contains }
+import std.host_text { chars, starts_with }
+import gunbc.roadmap.roadmap_served_observation { served_observation_standing_url_path }
+import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_daily_url_path }
+import gunbc.roadmap.roadmap_page {
+  RoadmapRenderSource, RenderSourceRecorded, RenderSourceUnrecorded, roadmap_render_source_text,
+}
+import gunbc.roadmap.roadmap_belt_actuate { belt_tick_clock_refusal_word }
 import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_announcement_prefix,
   interpreted_serve_probe_announcement_suffix,
@@ -12,7 +18,10 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_cpu_limit_ms_for_entry,
   interpreted_serve_probe_wall_limit_ms_for_entry,
   interpreted_serve_probe_requests_for_entry,
+  interpreted_serve_probe_ready_route_for_entry,
+  interpreted_serve_probe_idle_wait_ms,
 }
+
 
 fn announcement_line(entry: String) -> String {
   concat(
@@ -33,13 +42,39 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-boot-exit" {
     2
-  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
+  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-clock-age-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" || fixture == "red-body-oversize-tail-differs" {
+    1
+  } else if fixture == "red-freshness-gated-body-differs" {
+    1
+  } else if fixture == "clock-age-only-differs" {
+    0
+  } else if fixture == "red-clock-age-other-route" {
     1
   } else if fixture == "clock-only-differs" {
     0
   } else if fixture == "red-instance-other-member" {
     1
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" || fixture == "render-source-far-bulk-only-differs" {
+    0
+  } else if fixture == "red-render-source-sibling-differs" || fixture == "red-render-source-far-bulk-scalar-differs" {
+    1
+  } else if fixture == "red-render-source-unrecorded-footer" || fixture == "red-render-source-unadmitted-token" {
+    2
   } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
+    0
+  } else if fixture == "freshness-409-fresh-standings" || fixture == "freshness-409-stored-standings" {
+    0
+  } else if fixture == "cost-held-records" || fixture == "cost-held-launch-to-ready" || fixture == "cost-held-resting-memory" || fixture == "cost-held-answers-without-readings" {
+    0
+  } else if fixture == "cost-red-records-capture-silent" {
+    2
+  } else if fixture == "cost-red-records-capture-failed" {
+    2
+  } else if fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-red-launch-to-ready-sha-short" || fixture == "cost-red-resting-memory-read-twice" {
+    2
+  } else if fixture == "cost-red-launch-to-ready-alt-route" || fixture == "cost-red-records-lookup-row-removed" || fixture == "cost-red-records-lookup-row-twice" || fixture == "cost-red-records-load-ms-unreadable" || fixture == "cost-red-records-reuse-says-resolve" {
+    1
+  } else if fixture == "record-version-settled" {
     0
   } else {
     2
@@ -47,14 +82,28 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
 }
 
 fn canned_arm_note(entry: String, fixture: String) -> String {
-  if fixture == "clock-only-differs" {
+  if fixture == "clock-age-only-differs" {
+    "served_provenance_age_word"
+  } else if fixture == "clock-only-differs" {
     "clock_unix_millis_read"
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" || fixture == "render-source-far-bulk-only-differs" {
+    "The member was located as the text the subject emits between its own two words"
+  } else if fixture == "record-version-settled" {
+    "was judged on the second pass"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
+  } else if fixture == "red-body-oversize-tail-differs" {
+    "first difference at octet 131160"
   } else if fixture == "freshness-409-fresh" {
     "answered 409 from the fresh start"
   } else if fixture == "freshness-409-stored" {
     "answered 409 from the stored product"
+  } else if fixture == "freshness-409-fresh-standings" {
+    "answered 409 from the fresh start"
+  } else if fixture == "freshness-409-stored-standings" {
+    "answered 409 from the stored product"
+  } else if starts_with(text: fixture, prefix: "cost-held-") {
+    "readings of the stored product"
   } else {
     ""
   }
@@ -65,18 +114,97 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
     ["X"]
   } else {
     let paths = interpreted_serve_probe_requests_for_entry(entry: entry)
-    let answers = paths |> map(path => canned_line_for(path: path, fixture: fixture, arm: arm))
-    concat(answers, canned_receipt_lines(entry: entry, fixture: fixture, arm: arm))
+    let answers = canned_answer_lines(paths: paths, fixture: fixture, arm: arm, at: 0, so_far: [])
+    let receipts = canned_receipt_lines(entry: entry, fixture: fixture, arm: arm)
+    if fixture == "record-version-settled" {
+      concat(concat(concat(answers, receipts), ["P"]), canned_second_pass_lines(paths: paths, fixture: fixture, arm: arm, at: 0, so_far: []))
+    } else {
+      concat(answers, receipts)
+    }
+  }
+}
+
+fn canned_answer_lines(paths: List<String>, fixture: String, arm: String, at: Int, so_far: List<String>) -> List<String> {
+  if at >= paths |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: paths, index: at) {
+      Absent => so_far
+      Present { value: path } =>
+        canned_answer_lines(
+          paths: paths,
+          fixture: fixture,
+          arm: arm,
+          at: at + 1,
+          so_far: concat(so_far, canned_lines_for(path: path, fixture: fixture, arm: arm)),
+        )
+    }
+  }
+}
+
+fn canned_lines_for(path: String, fixture: String, arm: String) -> List<String> {
+  let daily_path = roadmap_site_daily_url_path as String
+  if path == daily_path && fixture == "record-version-moved" && arm == "1" {
+    [canned_identity_line(value: "record-version-moved-1"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else if path == daily_path && fixture == "record-version-moved" && arm == "2" {
+    [canned_identity_line(value: "record-version-moved-2"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))]
+  } else if path == daily_path && fixture == "record-version-settled" && arm == "1" {
+    [canned_identity_line(value: "settled-before-1"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else if path == daily_path && fixture == "record-version-settled" && arm == "2" {
+    [canned_identity_line(value: "settled-before-2"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))]
+  } else {
+    [canned_line_for(path: path, fixture: fixture, arm: arm)]
+  }
+}
+
+fn canned_identity_line(value: String) -> String {
+  join(["H ", value], "")
+}
+
+fn canned_second_pass_lines(paths: List<String>, fixture: String, arm: String, at: Int, so_far: List<String>) -> List<String> {
+  let daily_path = roadmap_site_daily_url_path as String
+  if at >= paths |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: paths, index: at) {
+      Absent => so_far
+      Present { value: path } =>
+        canned_second_pass_lines(
+          paths: paths,
+          fixture: fixture,
+          arm: arm,
+          at: at + 1,
+          so_far: concat(
+            so_far,
+            canned_second_pass_lines_for(path: path, fixture: fixture, arm: arm, daily_path: daily_path),
+          ),
+        )
+    }
+  }
+}
+
+fn canned_second_pass_lines_for(path: String, fixture: String, arm: String, daily_path: String) -> List<String> {
+  if path == daily_path {
+    [canned_identity_line(value: "settled-final"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else {
+    [canned_line_for(path: path, fixture: fixture, arm: arm)]
   }
 }
 
 fn canned_line_for(path: String, fixture: String, arm: String) -> String {
+  let daily_path = roadmap_site_daily_url_path as String
   if path == "/healthz" {
     canned_health_line(fixture: fixture, arm: arm)
   } else if path == "/projection.json" {
     canned_projection_line(fixture: fixture, arm: arm)
   } else if path == "/instance.json" {
     canned_instance_line(fixture: fixture, arm: arm)
+  } else if path == "/standings.json" {
+    canned_standings_line(fixture: fixture, arm: arm)
+  } else if path == served_observation_standing_url_path {
+    canned_observation_line(fixture: fixture, arm: arm)
+  } else if path == daily_path {
+    canned_daily_page_line(fixture: fixture, arm: arm)
   } else {
     canned_response(status: 200, body: canned_plain_body(path: path))
   }
@@ -88,6 +216,12 @@ fn canned_health_line(fixture: String, arm: String) -> String {
       canned_response(status: 200, body: canned_health_body(clock: "1734567890123"))
     } else {
       canned_response(status: 200, body: canned_health_body(clock: "1734567999456"))
+    }
+  } else if fixture == "red-clock-age-other-route" {
+    if arm == "1" {
+      canned_response(status: 200, body: canned_health_age_body(age: "805"))
+    } else {
+      canned_response(status: 200, body: canned_health_age_body(age: "1104"))
     }
   } else if fixture == "red-freshness-other-route" && arm == "2" {
     canned_response(status: 409, body: canned_health_body(clock: ""))
@@ -115,6 +249,10 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
       declared_extra: 1,
       body: canned_projection_body(stale: False),
     )
+  } else if fixture == "red-body-oversize-tail-differs" && arm == "1" {
+    canned_response(status: 200, body: oversize_projection_body(tail: "1"))
+  } else if fixture == "red-body-oversize-tail-differs" && arm == "2" {
+    canned_response(status: 200, body: oversize_projection_body(tail: "2"))
   } else if fixture == "red-body-utf8-octet-offset" && arm == "1" {
     canned_response_with_declared_octets(
       status: 200,
@@ -130,6 +268,139 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
   } else {
     canned_response(status: 200, body: canned_projection_body(stale: False))
   }
+}
+
+fn canned_standings_line(fixture: String, arm: String) -> String {
+  if fixture == "freshness-409-fresh-standings" && arm == "1" {
+    canned_response(status: 409, body: canned_plain_body(path: "/standings.json"))
+  } else if fixture == "freshness-409-stored-standings" && arm == "2" {
+    canned_response(status: 409, body: canned_plain_body(path: "/standings.json"))
+  } else if fixture == "red-freshness-gated-body-differs" && arm == "2" {
+    canned_response(status: 409, body: canned_standings_stale_body())
+  } else {
+    canned_response(status: 200, body: canned_plain_body(path: "/standings.json"))
+  }
+}
+
+fn canned_standings_stale_body() -> String {
+  join(
+    ["{\"route\": \"/standings.json\", \"surface_bundle_identity\": \"stale-surface-digest\"}"],
+    "",
+  )
+}
+
+fn canned_observation_line(fixture: String, arm: String) -> String {
+  if fixture == "clock-age-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_observation_body(age: "805"))
+  } else if fixture == "clock-age-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_observation_body(age: "1104"))
+  } else {
+    canned_response(status: 200, body: canned_observation_body(age: "805"))
+  }
+}
+
+fn canned_daily_page_line(fixture: String, arm: String) -> String {
+  if fixture == "render-source-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:03:11Z", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-refused-clock" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: belt_tick_clock_refusal_word, head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "red-render-source-sibling-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))
+  } else if fixture == "red-render-source-unrecorded-footer" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_unrecorded_body())
+  } else if fixture == "red-render-source-unadmitted-token" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "yesterday", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-far-bulk-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05", mark: "1"))
+  } else if fixture == "render-source-far-bulk-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:04:27Z", head: "3d6a7692ccf8207ae05", mark: "1"))
+  } else if fixture == "red-render-source-far-bulk-scalar-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05", mark: "2"))
+  } else {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
+  }
+}
+
+fn canned_daily_page_body(instant: String, head: String) -> String {
+  join(
+    [
+      daily_page_head(),
+      roadmap_render_source_text(
+        source: RenderSourceRecorded {
+          observed_at: instant,
+          source_head: head,
+          release_identity: "gunbc-rollout-r12",
+          acceptance_log: "accepted-at-r12",
+        },
+      ),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn canned_daily_page_unrecorded_body() -> String {
+  join(
+    [
+      daily_page_head(),
+      roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn canned_far_bulk_page_body(instant: String, head: String, mark: String) -> String {
+  join(
+    [
+      daily_page_head(),
+      far_bulk_section(mark: mark),
+      roadmap_render_source_text(
+        source: RenderSourceRecorded {
+          observed_at: instant,
+          source_head: head,
+          release_identity: "gunbc-rollout-r12",
+          acceptance_log: "accepted-at-r12",
+        },
+      ),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn far_bulk_section(mark: String) -> String {
+  join(
+    [
+      "<section class=\"far-bulk\">",
+      fill_beyond_the_frame_loop_bound(seed: "far-bulk-row-"),
+      "<!-- tail ",
+      mark,
+      " --></section>",
+    ],
+    "",
+  )
+}
+
+fn daily_page_head() -> String {
+  "<!doctype html><html><body><main class=\"daily-workspace\">the daily workspace</main><footer class=\"activity-located-reason\">"
+}
+
+fn daily_page_tail() -> String {
+  "</footer></body></html>"
+}
+
+fn canned_observation_body(age: String) -> String {
+  join(
+    [
+      "{\"schema\": \"roadmap.served.observation.standing/v1\", \"instance\": \"srv1-live\", \"age_secs\": \"",
+      age,
+      "\"}",
+    ],
+    "",
+  )
 }
 
 fn canned_instance_line(fixture: String, arm: String) -> String {
@@ -247,7 +518,9 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
     "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
   ]
-  if arm == "1" {
+  if starts_with(text: fixture, prefix: "cost-") {
+    cost_canned_receipt_lines(fixture: fixture, arm: arm, announce: announce)
+  } else if arm == "1" {
     if fixture == "red-no-commit-line" {
       [announce, store_miss]
     } else {
@@ -259,6 +532,45 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     concat([announce], concat(reuse_facts, resolve_rows))
   } else {
     concat([announce], reuse_facts)
+  }
+}
+
+fn cost_canned_receipt_lines(fixture: String, arm: String, announce: String) -> List<String> {
+  let resolve_rows = [
+    "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
+    "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
+  ]
+  let cpu_row = "R [pre-entry] process_cpu user_ms=495931 sys_ms=7742 max_rss_kib=9881044"
+  let reuse_facts = [
+    "R [resolved-program] reuse key=",
+    "R [resolved-program] resolve 0 modules, typing 0 functions",
+  ]
+  let lookup_row = "R [pre-entry] phase=stored_program_lookup ms=4127 scale=closure"
+  let load_row = "R [pre-entry] phase=stored_program_load ms=883 scale=closure"
+  if arm == "1" {
+    concat(
+      concat(
+        [announce, "R [resolved-program] miss key=", "R [resolved-program] committed entry key="],
+        resolve_rows,
+      ),
+      [cpu_row],
+    )
+  } else if fixture == "cost-red-records-lookup-row-removed" {
+    concat(concat([announce], reuse_facts), concat([load_row], [cpu_row]))
+  } else if fixture == "cost-red-records-lookup-row-twice" {
+    concat(concat([announce], reuse_facts), concat([lookup_row, lookup_row, load_row], [cpu_row]))
+  } else if fixture == "cost-red-records-load-ms-unreadable" {
+    concat(
+      concat([announce], reuse_facts),
+      concat(
+        ["R [pre-entry] phase=stored_program_lookup ms=unreadable scale=closure", load_row],
+        [cpu_row],
+      ),
+    )
+  } else if fixture == "cost-red-records-reuse-says-resolve" {
+    concat(concat([announce], reuse_facts), concat(resolve_rows, concat([lookup_row, load_row], [cpu_row])))
+  } else {
+    concat(concat([announce], reuse_facts), concat([lookup_row, load_row], [cpu_row]))
   }
 }
 
@@ -287,6 +599,17 @@ fn octet_count(text: String) -> Int {
   chars(text: text) |> length
 }
 
+fn canned_health_age_body(age: String) -> String {
+  join(
+    [
+      "{\"status\": \"ok\", \"observed_at\": \"stored-product-bytes\", \"age_secs\": \"",
+      age,
+      "\"}",
+    ],
+    "",
+  )
+}
+
 fn canned_health_body(clock: String) -> String {
   if clock == "" {
     "{\"status\": \"ok\", \"service\": \"gunbc-roadmap\", \"surface_bundle_identity\": \"surface-digest\"}"
@@ -299,6 +622,27 @@ fn canned_health_body(clock: String) -> String {
       ],
       "",
     )
+  }
+}
+
+fn oversize_projection_body(tail: String) -> String {
+  join(
+    [
+      "{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"], \"fill\": \"",
+      fill_beyond_the_frame_loop_bound(seed: "x"),
+      "\", \"tail\": \"",
+      tail,
+      "\"}",
+    ],
+    "",
+  )
+}
+
+fn fill_beyond_the_frame_loop_bound(seed: String) -> String {
+  if octet_count(text: seed) >= 100001 {
+    seed
+  } else {
+    fill_beyond_the_frame_loop_bound(seed: join([seed, seed], ""))
   }
 }
 
@@ -343,4 +687,88 @@ fn role_singletons_object(clock: String, other_clock: String, nested: String = "
     ],
     "",
   )
+}
+
+fn canned_arm_measurements(entry: String, fixture: String, arm: String) -> List<String> {
+  let rows = [
+    "revision=" + interpreted_serve_probe_release_revision(),
+    "door_binary_sha256=" + canned_door_sha(fixture: fixture, arm: arm),
+    "door_store=/tmp/gunbc-interpreted-serve-canned/door/store",
+    "ready_route=" + canned_ready_route(entry: entry, fixture: fixture, arm: arm),
+    "ready_status=200",
+    canned_ready_ms_row(fixture: fixture, arm: arm),
+    "idle_wait_ms=" + to_string(value: interpreted_serve_probe_idle_wait_ms()),
+    canned_vm_rss_row(fixture: fixture, arm: arm),
+    "receipt_truncated=" + canned_capture_row(fixture: fixture, arm: arm),
+    canned_extra_measurement_row(fixture: fixture, arm: arm),
+  ]
+  rows |> filter(row => string_contains(s: row, pattern: "="))
+}
+
+fn canned_ready_route(entry: String, fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-alt-route" {
+    if arm == "2" {
+      "/healthz"
+    } else {
+      interpreted_serve_probe_ready_route_for_entry(entry: entry)
+    }
+  } else {
+    interpreted_serve_probe_ready_route_for_entry(entry: entry)
+  }
+}
+
+fn canned_door_sha(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-sha-short" {
+    if arm == "2" {
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e"
+    } else {
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+    }
+  } else {
+    "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+  }
+}
+
+fn canned_ready_ms_row(fixture: String, arm: String) -> String {
+  if arm == "2" && (fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-held-answers-without-readings") {
+    ""
+  } else {
+    if arm == "1" {
+      "ready_ms=212000"
+    } else {
+      "ready_ms=1450"
+    }
+  }
+}
+
+fn canned_vm_rss_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-held-answers-without-readings" && arm == "2" {
+    ""
+  } else {
+    if arm == "1" {
+      "vm_rss_kib=7260016"
+    } else {
+      "vm_rss_kib=5906892"
+    }
+  }
+}
+
+fn canned_capture_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-records-capture-failed" && arm == "2" {
+    "true"
+  } else {
+    if fixture == "cost-red-records-capture-silent" && arm == "2" {
+      "unknown"
+    } else {
+      "false"
+    }
+  }
+}
+
+fn canned_extra_measurement_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-resting-memory-read-twice" && arm == "2" {
+    "sampling_method=by a second method nobody named"
+  } else {
+    ""
+  }
 }

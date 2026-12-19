@@ -1,0 +1,78 @@
+module gunbc.served_clock_members
+
+
+import std.types { String, Bool, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import extdeps.clock { ClockUnixMillisRead }
+import extdeps.units.iso8601_calendar { iso8601_utc_epoch_seconds }
+
+type ServedClockValueForm
+  = DigitsOrNull
+  | QuotedDigits
+  | Iso8601UtcInstantOrRefused { refused: String }
+
+type ServedClockSource
+  = ClockUnixMillis { read: fn () -> ClockUnixMillisRead }
+  | ProbedInstant { read: fn () -> NonEmptyStr? }
+  | ReadsNoClock
+
+fn served_clock_source_is_key(source: ServedClockSource) -> Bool {
+  match source {
+    ClockUnixMillis { read: _ } => true
+    ProbedInstant { read: _ } => true
+    ReadsNoClock => false
+  }
+}
+
+type ServedClockLocation = InJsonDocument | AfterEmitterWord
+
+type ServedClockDerivedMember {
+  route: String,
+  parent_members: List<String>,
+  member: String,
+  value_form: ServedClockValueForm,
+  source: ServedClockSource,
+  reading_word: String,
+  emitter_word: String,
+  follower_word: String,
+  location: ServedClockLocation,
+}
+
+fn served_clock_value_is_quoted(form: ServedClockValueForm) -> Bool {
+  match form {
+    QuotedDigits => true
+    DigitsOrNull => false
+    Iso8601UtcInstantOrRefused { refused: _ } => false
+  }
+}
+
+fn served_clock_is_text_located(member: ServedClockDerivedMember) -> Bool {
+  match member.location {
+    AfterEmitterWord => true
+    InJsonDocument => false
+  }
+}
+
+fn served_clock_text_admits(form: ServedClockValueForm, token: String) -> Bool {
+  match form {
+    Iso8601UtcInstantOrRefused { refused: word } =>
+      if token == word {
+        true
+      } else {
+        match iso8601_utc_epoch_seconds(text: token) {
+          Present { value: _ } => true
+          Absent => false
+        }
+      }
+    DigitsOrNull => false
+    QuotedDigits => false
+  }
+}
+
+fn served_clock_derived_members_for_route(
+  route: String,
+  declarations: List<ServedClockDerivedMember>,
+) -> List<ServedClockDerivedMember> {
+  declarations |> filter(declaration =>
+    declaration.route == route && served_clock_source_is_key(source: declaration.source))
+}

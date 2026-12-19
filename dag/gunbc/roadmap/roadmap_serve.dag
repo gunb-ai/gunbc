@@ -189,6 +189,7 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_surface_response_for_instance,
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
+  served_observation_standing_url_path,
 }
 import gunbc.roadmap.roadmap_serve_readiness {
   roadmap_serve_readiness_path, roadmap_serve_readiness_response_over,
@@ -264,6 +265,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST }
 
+
 data roadmap_serve_interpreted_scaffold: Disposition = Scaffold {
   dissolves_to: RealizationDispatch,
   bind: DeclarationRef {
@@ -272,6 +274,8 @@ data roadmap_serve_interpreted_scaffold: Disposition = Scaffold {
     field: WholeDeclaration
   }
 }
+
+
 
 type RoadmapServeHandler
   = RoadmapDailyPageHandler
@@ -319,6 +323,8 @@ type RoadmapServeHandler
   | AuthGoogleCallbackHandler
   | AuthLogoutHandler
 
+
+
 type ServedDailyBodyAuthority
   = DailyBodyRenderedUnderThisPlan
   | DailyBodyAuthorityUnknown
@@ -345,7 +351,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/sessions.json", handler: SessionsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/attempts.json", handler: AttemptsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/workflow.json", handler: WorkflowJsonHandler },
-    ServedRouteSpec { method: GET, raw: "/observation.json", handler: ObservationJsonHandler },
+    ServedRouteSpec { method: GET, raw: served_observation_standing_url_path, handler: ObservationJsonHandler },
     ServedRouteSpec { method: GET, raw: "/standings.json", handler: StandingsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/projection.json", handler: ProjectionJsonHandler },
     ServedRouteSpec { method: GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
@@ -383,6 +389,7 @@ fn roadmap_serve_route_table_build() -> ServedRouteTableBuild<RoadmapServeHandle
 fn serve_text_response(status: HttpStatus, content_type: MediaType, body: String) -> ServeHttpResponse {
   ServeHttpResponse { status: status, content_type: content_type, body: body, headers: [] }
 }
+
 
 fn web_font_stylesheet_response() -> ServeHttpResponse {
   ServeHttpResponse {
@@ -429,6 +436,7 @@ fn serve_page_response_with_status(page: Fragment, status: HttpStatus) -> ServeH
     )
   }
 }
+
 
 fn launch_refusal_http_status(r: LaunchRefusal) -> HttpStatus {
   match r {
@@ -563,6 +571,7 @@ fn serve_publish_with_follow_ups(instance: HostDashboardInstance, outcome: BeltP
   }
 }
 
+
 fn serve_after_human_write(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
   authorization_policy: ServeWriteAuthorizationPolicy,
@@ -657,6 +666,7 @@ fn serve_dispatch_handler_response_over(
   }
 }
 
+
 fn serve_publish_handler_response_for_instance(
   instance: HostDashboardInstance,
   params: List<PathParamBinding>,
@@ -678,6 +688,7 @@ fn serve_publish_handler_response_for_instance(
   }
   })
 }
+
 
 fn roadmap_mounts_during_cutover(h: ApprovalBrokerHandler) -> Bool {
   match h {
@@ -1442,6 +1453,7 @@ fn dashboard_instance_json_members(instance: HostDashboardInstance) -> List<Json
   ]
 }
 
+
 fn roadmap_serve_healthz_response(release_revision: CommitSha) -> ServeHttpResponse {
   serve_text_response(status: 200, content_type: application_json_utf8, body: roadmap_site_healthz_body_for_release(release_revision: release_revision))
 }
@@ -1585,6 +1597,9 @@ fn serve_attempts_response_for_instance(
   served_observation_surface_response_for_instance(instance: instance, kind: AttemptsJson)
 }
 
+
+
+
 fn serve_daily_page_response_for_instance(
   instance: HostDashboardInstance,
 ) -> ServeHttpResponse {
@@ -1596,6 +1611,7 @@ fn serve_workflow_response_for_instance(
 ) -> ServeHttpResponse {
   served_observation_surface_response_for_instance(instance: instance, kind: WorkflowJson)
 }
+
 
 fn serve_standings_response_for_instance(
   instance: HostDashboardInstance,

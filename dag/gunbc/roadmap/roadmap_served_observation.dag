@@ -41,6 +41,7 @@ import extdeps.time.rfc3339 {
   rfc3339_parse_instant, rfc3339_instant_unix_seconds,
 }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
+import gunbc.served_clock_members { ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ServedClockLocation, InJsonDocument, ClockUnixMillis, QuotedDigits }
 import std.host_text { replace }
 import extdeps.http.server { http_extension_field_name, HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, ServeResponseHeader, ServeResponseHeaderField }
 import std.measure { Second, second_count }
@@ -196,6 +197,23 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
     ProjectionJson => "/projection.json"
     ClaimBalanceJson => "/claim-balance.json"
   }
+}
+
+fn served_observation_freshness_gated_kinds() -> List<ServedObservationKind> {
+  [
+    DailyPage,
+    AttemptsJson,
+    WorkflowJson,
+    SessionsJson,
+    IssueQueryRows,
+    StandingsJson,
+    ProjectionJson,
+    ClaimBalanceJson,
+  ]
+}
+
+fn served_observation_freshness_gated_routes() -> List<String> {
+  served_observation_freshness_gated_kinds() |> map(k => served_observation_kind_url_path(kind: k))
 }
 
 fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) -> MediaType {
@@ -1215,6 +1233,11 @@ data served_provenance_identity_field: String = "X-Gunbc-Snapshot-Identity"
 
 data served_provenance_standing_surface_name: String = "observation_json"
 
+data served_observation_standing_url_path: String = "/observation.json"
+data served_observation_age_member: String = "age_secs"
+data served_observation_age_word: String = "served_provenance_age_word"
+data served_observation_age_emitter_word: String = "dag/gunbc/roadmap/roadmap_served_observation.dag served_observation_standing_json_value"
+
 data served_provenance_unrecorded_word: String = "unrecorded"
 data served_provenance_no_cause_word: String = "none"
 
@@ -1455,6 +1478,20 @@ fn served_observation_surface_response_over(instance: HostDashboardInstance, kin
   served_provenance_attach(response: answered, mark: mark)
 }
 
+fn served_observation_standing_clock_declaration() -> ServedClockDerivedMember {
+  ServedClockDerivedMember {
+    route: served_observation_standing_url_path,
+    parent_members: [],
+    member: served_observation_age_member,
+    value_form: QuotedDigits,
+    source: ClockUnixMillis { read: fn() { clock_unix_millis_read() } },
+    reading_word: served_observation_age_word,
+    emitter_word: served_observation_age_emitter_word,
+    follower_word: "",
+    location: InJsonDocument,
+  }
+}
+
 fn served_observation_standing_json_value(read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> JsonValue {
   match read {
     ServedObservationAbsent =>
@@ -1479,7 +1516,7 @@ fn served_observation_standing_json_value(read: ServedObservationRead, freshness
           json_kv(key: "release_identity", value: json_string(s: served_provenance_release_identity_word(read: read))),
           json_kv(key: "release_record", value: served_observation_release_record_json(source: index.source)),
           json_kv(key: "acceptance_log", value: json_string(s: served_provenance_acceptance_log_word(read: read))),
-          json_kv(key: "age_secs", value: json_string(s: served_provenance_age_word(read: read, now: now))),
+          json_kv(key: served_observation_age_member, value: json_string(s: served_provenance_age_word(read: read, now: now))),
           json_kv(key: "age_verdict", value: json_string(s: served_provenance_age_verdict_word(read: read, now: now))),
           json_kv(key: "freshness_horizon_secs", value: json_string(s: to_string(second_count(s: belt_standings_refresh_staleness_horizon)))),
           json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => json_object(members: [

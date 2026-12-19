@@ -1,0 +1,392 @@
+module test.claim.serving.demand_serve_program_image_restart_measurement_wet_witness
+
+
+import std.types { Bool, Int, String, List, FilePath, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.gunbc
+import extdeps.git.inspect
+import extdeps.rust.cargo { cargo_default_release_dir }
+import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.resolved_program_store_root { resolved_program_store_root }
+
+fn w_measure_text() -> String {
+  concat(
+    "module demand_serve_measure.measure\n\n",
+    "import gunbc.roadmap.roadmap_serve { roadmap_serve_handle }\n",
+    "import extdeps.http.server { ServeRequestHeader }\n",
+    "import std.types { String, FilePath }\n",
+    "import std.process { ProcessExit, ExitSuccess, exit_failure }\n",
+    "import extdeps.filesystem.filesystem_io { Filesystem }\n\n",
+    "// THE VERDICT IS THE VERDICT. The run verb maps only a ProcessExit to an exit code (a String\n",
+    "// result is refused before any verdict exists), so the entry exits by verdict: 0 when the handler\n",
+    "// answered 200 and its own file was written, a general failure otherwise. The answer's bytes go\n",
+    "// to the file named by the kernel String argument -- the run verb inhabits no other parameter\n",
+    "// shape -- and the claim compares the two arms' files.\n",
+    "fn measure(answer_path: String) -> ProcessExit {\n",
+    "  let r = roadmap_serve_handle(\n",
+    "    method: \"GET\",\n",
+    "    path: \"/healthz\",\n",
+    "    body: \"\",\n",
+    "    tailscale_identity: \"local\",\n",
+    "    request_headers: [ServeRequestHeader { name: \"accept\", value: \"*/*\" }],\n",
+    "    release_revision: \"0000000000000000000000000000000000000000\",\n",
+    "  )\n",
+    "  let answer = concat(to_string(value: r.status), \"|\", r.body)\n",
+    "  let wrote = Filesystem.Write(path: answer_path as FilePath, content: answer)\n",
+    "  if r.status == 200 && wrote.success {\n",
+    "    ExitSuccess\n",
+    "  } else {\n",
+    "    exit_failure(reason: concat(\"measure: handler answered \", to_string(value: r.status)))\n",
+    "  }\n",
+    "}\n",
+  )
+}
+
+fn w_measure_args(dir: String, answer_path: String) -> List<String> {
+  [
+    "run",
+    "--source-root", "dag",
+    "--source-root", "src/v2",
+    "--source-root", dir,
+    "--entry", concat(dir, "/measure.dag"),
+    "--function", "measure",
+    "--arg", concat("answer_path=", answer_path),
+  ]
+}
+
+type WChild {
+  code: Int
+  stdout: String
+  stderr: String
+  truncated: Bool
+}
+
+fn w_run(bin: String, args: List<String>) -> WChild {
+  let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as FilePath, args: args)
+  WChild {
+    code: result.exit_code,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    truncated: result.stderr_truncated,
+  }
+}
+
+fn w_built_binary() -> String {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
+}
+
+fn w_dir(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-measure.", label, ".XXXXXX") as FilePath).path as String
+}
+
+fn w_bin(dir: String, store: Bool) -> String {
+  let bin = concat(dir, "/gunbc")
+  let linked = shell.Link.Hard(source: w_built_binary() as FilePath, destination: bin as FilePath).success
+  let stored = if store { shell.Mkdir.NewOwnerOnly(path: resolved_program_store_root(serve_binary: bin as FilePath)).success } else { true }
+  if linked && stored { bin } else { "" }
+}
+
+fn w_cleanup(dirs: List<String>) -> Bool {
+  dirs |> all(d => shell.Remove.RecursiveForce(path: d as FilePath).success)
+}
+
+fn w_line(stderr: String, key: String) -> String {
+  let lines = stderr.split(sep: "\n")
+  let named = lines |> filter(l => string_contains(s: l, pattern: key))
+  match named |> first {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+fn w_number(stderr: String, key: String) -> Int {
+  let line = w_line(stderr: stderr, key: key)
+  if !string_contains(s: line, pattern: key) {
+    -1
+  } else {
+    let tail = match line.split(sep: key) |> last {
+      Present { value: t } => t
+      Absent => ""
+    }
+    let head = match tail.split(sep: " ") |> first {
+      Present { value: t } => t
+      Absent => ""
+    }
+    match parse_int(s: head) {
+      Present { value: n } => n
+      Absent => -1
+    }
+  }
+}
+
+fn w_first_line(rows: List<String>) -> String {
+  match rows |> first {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+fn w_row_lines(stderr: String, name: String) -> List<String> {
+  let needle = concat("[pre-entry] phase=", concat(name, " ms="))
+  stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: needle))
+}
+
+fn w_row_once_ms(stderr: String, name: String) -> Int {
+  let rows = w_row_lines(stderr: stderr, name: name)
+  if count(rows) != 1 {
+    -1
+  } else {
+    w_number(stderr: w_first_line(rows: rows), key: " ms=")
+  }
+}
+
+fn w_row_once_valid(stderr: String, name: String) -> Bool {
+  w_row_once_ms(stderr: stderr, name: name) >= 0
+}
+
+fn w_cpu_row_once_valid(stderr: String) -> Bool {
+  let rows =
+    stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: "[pre-entry] process_cpu user_ms="))
+  let line = w_first_line(rows: rows)
+  count(rows) == 1
+    && w_number(stderr: line, key: " user_ms=") >= 0
+    && w_number(stderr: line, key: " max_rss_kib=") >= 0
+}
+
+fn w_fresh_interval_ms(stderr: String) -> Int {
+  w_row_once_ms(stderr: stderr, name: "resolve_entry_graph_inclusive")
+}
+
+fn w_reuse_interval_ms(stderr: String) -> Int {
+  let lookup = w_row_once_ms(stderr: stderr, name: "stored_program_lookup")
+  let load = w_row_once_ms(stderr: stderr, name: "stored_program_load")
+  if lookup < 0 || load < 0 {
+    -1
+  } else {
+    lookup + load
+  }
+}
+
+fn w_fresh_receipt_complete(stderr: String) -> Bool {
+  w_row_once_valid(stderr: stderr, name: "resolve_entry_graph_inclusive")
+    && w_row_once_valid(stderr: stderr, name: "demand_layout_acquire")
+    && w_row_once_valid(stderr: stderr, name: "closure_typecheck")
+    && w_cpu_row_once_valid(stderr: stderr)
+}
+
+fn w_reuse_receipt_complete(stderr: String) -> Bool {
+  w_row_once_valid(stderr: stderr, name: "stored_program_lookup")
+    && w_row_once_valid(stderr: stderr, name: "stored_program_load")
+    && w_cpu_row_once_valid(stderr: stderr)
+}
+
+fn w_arms_complete(fill: WChild, restart: WChild) -> Bool {
+  !fill.truncated
+    && !restart.truncated
+    && w_fresh_receipt_complete(stderr: fill.stderr)
+    && w_reuse_receipt_complete(stderr: restart.stderr)
+}
+
+fn w_restart_took_the_reuse_route(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
+    && !string_contains(s: stderr, pattern: "phase=closure_typecheck")
+    && !string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+fn w_start_paid_the_resolve(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] committed entry key=")
+    && string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && string_contains(s: stderr, pattern: "phase=closure_typecheck")
+}
+
+type WPair {
+  fill: WChild
+  restart: WChild
+  staged: Bool
+  fill_answer: String
+  restart_answer: String
+  receipted: Bool
+}
+
+fn w_revision() -> String {
+  let head = git.Inspect.HeadCommit()
+  if head.success {
+    head.sha
+  } else {
+    ""
+  }
+}
+
+fn w_binary_sha256() -> String {
+  match sha256sum_file_digest_via_shell(path: w_built_binary() as NonEmptyStr) {
+    Sha256FileDigest { digest: x } => x.hex as String
+    Sha256FileDigestUnavailable { path: _, reason: _ } => ""
+  }
+}
+
+fn w_receipt(label: String, bin: String, fill: WChild, restart: WChild) -> Bool {
+  let path = concat(git.Inspect.Toplevel().path, "/target/demand-serve-measure.", label, ".receipt")
+  let revision = w_revision()
+  let digest = w_binary_sha256()
+  if revision == "" || digest == "" {
+    false
+  } else {
+    let rows = concat(
+      concat(w_arm_rows(arm: "fill", stderr: fill.stderr), w_arm_rows(arm: "restart", stderr: restart.stderr)),
+      [
+        concat("revision=", revision),
+        concat("binary=", w_built_binary()),
+        concat("binary_sha256=", digest),
+        concat("store_directory=", resolved_program_store_root(serve_binary: bin as FilePath) as String),
+        concat("fill exit=", to_string(value: fill.code)),
+        concat("restart exit=", to_string(value: restart.code)),
+        concat("fill stderr_truncated=", to_string(value: fill.truncated)),
+        concat("restart stderr_truncated=", to_string(value: restart.truncated)),
+        concat("fill interval resolve_entry_graph_inclusive ms=", to_string(value: w_fresh_interval_ms(stderr: fill.stderr))),
+        concat(
+          "fill endpoints resolve_started..resolve_window_end (cli_run.rs report_pre_entry_phases)",
+        ),
+        concat(
+          "fill attribution demand_layout_acquire ms=",
+          to_string(value: w_row_once_ms(stderr: fill.stderr, name: "demand_layout_acquire")),
+        ),
+        concat(
+          "fill attribution closure_typecheck ms=",
+          to_string(value: w_row_once_ms(stderr: fill.stderr, name: "closure_typecheck")),
+        ),
+        concat(
+          "restart interval stored_program_lookup+stored_program_load ms=",
+          to_string(value: w_reuse_interval_ms(stderr: restart.stderr)),
+        ),
+        concat(
+          "restart endpoints resolve_started..stored_program_load_end (cli_run.rs report_reuse_pre_entry_phases); the reuse interval includes the evaluator handoff the fresh window excludes",
+        ),
+        concat(
+          "restart attribution stored_program_lookup ms=",
+          to_string(value: w_row_once_ms(stderr: restart.stderr, name: "stored_program_lookup")),
+        ),
+        concat(
+          "restart attribution stored_program_load ms=",
+          to_string(value: w_row_once_ms(stderr: restart.stderr, name: "stored_program_load")),
+        ),
+        concat("fill sampling_point pre_entry getrusage RUSAGE_SELF (cli_run.rs report_pre_entry_populations_and_cpu) user_ms=", to_string(value: w_number(stderr: fill.stderr, key: " user_ms="))),
+        concat("fill sampling_point max_rss_kib=", to_string(value: w_number(stderr: fill.stderr, key: " max_rss_kib="))),
+        concat("restart sampling_point pre_entry getrusage RUSAGE_SELF (cli_run.rs report_pre_entry_populations_and_cpu) user_ms=", to_string(value: w_number(stderr: restart.stderr, key: " user_ms="))),
+        concat("restart sampling_point max_rss_kib=", to_string(value: w_number(stderr: restart.stderr, key: " max_rss_kib="))),
+      ],
+    )
+    Filesystem.Write(path: path as FilePath, content: w_join(rows: rows)).success
+  }
+}
+
+fn w_arm_rows(arm: String, stderr: String) -> List<String> {
+  stderr.split(sep: "\n")
+    |> filter(l => string_contains(s: l, pattern: "[pre-entry]"))
+    |> fold(init: [], f: (acc, l) => concat(acc, [concat(arm, " ", l)]))
+}
+
+fn w_join(rows: List<String>) -> String {
+  fold(rows, init: "", f: (acc, r) => if acc == "" { r } else { concat(acc, "\n", r) })
+}
+
+fn w_pair(label: String) -> WPair {
+  let dir = w_dir(label: label)
+  let bins = w_dir(label: concat(label, "-bins"))
+  let bin = w_bin(dir: bins, store: true)
+  let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
+  let fill_answer_path = concat(dir, "/answer-fill.txt")
+  let restart_answer_path = concat(dir, "/answer-restart.txt")
+  if bin == "" || !wrote.success {
+    WPair {
+      fill: WChild { code: -1, stdout: "", stderr: "", truncated: false },
+      restart: WChild { code: -1, stdout: "", stderr: "", truncated: false },
+      staged: false,
+      fill_answer: "",
+      restart_answer: "",
+      receipted: false,
+    }
+  } else {
+    let fill = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: fill_answer_path))
+    let restart = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: restart_answer_path))
+    let fill_answer = if fill.code == 0 { Filesystem.Read(path: fill_answer_path as FilePath).content } else { "" }
+    let restart_answer =
+      if restart.code == 0 { Filesystem.Read(path: restart_answer_path as FilePath).content } else { "" }
+    let receipted = w_receipt(label: label, bin: bin, fill: fill, restart: restart)
+    let cleaned = w_cleanup(dirs: [dir, bins])
+    WPair {
+      fill: fill,
+      restart: restart,
+      staged: cleaned,
+      fill_answer: fill_answer,
+      restart_answer: restart_answer,
+      receipted: receipted,
+    }
+  }
+}
+
+test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
+  let p = w_pair(label: "phases")
+  p.staged
+    && p.receipted
+    && w_arms_complete(fill: p.fill, restart: p.restart)
+    && p.fill.code == p.restart.code
+    && p.fill.code == 0
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
+}
+
+fn canned_fill_receipt() -> String {
+  concat(
+    "[resolved-program] committed entry key=abc123\n",
+    "[pre-entry] phase=demand_layout_acquire ms=125289 scale=closure\n",
+    "[pre-entry] phase=closure_load ms=900 scale=closure\n",
+    "[pre-entry] phase=closure_parse ms=3100 scale=closure\n",
+    "[pre-entry] phase=closure_typecheck ms=10 scale=closure\n",
+    "[pre-entry] phase=resolve_entry_graph_inclusive ms=591848 scale=closure\n",
+    "[pre-entry] process_cpu user_ms=9 sys_ms=1 max_rss_kib=7267068\n",
+  )
+}
+
+fn canned_restart_receipt(with_lookup: Bool) -> String {
+  let lookup_row =
+    if with_lookup {
+      "[pre-entry] phase=stored_program_lookup ms=18415 scale=closure\n"
+    } else {
+      ""
+    }
+  concat(
+    "[resolved-program] reuse key=abc123 compiler=def closure=ghi scope=jk read_set_facts=1781 path=/tmp/stored\n",
+    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions\n",
+    lookup_row,
+    "[pre-entry] phase=stored_program_load ms=1601 scale=closure\n",
+    "[pre-entry] process_cpu user_ms=9 sys_ms=1 max_rss_kib=6032020\n",
+  )
+}
+
+fn canned_child(receipt: String) -> WChild {
+  WChild { code: 0, stdout: "", stderr: receipt, truncated: false }
+}
+
+fn w_cost_reads(fill: WChild, restart: WChild) -> Bool {
+  w_arms_complete(fill: fill, restart: restart)
+    && w_start_paid_the_resolve(stderr: fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: restart.stderr)
+    && w_fresh_interval_ms(stderr: fill.stderr) > 0
+    && w_reuse_interval_ms(stderr: restart.stderr) > 0
+    && w_reuse_interval_ms(stderr: restart.stderr) < w_fresh_interval_ms(stderr: fill.stderr)
+}
+
+test fn the_receipt_parser_refuses_a_receipt_missing_the_lookup_row() -> Bool {
+  let fill = canned_child(receipt: canned_fill_receipt())
+  let whole = canned_restart_receipt(with_lookup: true)
+  let lost = canned_restart_receipt(with_lookup: false)
+  w_cost_reads(fill: fill, restart: canned_child(receipt: whole))
+    && !w_cost_reads(fill: fill, restart: canned_child(receipt: lost))
+    && w_reuse_interval_ms(stderr: lost) < 0
+    && !w_reuse_receipt_complete(stderr: lost)
+    && w_reuse_interval_ms(stderr: whole) == 20016
+}
