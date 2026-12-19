@@ -107,7 +107,7 @@ test fn the_argv_module_and_the_service_read_one_cargo_identity() -> Bool {
   cargo_program().invocation == cargo_build_program().invocation
 }
 
-test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> Bool {
+test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> CompileFixtureRow {
   refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [inline_fixture_module_at(path: "nefx/spawn.dag", content: fx_spawn_service_source)]),
     subject: concat("service nefx.spawn Spawner ", fx_declared_set_ruling_marker))
 }
@@ -132,13 +132,13 @@ test data the_census_path_observes_a_real_excluded_service: CompileFixtureRow =
   )
 
 
-test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> Bool {
+test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> CompileFixtureRow {
   refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source,
     peers: [inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_cargo_build_source)]),
     subject: concat("service nefx.other CargoBuild ", fx_declared_set_ruling_marker))
 }
 
-test fn the_claim_route_still_admits_the_docker_cli_sibling() -> Bool {
+test fn the_claim_route_still_admits_the_docker_cli_sibling() -> CompileFixtureRow {
   admitted(fixture: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
     peers: [inline_fixture_module_at(path: "extdeps/docker/cli_service.dag", content: fx_docker_cli_service_source)]))
 }
