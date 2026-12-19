@@ -4301,13 +4301,25 @@ fn local_coproduct_variant_names(items: List<Node>, source_indices: Map<String, 
     ))
 }
 
-fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool) -> ReferenceDerivedCandidateDisposition {
+fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool, resolved_leaf_providers: Map<String, String>) -> ReferenceDerivedCandidateDisposition {
+  let identity_provider = match map_get(resolved_leaf_providers, name) {
+    Present { value: p } => p
+    Absent => ""
+  }
   if is_known_variant(variant_to_enum: variant_to_enum, name: name) && !in_type_position {
     match map_get(variant_to_enum, name) {
       Present { value: parent } =>
         if parent == "" { CandidateVariantParentUnresolved }
         else { CandidateVariantDelegatedToParent { parent_enum: qualified_last_segment(name: parent) } }
       Absent => CandidateVariantParentUnresolved
+    }
+  } else if identity_provider != "" {
+    if identity_provider == this_module_name {
+      CandidateOwnModule
+    } else if provider_proven_exports_symbol(name: name, provider_module: identity_provider, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+      CandidateSurvived { provider_module: identity_provider }
+    } else {
+      CandidateExportProofFailed { provider_module: identity_provider }
     }
   } else {
   match lookup_item_by_leaf(leaf: name, registry: registry, refs: emit_info.value_refs) {
@@ -4519,7 +4531,32 @@ fn resolved_reference_provider_bindings(items: List<Node>, env: TypeEnv, registr
   )
 }
 
-fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
+fn resolved_leaf_provider_map(items: List<Node>, env: TypeEnv) -> Map<String, String> {
+  let type_nodes = items |> flat_map(item => resolved_reference_type_nodes(item: item, source_indices: env.source_indices))
+  let seed: Map<String, String> = empty_map()
+  type_nodes |> fold(init: seed, f: (acc, t) =>
+    match type_reference_declaration_ref(n: t, source_indices: env.source_indices, env: env) {
+      Present { value: d } =>
+        match d.field {
+          WholeDeclaration =>
+            let provider_module = d.module_path as String
+            let decl_name = d.decl_name as String
+            if provider_module == "" || decl_name == "" {
+              acc
+            } else {
+              let existing = match map_get(acc, decl_name) { Present { value: v } => v Absent => "" }
+              if existing == "" { map_insert(acc, decl_name, provider_module) }
+              else if existing == provider_module { acc }
+              else { map_insert(acc, decl_name, "") }
+            }
+          _ => acc
+        }
+      Absent => acc
+    }
+  )
+}
+
+fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>, resolved_leaf_providers: Map<String, String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
     let item_emit_surface_names = item_type_surface_rows |> flat_map(row => collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info))
@@ -4557,7 +4594,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         [ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name))
+          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name), resolved_leaf_providers: resolved_leaf_providers)
         }]
       }
     )
@@ -4811,6 +4848,11 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let already_imported_names = prelude |> split(delimiter: "\n") |> flat_map(l => imported_names_in_use_line(line: l))
+  let resolved_leaf_provider_env = match map_get(module_index.by_name, this_module_name) {
+    Present { value: tm } => tm.type_env
+    Absent => emit_info.fn_type_env
+  }
+  let resolved_leaf_providers = resolved_leaf_provider_map(items: wire_context_items, env: resolved_leaf_provider_env)
   let reference_plan = reference_derived_use_line_plan(
       items: typed_module.items,
       item_type_surface_rows: item_type_surface_rows,
@@ -4826,7 +4868,8 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       module_index: module_index,
       shared_types: shared_types,
       emitted_source: items_str,
-      applied_type_argument_names: applied_type_argument_names
+      applied_type_argument_names: applied_type_argument_names,
+      resolved_leaf_providers: resolved_leaf_providers
     )
   let reference_use_lines = reference_plan.lines
   let merged_import_lines = dedupe_rust_import_lines(lines: reference_use_lines)
