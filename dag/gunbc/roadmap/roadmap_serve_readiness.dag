@@ -6,7 +6,7 @@ import std.measure { second_count }
 import std.optional { Present, Absent }
 import gunbc.readiness { Readiness, Ready, Pending, Refused }
 import extdeps.clock { ClockUnixMillisRead, clock_unix_millis_read }
-import gunbc.served_clock_members { ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ClockUnixMillis, DigitsOrNull }
+import gunbc.served_clock_members { ServedClockDerivedMember, ServedClockSource, ServedClockValueForm, ServedClockLocation, InJsonDocument, ClockUnixMillis, DigitsOrNull }
 import extdeps.http.server { ServeHttpResponse, application_json_utf8 }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
 import extdeps.languages.json.parse {
@@ -221,6 +221,8 @@ fn served_readiness_clock_declaration() -> ServedClockDerivedMember {
     source: ClockUnixMillis { read: fn() { clock_unix_millis_read() } },
     reading_word: served_readiness_age_word,
     emitter_word: served_readiness_age_emitter_word,
+    follower_word: "",
+    location: InJsonDocument,
   }
 }
 

@@ -4,6 +4,11 @@ import std.types { Int, String, List }
 import std.algebra { length, string_contains }
 import std.host_text { chars, starts_with }
 import gunbc.roadmap.roadmap_served_observation { served_observation_standing_url_path }
+import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_daily_url_path }
+import gunbc.roadmap.roadmap_page {
+  RoadmapRenderSource, RenderSourceRecorded, RenderSourceUnrecorded, roadmap_render_source_text,
+}
+import gunbc.roadmap.roadmap_belt_actuate { belt_tick_clock_refusal_word }
 import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_announcement_prefix,
   interpreted_serve_probe_announcement_suffix,
@@ -49,6 +54,12 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-instance-other-member" {
     1
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" {
+    0
+  } else if fixture == "red-render-source-sibling-differs" {
+    1
+  } else if fixture == "red-render-source-unrecorded-footer" || fixture == "red-render-source-unadmitted-token" {
+    2
   } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
     0
   } else if fixture == "freshness-409-fresh-standings" || fixture == "freshness-409-stored-standings" {
@@ -73,6 +84,8 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "served_provenance_age_word"
   } else if fixture == "clock-only-differs" {
     "clock_unix_millis_read"
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" {
+    "The member was located as the text the subject emits between its own two words"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
   } else if fixture == "red-body-oversize-tail-differs" {
@@ -103,6 +116,7 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
 }
 
 fn canned_line_for(path: String, fixture: String, arm: String) -> String {
+  let daily_path = roadmap_site_daily_url_path as String
   if path == "/healthz" {
     canned_health_line(fixture: fixture, arm: arm)
   } else if path == "/projection.json" {
@@ -113,6 +127,8 @@ fn canned_line_for(path: String, fixture: String, arm: String) -> String {
     canned_standings_line(fixture: fixture, arm: arm)
   } else if path == served_observation_standing_url_path {
     canned_observation_line(fixture: fixture, arm: arm)
+  } else if path == daily_path {
+    canned_daily_page_line(fixture: fixture, arm: arm)
   } else {
     canned_response(status: 200, body: canned_plain_body(path: path))
   }
@@ -205,6 +221,61 @@ fn canned_observation_line(fixture: String, arm: String) -> String {
   } else {
     canned_response(status: 200, body: canned_observation_body(age: "805"))
   }
+}
+
+fn canned_daily_page_line(fixture: String, arm: String) -> String {
+  if fixture == "render-source-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:03:11Z", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-refused-clock" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: belt_tick_clock_refusal_word, head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "red-render-source-sibling-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))
+  } else if fixture == "red-render-source-unrecorded-footer" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_unrecorded_body())
+  } else if fixture == "red-render-source-unadmitted-token" && arm == "2" {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "yesterday", head: "3d6a7692ccf8207ae05"))
+  } else {
+    canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
+  }
+}
+
+fn canned_daily_page_body(instant: String, head: String) -> String {
+  join(
+    [
+      daily_page_head(),
+      roadmap_render_source_text(
+        source: RenderSourceRecorded {
+          observed_at: instant,
+          source_head: head,
+          release_identity: "gunbc-rollout-r12",
+          acceptance_log: "accepted-at-r12",
+        },
+      ),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn canned_daily_page_unrecorded_body() -> String {
+  join(
+    [
+      daily_page_head(),
+      roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn daily_page_head() -> String {
+  "<!doctype html><html><body><main class=\"daily-workspace\">the daily workspace</main><footer class=\"activity-located-reason\">"
+}
+
+fn daily_page_tail() -> String {
+  "</footer></body></html>"
 }
 
 fn canned_observation_body(age: String) -> String {

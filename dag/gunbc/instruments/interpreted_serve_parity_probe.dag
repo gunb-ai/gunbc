@@ -14,9 +14,16 @@ import extdeps.http.server { ServedRouteSpec }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
 import gunbc.served_clock_members {
   ServedClockDerivedMember,
+  ServedClockValueForm,
   served_clock_derived_members_for_route,
   served_clock_value_is_quoted,
+  served_clock_is_text_located,
+  served_clock_text_admits,
+  Iso8601UtcInstantOrRefused,
+  DigitsOrNull,
+  QuotedDigits,
 }
+import gunbc.roadmap.roadmap_page { roadmap_render_source_clock_declaration }
 import gunbc.live_deploy.role_singleton_convergence { role_singleton_clock_declaration }
 import std.list { first_where }
 import gunbc.roadmap.roadmap_served_observation {
@@ -909,6 +916,24 @@ fn parity_verdict(
                 ")",
               ),
             }
+          } else if first_clock_declaration_fault(
+              requests: requests,
+              boot1_bodies: boot1_bodies,
+              boot2_bodies: boot2_bodies,
+              at: 0,
+            ) != "" {
+            ExitFailure {
+              code: 2,
+              reason: concat(
+                "interpreted-serve-parity: CLOCK-MEMBER-UNDECLARED ",
+                first_clock_declaration_fault(
+                  requests: requests,
+                  boot1_bodies: boot1_bodies,
+                  boot2_bodies: boot2_bodies,
+                  at: 0,
+                ),
+              ),
+            }
           } else {
             interpreted_serve_parity_compare(
               requests: requests,
@@ -1354,24 +1379,8 @@ fn served_clock_declarations() -> List<ServedClockDerivedMember> {
     role_singleton_clock_declaration(),
     served_observation_standing_clock_declaration(),
     served_readiness_clock_declaration(),
+    roadmap_render_source_clock_declaration(),
   ]
-}
-
-fn normalise_clock_member(path: String, body: String) -> Optional<String> {
-  clock_member_normalisation(
-    entries: served_clock_derived_members_for_route(route: path, declarations: served_clock_declarations()),
-    body: body,
-  )
-}
-
-fn clock_member_normalisation(entries: List<ServedClockDerivedMember>, body: String) -> Optional<String> {
-  match entries {
-    Empty => optional_absent()
-    Cons { head: entry, tail: rest } => match clock_member_span(entry: entry, body: body) {
-      Absent => clock_member_normalisation(entries: rest, body: body)
-      Present { value: span } => replace_span(body: body, span: span)
-    }
-  }
 }
 
 fn replace_span(body: String, span: ValueSpan) -> Optional<String> {
@@ -1385,6 +1394,65 @@ fn replace_span(body: String, span: ValueSpan) -> Optional<String> {
 }
 
 fn clock_member_span(entry: ServedClockDerivedMember, body: String) -> Optional<ValueSpan> {
+  if served_clock_is_text_located(member: entry) {
+    emitted_value_span(entry: entry, body: body)
+  } else {
+    document_member_span(entry: entry, body: body)
+  }
+}
+
+fn emitted_value_span(entry: ServedClockDerivedMember, body: String) -> Optional<ValueSpan> {
+  match word_index(body: body, word: entry.emitter_word) {
+    Absent => optional_absent()
+    Present { value: emitter_at } =>
+      match word_index_from(body: body, word: entry.follower_word, at: emitter_at + word_length(word: entry.emitter_word)) {
+        Absent => optional_absent()
+        Present { value: follower_at } => match bounded_window(
+            body: body,
+            from: emitter_at + word_length(word: entry.emitter_word),
+            to: follower_at,
+          ) {
+          Absent => optional_absent()
+          Present { value: token } =>
+            if served_clock_text_admits(form: entry.value_form, token: token) {
+              optional_present(value: ValueSpan { from: emitter_at + word_length(word: entry.emitter_word), to: follower_at })
+            } else {
+              optional_absent()
+            }
+        }
+      }
+  }
+}
+
+fn word_index(body: String, word: String) -> Optional<Int> {
+  word_index_from(body: body, word: word, at: 0)
+}
+
+fn word_index_from(body: String, word: String, at: Int) -> Optional<Int> {
+  word_walk(body: body, word: word, word_len: word_length(word: word), body_len: scalar_count(text: body), at: at)
+}
+
+fn word_walk(body: String, word: String, word_len: Int, body_len: Int, at: Int) -> Optional<Int> {
+  if word_len == 0 || at < 0 || at + word_len > body_len {
+    optional_absent()
+  } else {
+    match bounded_window(body: body, from: at, to: at + word_len) {
+      Absent => optional_absent()
+      Present { value: window } =>
+        if window == word {
+          optional_present(value: at)
+        } else {
+          word_walk(body: body, word: word, word_len: word_len, body_len: body_len, at: at + 1)
+        }
+    }
+  }
+}
+
+fn word_length(word: String) -> Int {
+  scalar_count(text: word)
+}
+
+fn document_member_span(entry: ServedClockDerivedMember, body: String) -> Optional<ValueSpan> {
   match document_object_interior(body: body) {
     Absent => optional_absent()
     Present { value: document } => match descend_parents(
@@ -1759,6 +1827,132 @@ fn stripped_of_digits(text: String) -> String {
   )
 }
 
+fn first_clock_declaration_fault(
+  requests: List<String>,
+  boot1_bodies: List<String>,
+  boot2_bodies: List<String>,
+  at: Int,
+) -> String {
+  if at >= length(requests) {
+    ""
+  } else {
+    pair_declaration_fault(
+      requests: requests,
+      boot1_bodies: boot1_bodies,
+      boot2_bodies: boot2_bodies,
+      at: at,
+    )
+  }
+}
+
+fn pair_declaration_fault(
+  requests: List<String>,
+  boot1_bodies: List<String>,
+  boot2_bodies: List<String>,
+  at: Int,
+) -> String {
+  let path = body_at(bodies: requests, index: at)
+  let b1 = body_at(bodies: boot1_bodies, index: at)
+  let b2 = body_at(bodies: boot2_bodies, index: at)
+  let entries = served_clock_derived_members_for_route(route: path, declarations: served_clock_declarations())
+  text_entry_fault(entries: entries, at: at, path: path, b1: b1, b2: b2, seen: 0)
+}
+
+fn text_entry_fault(
+  entries: List<ServedClockDerivedMember>,
+  at: Int,
+  path: String,
+  b1: String,
+  b2: String,
+  seen: Int,
+) -> String {
+  match list_at_optional(xs: entries, index: seen) {
+    Absent => ""
+    Present { value: entry } =>
+      if ! served_clock_is_text_located(member: entry) {
+        text_entry_fault(entries: entries, at: at, path: path, b1: b1, b2: b2, seen: seen + 1)
+      } else if word_absent(body: b1, word: entry.emitter_word) {
+        emitter_absent_note(at: at, path: path, entry: entry, arm: "the fresh start's")
+      } else if word_absent(body: b2, word: entry.emitter_word) {
+        emitter_absent_note(at: at, path: path, entry: entry, arm: "the stored product's")
+      } else if ! emitted_pair_admits(entry: entry, b1: b1, b2: b2) {
+        emitted_value_unadmitted_note(at: at, path: path, entry: entry)
+      } else {
+        text_entry_fault(entries: entries, at: at, path: path, b1: b1, b2: b2, seen: seen + 1)
+      }
+  }
+}
+
+fn emitted_pair_admits(entry: ServedClockDerivedMember, b1: String, b2: String) -> Bool {
+  match emitted_value_span(entry: entry, body: b1) {
+    Absent => false
+    Present { value: _ } => match emitted_value_span(entry: entry, body: b2) {
+      Absent => false
+      Present { value: _ } => true
+    }
+  }
+}
+
+fn emitter_absent_note(at: Int, path: String, entry: ServedClockDerivedMember, arm: String) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      " on ",
+      arm,
+      " body: the declaration of the member ",
+      entry.member,
+      " says its value is the text this subject emits between the words ",
+      entry.emitter_word,
+      " and ",
+      entry.follower_word,
+      ", and that word does not appear in the body at all. Either the emitter stopped writing it, or",
+      " this page is not the one the declaration describes; the instrument cannot tell those apart from",
+      " here, so it refuses the run rather than compare a stamp it can no longer identify.",
+    ],
+    "",
+  )
+}
+
+fn emitted_value_unadmitted_note(at: Int, path: String, entry: ServedClockDerivedMember) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      ": the words ",
+      entry.emitter_word,
+      " and ",
+      entry.follower_word,
+      " are both there, but what sits between them is neither an ISO-8601 UTC instant nor the",
+      " producer's own refusal ",
+      refused_word_of(entry: entry),
+      ". The form the declaration admits no longer describes what the emitter writes, so the",
+      " instrument refuses the run rather than rewrite a member it cannot recognise, or compare it",
+      " as if it were ordinary page content.",
+    ],
+    "",
+  )
+}
+
+fn refused_word_of(entry: ServedClockDerivedMember) -> String {
+  match entry.value_form {
+    Iso8601UtcInstantOrRefused { refused: word } => word
+    DigitsOrNull => "the digits-or-null form, which admits no refusal word"
+    QuotedDigits => "the quoted-digits form, which admits no refusal word"
+  }
+}
+
+fn word_absent(body: String, word: String) -> Bool {
+  match word_index(body: body, word: word) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
 fn clock_normalisation(
   at: Int,
   path: String,
@@ -1833,16 +2027,49 @@ fn clock_note(at: Int, path: String, entry: ServedClockDerivedMember) -> String 
       ", read at this revision), so it is a reading of the host clock and not a fact about the stored program.",
       " Nothing else is normalised -- not a member of another parent, not one whose name merely ends in",
       " this one, not any other route -- and the rest of the two bodies was compared byte for byte.",
-      " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
-      " by a colon, at the depth those members live at, with strings skipped and their escapes honoured -- so",
-      " a key that merely ends in the name, a clock of that name inside a NESTED object, and this document on",
-      " another route are all left exactly as the door wrote them, and only the value's own span was rewritten.",
+      located_by_note(entry: entry),
     ],
     "",
   )
 }
 
+fn located_by_note(entry: ServedClockDerivedMember) -> String {
+  if served_clock_is_text_located(member: entry) {
+    join(
+      [
+        " The member was located as the text the subject emits between its own two words, ",
+        entry.emitter_word,
+        " before it and ",
+        entry.follower_word,
+        " after it, and the token there was checked against the two shapes this declaration admits",
+        " (an ISO-8601 UTC instant, or the producer's own refusal) before anything was rewritten: an",
+        " emitted page is not a document, so it has no key to find and no walk is claimed. The gate that",
+        " refuses when those words are absent ran on both bodies before this row was accepted.",
+      ],
+      "",
+    )
+  } else {
+    join(
+      [
+        " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
+        " by a colon, at the depth those members live at, with strings skipped and their escapes honoured -- so",
+        " a key that merely ends in the name, a clock of that name inside a NESTED object, and this document on",
+        " another route are all left exactly as the door wrote them, and only the value's own span was rewritten.",
+      ],
+      "",
+    )
+  }
+}
+
 fn declared_member_position(entry: ServedClockDerivedMember) -> String {
+  if served_clock_is_text_located(member: entry) {
+    ", the render-source stamp the page's own footer emits"
+  } else {
+    document_member_position(entry: entry)
+  }
+}
+
+fn document_member_position(entry: ServedClockDerivedMember) -> String {
   match entry.parent_members {
     Empty => " of the document's own object"
     Cons { head: parent, tail: rest } => join(
