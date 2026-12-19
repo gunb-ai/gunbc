@@ -12444,16 +12444,25 @@ fn push_key_retention_frame(
             _ => Vec::new(),
         };
     let arg_nodes: Vec<Rc<Node>> = call_node.children.iter().cloned().collect();
+    // Why this shape: an argument's annotation can sit at either level of
+    // the (Expression, Identifier) pair the parser records, so read the
+    // unwrapped value node's inferred first, then the node's own — the
+    // emitter's map_key_retention_candidate_type (src/v1/05_emit_rust.dag:7329)
+    // reads the same annotation at both levels before its TypeEnv lookup.
     let resolve = |node: &Rc<Node>| -> Option<Rc<Node>> {
         let inner = if node.children.is_empty() {
             node.clone()
         } else {
             crate::v1_std_core::arg_value(node.clone())
         };
-        match inner.inferred.as_deref() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => Some(ty.clone()),
-            _ => None,
-        }
+        inner
+            .inferred
+            .as_deref()
+            .or(node.inferred.as_deref())
+            .and_then(|i| match i {
+                crate::v1_std_core::InferredNode::Resolved { node: ty, .. } => Some(ty.clone()),
+                _ => None,
+            })
     };
     let mut record: HashMap<String, Rc<Node>> = HashMap::new();
     let frame_limit = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().len());
@@ -12477,6 +12486,21 @@ fn push_key_retention_frame(
             let resolved = arg_nodes.get(idx).and_then(&resolve)?;
             extract_binder_substitution(&declared, &resolved, binder)
         });
+        // The checker records, per formal of THIS call, the type its
+        // generic was instantiated with (ResolvedFormal::substitution_basis,
+        // produced by declaration_substitution_basis in
+        // v1_compiler_infer_env.rs): the callee's type parameter resolved
+        // through that basis names the CALLER-side type node, whose carried
+        // declaration ref the frames key by exactly. This is the call's
+        // instantiation — the same authority the emitter's call-argument
+        // wiring reads (call_semantics/plan), not a name-keyed guess.
+        let source_c = plan.iter().find_map(|step| {
+            extract_binder_substitution(
+                &step.formal.declared_type,
+                &step.formal.substitution_basis,
+                binder,
+            )
+        });
         let own_key = declared_te(binder)
             .as_ref()
             .and_then(|te| te.declaration.clone())
@@ -12496,30 +12520,40 @@ fn push_key_retention_frame(
             })?;
         let mut recorded = false;
         let mut spoke = false;
-        for node in source_a.into_iter().chain(source_b.into_iter()) {
+        // Every source that speaks must say the same thing: candidates are
+        // resolved to their frame answers and compared at the identity the
+        // frames key by. Two sources naming different bindings refuse —
+        // never a silent first-wins preference.
+        let mut agreed: Option<Rc<Node>> = None;
+        for node in source_a.into_iter().chain(source_b.into_iter()).chain(source_c.into_iter()) {
             spoke = true;
-            match carried_declaration_ref(&node, 8) {
+            let resolved_candidate: Option<Rc<Node>> = match carried_declaration_ref(&node, 8) {
                 CarriedRef::Ref(reference)
                     if crate::std_decl_ref::declaration_ref_is_type_parameter(
                         reference.clone(),
                     ) =>
                 {
-                    match resolve_key_identity_in_frames(&reference, frame_limit) {
-                        Some(resolved) => {
-                            record.insert(own_key.clone(), resolved);
-                            recorded = true;
-                            break;
-                        }
-                        None => continue,
+                    resolve_key_identity_in_frames(&reference, frame_limit)
+                }
+                CarriedRef::Ref(_) | CarriedRef::NoRef => Some(node.clone()),
+                CarriedRef::BoundExhausted => None,
+            };
+            if let Some(resolved) = resolved_candidate {
+                match &agreed {
+                    Some(prev) if !key_retention_type_identity_eq(prev, &resolved, 8) => {
+                        return Err(InterpError::TypeError {
+                            msg: format!(
+                                "key retention refused at call '{}': demanded key binder '{}' of '{}' was bound to disagreeing instantiations by the call's sources",
+                                fn_node.name, binder, fn_node.name
+                            ),
+                        });
                     }
-                }
-                CarriedRef::Ref(_) | CarriedRef::NoRef => {
-                    record.insert(own_key.clone(), node);
-                    recorded = true;
-                    break;
-                }
-                CarriedRef::BoundExhausted => {
-                    continue;
+                    Some(_) => {}
+                    None => {
+                        record.insert(own_key.clone(), resolved.clone());
+                        recorded = true;
+                        agreed = Some(resolved);
+                    }
                 }
             }
         }
@@ -12641,6 +12675,42 @@ fn carried_declaration_ref(n: &Rc<Node>, hops: i64) -> CarriedRef {
             }
             _ => return CarriedRef::NoRef,
         }
+    }
+}
+
+fn key_retention_type_identity_eq(a: &Rc<Node>, b: &Rc<Node>, fuel: usize) -> bool {
+    if fuel == 0 {
+        return false;
+    }
+    // Compare at the identity the frames already key by — the carried
+    // declaration ref's display key (std_decl_ref::declaration_ref_display_key,
+    // the same key resolve_key_identity_in_frames looks frames up by) when
+    // both sides carry one; else structural over the type-bearing fields
+    // only. NEVER the derived PartialEq: Node folds occurrence_identity,
+    // spans and idents into it, which would compare two copies of the same
+    // type at different sites unequal and refuse spuriously.
+    match (
+        carried_declaration_ref(a, fuel as i64),
+        carried_declaration_ref(b, fuel as i64),
+    ) {
+        (CarriedRef::Ref(x), CarriedRef::Ref(y)) => {
+            crate::std_decl_ref::declaration_ref_display_key(x)
+                == crate::std_decl_ref::declaration_ref_display_key(y)
+        }
+        (CarriedRef::NoRef, CarriedRef::NoRef) => {
+            a.name == b.name
+                && *a.expr_data == *b.expr_data
+                && a.connective == b.connective
+                && a.children.len() == b.children.len()
+                && a
+                    .children
+                    .iter()
+                    .zip(b.children.iter())
+                    .all(|(x, y)| key_retention_type_identity_eq(x, y, fuel - 1))
+        }
+        // One side names an authority the other does not: the sources do
+        // not see the same type.
+        _ => false,
     }
 }
 
