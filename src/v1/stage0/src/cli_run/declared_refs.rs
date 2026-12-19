@@ -207,36 +207,3 @@ pub fn declared_import_closure_live_paths(
         &index.module_graph_facts,
     ))
 }
-
-pub(crate) fn declared_source_ref_paths_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> Vec<String> {
-    let closure_paths: HashSet<String> = import_closure_repo_paths_for_entry(entry_path, facts);
-    collect_declared_source_ref_paths_for_closure(&closure_paths)
-}
-
-pub(crate) fn declared_source_ref_storage_resolves(
-    path: &str,
-    path_to_module: &HashMap<String, String>,
-    source_roots: &[String],
-) -> bool {
-    if path_to_module.contains_key(path) {
-        return true;
-    }
-    let ws = workspace_root();
-    for root in source_roots {
-        let anchored = anchor_source_root(root);
-        if Path::new(&anchored).join(path).is_file() {
-            return true;
-        }
-    }
-    ws.join(path).is_file()
-}
-
-pub(crate) fn declared_source_refs_blocks_skip(axis: DeclaredSourceRefAxis) -> bool {
-    matches!(
-        axis,
-        DeclaredSourceRefAxis::Unresolved | DeclaredSourceRefAxis::Touched
-    )
-}
