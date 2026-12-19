@@ -12470,8 +12470,10 @@ fn push_key_retention_frame(
                     // literal whose expected owner is not yet known
                     // (v1_compiler_infer.rs, the ExprRecordLit resolved_node
                     // fallback to raw_resolved); the call's instantiation then
-                    // lives only in the plan's declared_type/substitution_basis,
-                    // which source_a and source_c read.
+                    // lives only in the plan's per-formal declared_type, which
+                    // source_a pairs against the signature (source_b reads the
+                    // argument's own annotation, which a bare member tree does
+                    // not answer).
                     if key_retention_is_member_tree(&ty) {
                         None
                     } else {
@@ -12516,24 +12518,6 @@ fn push_key_retention_frame(
                 extract_binder_substitution(&declared, &resolved, binder)
             })
             .collect();
-        // The checker records, per formal of THIS call, the type its
-        // generic was instantiated with (ResolvedFormal::substitution_basis,
-        // produced by declaration_substitution_basis in
-        // v1_compiler_infer_env.rs): the callee's type parameter resolved
-        // through that basis names the CALLER-side type node, whose carried
-        // declaration ref the frames key by exactly. This is the call's
-        // instantiation — the same authority the emitter's call-argument
-        // wiring reads (call_semantics/plan), not a name-keyed guess.
-        let source_c: Vec<Rc<Node>> = plan
-            .iter()
-            .filter_map(|step| {
-                extract_binder_substitution(
-                    &step.formal.declared_type,
-                    &step.formal.substitution_basis,
-                    binder,
-                )
-            })
-            .collect();
         let own_key = declared_te(binder)
             .as_ref()
             .and_then(|te| te.declaration.clone())
@@ -12558,7 +12542,7 @@ fn push_key_retention_frame(
         // frames key by. Two sources naming different bindings refuse —
         // never a silent first-wins preference.
         let mut agreed: Option<Rc<Node>> = None;
-        for node in source_a.into_iter().chain(source_b.into_iter()).chain(source_c.into_iter()) {
+        for node in source_a.into_iter().chain(source_b.into_iter()) {
             spoke = true;
             let resolved_candidate: Option<Rc<Node>> = match carried_declaration_ref(&node, 8) {
                 CarriedRef::Ref(reference)
@@ -15467,6 +15451,51 @@ mod key_retention_call_entry_tests {
             caller_peak, 0,
             "the payload write from a generic caller installs no retention frame either"
         );
+    }
+
+    fn kgr_try_run(entry: &str) -> Result<Value, String> {
+        let mut root = std::env::current_dir().expect("a test process has a working directory");
+        loop {
+            if root.join("dag/gunbc/http_ingress.dag").exists()
+                && root.join("src/v1/04_infer.dag").exists()
+            {
+                break;
+            }
+            root = root
+                .parent()
+                .expect("an ancestor holds the corpus")
+                .to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/test/fixture/generic_key_retention.dag")
+                .to_str()
+                .expect("the fixture path is utf-8"),
+        )
+        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        super::key_retention_probe_reset();
+        let outcome = run_in_context(&ctx, entry, false).map_err(|e| format!("{e}"));
+        assert_eq!(
+            super::key_retention_frames_installed(),
+            0,
+            "every installed frame popped with its call -- guards balance even on the refusing path"
+        );
+        outcome
+    }
+
+    #[test]
+    fn map_write_with_a_binder_key_no_frame_answers_refuses_at_the_operation() {
+        match kgr_try_run("kgr_unanswered_key_write_probe") {
+            Ok(value) => panic!(
+                "a map write whose key binder no frame answers must refuse, not answer: {value:?}"
+            ),
+            Err(err) => assert!(
+                err.contains("key retention refused at operation"),
+                "the refusal must come from the operation-boundary judgment, not elsewhere: {err}"
+            ),
+        }
     }
 
     #[test]
