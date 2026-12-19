@@ -1654,7 +1654,7 @@ fn roster_rows_label_plan(sites: FreeMonoid<ScopedReferenceSite>, sides: List<Ro
               LabelsSelected { edits: es3 } =>
                 match roster_rename_plan(sites: sites, sides: sides, text: text, gates: gates, parse_root: parse_root, pipe_index: pipe_index, spans: spans, normalized_root: normalized_root, imported: imported, row: row, to: roster_qualified_spelling(row: row), positional: positional) {
                   LabelsSelected { edits: more } =>
-                    match roster_qualify_binding_refusal(edits: more, row: row, normalized_root: normalized_root, spans: spans) {
+                    match roster_qualify_binding_refusal(edits: more, row: row, parse_root: parse_root, spans: spans) {
                       Present { value: reason } => LabelsRenameRefused { reason: reason }
                       Absent => LabelsSelected { edits: list_append(left: es3, right: more) }
                     }
@@ -5162,8 +5162,8 @@ fn roster_qualify_fn_binder_names(fn_node: Node) -> List<String> {
   })
 }
 
-fn roster_qualify_fn_binders(normalized_root: Node, spans: SpanIndex) -> List<RosterQualifyBinder> {
-  fold_list(xs: node_subtree_nodes(root: normalized_root), empty: [], cons: fn(acc, n) {
+fn roster_qualify_fn_binders(parse_root: Node, spans: SpanIndex) -> List<RosterQualifyBinder> {
+  fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
     match parse_production_emitted_identity_optional(node: n) {
       Present { value: id } =>
         if id == ^dag_surface_fn_decl || id == ^dag_surface_fn_literal {
@@ -5182,10 +5182,10 @@ fn roster_qualify_fn_binders(normalized_root: Node, spans: SpanIndex) -> List<Ro
   })
 }
 
-fn roster_qualify_binding_refusal(edits: List<RosterLabelEdit>, row: RosterHeadRow, normalized_root: Node, spans: SpanIndex) -> Optional<RosterRefusalReason> {
+fn roster_qualify_binding_refusal(edits: List<RosterLabelEdit>, row: RosterHeadRow, parse_root: Node, spans: SpanIndex) -> Optional<RosterRefusalReason> {
   let qualified = roster_qualified_spelling(row: row)
   let segments = split(s: qualified, delimiter: ".")
-  let binders = roster_qualify_fn_binders(normalized_root: normalized_root, spans: spans)
+  let binders = roster_qualify_fn_binders(parse_root: parse_root, spans: spans)
   fold_list(xs: edits, empty: Absent, cons: fn(acc, e) {
     match acc {
       Present { value: _ } => acc
