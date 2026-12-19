@@ -16,6 +16,7 @@
     dead_code,  // 2
 )]
 
+use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
 
 /// Admission holds when PSI memory `some avg10` exceeds this percentage — the kernel is
@@ -340,7 +341,10 @@ pub fn whole_corpus_compile_admission(
         }
         WholeCorpusCompileDemandsRead::Read { location, rows } => (location, rows),
     };
-    if !rows.is_empty() && !rows.iter().any(|r| r.root.repository == root.repository) {
+    if policy::foreign_demand_projection(
+        !rows.is_empty(),
+        rows.iter().any(|r| r.root.repository == root.repository),
+    ) {
         return WholeCorpusCompileAdmission::RefusedDemandsForAnotherRepository {
             root: root.clone(),
             location: location.clone(),
@@ -369,12 +373,11 @@ pub fn whole_corpus_compile_admission(
             };
         }
     };
-    let source = source.as_str();
-    if budget_bytes < required_bytes {
+    if !policy::compile_budget_sufficient(budget_bytes, required_bytes, |a, b| a < b) {
         WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand {
             budget_bytes,
             required_bytes,
-            source: source.to_string(),
+            source,
         }
     } else {
         WholeCorpusCompileAdmission::Admitted {
@@ -467,27 +470,11 @@ pub fn whole_corpus_compile_refusal_diagnostic(
     }
 }
 
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_major_fault_rate_per_minute_threshold`.
-pub const MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD: u64 = 6000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_verdict_window_minimum_wall_ms`.
-/// What makes the rate a rate rather than a spike detector: no verdict below this much wall,
-/// so a cold-start refault burst can never refuse a run that then progresses.
-pub const MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS: u64 = 30000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_progress_cpu_share_floor`.
-/// The progress half of the refusal's conjunction, forced by this verdict's own first CI
-/// execution (`memory_stall_admitted_under_pressure_receipt_note`): the floor runner
-/// sustained 12431 majflt/min through a 13-minute CPU-bound typecheck under a memory.high
-/// reclaim throttle — over the rate line and demonstrably completing, so rate alone
-/// over-refuses. A window is a treadmill only if the process's own USER CPU is also below
-/// this share of the wall — utime alone, never stime, because the measured treadmill
-/// (invocation dd090164-9f2b-45fe-93bc-789cdd4ef9c4: 178795 majflt/min, utime 0.8% of
-/// wall, stime 34%) shows the kernel billing its reclaim labour to the faulting process
-/// as system time, so a utime+stime share reads a pure treadmill as one-third computing.
-/// Declared in BASIS POINTS (the `std.measure` `BasisPoint` carrier the authority row
-/// uses): 2000 bp = 20%.
-pub const MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS: u64 = 2000;
+// The seed measures u64 counters. Only compare their saturated Nat projections to
+// the generated thresholds, retaining the original measurements for diagnostics.
+fn stall_count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
 
 /// Seed mirror of `gunbc.host.memory_stall_refusal` `MemoryStallObservation`: one windowed
 /// sample of the process's own eviction/readmission behaviour — its major-fault counter
@@ -545,22 +532,20 @@ pub fn memory_stall_self_cpu_share_basis_points(o: &MemoryStallObservation) -> u
 /// `memory_stall_admitted_under_pressure_receipt_note`); CPU share is what the "not
 /// computing" claim in the refusal actually measures.
 pub fn memory_stall_verdict(o: MemoryStallObservation) -> MemoryStallVerdict {
-    if o.window_wall_ms < MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS {
+    if policy::stall_window_open(stall_count(o.window_wall_ms)) {
         return MemoryStallVerdict::StallWindowOpen {
             window_wall_ms: o.window_wall_ms,
-            minimum_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS,
+            minimum_wall_ms: policy::stall_minimum_wall_ms() as u64,
         };
     }
     let rate = memory_stall_major_faults_per_minute(&o);
     let cpu_share_bp = memory_stall_self_cpu_share_basis_points(&o);
-    if rate > MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD
-        && cpu_share_bp < MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS
-    {
+    if policy::stall_is_page_thrash(stall_count(rate), stall_count(cpu_share_bp)) {
         MemoryStallVerdict::StallRefusedPageThrash {
             major_faults_per_minute: rate,
-            threshold_per_minute: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            threshold_per_minute: policy::stall_faults_per_minute() as u64,
             self_cpu_share_basis_points: cpu_share_bp,
-            cpu_share_floor_basis_points: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS,
+            cpu_share_floor_basis_points: policy::stall_cpu_floor_basis_points() as u64,
             observation: o,
         }
     } else {
@@ -1114,43 +1099,31 @@ pub fn cgroup_bind_decision(
             };
         }
     }
-    if !memory_controller_available {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MemoryControllerUnavailable,
-        };
-    }
-    if !cgroup_tree_writable {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
-        };
-    }
-    let Some(machine) = machine_memory else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MachineMemoryUnreadable,
-        };
+    use policy::MemoryBindCheck::*;
+    let check = policy::memory_bind_check(
+        bound,
+        machine_memory,
+        current_usage,
+        |a, b| a < b,
+        memory_controller_available,
+        cgroup_tree_writable,
+    );
+    let cause = match check.as_ref() {
+        BindControllerMissing => CgroupBindRefusalCause::MemoryControllerUnavailable,
+        BindTreeReadOnly => CgroupBindRefusalCause::CgroupTreeNotWritable,
+        BindMachineUnknown => CgroupBindRefusalCause::MachineMemoryUnreadable,
+        BindAtOrAboveMachine { machine } => CgroupBindRefusalCause::RequestNotBelowMachineMemory {
+            requested: bound,
+            machine: *machine,
+        },
+        BindUsageUnknown => CgroupBindRefusalCause::CurrentUsageUnreadable,
+        BindAtOrBelowUsage { current } => CgroupBindRefusalCause::RequestNotAboveCurrentUsage {
+            requested: bound,
+            current: *current,
+        },
+        BindInRange => return CgroupBindDecision::Applicable { bound },
     };
-    if bound >= machine {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotBelowMachineMemory {
-                requested: bound,
-                machine,
-            },
-        };
-    }
-    let Some(current) = current_usage else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CurrentUsageUnreadable,
-        };
-    };
-    if bound <= current {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotAboveCurrentUsage {
-                requested: bound,
-                current,
-            },
-        };
-    }
-    CgroupBindDecision::Applicable { bound }
+    CgroupBindDecision::Refused { cause }
 }
 
 /// This process's own resident set in bytes, from `/proc/self/status` `VmRSS`.
@@ -2099,7 +2072,7 @@ mod tests {
         assert_eq!(memory_stall_refusal_pressure_text(&slow), "");
 
         let burst = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS - 1,
+            window_wall_ms: policy::stall_minimum_wall_ms() as u64 - 1,
             major_faults_in_window: 1_000_000,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
@@ -2116,7 +2089,7 @@ mod tests {
     fn the_refusal_is_tight_at_both_declared_lines() {
         let at_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2127,7 +2100,7 @@ mod tests {
         ));
         let over_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD + 1,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64 + 1,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2139,7 +2112,7 @@ mod tests {
         let at_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2150,8 +2123,7 @@ mod tests {
         let under_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10
-                - 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10 - 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2201,6 +2173,17 @@ mod tests {
                 bound: 10_737_418_240
             }
         );
+    }
+
+    #[test]
+    fn generated_policy_preserves_the_full_unsigned_byte_range() {
+        let bound = u64::MAX - 1;
+        assert_eq!(
+            cgroup_bind_decision(Some(&req(bound)), None, Some(u64::MAX), Some(1), true, true),
+            CgroupBindDecision::Applicable { bound }
+        );
+        assert!(policy::compile_budget_sufficient(bound, 1, |a, b| a < b));
+        assert!(!policy::compile_budget_sufficient(1, bound, |a, b| a < b));
     }
 
     /// RED — the default remote runner, unsized: the bound asked for is larger than the whole
