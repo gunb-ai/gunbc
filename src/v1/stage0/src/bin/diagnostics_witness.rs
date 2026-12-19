@@ -645,6 +645,86 @@ fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_bindin
     }
 }
 
+/// A BARE READ IN A SIGNATURE REFUSES AT ITS OWN TOKEN EVEN WHEN A LOCAL BINDER SHARES THE NAME
+/// (node://adhoc-c4f2b004-dfc slice 1, approved re-scope, authored from the probe reading recorded in
+/// `deep-hawk-342-evidence/logs/probe_PC.log` rather than asserted blind).
+///
+/// The specimen authors the ambiguous spelling three times: as a parameter annotation in a signature,
+/// as a LOCAL BINDER (`let Leaf: Int = 41`) inside another function, and as a record-literal
+/// construction in a call argument. A same-name local binder is precisely the shape that could steal
+/// the reference-derived walk's binding for the bare read, so this is the position-sensitive case: a
+/// binder that shadows a globally ambiguous name must not swallow the refusal. It does not - the
+/// refusals the compiler reports are sited on authored `Leaf` tokens of the entry module, on the
+/// token's exact bytes, never at the module head. The record-literal occurrence in a consuming
+/// position is the class the arm above pins as a known defect; the assertions here concern only the
+/// refusals that ARE reported, so this arm neither pre-judges nor duplicates that class.
+fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\nfn entry_shadow() -> Int {\n  let Leaf: Int = 41\n  Leaf\n}\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 }) + entry_shadow()\n";
+    position_siting_assertions(
+        "signature_read_beside_same_name_local_binder",
+        peer_a,
+        peer_b,
+        entry,
+    );
+}
+
+/// The shared assertions of the position-sensitive arms: the class still refuses, no refusal is
+/// stamped with the module head, every sited span is exactly the bare spelling, and every site is an
+/// authored occurrence of that spelling in the entry module. The COUNT of rows the walk emits for one
+/// module is walk-internal and is deliberately not pinned here - multiplicity is the per-token arm's
+/// to hold, and an exactly-one count would let a walk-internal regrouping break a siting case.
+fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &str) {
+    let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+    assert!(
+        !sites.is_empty(),
+        "{label}: the fixture must contain the bare spelling it refuses"
+    );
+    let result = compile_multi(&[
+        ("ambloc/a.dag", peer_a),
+        ("ambloc/b.dag", peer_b),
+        ("ambloc/entry.dag", entry),
+    ]);
+    let refusals: Vec<&ErrorNode> = result
+        .diagnostics
+        .iter()
+        .map(|d| &**d)
+        .filter(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::AmbiguousReference { .. }
+            )
+        })
+        .collect();
+    assert!(
+        !refusals.is_empty(),
+        "{label}: this position must still refuse the ambiguous bare spelling; a silence here is the consuming-position defect pinned by gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration, not a pass: {:?}",
+        diagnostic_messages(&result)
+    );
+    for refusal in refusals {
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire"
+        );
+        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
+        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
+        assert_eq!(
+            sited, "Leaf",
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col})",
+            refusal_span.file, refusal_span.start, refusal_span.end, sited
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}"
+        );
+    }
+}
+
 /// EVERY REFUSAL IS SITED AT ITS OWN AUTHORED TOKEN, AND NEVER AT THE MODULE HEAD
 /// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
 ///
@@ -965,6 +1045,10 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusals_are_sited_per_token",
                 ambiguous_reference_refusals_are_sited_per_token,
+            ),
+            (
+                "ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token",
+                ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token,
             ),
             (
                 "ambiguous_global_name_shadowed_by_local_binder_compiles_clean",
