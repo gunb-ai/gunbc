@@ -92,7 +92,7 @@ import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
-  rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
   rust_host_string_op_override_applies,
@@ -9528,7 +9528,7 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   let use_tco = plain_tco || use_trmc
   let needs_stacker = !realized_seam && is_self_recursive(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
   let seam_definition_refusal_reason = rust_host_seam_definition_refusal_reason(
-    selection: rust_host_seam_bridge_selection(declaration: decl_ref(module_path: scope.module_name, decl_name: name)))
+    declaration: decl_ref(module_path: scope.module_name, decl_name: name))
   if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",

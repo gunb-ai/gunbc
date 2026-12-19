@@ -501,7 +501,7 @@ fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
   concat(concat(concat("compile_error!(\"EMIT REFUSED: ", scope_module), ": "), concat(reason, "\")"))
 }
 
-fn rust_host_seam_definition_refusal_reason(selection: RustHostSeamBridgeDecision) -> String {
+fn rust_host_seam_selection_refusal_reason(selection: RustHostSeamBridgeDecision) -> String {
   match selection {
     HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive } =>
       rust_host_seam_missing_realization_refusal_message(
@@ -521,6 +521,15 @@ fn rust_host_seam_definition_refusal_reason(selection: RustHostSeamBridgeDecisio
         host_row_count: seam_host_row_count
       )
     SeamRealized { bridge: _ } => ""
+  }
+}
+
+fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> String {
+  match rust_seam_bridge_for_declaration(declaration: declaration) {
+    Present { value: _ } => ""
+    Absent => rust_host_seam_selection_refusal_reason(
+      selection: rust_host_seam_bridge_selection(declaration: declaration)
+    )
   }
 }
 

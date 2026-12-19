@@ -319,10 +319,7 @@ test fn a_definition_with_modeled_projection_row_keeps_its_bridge() -> Bool {
     Present { value: bridge } =>
       bridge.bridge_name == "rc_map_insert"
         && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
-          selection: rust_host_seam_bridge_decision(
-            declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert"),
-            projection_rows: primitive_projection_roster()
-          )
+          declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
         ) == ""
     Absent => false
   }
@@ -478,7 +475,7 @@ test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_
   match decision {
     HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
       declaration_ref_eq(a: refused, b: stranded)
-        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(selection: decision)
+        && extdeps.languages.rust.emit.rust_host_seam_selection_refusal_reason(selection: decision)
           == rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing)
     _ => false
   }
@@ -486,10 +483,14 @@ test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_
 
 test fn an_unrostered_declaration_routes_the_missing_roster_row_message_through_the_definition_route() -> Bool {
   let stranger = seam_decl(module_path: "test.fixture.stranger", decl_name: "contains")
-  let refusal = extdeps.languages.rust.emit.rust_host_seam_unrostered_self_call_refusal_message(declaration: stranger)
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: stranger)
   match rust_host_seam_bridge_selection(declaration: stranger) {
     NotAHostSeam { declaration: refused_declaration } =>
       declaration_ref_eq(a: refused_declaration, b: stranger)
+        && refusal
+          == extdeps.languages.rust.emit.rust_host_seam_unrostered_self_call_refusal_message(
+            declaration: stranger
+          )
         && string_contains(s: refusal, pattern: "test.fixture.stranger.contains")
         && string_contains(s: refusal, pattern: "not a host seam")
         && string_contains(s: refusal, pattern: "std.primitive_projection")
