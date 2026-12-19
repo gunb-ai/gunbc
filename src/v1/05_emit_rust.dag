@@ -9531,10 +9531,11 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
   }
   if rust_host_seam_is_unrealized(module_path: scope.module_name, name: name, body: body, source_indices: si) {
+    let unrealized_seam_selection = rust_host_seam_bridge_selection(declaration: decl_ref(module_path: scope.module_name, decl_name: name))
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       make_indent(level: 1),
-      rust_host_seam_definition_refusal(reason: extdeps.languages.rust.emit.rust_host_seam_unrealized_definition_refusal_message(declaration: decl_ref(module_path: scope.module_name, decl_name: name))), "\n}")
+      rust_host_seam_definition_refusal(reason: extdeps.languages.rust.emit.rust_host_seam_unrealized_definition_refusal_message(selection: unrealized_seam_selection)), "\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword

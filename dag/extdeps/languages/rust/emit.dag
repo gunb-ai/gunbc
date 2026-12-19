@@ -483,12 +483,33 @@ fn rust_host_seam_missing_realization_refusal_message(declaration: DeclarationRe
       "realization."))
 }
 
-fn rust_host_seam_unrealized_definition_refusal_message(declaration: DeclarationRef) -> String {
+fn rust_host_seam_unrostered_self_call_refusal_message(declaration: DeclarationRef) -> String {
   concat(concat(concat(concat("unrealized host seam '", declaration.decl_name), "' in "), declaration.module_path),
-    ": this declaration's whole body is a self-call, so it has no behaviour on this target. It compiles as a refusal ",
-    "rather than as recursion. extdeps.languages.rust.emit rust_host_bridge_shapes carries no bridge row for the ",
-    "primitive it projects, so give that identity a bridge row here and its body in src/v1/runtime_rust.dag, or lower ",
-    "the projection row's fidelity. This is a refusal, not a realization.")
+    ": this declaration's whole body is a call to itself, and std.primitive_projection carries no row with fidelity ",
+    "HostRealizedSeam for it, so it is not a host seam and no bridge row in extdeps.languages.rust.emit ",
+    "rust_host_bridge_shapes can realize it. It compiles as a refusal rather than as recursion. Give the declaration ",
+    "a body, or declare its std.primitive_projection row with fidelity HostRealizedSeam and give that identity a ",
+    "bridge row here and its body in src/v1/runtime_rust.dag. This is a refusal, not a realization.")
+}
+
+fn rust_host_seam_unrealized_definition_refusal_message(selection: RustHostSeamBridgeDecision) -> String {
+  match selection {
+    HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive } =>
+      rust_host_seam_missing_realization_refusal_message(declaration: refused_declaration, primitive: refused_primitive)
+    NotAHostSeam { declaration: unrostered_declaration } =>
+      rust_host_seam_unrostered_self_call_refusal_message(declaration: unrostered_declaration)
+    AmbiguousHostSeam {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
+    SeamRealized { bridge: _ } => ""
+  }
 }
 
 fn rust_host_seam_definition_refusal(reason: String) -> String {
