@@ -1,5 +1,6 @@
 module gunbc.fleet.machine_lifecycle
 
+import gunbc.provisioning.network_boot_actuation { network_boot_attempt_actuation_consumer_ref }
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.algebra { list_flat_map }
@@ -350,14 +351,6 @@ fn real_producer(module_path: String, decl: String, detail: String) -> Transitio
   RealProducer { ref: decl_ref(module_path: module_path, decl_name: decl), detail: detail as NonEmptyStr }
 }
 
-fn planned_producer(
-  module_path: String,
-  decl: String,
-  step: FleetMachineAuthorityStep,
-) -> TransitionProducer {
-  PlannedProducer { site: decl_ref(module_path: module_path, decl_name: decl), lands_in: plan_step(step: step) }
-}
-
 fn unmodeled_leg(what: String, standing: DeficitStanding) -> TransitionLeg {
   TransitionLeg { what: what as NonEmptyStr, producer: UnmodeledLeg { reason: standing } }
 }
@@ -569,10 +562,6 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
 }
 
 fn reprovision_delivery_legs(machine: HostIdentity) -> List<TransitionLeg> {
-  let network_boot_leg = TransitionLeg {
-    what: "the planned network-boot actuation step's landing (P12): OwnedOsDelivery now has its one-shot install arm (InstalledViaNetworkBoot below), and this leg names the actuation step a live managed install still awaits its receipt for",
-    producer: planned_producer(module_path: "gunbc.provisioning.network_boot_actuation", decl: "network_boot_actuation", step: StepP12),
-  }
   match admitted_enrollment_for(machine: machine) {
     Absent => [
       TransitionLeg {
@@ -583,47 +572,48 @@ fn reprovision_delivery_legs(machine: HostIdentity) -> List<TransitionLeg> {
     Present { value: e } =>
       match e.backing {
         OwnedMachine { provisioning: p, unit: _ } =>
-          concat(
-            match p.delivery {
-              RamImageBoot => [
-                TransitionLeg {
-                  what: "re-bake the RAM image the backing admits and boot it on the same unit",
-                  producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image", detail: "the constructor that owns this delivery: RamImageBoot is writable only over a route that can run it, and this machine's row came through it"),
-                },
-                TransitionLeg {
-                  what: "the slots and knobs go to the image build, not to an in-place converge",
-                  producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization", detail: "RamImageBoot realizes as ImageBaked, which is what makes a reprovision a re-bake"),
-                },
-              ]
-              InstalledViaVirtualMedia => [
-                TransitionLeg {
-                  what: "re-mount the install media and re-run the arm's install",
-                  producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "derive_virtual_media", detail: "the virtual-media provisioning arm"),
-                },
-              ]
-              ApplianceImage => [
-                TransitionLeg {
-                  what: "re-run the appliance image arm",
-                  producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "provisioning_arm_derive", detail: "the appliance delivery arm"),
-                },
-              ]
-              InstalledViaNetworkBoot => [
-                TransitionLeg {
-                  what: "re-run the one-shot managed_host_network_install route the row came through: re-admit the target disk, re-bind the PXE edge, boot once through the handoff, read the install back",
-                  producer: real_producer(module_path: "gunbc.host.network_install", decl: "network_install_run", detail: "the one-shot managed_host_network_install run owns this delivery: a reprovision re-runs the same route, no second route is invented"),
-                },
-                TransitionLeg {
-                  what: "the disk the install lands on must be admitted again for this run",
-                  producer: real_producer(module_path: "gunbc.provisioning.install_target_disk", decl: "admit_install_target_disk", detail: "the admission of the install target disk, mirrored from the host_standup ResolvedInstallRoute arm"),
-                },
-                TransitionLeg {
-                  what: "the request the PXE edge serves goes back through the edge's own admission",
-                  producer: real_producer(module_path: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission", detail: "the PXE edge admission the install request must pass again"),
-                },
-              ]
-            },
-            [network_boot_leg],
-          )
+          match p.delivery {
+            RamImageBoot => [
+              TransitionLeg {
+                what: "re-bake the RAM image the backing admits and boot it on the same unit",
+                producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image", detail: "the constructor that owns this delivery: RamImageBoot is writable only over a route that can run it, and this machine's row came through it"),
+              },
+              TransitionLeg {
+                what: "the slots and knobs go to the image build, not to an in-place converge",
+                producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization", detail: "RamImageBoot realizes as ImageBaked, which is what makes a reprovision a re-bake"),
+              },
+            ]
+            InstalledViaVirtualMedia => [
+              TransitionLeg {
+                what: "re-mount the install media and re-run the arm's install",
+                producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "derive_virtual_media", detail: "the virtual-media provisioning arm"),
+              },
+            ]
+            ApplianceImage => [
+              TransitionLeg {
+                what: "re-run the appliance image arm",
+                producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "provisioning_arm_derive", detail: "the appliance delivery arm"),
+              },
+            ]
+            InstalledViaNetworkBoot => [
+              TransitionLeg {
+                what: "bind the one-shot boot attempt to the install consumer and retain its read-back",
+                producer: PlannedProducer { site: network_boot_attempt_actuation_consumer_ref(), lands_in: plan_step(step: StepP12) },
+              },
+              TransitionLeg {
+                what: "re-run the one-shot managed_host_network_install route the row came through: re-admit the target disk, re-bind the PXE edge, boot once through the handoff, read the install back",
+                producer: real_producer(module_path: "gunbc.host.network_install", decl: "network_install_run", detail: "the one-shot managed_host_network_install run owns this delivery: a reprovision re-runs the same route, no second route is invented"),
+              },
+              TransitionLeg {
+                what: "the disk the install lands on must be admitted again for this run",
+                producer: real_producer(module_path: "gunbc.provisioning.install_target_disk", decl: "admit_install_target_disk", detail: "the admission of the install target disk, mirrored from the host_standup ResolvedInstallRoute arm"),
+              },
+              TransitionLeg {
+                what: "the request the PXE edge serves goes back through the edge's own admission",
+                producer: real_producer(module_path: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission", detail: "the PXE edge admission the install request must pass again"),
+              },
+            ]
+          }
         ProviderGuest { route: _, entitlement: _, resource: _ } => [
           unmodeled_leg(
             what: "re-image through the provider API the guest's backing names: 2.5 defines reprovision over the machine's admitted delivery, and OwnedOsDelivery has no provider arm",

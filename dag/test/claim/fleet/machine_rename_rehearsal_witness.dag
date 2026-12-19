@@ -1,0 +1,81 @@
+module test.claim.fleet.machine_rename_rehearsal_witness
+
+import std.types { Bool, NonEmptyStr, String }
+import std.optional { Present }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.dhcp.v4 { DynamicDhcpLease, Active, dhcp_lease_remaining_from_cited_minutes }
+import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv3 }
+import gunbc.fleet.machine_name_projection { MachineNameProjection }
+import gunbc.fleet.machine_lifecycle { admit_machine_transition, Rename, TransitionAdmitted, NameAdvanced }
+import gunbc.fleet.machine_rename_rehearsal {
+  RenameObservation, rehearse_machine_rename, RehearseHostnameChange, RehearseTailnetChange,
+  NetworkNamesConfirmed, RehearsalRefused, AwaitMagicDns, AwaitLeaseReadBack,
+}
+import gunbc.tailscale_machine_name_converge { BothNamesReported }
+import gunbc.host.host_hostname_converge { Forward, Rollback, HostnameConvergeDirection }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn reading(os: NonEmptyStr, tail: NonEmptyStr, dns: NonEmptyStr, lease: NonEmptyStr) -> RenameObservation {
+  RenameObservation {
+    machine: operator_host_srv4,
+    device: BothNamesReported {
+      machine_name: tail, dns_name: Present { value: concat(dns as String, ".") }, os_name: os as String,
+    },
+    lease: Present { value: DynamicDhcpLease {
+      client_hostname: Present { value: HostName {
+        name: DomainName { labels: [lease as DnsLabel] }, qualification: PartiallyQualified,
+      } },
+      lease_time_remaining: dhcp_lease_remaining_from_cited_minutes(minutes: 120),
+      status: Active,
+    } },
+  }
+}
+
+fn window_steps(direction: HostnameConvergeDirection, source: MachineNameProjection, target: MachineNameProjection) -> Bool {
+  let old = source.hostname
+  let next = target.hostname
+  let source_dns = source.tailnet
+  let target_dns = target.tailnet
+  let start = reading(os: old, tail: old, dns: source_dns, lease: old)
+  let partial = reading(os: next, tail: old, dns: source_dns, lease: old)
+  let dns_lags = reading(os: next, tail: next, dns: source_dns, lease: old)
+  let lease_lags = reading(os: next, tail: next, dns: target_dns, lease: old)
+  let complete = reading(os: next, tail: next, dns: target_dns, lease: next)
+  rehearse_machine_rename(machine: operator_host_srv4, direction: direction, observed: start)
+    == RehearseHostnameChange { guard: old, settle: next }
+    && rehearse_machine_rename(machine: operator_host_srv4, direction: direction, observed: partial)
+      == RehearseTailnetChange { guard: old, settle: next }
+    && rehearse_machine_rename(machine: operator_host_srv4, direction: direction, observed: dns_lags)
+      == AwaitMagicDns { expected: target_dns }
+    && rehearse_machine_rename(machine: operator_host_srv4, direction: direction, observed: lease_lags)
+      == AwaitLeaseReadBack { expected: next }
+    && rehearse_machine_rename(machine: operator_host_srv4, direction: direction, observed: complete)
+      == NetworkNamesConfirmed { projection: target }
+}
+
+test fn rehearse_the_first_flip() -> Bool {
+  match admit_machine_transition(t: Rename { machine: operator_host_srv4 }) {
+    TransitionAdmitted { transition: _, effect: NameAdvanced { before: old, after: next }, route: _ } =>
+      window_steps(direction: Forward, source: old, target: next)
+    _ => false
+  }
+}
+
+test fn rehearse_rollback_before_the_first_flip() -> Bool {
+  match admit_machine_transition(t: Rename { machine: operator_host_srv4 }) {
+    TransitionAdmitted { transition: _, effect: NameAdvanced { before: old, after: next }, route: _ } =>
+      window_steps(direction: Rollback, source: next, target: old)
+    _ => false
+  }
+}
+
+test fn a_different_machine_or_a_third_name_blocks_the_window() -> Bool {
+  let observation = reading(os: "other", tail: "other", dns: "unused", lease: "unused")
+  all([operator_host_srv3, operator_host_srv4], host =>
+    match rehearse_machine_rename(machine: host, direction: Forward, observed: observation) {
+      RehearsalRefused { reason: _ } => true
+      _ => false
+    })
+}

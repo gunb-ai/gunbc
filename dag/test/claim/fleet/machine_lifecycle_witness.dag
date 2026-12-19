@@ -126,7 +126,6 @@ import gunbc.fleet.machine_lifecycle {
   machine_transition_route,
   o4_transition_population,
   real_producer,
-  planned_producer,
   registry_reissue_admission,
   route_is_modeled,
   route_gaps,
@@ -938,7 +937,7 @@ fn planned_leg_key(leg: TransitionLeg) -> String {
 }
 
 data pinned_planned_route_sites: List<String> = [
-  "gunbc.provisioning.network_boot_actuation::network_boot_actuation::P12",
+  "gunbc.provisioning.network_boot_install_attempt::network_boot_install_attempt_step::P12",
 ]
 
 test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
@@ -953,17 +952,20 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: operator_host_srv14,
   )
-  all(transitions, t =>
-    all(route_legs(r: machine_transition_route(t: t)), leg =>
-      match leg.producer {
-        PlannedProducer { site: _, lands_in: _ } =>
-          any(pinned_planned_route_sites, pinned => (pinned as String) == planned_leg_key(leg: leg))
-        RealProducer { ref: _, detail: _ } => true
-        UnmodeledLeg { reason: _ } => true
-      },
-    ))
+  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_srv15 }])
+  !any(route_legs(r: machine_transition_route(t: Reprovision { machine: operator_host_mtcollins1 })), leg =>
+    any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
+    && all(with_network_boot, t =>
+      all(route_legs(r: machine_transition_route(t: t)), leg =>
+        match leg.producer {
+          PlannedProducer { site: _, lands_in: _ } =>
+            any(pinned_planned_route_sites, pinned => (pinned as String) == planned_leg_key(leg: leg))
+          RealProducer { ref: _, detail: _ } => true
+          UnmodeledLeg { reason: _ } => true
+        },
+      ))
     && all(pinned_planned_route_sites, pinned =>
-      any(transitions, t => any(route_legs(r: machine_transition_route(t: t)), leg =>
+      any(with_network_boot, t => any(route_legs(r: machine_transition_route(t: t)), leg =>
         (planned_leg_key(leg: leg) as String) == (pinned as String))))
 }
 
