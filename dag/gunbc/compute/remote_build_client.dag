@@ -602,10 +602,10 @@ type RemoteBuildWalked {
 }
 
 type RemoteBuildWalkStop {
-  attempted: Int
+  attempts: List<RemoteBuildAttempt>
   next_host: String
   needs: Int
-  leaves: Int
+  leaves: Int?
 }
 
 type RemoteBuildWalkOutcome {
@@ -627,7 +627,7 @@ fn remote_build_walk_round(state: RemoteBuildDriveState, candidate: RemoteBuildC
       deliveries: state.deliveries,
       stop: match state.stop {
         Present { value: s } => Present { value: s }
-        Absent => Present { value: remote_build_walk_stop(candidate: candidate, attempted: count(state.attempts), deadline: deadline, now: now) }
+        Absent => Present { value: remote_build_walk_stop(candidate: candidate, attempts: state.attempts, deadline: deadline, now: now) }
       },
     }
   }
@@ -931,21 +931,25 @@ fn remote_build_attempt_affordable(deadline: RemoteBuildWaitDeadline?, now: Epoc
   }
 }
 
-fn remote_build_walk_stop(candidate: RemoteBuildCandidate, attempted: Int, deadline: RemoteBuildWaitDeadline?, now: EpochSecs?) -> RemoteBuildWalkStop {
+fn remote_build_walk_stop(candidate: RemoteBuildCandidate, attempts: List<RemoteBuildAttempt>, deadline: RemoteBuildWaitDeadline?, now: EpochSecs?) -> RemoteBuildWalkStop {
   let needs = (second_count(s: remote_build_step_budget()) as Int)
   let leaves = match deadline {
-    Absent => 0
+    Absent => none
     Present { value: d } =>
       match now {
-        Absent => 0
-        Present { value: at } => d.at - at
+        Absent => none
+        Present { value: at } => Present { value: d.at - at }
       }
   }
-  RemoteBuildWalkStop { attempted: attempted, next_host: candidate.host as String, needs: needs, leaves: leaves }
+  RemoteBuildWalkStop { attempts: attempts, next_host: candidate.host as String, needs: needs, leaves: leaves }
 }
 
 fn remote_build_walk_stop_text(stop: RemoteBuildWalkStop) -> String {
-  join(["the walk stopped after ", int_to_decimal_string(value: stop.attempted), " attempted candidate(s): the caller's bound leaves ", int_to_decimal_string(value: stop.leaves), " s and one attempt at ", stop.next_host, " needs ", int_to_decimal_string(value: stop.needs), " s; the requests already sent may have been accepted by their hosts, and their outcomes stay open until each seat's lease ends"], "")
+  let priced = match stop.leaves {
+    Present { value: l } => join(["the caller's bound leaves ", int_to_decimal_string(value: l), " s and one attempt at ", stop.next_host, " needs ", int_to_decimal_string(value: stop.needs), " s"], "")
+    Absent => join(["the client clock could not be read, so no attempt could be placed inside the caller's bound, and one attempt at ", stop.next_host, " needs ", int_to_decimal_string(value: stop.needs), " s"], "")
+  }
+  join(["the walk stopped after ", int_to_decimal_string(value: count(stop.attempts)), " attempted candidate(s): ", priced], "")
 }
 
 fn remote_build_walk_reattach(stop: RemoteBuildWalkStop?) -> RemoteBuildReattachReceipt {
@@ -955,24 +959,8 @@ fn remote_build_walk_reattach(stop: RemoteBuildWalkStop?) -> RemoteBuildReattach
   }
 }
 
-fn remote_build_walked_open_send(walked: RemoteBuildWalked) -> Bool {
-  match walked.step {
-    RemoteBuildNoHostAvailable { attempts } => any(attempts, a => remote_build_reattach_opens(a: a.answer))
-    RemoteBuildTryHost { candidate: _ } => false
-    RemoteBuildAnswered { host: _, answer: _ } => false
-  }
-}
-
-fn remote_build_walk_stop_standing(stop: RemoteBuildWalkStop?, walked: RemoteBuildWalked) -> RemoteBuildDelivery? {
-  match stop {
-    Absent => none
-    Present { value: s } =>
-      if remote_build_walked_open_send(walked: walked) { Present { value: Uncertain { cause: remote_build_walk_stop_text(stop: s) } } } else { none }
-  }
-}
-
 fn remote_build_walk_stop_driven(waited: RemoteBuildWaitedWalk, capacity: RemoteBuildCapacityWaits) -> RemoteBuildDriven {
-  RemoteBuildDriven { step: waited.walked.step, passed: waited.walked.passed, deliveries: waited.walked.deliveries, reattach: remote_build_walk_reattach(stop: waited.stop), standing: remote_build_walk_stop_standing(stop: waited.stop, walked: waited.walked), capacity: capacity }
+  RemoteBuildDriven { step: waited.walked.step, passed: waited.walked.passed, deliveries: waited.walked.deliveries, reattach: remote_build_walk_reattach(stop: waited.stop), standing: none, capacity: capacity }
 }
 
 fn remote_build_reattach_interval() -> Second {
