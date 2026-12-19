@@ -51,7 +51,8 @@ fn admit_grounded_program(root: Node, facts: PartialFunction<Node, InferredFacts
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "mint_checked_over_grounded"),
-    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from")
+    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from"),
+    decl_ref(module_path: "v2.test.lens_common.checked_program_fixture", decl_name: "checked_program_from_facts")
   ]
 {
   match grounded_program_gap(root: root, facts: facts) {
@@ -71,9 +72,9 @@ fn discharge_complete_mint(discharged: List<RefinementObligation>) -> DischargeC
 fn admit_checked_program(grounded: GroundedProgram, discharged: DischargeComplete) -> Outcome<CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
-    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "mint_checked_over_grounded")
-  ]
-{
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "mint_checked_over_grounded"),
+    decl_ref(module_path: "v2.test.lens_common.checked_program_fixture", decl_name: "checked_program_from_facts")
+  ]{
   outcome_accepted(value: CheckedProgram { grounded: grounded, discharged: discharged })
 }
 
@@ -82,8 +83,7 @@ fn checked_program_enriched(
   facts: PartialFunction<Node, InferredFacts>
 ) -> Outcome<CheckedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
-    decl_ref(module_path: "v2.test.lens_common.checked_program_fixture", decl_name: "checked_program_from_facts")
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
   ]
 {
   mint_checked_over_grounded(
