@@ -45,7 +45,7 @@ import gunbc.principal_projection {
   PrincipalUndisplayableReason, principal_undisplayable_marker, principal_undisplayable_note,
 }
 import gunbc.auth.profile_projection { PrincipalProfile }
-import gunbc.roadmap.roadmap_component { standing_chip_class }
+import gunbc.roadmap.roadmap_component { standing_chip_class, node_row_identity_attribute }
 import std.types { Map }
 import gunbc.harness.harness_throughput {
   HarnessRoundLedger, RoundsUnobserved, RoundsObserved, RoundObservation,
@@ -1013,6 +1013,7 @@ fn node_li_attributes_for(view: WorkRowView, class_infix: String) -> List<Attrib
       attr(name: "data-band", value: row_filter_band_key(view: view)),
       attr(name: "data-node", value: view.node_id),
       attr(name: "tabindex", value: "0"),
+      attr(name: node_row_identity_attribute, value: view.identity as String),
     ],
     if view.attempt_stale {
       [ attr(name: "data-attempt-revision", value: "stale") ]
@@ -1852,7 +1853,7 @@ fn issue_work_tab_nodes(view: WorkRowView, attempts: List<WorkflowAttemptProgres
 }
 
 fn issue_work_meter_nodes(view: WorkRowView, attempts: List<WorkflowAttemptProgress>, assignment: IssueAssignmentProjection) -> List<Fragment> {
-  match compact_work_summary(holder: assignment.holder, attempts: attempts, stale: view.attempt_stale) {
+  match compact_work_summary(item: view.node_id, holder: assignment.holder, attempts: attempts, stale: view.attempt_stale) {
     Absent => []
     Present { value: summary } => [ build_meter(summary: summary, link_attributes: []) ]
   }
@@ -2130,7 +2131,7 @@ fn issue_rail_assignee_row(view: WorkRowView, attempts: List<WorkflowAttemptProg
 }
 
 fn issue_rail_build_meter_rows(view: WorkRowView, attempts: List<WorkflowAttemptProgress>, assignment: IssueAssignmentProjection) -> List<FieldRow> {
-  match compact_work_summary(holder: assignment.holder, attempts: attempts, stale: view.attempt_stale) {
+  match compact_work_summary(item: view.node_id, holder: assignment.holder, attempts: attempts, stale: view.attempt_stale) {
     Absent => []
     Present { value: summary } => [
       FieldRow { label: "Work", value: FieldWork { summary: summary, link_attributes: [attr(name: "data-tab-chip", value: issue_work_tab_anchor)] } },
