@@ -52,7 +52,7 @@ import gunbc.compute.remote_build {
   remote_build_decode_request, remote_build_request_refusal_text, remote_build_operation_words, remote_build_claim_module_operation,
 }
 import gunbc.compute.declared_operation {
-  DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_inputs, declared_operation_outputs,
+  DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_inputs, declared_operation_outputs, WholeCommitTree,
   declared_operation_reading, declared_operation_verdict, DeclaredOperationHeld, DeclaredOperationRed, DeclaredOperationEndedWithoutVerdict,
 }
 import gunbc.compute.remote_build_serve {
@@ -978,7 +978,7 @@ fn restricted_compile_operation_composition(work: RemoteBuildWork) -> SourceComp
   match work.operation {
     RemoteCompileEntry { entry: _ } => work_declared_source
     RemoteRunClaims { modules: _ } => work_claim_run_source
-    RemoteRunDeclared { row } => match declared_operation_inputs(key: row) { WholeCommitTree => work_claim_run_source }
+    RemoteRunDeclared { row } => match declared_operation_inputs(key: row) { WholeCommitTree {} => work_claim_run_source }
   }
 }
 

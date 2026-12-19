@@ -8,14 +8,13 @@ import extdeps.rust.cargo_build { CargoExitStatus, CargoSucceeded, CargoFailedTo
 import gunbc.repo.repo_self_build { repo_self_clippy_argv }
 import gunbc.compute.work_output { DeclaredOutput }
 
-type DeclaredOperationKey
-  = ClippyAllTargets
+type DeclaredOperationKey = ClippyAllTargets {}
 
-data declared_operation_keys: List<DeclaredOperationKey> = [ClippyAllTargets]
+data declared_operation_keys: List<DeclaredOperationKey> = [ClippyAllTargets {}]
 
 fn declared_operation_word(key: DeclaredOperationKey) -> NonEmptyStr {
   match key {
-    ClippyAllTargets => "clippy" as NonEmptyStr
+    ClippyAllTargets {} => "clippy" as NonEmptyStr
   }
 }
 
@@ -23,18 +22,17 @@ fn declared_operation_of_word(word: String) -> DeclaredOperationKey? {
   declared_operation_keys |> filter(k => (declared_operation_word(key: k) as String) == word) |> first
 }
 
-type DeclaredOperationProgram
-  = CargoProgram
+type DeclaredOperationProgram = CargoProgram {}
 
 fn declared_operation_program(key: DeclaredOperationKey) -> DeclaredOperationProgram {
   match key {
-    ClippyAllTargets => CargoProgram
+    ClippyAllTargets {} => CargoProgram {}
   }
 }
 
 fn declared_operation_argv(key: DeclaredOperationKey, realization: List<String>) -> ArgvCommand {
   match key {
-    ClippyAllTargets => repo_self_clippy_argv(realization: realization)
+    ClippyAllTargets {} => repo_self_clippy_argv(realization: realization)
   }
 }
 
@@ -44,25 +42,23 @@ fn declared_operation_arguments(key: DeclaredOperationKey, realization: List<Str
 
 fn declared_operation_outputs(key: DeclaredOperationKey) -> List<DeclaredOutput> {
   match key {
-    ClippyAllTargets => []
+    ClippyAllTargets {} => []
   }
 }
 
-type DeclaredOperationInputs
-  = WholeCommitTree
+type DeclaredOperationInputs = WholeCommitTree {}
 
 fn declared_operation_inputs(key: DeclaredOperationKey) -> DeclaredOperationInputs {
   match key {
-    ClippyAllTargets => WholeCommitTree
+    ClippyAllTargets {} => WholeCommitTree {}
   }
 }
 
-type DeclaredOperationReading
-  = CargoExitReading
+type DeclaredOperationReading = CargoExitReading {}
 
 fn declared_operation_reading(key: DeclaredOperationKey) -> DeclaredOperationReading {
   match key {
-    ClippyAllTargets => CargoExitReading
+    ClippyAllTargets {} => CargoExitReading {}
   }
 }
 
@@ -73,7 +69,7 @@ type DeclaredOperationVerdict
 
 fn declared_operation_verdict(reading: DeclaredOperationReading, exit_status: Int) -> DeclaredOperationVerdict {
   match reading {
-    CargoExitReading =>
+    CargoExitReading {} =>
       match cargo_exit_status_of(status: exit_status) {
         CargoSucceeded => DeclaredOperationHeld
         CargoFailedToComplete => DeclaredOperationRed { exit_status: exit_status }

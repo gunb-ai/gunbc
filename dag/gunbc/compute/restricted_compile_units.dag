@@ -18,7 +18,7 @@ import extdeps.rust.target_triple { render_rust_target_triple }
 import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
 import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag, cargo_locked_offline_flags }
-import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_program, declared_operation_arguments }
+import gunbc.compute.declared_operation { DeclaredOperationKey, ClippyAllTargets, CargoProgram, declared_operation_keys, declared_operation_word, declared_operation_program, declared_operation_arguments }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_arguments, gnu_time_command_being_timed_line }
 import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
@@ -447,7 +447,7 @@ fn restricted_compile_declared_realization(limits: RestrictedCompileLimits) -> L
 
 fn restricted_compile_declared_program_words(bundle: RestrictedCompileBundle, key: DeclaredOperationKey) -> List<String> {
   match declared_operation_program(key: key) {
-    CargoProgram => [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)]
+    CargoProgram {} => [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)]
   }
 }
 
@@ -618,7 +618,7 @@ data restricted_compile_answer_clippy_allowance: RestrictedCompileAnswerAllowanc
 
 fn restricted_compile_answer_declared_allowance(row: DeclaredOperationKey) -> RestrictedCompileAnswerAllowance {
   match row {
-    ClippyAllTargets => restricted_compile_answer_clippy_allowance
+    ClippyAllTargets {} => restricted_compile_answer_clippy_allowance
   }
 }
 

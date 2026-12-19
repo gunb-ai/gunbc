@@ -12,7 +12,7 @@ import extdeps.tools.findutils { xargs_exit_status_of }
 import extdeps.tools.gnu_time { gnu_time_command_being_timed_line }
 import gunbc.repo.repo_self_build { repo_self_clippy_command }
 import gunbc.compute.declared_operation {
-  declared_operation_keys, declared_operation_word, declared_operation_of_word, declared_operation_argv, declared_operation_arguments,
+  ClippyAllTargets, declared_operation_keys, declared_operation_word, declared_operation_of_word, declared_operation_argv, declared_operation_arguments,
   declared_operation_verdict, declared_operation_reading, DeclaredOperationHeld, DeclaredOperationRed, DeclaredOperationEndedWithoutVerdict,
 }
 import gunbc.compute.work_request { RunDeclared, CompileEntry, work_refusal_kind_word }
@@ -42,8 +42,8 @@ fn w_jobs() -> String {
 }
 
 test fn the_clippy_row_is_the_ci_lint_with_the_realization_before_its_lint_separator() -> Bool {
-  join(argv_words(command: declared_operation_argv(key: ClippyAllTargets, realization: [])), " ") == repo_self_clippy_command()
-    && declared_operation_arguments(key: ClippyAllTargets, realization: ["--locked", "--offline", "--jobs", "8"])
+  join(argv_words(command: declared_operation_argv(key: ClippyAllTargets {}, realization: [])), " ") == repo_self_clippy_command()
+    && declared_operation_arguments(key: ClippyAllTargets {}, realization: ["--locked", "--offline", "--jobs", "8"])
       == ["clippy", "--all-targets", "--locked", "--offline", "--jobs", "8", "--", "-D", "warnings"]
 }
 
@@ -84,7 +84,7 @@ test fn the_unit_runs_the_clippy_row_once_gated_by_its_own_items_file_after_the_
 data w_identity: String = "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00"
 
 fn w_clippy_words() -> List<String> {
-  concat(["/usr/bin/env", w_identity], restricted_compile_declared_command_after_identity(bundle: w_bundle, limits: restricted_compile_limit_maximums(), key: ClippyAllTargets))
+  concat(["/usr/bin/env", w_identity], restricted_compile_declared_command_after_identity(bundle: w_bundle, limits: restricted_compile_limit_maximums(), key: ClippyAllTargets {}))
 }
 
 fn w_record(command: List<String>, status: Int, signal: Int?) -> String {
@@ -98,7 +98,7 @@ fn w_record(command: List<String>, status: Int, signal: Int?) -> String {
 data w_lint: String = "error: this expression creates a reference which is immediately dereferenced by the compiler\n  --> src/v1/stage0/src/lib.rs:1:1"
 
 fn w_read(runner: Int, records: List<String>) -> String {
-  match restricted_compile_declared_failure(row: ClippyAllTargets, bundle: w_bundle, limits: restricted_compile_limit_maximums(), runner: xargs_exit_status_of(status: runner), body: join(concat(["    Checking v1-compiler v0.1.0", w_lint], records), "\n")) {
+  match restricted_compile_declared_failure(row: ClippyAllTargets {}, bundle: w_bundle, limits: restricted_compile_limit_maximums(), runner: xargs_exit_status_of(status: runner), body: join(concat(["    Checking v1-compiler v0.1.0", w_lint], records), "\n")) {
     RestrictedCompileEntryFailed { exit_status } => concat("failed ", to_string(value: exit_status))
     RestrictedCompileEntryRefused { cause } => concat("refused ", work_refusal_kind_word(r: cause))
   }
@@ -120,17 +120,17 @@ test fn cargo_statuses_are_the_cargo_books_and_only_101_is_a_red() -> Bool {
   cargo_exit_status_code(s: cargo_exit_status_of(status: 0)) == 0
     && (match cargo_exit_status_of(status: 101) { CargoFailedToComplete => true  _ => false })
     && (match cargo_exit_status_of(status: 1) { CargoStatusUndocumented { status } => status == 1  _ => false })
-    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets), exit_status: 0) { DeclaredOperationHeld => true  _ => false })
-    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets), exit_status: 101) { DeclaredOperationRed { exit_status } => exit_status == 101  _ => false })
-    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets), exit_status: 2) { DeclaredOperationEndedWithoutVerdict { exit_status } => exit_status == 2  _ => false })
+    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets {}), exit_status: 0) { DeclaredOperationHeld => true  _ => false })
+    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets {}), exit_status: 101) { DeclaredOperationRed { exit_status } => exit_status == 101  _ => false })
+    && (match declared_operation_verdict(reading: declared_operation_reading(key: ClippyAllTargets {}), exit_status: 2) { DeclaredOperationEndedWithoutVerdict { exit_status } => exit_status == 2  _ => false })
 }
 
 test fn the_rows_argv_words_enter_its_key_and_its_work_class() -> Bool {
-  let preimage = compute_work_operation_preimage(operation: RunDeclared { row: ClippyAllTargets }) as String
+  let preimage = compute_work_operation_preimage(operation: RunDeclared { row: ClippyAllTargets {} }) as String
   string_contains(s: preimage, pattern: length_prefixed_encode(s: "declared"))
     && string_contains(s: preimage, pattern: join([length_prefixed_encode(s: "clippy"), length_prefixed_encode(s: "--all-targets"), length_prefixed_encode(s: "--"), length_prefixed_encode(s: "-D"), length_prefixed_encode(s: "warnings")], ""))
     && preimage != (compute_work_operation_preimage(operation: CompileEntry { entry: "clippy" }) as String)
-    && work_class_wire(c: work_class_of(op: RunDeclared { row: ClippyAllTargets })) == "declared-clippy"
+    && work_class_wire(c: work_class_of(op: RunDeclared { row: ClippyAllTargets {} })) == "declared-clippy"
 }
 
 fn w_words(operation: List<String>) -> List<String> {
@@ -146,7 +146,7 @@ test fn the_restricted_door_admits_a_declared_row_and_nothing_else_under_that_wo
 }
 
 test fn a_declared_operation_round_trips_through_the_request_words() -> Bool {
-  let words = remote_build_operation_words(op: RemoteRunDeclared { row: ClippyAllTargets })
+  let words = remote_build_operation_words(op: RemoteRunDeclared { row: ClippyAllTargets {} })
   words == ["declared", "clippy"]
     && (match remote_build_decode_operation(words: words) {
       RemoteBuildOperationDecoded { operation } => (match operation { RemoteRunDeclared { row } => (declared_operation_word(key: row) as String) == "clippy"  _ => false })
@@ -163,6 +163,6 @@ test fn a_declared_operation_round_trips_through_the_request_words() -> Bool {
 }
 
 test fn a_clippy_answer_is_bounded_by_the_frame_its_allowance_and_the_refusal_allowance() -> Bool {
-  restricted_compile_answer_bound(shape: DeclaredAnswerShape { row: ClippyAllTargets })
+  restricted_compile_answer_bound(shape: DeclaredAnswerShape { row: ClippyAllTargets {} })
     == restricted_compile_answer_frame_bytes() + restricted_compile_answer_clippy_allowance.bytes + restricted_compile_answer_refusal_allowance_bytes
 }

@@ -212,7 +212,7 @@ import gunbc.compute.work_request {
   work_outcome_wire, work_outcome_wire_refused_after_run, work_outcome_ended_after_execution, work_outcome_ended_log, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
 import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_name }
-import gunbc.compute.declared_operation { declared_operation_program, declared_operation_arguments }
+import gunbc.compute.declared_operation { declared_operation_program, CargoProgram, declared_operation_arguments }
 
 
 
@@ -921,7 +921,7 @@ fn compute_command_argv_words(instance: HostDashboardInstance, layout: ComputeLa
       )
     RunDeclared { row } =>
       match declared_operation_program(key: row) {
-        CargoProgram => concat([compute_program(instance: instance, cap: CargoCapability)], declared_operation_arguments(key: row, realization: ["--target-dir", layout.target_dir]))
+        CargoProgram {} => concat([compute_program(instance: instance, cap: CargoCapability)], declared_operation_arguments(key: row, realization: ["--target-dir", layout.target_dir]))
       }
   }
 }
