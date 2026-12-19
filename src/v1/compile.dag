@@ -68,7 +68,7 @@ import v1.compiler.emit_core_support { EmitResult, escape_json_string }
 import gunbc.rust_emitted_crate { EmittedRustCrate }
 import gunbc.rust_emitted_edge { EmittedEdge }
 import gunbc.stage0.stage0_crate_partition_generated { generated_partition_crate_rows, GeneratedPartitionCrateRow }
-import v1.compiler.emit { unmodeled_file_transport_diagnostics, unmodeled_shell_transport_diagnostics, unmodeled_rest_transport_diagnostics, cast_realization_diagnostics }
+import v1.compiler.emit { unmodeled_transport_diagnostics, cast_realization_diagnostics }
 
 import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics }
 
@@ -114,6 +114,7 @@ type PipelineResult {
 }
 
 type FrontendResult {
+  source_indices: Map<String, NewlineIndex>
   graph: ModuleGraph?
   diagnostics: List<ErrorNode>
   newline_indices: List<NewlineIndex>
@@ -394,9 +395,7 @@ fn compile_bundle_error(message: String) -> ErrorNode {
 fn emit_artifact(emittable: EmittableGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
   let typed = emittable.graph
   let emission_refusals = concat(
-    unmodeled_file_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_shell_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_rest_transport_diagnostics(typed: typed, target: artifact.target),
+    unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
     cast_realization_diagnostics(typed: typed, target: artifact.target))
   if emission_refusals |> count > 0 {
     return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
@@ -1271,6 +1270,7 @@ fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
     occurrence_transport: occurrence_transport
   )
   FrontendResult {
+    source_indices: source_indices,
     graph: resolution.graph,
     diagnostics: concat(parse_diagnostics, resolution.diagnostics),
     newline_indices: newline_indices,
@@ -1460,7 +1460,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         newline_indices: newline_indices
       }
     Present { value: graph } => {
-      let source_indices = fold(newline_indices, init: empty_map(), f: (acc, index) => map_insert(acc, index.file, index))
+      let source_indices = frontend.source_indices
       let norm = normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics

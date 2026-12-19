@@ -576,12 +576,15 @@ fn plan_derived_run_total(p: RunnerDeploymentPlan) -> Int {
 }
 
 fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: HostIdentity) -> HostRunnerDeploymentStanding {
-  fold(p.hosts, init: refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet }), f: (acc, st) => match st {
+  match fold(p.hosts, init: Absent, f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: d } =>
-      if (d.identity as String) == (host as String) { HostRunnerDeploymentDerived { deployment: d } } else { acc }
+      if (d.identity as String) == (host as String) { Present { value: st } } else { acc }
     HostRunnerDeploymentRefused { refusal: r } =>
-      if (r.host as String) == (host as String) { HostRunnerDeploymentRefused { refusal: r } } else { acc }
-  })
+      if (r.host as String) == (host as String) { Present { value: st } } else { acc }
+  }) {
+    Present { value: found } => found
+    Absent => refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet })
+  }
 }
 
 fn fleet_deployment_completion(p: RunnerDeploymentPlan) -> FleetDeploymentCompletion {
@@ -650,19 +653,21 @@ fn session_reservation_plan() -> SessionReservationPlan {
 fn session_reservation_plan_at_concurrency(n: Int) -> SessionReservationPlan {
   match gunbc_session_admission_policy {
     SessionAdmissionUnestablished { cause: r } => SessionReservationUnsound { reason: r }
-    SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } =>
+    SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } => {
+      let offers = fleet_intent_offers
       SessionReservationDerived {
-        hosts: map(fleet_intent_offers, o => SessionHostReservation {
+        hosts: map(offers, o => SessionHostReservation {
           identity: o.supply.physical.identity,
           session_count: n,
           per_session_reservation: c,
           workload_class: InteractiveLatencySensitive,
         }),
-        fleet_concurrent_sessions: n * fleet_intent_offers.length(),
+        fleet_concurrent_sessions: n * offers.length(),
         per_session_reservation: c,
         coverage_count: samples_covered(cap: c),
         sample_count: gunbc_ci_per_session_peak_samples.length(),
       }
+    }
   }
 }
 
