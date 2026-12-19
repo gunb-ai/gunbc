@@ -82,6 +82,18 @@ data kab_refined_user_source: String = "module v2.test.kab.refined_user\n\nimpor
 
 data kab_refined_as_value_source: String = "module v2.test.kab.refined_as_value\n\nimport v2.test.kab.refined { Pos }\nfn g() -> Int { Pos }\n"
 
+data kab_branded_base_source: String = "module v2.test.kab.branded_base\n\nfn is_text(value: String) -> Bool { true }\ntype Text = String where is_text\n"
+
+data kab_branded_home_source: String = "module v2.test.kab.branded_home\n\nimport v2.test.kab.branded_base { Text }\ntype RowId = Text\ntype CrateRow {\n  id: RowId\n  count: Int\n}\n"
+
+data kab_branded_home_refined_source: String = "module v2.test.kab.branded_home_refined\n\nimport v2.test.kab.branded_base { Text }\nfn is_row_id(value: Text) -> Bool { true }\ntype RowIdR = Text where is_row_id\ntype CrateRowR {\n  id: RowIdR\n  count: Int\n}\n"
+
+data kab_branded_user_source: String = "module v2.test.kab.branded_user\n\nimport v2.test.kab.branded_home { CrateRow }\nfn f(r: CrateRow) -> Int { r.count }\n"
+
+data kab_branded_user_refined_source: String = "module v2.test.kab.branded_user_refined\n\nimport v2.test.kab.branded_home_refined { CrateRowR }\nfn f(r: CrateRowR) -> Int { r.count }\n"
+
+data kab_branded_value_user_source: String = "module v2.test.kab.branded_value_user\n\nimport v2.test.kab.branded_home { RowId }\nfn g() -> Int { RowId }\n"
+
 fn kab_read(text: String, id: Symbol, path: String) -> DagSourceReadWitness {
   DagSourceReadWitness {
     source: Medium { carried: text, fidelity: Lossless },
@@ -122,7 +134,13 @@ fn kab_context() -> Outcome<NativeTestContext> {
     kab_read(text: kab_root_m_source, id: ^kab_root_m, path: "src/v2/test/fixture/kab/root_m.dag"),
     kab_read(text: kab_refined_source, id: ^kab_refined, path: "src/v2/test/fixture/kab/refined.dag"),
     kab_read(text: kab_refined_user_source, id: ^kab_refined_user, path: "src/v2/test/fixture/kab/refined_user.dag"),
-    kab_read(text: kab_refined_as_value_source, id: ^kab_refined_as_value, path: "src/v2/test/fixture/kab/refined_as_value.dag")
+    kab_read(text: kab_refined_as_value_source, id: ^kab_refined_as_value, path: "src/v2/test/fixture/kab/refined_as_value.dag"),
+    kab_read(text: kab_branded_base_source, id: ^kab_branded_base, path: "src/v2/test/fixture/kab/branded_base.dag"),
+    kab_read(text: kab_branded_home_source, id: ^kab_branded_home, path: "src/v2/test/fixture/kab/branded_home.dag"),
+    kab_read(text: kab_branded_home_refined_source, id: ^kab_branded_home_refined, path: "src/v2/test/fixture/kab/branded_home_refined.dag"),
+    kab_read(text: kab_branded_user_source, id: ^kab_branded_user, path: "src/v2/test/fixture/kab/branded_user.dag"),
+    kab_read(text: kab_branded_user_refined_source, id: ^kab_branded_user_refined, path: "src/v2/test/fixture/kab/branded_user_refined.dag"),
+    kab_read(text: kab_branded_value_user_source, id: ^kab_branded_value_user, path: "src/v2/test/fixture/kab/branded_value_user.dag")
   ])
 }
 
@@ -148,6 +166,11 @@ type KabVerdicts {
   root_m: NativeModuleResolveVerdict
   refined_user: NativeModuleResolveVerdict
   refined_as_value: NativeModuleResolveVerdict
+  branded_home: NativeModuleResolveVerdict
+  branded_home_refined: NativeModuleResolveVerdict
+  branded_user: NativeModuleResolveVerdict
+  branded_user_refined: NativeModuleResolveVerdict
+  branded_value_user: NativeModuleResolveVerdict
 }
 
 fn kab_verdicts() -> Optional<KabVerdicts> {
@@ -177,7 +200,12 @@ fn kab_verdicts() -> Optional<KabVerdicts> {
           shadow_m: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.shadow_m", path: ^kab_shadow_m).verdict,
           root_m: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.root_m", path: ^kab_root_m).verdict,
           refined_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.refined_user", path: ^kab_refined_user).verdict,
-          refined_as_value: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.refined_as_value", path: ^kab_refined_as_value).verdict
+          refined_as_value: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.refined_as_value", path: ^kab_refined_as_value).verdict,
+          branded_home: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.branded_home", path: ^kab_branded_home).verdict,
+          branded_home_refined: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.branded_home_refined", path: ^kab_branded_home_refined).verdict,
+          branded_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.branded_user", path: ^kab_branded_user).verdict,
+          branded_user_refined: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.branded_user_refined", path: ^kab_branded_user_refined).verdict,
+          branded_value_user: native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.kab.branded_value_user", path: ^kab_branded_value_user).verdict
         })
       }
   }
@@ -349,5 +377,40 @@ test fn an_imported_refinement_in_value_position_is_a_category_mismatch() -> Boo
   match kab_verdicts() {
     Absent => false
     Present { value: vs } => kab_refuses_with(v: vs.refined_as_value, reason: ^resolve_reason_reference_category_mismatch)
+  }
+}
+
+test fn a_field_type_behind_a_foreign_declarer_alias_resolves() -> Bool {
+  match kab_verdicts() {
+    Absent => false
+    Present { value: vs } => kab_accepted(v: vs.branded_user)
+  }
+}
+
+test fn a_field_type_behind_a_foreign_declarer_refined_alias_resolves() -> Bool {
+  match kab_verdicts() {
+    Absent => false
+    Present { value: vs } => kab_accepted(v: vs.branded_user_refined)
+  }
+}
+
+test fn the_home_module_walk_still_resolves_its_alias_to_an_imported_refined_type() -> Bool {
+  match kab_verdicts() {
+    Absent => false
+    Present { value: vs } => kab_accepted(v: vs.branded_home)
+  }
+}
+
+test fn the_refined_home_module_walk_still_resolves_its_alias() -> Bool {
+  match kab_verdicts() {
+    Absent => false
+    Present { value: vs } => kab_accepted(v: vs.branded_home_refined)
+  }
+}
+
+test fn a_foreign_alias_in_value_position_still_refuses_by_category() -> Bool {
+  match kab_verdicts() {
+    Absent => false
+    Present { value: vs } => kab_refuses_with(v: vs.branded_value_user, reason: ^resolve_reason_reference_category_mismatch)
   }
 }
