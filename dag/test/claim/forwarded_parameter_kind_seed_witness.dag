@@ -1,31 +1,23 @@
 module test.claim.forwarded_parameter_kind_seed_witness
 
-
-import gunbc.compile_diagnostic_census {
-  compile_dag_diagnostic_census,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-import std.types { String, Bool, Int }
-
+import std.types { String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  RunnerFixtureManifest,
   inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+  row_completed_emission,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  selector_classes,
+  cmp_at_least,
+  cmp_eq,
+  measure_occurrences,
+  severity_either
 }
 
-fn kind_mismatch_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeArgumentKindMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn prelude() -> String {
   "import std.types { Int, String }\n\ntype Quantity\n  = Seconds\n  | Meters\n\ntype Scale\n  = One\n  | Milli\n\ntype Phantom\ntype Kinded<Q: Quantity> = Phantom\n\n"
@@ -59,30 +51,57 @@ fn alias_rhs_same_kind_source() -> String {
   concat(concat("module fwdprobe.alias_rhs_same_kind\n\n", prelude()), "type Alias<Q: Quantity> = Kinded<Q>\n\n")
 }
 
-test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> Bool {
-  kind_mismatch_blocking_count(source: field_same_kind_source()) == 0
+fn kind_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
 }
 
-test fn an_unkinded_forwarder_in_a_type_declaration_field_still_refuses() -> Bool {
-  kind_mismatch_blocking_count(source: field_unkinded_source()) >= 1
+fn no_kind_refusal(source: String) -> CompileFixtureRow {
+  let fx = kind_fixture(source)
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["TypeArgumentKindMismatch"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
 }
 
-test fn a_wrong_kind_forwarder_in_a_type_declaration_field_still_refuses() -> Bool {
-  kind_mismatch_blocking_count(source: field_wrong_kind_source()) >= 1
+fn some_kind_refusal(source: String) -> CompileFixtureRow {
+  let fx = kind_fixture(source)
+  row_count(
+    fixture: fx,
+    selector: selector_classes(["TypeArgumentKindMismatch"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 }
 
-test fn a_same_kind_forwarder_in_a_fn_signature_is_admitted() -> Bool {
-  kind_mismatch_blocking_count(source: fn_param_same_kind_source()) == 0
+test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> CompileFixtureRow {
+  no_kind_refusal(field_same_kind_source())
 }
 
-test fn an_unkinded_forwarder_in_a_fn_signature_refuses() -> Bool {
-  kind_mismatch_blocking_count(source: fn_param_unkinded_source()) >= 1
+test fn an_unkinded_forwarder_in_a_type_declaration_field_still_refuses() -> CompileFixtureRow {
+  some_kind_refusal(field_unkinded_source())
 }
 
-test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> Bool {
-  kind_mismatch_blocking_count(source: fn_param_wrong_kind_source()) >= 1
+test fn a_wrong_kind_forwarder_in_a_type_declaration_field_still_refuses() -> CompileFixtureRow {
+  some_kind_refusal(field_wrong_kind_source())
 }
 
-test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> Bool {
-  kind_mismatch_blocking_count(source: alias_rhs_same_kind_source()) == 0
+test fn a_same_kind_forwarder_in_a_fn_signature_is_admitted() -> CompileFixtureRow {
+  no_kind_refusal(fn_param_same_kind_source())
+}
+
+test fn an_unkinded_forwarder_in_a_fn_signature_refuses() -> CompileFixtureRow {
+  some_kind_refusal(fn_param_unkinded_source())
+}
+
+test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> CompileFixtureRow {
+  some_kind_refusal(fn_param_wrong_kind_source())
+}
+
+test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> CompileFixtureRow {
+  no_kind_refusal(alias_rhs_same_kind_source())
 }
