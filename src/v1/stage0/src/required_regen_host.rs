@@ -26,6 +26,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_memory_limits_group, cgroup_memory_stat_field, cgroup_memory_stat_keys,
+};
 use std::time::Instant;
 
 use super::workspace_root;
@@ -1117,45 +1121,13 @@ pub(crate) fn boundary_outcome_from_declared_partition(
 
 /// `memory.stat` keys the diagnostic prints: the anonymous/file split and the swap-relevant lines.
 /// A key the kernel does not report is printed `absent`, never defaulted.
-const CGROUP_DIAGNOSTIC_STAT_KEYS: &[&str] = &[
-    "anon",
-    "file",
-    "kernel",
-    "slab",
-    "shmem",
-    "file_mapped",
-    "file_dirty",
-    "file_writeback",
-    "swapcached",
-    "inactive_anon",
-    "active_anon",
-    "inactive_file",
-    "active_file",
-    "unevictable",
-];
-
-fn cgroup_stat_field(stat_body: &str, key: &str) -> String {
-    stat_body
-        .lines()
-        .find_map(|line| {
-            let mut parts = line.split_whitespace();
-            match (parts.next(), parts.next()) {
-                (Some(name), Some(value)) if name == key => Some(value.to_string()),
-                _ => None,
-            }
-        })
-        .unwrap_or_else(|| "absent".to_string())
-}
-
-/// The effective limits of one cgroup directory, as one bracketed group.
+/// The effective limits of one cgroup directory, as one bracketed group. Which files the group
+/// names, their order and the `absent` / `unreadable(kind)` markers are
+/// `extdeps.linux.cgroup_v2_memory` `cgroup_memory_limits_group`'s rule; this function only points
+/// it at the directory and supplies the one host read.
 fn cgroup_limits_group(dir: &Path) -> String {
-    format!(
-        "{}[memory.max={} memory.high={} memory.swap.max={}]",
-        dir.display(),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.max"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.high"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.swap.max"),
-    )
+    let read_one = |name: String| Rc::new(crate::memory_governor::cgroup_file_read(dir, &name));
+    cgroup_memory_limits_group(dir.to_string_lossy().to_string(), read_one)
 }
 
 /// The diagnostic line for the cgroup at `dir`, under `mount_root`. Pure over the filesystem it is
@@ -1164,9 +1136,14 @@ fn cgroup_limits_group(dir: &Path) -> String {
 /// is not `max` (the first level that can bind or throttle), or the mount root.
 fn cgroup_memory_diagnostic_line(dir: &Path, mount_root: &Path, phase: &str, pid: u32) -> String {
     let stat_body = crate::memory_governor::cgroup_file_or_absent(dir, "memory.stat");
-    let stat = CGROUP_DIAGNOSTIC_STAT_KEYS
+    let stat = cgroup_memory_stat_keys()
         .iter()
-        .map(|key| format!("{key}={}", cgroup_stat_field(&stat_body, key)))
+        .map(|key| {
+            format!(
+                "{key}={}",
+                cgroup_memory_stat_field(stat_body.clone(), key.clone())
+            )
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let events = crate::memory_governor::cgroup_file_or_absent(dir, "memory.events")

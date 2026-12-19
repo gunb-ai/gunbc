@@ -16,8 +16,25 @@
     dead_code,  // 2
 )]
 
+use crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::{
+    CgroupCountRead, CgroupCountRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::{
+    CgroupFileAbsent, CgroupFileBody, CgroupFileIOFailed,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupMemorySnapshotReading::{
+    CgroupMemorySnapshotRead, CgroupMemorySnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupSwapSnapshotReading::{
+    CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_limit_display, cgroup_memory_snapshot, cgroup_read_count, cgroup_swap_snapshot,
+    CgroupFileRead, CgroupMemoryReadRefusal, CgroupMemorySnapshot, CgroupSwapSnapshot,
+};
 use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
 /// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
@@ -907,28 +924,54 @@ pub fn cgroup_v1_hierarchical_limit_under(
         .map(|(dir, value)| (dir, cgroup_v1_value(value)))
 }
 
-pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-}
-
-/// One cgroup control file as text for an observation line: the trimmed content, `absent` when the
-/// file does not exist, `unreadable(<kind>)` for any other failure. Unlike `read_cgroup_raw`, which
-/// folds both failures into `None`, this keeps them apart so a printed line never defaults a
-/// missing file to a number.
-pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
-    match std::fs::read_to_string(dir.join(file)) {
-        Ok(body) => body.trim().to_string(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "absent".to_string(),
-        Err(error) => format!("unreadable({:?})", error.kind()),
+pub fn cgroup_file_read(dir: &Path, name: &str) -> CgroupFileRead {
+    match std::fs::read_to_string(dir.join(name)) {
+        Ok(body) => CgroupFileBody {
+            body: body.trim().to_string(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => CgroupFileAbsent,
+        Err(error) => CgroupFileIOFailed {
+            kind: format!("{:?}", error.kind()),
+            cause: error.to_string(),
+        },
     }
 }
 
-pub fn read_cgroup_raw(dir: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .map(|s| s.trim().to_string())
+pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_read_count(
+        read_one,
+        dir.to_string_lossy().to_string(),
+        file.to_string(),
+    );
+    match (*read).clone() {
+        CgroupCountRead { value: v } => Some(v as u64),
+        CgroupCountRefused { refusal: _ } => None,
+    }
+}
+
+pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
+    cgroup_limit_display(Rc::new(cgroup_file_read(dir, file)))
+}
+
+pub fn read_cgroup_memory(
+    dir: &Path,
+) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    match (*read).clone() {
+        CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
+        CgroupMemorySnapshotRefused { refusal: r } => Err(r),
+    }
+}
+
+pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    match (*read).clone() {
+        CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
+        CgroupSwapSnapshotRefused { refusal: r } => Err(r),
+    }
 }
 
 /// Total physical RAM in bytes from Darwin's `sysctl` MIB `hw.memsize`.
@@ -1173,9 +1216,13 @@ pub fn machine_memory_total_bytes() -> Option<u64> {
 
 /// Whether the cgroup2 tree root lists the `memory` controller.
 fn cgroup_memory_controller_available() -> bool {
-    std::fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
-        .map(|s| s.split_whitespace().any(|c| c == "memory"))
-        .unwrap_or(false)
+    match cgroup_file_read(Path::new("/sys/fs/cgroup"), "cgroup.controllers") {
+        CgroupFileBody { body } => body
+            .split_whitespace()
+            .any(|controller| controller == "memory"),
+        CgroupFileAbsent => false,
+        CgroupFileIOFailed { kind: _, cause: _ } => false,
+    }
 }
 
 /// Whether this process may create the child group this bind would use, and whether THIS call is

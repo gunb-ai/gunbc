@@ -311,3 +311,192 @@ type CgroupMemoryEventCounters {
   oom: Nat
   oom_kill: Nat
 }
+
+type CgroupFileRead
+  = CgroupFileBody { body: String }
+  | CgroupFileAbsent
+  | CgroupFileIOFailed { kind: String, cause: String }
+
+type CgroupMemoryReadRefusal
+  = CgroupFileUnreadable { path: String, cause: String }
+  | CgroupValueUnparseable { file: String, body: String }
+
+fn cgroup_file_path(dir: String, name: String) -> String {
+  join([dir, "/", name], "")
+}
+
+fn cgroup_body_echo(body: String) -> String {
+  join(filter(split(s: body, delimiter: "\n"), line => trim(s: line) != ""), " ")
+}
+
+fn cgroup_memory_read_refusal_text(refusal: CgroupMemoryReadRefusal) -> String {
+  match refusal {
+    CgroupFileUnreadable { path: p, cause: c } =>
+      join(["CgroupFileUnreadable — ", p, ": ", c], "")
+    CgroupValueUnparseable { file: f, body: b } =>
+      join(["CgroupValueUnparseable — ", f, " held \"", cgroup_body_echo(body: b), "\""], "")
+  }
+}
+
+fn cgroup_file_refusal(dir: String, name: String, read: CgroupFileRead) -> CgroupMemoryReadRefusal {
+  match read {
+    CgroupFileIOFailed { kind: _, cause: c } =>
+      CgroupFileUnreadable { path: cgroup_file_path(dir: dir, name: name), cause: c }
+    CgroupFileAbsent =>
+      CgroupFileUnreadable { path: cgroup_file_path(dir: dir, name: name), cause: "absent" }
+    CgroupFileBody { body: b } =>
+      CgroupValueUnparseable { file: name, body: b }
+  }
+}
+
+type CgroupCountResult
+  = CgroupCountRead { value: Nat }
+  | CgroupCountRefused { refusal: CgroupMemoryReadRefusal }
+
+fn cgroup_read_count(read: fn(String) -> CgroupFileRead, dir: String, name: String) -> CgroupCountResult {
+  match read(name) {
+    CgroupFileBody { body: b } => match parse_cgroup_memory_count(body: b) {
+      CgroupMemoryCount { bytes: n } => CgroupCountRead { value: byte_size_count(b: n) }
+      CgroupMemoryCountUnparseable { body: _ } =>
+        CgroupCountRefused { refusal: CgroupValueUnparseable { file: name, body: b } }
+    }
+    CgroupFileAbsent =>
+      CgroupCountRefused { refusal: cgroup_file_refusal(dir: dir, name: name, read: CgroupFileAbsent) }
+    CgroupFileIOFailed { kind: k, cause: c } =>
+      CgroupCountRefused { refusal: cgroup_file_refusal(dir: dir, name: name, read: CgroupFileIOFailed { kind: k, cause: c }) }
+  }
+}
+
+type CgroupTextResult
+  = CgroupTextRead { value: String }
+  | CgroupTextRefused { refusal: CgroupMemoryReadRefusal }
+
+fn cgroup_read_text(read: fn(String) -> CgroupFileRead, dir: String, name: String) -> CgroupTextResult {
+  match read(name) {
+    CgroupFileBody { body: b } => CgroupTextRead { value: b }
+    CgroupFileAbsent =>
+      CgroupTextRefused { refusal: cgroup_file_refusal(dir: dir, name: name, read: CgroupFileAbsent) }
+    CgroupFileIOFailed { kind: k, cause: c } =>
+      CgroupTextRefused { refusal: cgroup_file_refusal(dir: dir, name: name, read: CgroupFileIOFailed { kind: k, cause: c }) }
+  }
+}
+
+type CgroupMemorySnapshot {
+  dir: String
+  peak: Nat
+  limit_max: String
+  limit_high: String
+  high_events: Nat
+  max_events: Nat
+  oom_kills: Nat
+}
+
+type CgroupMemorySnapshotReading
+  = CgroupMemorySnapshotRead { snapshot: CgroupMemorySnapshot }
+  | CgroupMemorySnapshotRefused { refusal: CgroupMemoryReadRefusal }
+
+fn cgroup_memory_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> CgroupMemorySnapshotReading {
+  match read(cgroup_memory_interface_file_name(f: MemoryEvents)) {
+    CgroupFileBody { body: events } => match parse_cgroup_memory_events(body: events) {
+      CgroupMemoryEventsUnreadable { detail: d } =>
+        CgroupMemorySnapshotRefused { refusal: CgroupValueUnparseable { file: cgroup_memory_interface_file_name(f: MemoryEvents), body: d } }
+      CgroupMemoryEventsObserved { counters: c } => match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryPeak)) {
+        CgroupCountRefused { refusal: r } => CgroupMemorySnapshotRefused { refusal: r }
+        CgroupCountRead { value: peak } => match cgroup_read_text(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryMax)) {
+          CgroupTextRefused { refusal: r } => CgroupMemorySnapshotRefused { refusal: r }
+          CgroupTextRead { value: limit_max } => match cgroup_read_text(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryHigh)) {
+            CgroupTextRefused { refusal: r } => CgroupMemorySnapshotRefused { refusal: r }
+            CgroupTextRead { value: limit_high } =>
+              CgroupMemorySnapshotRead { snapshot: CgroupMemorySnapshot {
+                dir: dir,
+                peak: peak,
+                limit_max: limit_max,
+                limit_high: limit_high,
+                high_events: c.high,
+                max_events: c.max,
+                oom_kills: c.oom_kill,
+              } }
+          }
+        }
+      }
+    }
+    CgroupFileAbsent =>
+      CgroupMemorySnapshotRefused { refusal: cgroup_file_refusal(dir: dir, name: cgroup_memory_interface_file_name(f: MemoryEvents), read: CgroupFileAbsent) }
+    CgroupFileIOFailed { kind: k, cause: c } =>
+      CgroupMemorySnapshotRefused { refusal: cgroup_file_refusal(dir: dir, name: cgroup_memory_interface_file_name(f: MemoryEvents), read: CgroupFileIOFailed { kind: k, cause: c }) }
+  }
+}
+
+type CgroupSwapSnapshot {
+  swap_max: String
+  swap_current: Nat
+  swap_peak: Nat?
+}
+
+type CgroupSwapSnapshotReading
+  = CgroupSwapSnapshotRead { snapshot: CgroupSwapSnapshot }
+  | CgroupSwapSnapshotRefused { refusal: CgroupMemoryReadRefusal }
+
+fn cgroup_swap_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> CgroupSwapSnapshotReading {
+  let peak_name = cgroup_memory_interface_file_name(f: MemorySwapPeak)
+  match read(peak_name) {
+    CgroupFileIOFailed { kind: k, cause: c } =>
+      CgroupSwapSnapshotRefused { refusal: cgroup_file_refusal(dir: dir, name: peak_name, read: CgroupFileIOFailed { kind: k, cause: c }) }
+    _ => match cgroup_read_text(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemorySwapMax)) {
+      CgroupTextRefused { refusal: r } => CgroupSwapSnapshotRefused { refusal: r }
+      CgroupTextRead { value: swap_max } => match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemorySwapCurrent)) {
+        CgroupCountRefused { refusal: r } => CgroupSwapSnapshotRefused { refusal: r }
+        CgroupCountRead { value: swap_current } => match read(peak_name) {
+          CgroupFileBody { body: b } => match parse_cgroup_memory_count(body: b) {
+            CgroupMemoryCount { bytes: n } =>
+              CgroupSwapSnapshotRead { snapshot: CgroupSwapSnapshot { swap_max: swap_max, swap_current: swap_current, swap_peak: Present { value: byte_size_count(b: n) } } }
+            CgroupMemoryCountUnparseable { body: _ } =>
+              CgroupSwapSnapshotRefused { refusal: CgroupValueUnparseable { file: peak_name, body: b } }
+          }
+          _ => CgroupSwapSnapshotRead { snapshot: CgroupSwapSnapshot { swap_max: swap_max, swap_current: swap_current, swap_peak: none } }
+        }
+      }
+    }
+  }
+}
+data cgroup_memory_stat_keys: List<String> = [
+    "anon",
+    "file",
+    "kernel",
+    "slab",
+    "shmem",
+    "file_mapped",
+    "file_dirty",
+    "file_writeback",
+    "swapcached",
+    "inactive_anon",
+    "active_anon",
+    "inactive_file",
+    "active_file",
+    "unevictable",
+]
+
+fn cgroup_memory_stat_field(body: String, key: String) -> String {
+  let hit = first_where(xs: split(s: body, delimiter: "\n"), keep: fn(l) { starts_with(s: trim(l), prefix: concat(key, " ")) })
+  match hit {
+    Absent => "absent"
+    Present { value: l } =>
+      let words = filter(xs: split(s: trim(l), delimiter: " "), keep: fn(w) { w != "" })
+      match list_at_optional(xs: words, index: 1) {
+        Present { value: v } => v
+        Absent => "absent"
+      }
+  }
+}
+
+fn cgroup_limit_display(read: CgroupFileRead) -> String {
+  match read {
+    CgroupFileBody { body } => body
+    CgroupFileAbsent => "absent"
+    CgroupFileIOFailed { kind, cause } => join(["unreadable(", kind, ")"], "")
+  }
+}
+
+fn cgroup_memory_limits_group(dir: String, read: fn(String) -> CgroupFileRead) -> String {
+  join([dir, "[memory.max=", cgroup_limit_display(read: read("memory.max")), " memory.high=", cgroup_limit_display(read: read("memory.high")), " memory.swap.max=", cgroup_limit_display(read: read("memory.swap.max")), "]"], "")
+}
