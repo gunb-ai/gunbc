@@ -12,7 +12,11 @@ import gunbc.runner.runner_machine_name {
 import gunbc.runner.runner_host_deploy {
   runner_host_deploy_admitted_at_width, RunnerHostDeployWidthRefused, runner_install_spec, legacy_root_listener_principal,
 }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name_prefix }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_instance_name_prefix, runner_slot_storage_key }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import gunbc.runner.runner_unit { runner_slot_unit_name }
+import test.fixture.runner_slot_names { fixture_srv1_registration, fixture_srv1_unit }
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -51,4 +55,13 @@ test fn retained_runner_addresses_match_their_units_until_cutover() -> Bool {
   all(pre_cutover_runner_keys, host =>
     runner_host_label(host: host) == Present { value: host as String }
       && runner_slot_instance_name_prefix(host: host) == concat(host as String, "-"))
+}
+
+test fn slot_observations_follow_the_address_for_each_consumer() -> Bool {
+  let first = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
+  let later = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 14 }
+  all([first, later], slot =>
+    fixture_srv1_unit(index: slot.slot_index) == runner_slot_unit_name(slot: slot)
+      && (fixture_srv1_registration(index: slot.slot_index) as String) == runner_slot_instance_name(slot: slot)
+      && (fixture_srv1_storage(index: slot.slot_index) as String) == runner_slot_storage_key(slot: slot))
 }
