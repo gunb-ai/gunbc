@@ -417,16 +417,20 @@ test fn emit_on_demand_wet_effect_surfaces_role_dissolves_at_zero_holds() -> Boo
 }
 
 test fn emit_on_demand_schedule_refuses_unreadable_budget_holds() -> Bool {
+  match emit_eval_subject_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_subject, diagnostics: _ } =>
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: emit_eval_subject_program().root,
+        witness_root: checked_program_root(program: admitted_subject),
     independence_override: 4
   ) {
     BudgetRefused => true
     PackedWidth { width: _ } => false
     MaturationReserve { width: _ } => false
   }
+      }
 }
 
 fn kernel_add_subject(
@@ -566,9 +570,13 @@ test fn emit_on_demand_closure_keys_differ_for_distinct_trees_holds() -> Bool {
 }
 
 test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
+  match emit_eval_subject_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: program_primary, diagnostics: _ } =>
+      match kernel_alt_subject_program() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = kernel_cache_root_for(test_id: "native_one_build")
-  let program_primary = emit_eval_subject_program()
-  let program_alt = kernel_alt_subject_program()
   let key_primary = kernel_native_key_for(program: program_primary)
   let key_alt = kernel_native_key_for(program: program_alt)
   if key_primary == key_alt {
@@ -594,6 +602,8 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
         program: program_alt,
         expect_compile_skipped: false
       )
+          }
+    }
   }
 }
 
@@ -749,7 +759,7 @@ fn classical_not_family_wrong_fixture_mismatch(workspace: String) -> Bool {
 test fn emit_on_demand_classical_not_grain_keys_differ_holds() -> Bool {
   match classical_not_family_program() {
     Accepted { value: checked_classical_not_family, diagnostics: _ } =>
-  let digest = admitted_subject_digest(program: checked_classical_not_family)
+  let digest = admitted_subject_digest(program: outcome_accepted(value: checked_classical_not_family))
   let source = emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: classical_not_family_emitter,
@@ -810,16 +820,20 @@ test fn emit_on_demand_classical_not_interpreter_roles_bounded_holds() -> Bool {
 }
 
 test fn emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds() -> Bool {
+  match classical_not_family_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_subject, diagnostics: _ } =>
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: classical_not_family_program().root,
+        witness_root: checked_program_root(program: admitted_subject),
     independence_override: 4
   ) {
     BudgetRefused => true
     PackedWidth { width: _ } => false
     MaturationReserve { width: _ } => false
   }
+      }
 }
 
 test fn emit_on_demand_classical_not_closure_keys_differ_for_distinct_trees_holds() -> Bool {
@@ -835,9 +849,13 @@ test fn emit_on_demand_classical_not_closure_keys_differ_for_distinct_trees_hold
 }
 
 test fn emit_on_demand_classical_not_native_one_build_holds() -> Bool {
+  match classical_not_family_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: program_primary, diagnostics: _ } =>
+      match classical_not_family_alt_program() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = classical_not_family_cache_root_for(test_id: "native_one_build")
-  let program_primary = classical_not_family_program()
-  let program_alt = classical_not_family_alt_program()
   let key_primary = classical_not_family_native_key_for(program: program_primary)
   let key_alt = classical_not_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
@@ -859,6 +877,8 @@ test fn emit_on_demand_classical_not_native_one_build_holds() -> Bool {
         expected_octet: 1
       )
       && classical_not_family_wrong_fixture_mismatch(workspace: workspace_alt)
+          }
+    }
   }
 }
 
@@ -978,7 +998,7 @@ fn variant_construct_family_cached_cold_then_warm(
 test fn emit_on_demand_variant_construct_grain_keys_differ_holds() -> Bool {
   match emit_variant_construct_eval_program() {
     Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
-  let digest = admitted_subject_digest(program: checked_emit_variant_construct_eval)
+  let digest = admitted_subject_digest(program: outcome_accepted(value: checked_emit_variant_construct_eval))
   let source = emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: variant_construct_family_emitter,
@@ -1039,16 +1059,20 @@ test fn emit_on_demand_variant_construct_interpreter_roles_bounded_holds() -> Bo
 }
 
 test fn emit_on_demand_variant_construct_schedule_refuses_unreadable_budget_holds() -> Bool {
+  match emit_variant_construct_eval_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_subject, diagnostics: _ } =>
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: emit_variant_construct_eval_program.root,
+        witness_root: checked_program_root(program: admitted_subject),
     independence_override: 4
   ) {
     BudgetRefused => true
     PackedWidth { width: _ } => false
     MaturationReserve { width: _ } => false
   }
+      }
 }
 
 test fn emit_on_demand_variant_construct_closure_keys_differ_for_distinct_trees_holds() -> Bool {
@@ -1064,9 +1088,13 @@ test fn emit_on_demand_variant_construct_closure_keys_differ_for_distinct_trees_
 }
 
 test fn emit_on_demand_variant_construct_native_one_build_holds() -> Bool {
+  match emit_variant_construct_eval_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: program_primary, diagnostics: _ } =>
+      match emit_variant_construct_eval_wrong_value_program() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: program_alt, diagnostics: _ } =>
   let shared_parent = variant_construct_family_cache_root_for(test_id: "native_one_build")
-  let program_primary = emit_variant_construct_eval_program
-  let program_alt = emit_variant_construct_eval_wrong_value_program
   let key_primary = variant_construct_family_native_key_for(program: program_primary)
   let key_alt = variant_construct_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
@@ -1086,6 +1114,8 @@ test fn emit_on_demand_variant_construct_native_one_build_holds() -> Bool {
         expect_compile_skipped: false,
         expected_octet: 1
       )
+          }
+    }
   }
 }
 
@@ -1298,7 +1328,7 @@ fn mlf_family_primary_agreements(
 ) -> Bool {
   emit_match_eval_verdict_is_pass(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_match_eval_subject(admitted: match_program),
+      subject: emit_match_eval_subject(admitted: outcome_accepted(value: match_program)),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_match_loop_fold_family_target_model_staging(),
       workspace_dir: workspace,
@@ -1307,7 +1337,7 @@ fn mlf_family_primary_agreements(
   )
     && emit_loop_eval_verdict_is_pass(
       run: run_test_claim_from_source_emit_vs_eval_cached(
-        subject: emit_loop_eval_subject(admitted: loop_program),
+        subject: emit_loop_eval_subject(admitted: outcome_accepted(value: loop_program)),
         source_outcome: Accepted { value: source, diagnostics: None },
         target: rust_match_loop_fold_family_target_model_staging(),
         workspace_dir: workspace,
@@ -1332,7 +1362,7 @@ fn mlf_family_alt_loop_mismatch(
 ) -> Bool {
   emit_loop_eval_verdict_is_fail(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_loop_eval_subject(admitted: loop_alt_program),
+      subject: emit_loop_eval_subject(admitted: outcome_accepted(value: loop_alt_program)),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_match_loop_fold_family_target_model_staging(),
       workspace_dir: workspace,
