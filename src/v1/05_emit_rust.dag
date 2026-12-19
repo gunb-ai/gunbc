@@ -4556,6 +4556,23 @@ fn resolved_leaf_provider_map(items: List<Node>, env: TypeEnv) -> Map<String, St
   )
 }
 
+fn env_provider_for_leaf(name: String, env: TypeEnv) -> String? {
+  match lookup_type_by_name(env: env, name: name) {
+    Present { value: bound } =>
+      match declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
+        Present { value: d } =>
+          match d.field {
+            WholeDeclaration =>
+              let provider = d.module_path as String
+              if provider == "" { Absent } else { Present { value: provider } }
+            _ => Absent
+          }
+        Absent => Absent
+      }
+    Absent => Absent
+  }
+}
+
 fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>, resolved_leaf_providers: Map<String, String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
@@ -4587,6 +4604,26 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
     let local_variant_names = local_coproduct_variant_names(items: items, source_indices: source_indices)
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
+      Present { value: tm } => tm.type_env
+      Absent => emit_info.fn_type_env
+    }
+    let env_identity_map = candidates |> fold(init: resolved_leaf_providers, f: (acc, nm) =>
+      match map_get(acc, nm) {
+        Present { value: have } =>
+          if have != "" { acc } else {
+            match env_provider_for_leaf(name: nm, env: plan_identity_env) {
+              Present { value: p } => map_insert(acc, nm, p)
+              Absent => acc
+            }
+          }
+        Absent =>
+          match env_provider_for_leaf(name: nm, env: plan_identity_env) {
+            Present { value: p } => map_insert(acc, nm, p)
+            Absent => acc
+          }
+      }
+    )
     let rows = candidates |> flat_map(name =>
       if emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
@@ -4594,7 +4631,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         [ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name), resolved_leaf_providers: resolved_leaf_providers)
+          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name), resolved_leaf_providers: env_identity_map)
         }]
       }
     )
@@ -4604,10 +4641,6 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         _ => []
       }
     )
-    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
-      Present { value: tm } => tm.type_env
-      Absent => emit_info.fn_type_env
-    }
     let identity_bindings = resolved_reference_provider_bindings(items: items, env: plan_identity_env, registry: registry, this_module_name: this_module_name, already: already, emitted_source_token_set: emitted_source_token_set)
     let resolved_all = concat(resolved, identity_bindings)
     let grouped_seed: Map<String, List<String>> = empty_map()
