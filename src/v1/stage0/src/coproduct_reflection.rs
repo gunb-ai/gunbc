@@ -414,28 +414,14 @@ pub fn marshal_disj_type_item(
     ))
 }
 
-#[derive(Debug, Clone)]
-struct ParsedTypeDecl {
-    module_path: String,
-    rel_path: String,
-    name: String,
-    item: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-}
-
 use std::cell::RefCell;
 use std::collections::BTreeMap as StdDeclParseMemoMap;
 
 thread_local! {
-    static FLOOR_DECL_PARSE_MEMO: RefCell<
-        Option<StdDeclParseMemoMap<(Vec<String>, Vec<String>, Vec<ItemKind>), (Vec<ParsedTypeDecl>, usize)>>,
-    > = RefCell::new(None);
-}
-
-thread_local! {
     /// THE `decl_facts` CENSUS AS A SHARED ARTIFACT, keyed by the canonical pool-root set and
-    /// alive exactly as long as the floor's prepared authority (registered and cleared beside
-    /// `FLOOR_DECL_PARSE_MEMO`). Every witness that names the same roots reads one walk.
+    /// alive exactly as long as the floor's prepared authority (registered and cleared by
+    /// `register_decl_census_memo` / `clear_decl_census_memo`). Every witness that names the same
+    /// roots reads one walk.
     ///
     /// WHY. The walk re-parsed every non-test file under the roots on every call, and each
     /// required-floor witness evaluates its module's `data` rows alone, so a file of four
@@ -499,16 +485,12 @@ thread_local! {
 /// the cell closed (`gunbc run` registers none) `decl_facts_for_roots_shared` returns early and each
 /// such demand walks once — which is the cost of one undeclared pure demand, not a re-walk per key.
 pub fn register_decl_census_memo() {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        *cell.borrow_mut() = Some(StdDeclParseMemoMap::new());
-    });
     FLOOR_DECL_FACTS_MEMO.with(|cell| {
         *cell.borrow_mut() = Some(StdDeclParseMemoMap::new());
     });
 }
 
 pub fn clear_decl_census_memo() {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| *cell.borrow_mut() = None);
     FLOOR_DECL_FACTS_MEMO.with(|cell| *cell.borrow_mut() = None);
 }
 
@@ -556,155 +538,6 @@ pub fn decl_facts_for_roots_shared(pool_roots: &[String]) -> Rc<Vec<DeclFactRaw>
     facts
 }
 
-fn floor_decl_parse_memo_lookup(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-) -> Option<(Vec<ParsedTypeDecl>, usize)> {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        let slot = cell.borrow();
-        let Some(map) = slot.as_ref() else {
-            return None;
-        };
-        map.get(&(roots.to_vec(), files.to_vec(), want_kinds.to_vec()))
-            .cloned()
-    })
-}
-
-fn floor_decl_parse_memo_store(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    result: &(Vec<ParsedTypeDecl>, usize),
-) {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if let Some(map) = slot.as_mut() {
-            map.insert(
-                (roots.to_vec(), files.to_vec(), want_kinds.to_vec()),
-                result.clone(),
-            );
-        }
-    });
-}
-
-fn decls_parse_only_from_disk(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    caller: &str,
-) -> Result<(Vec<ParsedTypeDecl>, usize), String> {
-    let ws = workspace_root();
-    let index = crate::cli_run::build_module_path_index(roots);
-    let mut modules: Vec<(String, String)> = index.into_iter().collect();
-    // DECLARED FILE-GRAIN MEMBERS, joined into the same population the directory roots produce.
-    // Keyed by module path like the index is, so a file also covered by a directory root is one
-    // member and not two -- naming both is a redundant declaration, never a doubled population.
-    for f in files {
-        let abs = ws.join(f);
-        let content = std::fs::read_to_string(&abs).map_err(|e| {
-            format!("{caller}: read declared pool file `{f}`: {e} (fail-closed; no silent skip)")
-        })?;
-        let Some(module_path) = crate::cli_run::extract_module_path(&content) else {
-            return Err(format!(
-                "{caller}: declared pool file `{f}` carries no module declaration, so it names no \
-                 module and contributes nothing (fail-closed; no silent skip)"
-            ));
-        };
-        let rel = f.replace('\\', "/");
-        if !modules.iter().any(|(m, _)| m == &module_path) {
-            modules.push((module_path, rel));
-        }
-    }
-    modules.sort();
-    let module_count = modules.len();
-    // THE ACQUIRED POPULATION, so a module the index names but no file holds -- a derived ledger
-    // roster, contributed in memory by `derived_row_roster::acquire_dir_files` -- is parsed from
-    // the bytes acquisition contributed rather than from a path that has no file behind it.
-    let mut acquired: std::collections::HashMap<
-        PathBuf,
-        crate::cli_run::derived_row_roster::AcquiredDag,
-    > = std::collections::HashMap::new();
-    for root in roots {
-        let root_path = ws.join(root);
-        if root_path.is_dir() {
-            let mut files = Vec::new();
-            collect_dag_files_tolerant(&root_path, &mut files)
-                .map_err(|cause| format!("{caller}: acquiring {root}: {cause}"))?;
-            for file in files {
-                acquired.insert(file.path().to_path_buf(), file);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (module_path, rel_path) in modules {
-        let abs = ws.join(&rel_path);
-        let parsed = match acquired.get(&abs) {
-            Some(source) => {
-                let content = source.read().map_err(|e| {
-                    format!("{caller}: read `{rel_path}`: {e} (fail-closed; no silent skip)")
-                })?;
-                let filename = abs.file_name().and_then(|s| s.to_str()).unwrap_or("?");
-                parse_dag_content(&content, filename)
-            }
-            None => parse_dag_file(&abs),
-        }
-        .ok_or_else(|| {
-            format!("{caller}: failed to parse `{rel_path}` (fail-closed; no silent skip)")
-        })?;
-        let si = parsed.source_indices;
-        for item in parsed.items.iter() {
-            if !want_kinds.contains(&item_kind(item.clone())) {
-                continue;
-            }
-            let name = authored_name_at(si.clone(), item.clone());
-            if name.is_empty() {
-                continue;
-            }
-            out.push(ParsedTypeDecl {
-                module_path: module_path.clone(),
-                rel_path: rel_path.clone(),
-                name,
-                item: item.clone(),
-                source_indices: si.clone(),
-            });
-        }
-    }
-    Ok((out, module_count))
-}
-
-/// Parse-only decl extraction over `build_module_path_index` — fail-closed on parse
-/// errors (no silent skip). Shared substrate for `concept_decl_facts(pool_roots)` and
-/// `data_decl_type_facts(pool_roots)`; distinct from `decl_facts_corpus_walk` which skips
-fn decls_parse_only_fail_closed(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    caller: &str,
-) -> Result<(Vec<ParsedTypeDecl>, usize), String> {
-    if let Some(cached) = floor_decl_parse_memo_lookup(roots, files, want_kinds) {
-        return Ok(cached);
-    }
-    let result = decls_parse_only_from_disk(roots, files, want_kinds, caller)?;
-    floor_decl_parse_memo_store(roots, files, want_kinds, &result);
-    Ok(result)
-}
-
-/// The authored declared-type head name of a top-level `data` declaration.
-///
-/// `decl_facts` marshals a `DataItem` through the initializer projection, which drops
-/// `type_annotation`, so the declared type is unreachable from that producer. This projects the
-/// annotation's head name (`String`, `NonEmptyStr`, `List`, ...) only: the sole consumer asks
-/// whether a declaration is still a bare string, and a second type-printer would nickname a
-/// rendering the emitter already owns.
-///
-/// An absent annotation yields the empty string, not a guess. `data` requires an annotation, so
-/// empty means the parse did not carry one; treating unknown as "not a string" would
-/// under-report exactly the survivors a census exists to find.
-fn data_decl_type_name(decl: &ParsedTypeDecl) -> String {
-    data_item_declared_type_name(&decl.item, &decl.source_indices)
-}
-
 /// The same spelling for a data item the caller already holds, so the parse sweep can record it
 /// at ingestion (`declaration_index::record_from_module`) without a second rule beside this one.
 pub(crate) fn data_item_declared_type_name(
@@ -722,84 +555,6 @@ pub(crate) fn data_item_declared_type_name(
         }
         None => String::new(),
     }
-}
-
-/// Corpus-wide top-level `data` declarations with their declared type, keyed at declaration
-/// identity (`module_path` + `decl_name`).
-///
-/// `module_path` is the module's own authored path, UNSTRIPPED (`v2.` retained), because a
-/// `DeclarationRef` names the module as authored; `decl_facts`'s stripped `qualified_name`
-/// cannot be un-stripped back into a module identity.
-/// One top-level `data` declaration with its declared-type spelling, keyed at declaration
-/// identity — the row `data_decl_type_facts` marshals into a `DataDeclTypeFact`.
-///
-/// THE HOST SHAPE EXISTS SO THE BUILTIN AND ITS ONE HOST CONSUMER ARE NOT TWO PRODUCERS.
-/// `v1_compiler.cli_run.rostered_row_join` runs the declared-versus-rostered identity join
-/// inside required CI, where there is no `InterpContext` to marshal a `Value` into; deriving
-/// the same population a second way would be exactly the second authority gunbc.design_argument::single_authority refuses,
-/// agreeing today and diverging on the first amendment. So the walk, the filter and the
-/// declared-type projection stay here, and the builtin is a marshaller over these rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypeRow {
-    pub module_path: String,
-    pub decl_name: String,
-    pub type_name: String,
-    pub rel_path: String,
-}
-
-/// Every source this walk ACCOUNTED FOR, whether or not it declared any `data`.
-///
-/// EXISTENCE BEFORE MEANING. A consumer asking "is every declared row rostered" cannot answer
-/// from the rows alone: a source that contributed no row and a source the walk never reached
-/// render identically in a list of rows, and "it did not parse" is not an exclusion policy. The
-/// module inventory is therefore returned beside the rows, so a caller can join it against the
-/// files on disk and refuse, naming the source, for anything unaccounted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypePopulation {
-    pub rows: Vec<DataDeclTypeRow>,
-    /// `(module_path, rel_path)` for every module this walk read, in path order.
-    pub accounted_modules: Vec<(String, String)>,
-}
-
-/// The declared `data` population of the named pool roots, fail-closed on every source it reaches.
-pub fn data_decl_type_rows(pool_roots: &[String]) -> Result<DataDeclTypePopulation, String> {
-    let defects = pool_root_defects(pool_roots);
-    if !defects.is_empty() {
-        return Err(pool_root_refusal_message(
-            &defects,
-            pool_roots.len(),
-            "data_decl_type_facts",
-        ));
-    }
-    let ws = crate::cli_run::workspace_root();
-    let abs_pool_roots: Vec<String> = pool_roots
-        .iter()
-        .map(|r| ws.join(r).to_string_lossy().into_owned())
-        .collect();
-    let (data_decls, _module_count) = decls_parse_only_fail_closed(
-        &abs_pool_roots,
-        &[],
-        &[ItemKind::DataItem],
-        "data_decl_type_facts",
-    )?;
-    let mut accounted: std::collections::BTreeSet<(String, String)> =
-        std::collections::BTreeSet::new();
-    for (module_path, rel_path) in crate::cli_run::build_module_path_index(&abs_pool_roots) {
-        accounted.insert((module_path, rel_path.replace('\\', "/")));
-    }
-    let rows = data_decls
-        .iter()
-        .map(|decl| DataDeclTypeRow {
-            module_path: decl.module_path.clone(),
-            decl_name: decl.name.clone(),
-            type_name: data_decl_type_name(decl),
-            rel_path: decl.rel_path.clone(),
-        })
-        .collect();
-    Ok(DataDeclTypePopulation {
-        rows,
-        accounted_modules: accounted.into_iter().collect(),
-    })
 }
 
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {

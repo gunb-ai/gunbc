@@ -29,7 +29,8 @@
 //! rows, and the parse sweep, the module indexes and entry lookup see one population. The parse
 //! sweep is load-bearing: modules import each roster (`gunbc.design_ledgers`,
 //! `gunbc.ledger_row_coherence`, and for rung drops `gunbc.rung_drop.standing` and its readers),
-//! and the parse join reads that module from the sweep index, or reports `RosterModuleAbsent`.
+//! so the parse sweep must index the rendered roster module beside the files for those imports to
+//! resolve.
 //!
 //! An earlier realization wrote a gitignored `roster.dag` into the row directory on every walk.
 //! That made every invocation dirty its own checkout, so deploy candidate admission refused the
@@ -60,11 +61,10 @@ pub const ROSTER_BASENAME: &str = "roster.dag";
 /// `row_dir_is_the_modeled_module_home_not_a_bare_folder_name` rather than constructed, because
 /// `concat!` takes literal tokens and these are consts.
 ///
-/// ONE SPELLING, BECAUSE `rostered_row_join` LOOKS THE ROSTER MODULE UP BY NAME.
-/// `ENROLLED_ROW_TYPES` carries each roster's module identity from this table and
-/// `run_rostered_row_join` resolves it with `index_get(index, enrolled.roster_module)` against the
-/// module header `render_roster` RENDERS. A divergence fails closed as the typed, located
-/// `RosterModuleAbsent` finding.
+/// ONE SPELLING, FOR THE ROSTER MODULE NAME. `render_roster` renders the module header for
+/// `roster_module`, and row-file imports of the roster name that same identity, so the
+/// composition above (`row_module` plus the `ROSTER_BASENAME` stem) is the single authority for the
+/// roster's module name -- an import and the rendered header cannot drift to two spellings.
 ///
 /// THOSE ASSERTIONS ARE NOT A WALL, AND THE RUNG IS 1 -- MITIGATION. They are `#[cfg(test)]` under
 /// `repo_self_test_command`, which no CI step runs (`gunbc.rung_drop`
@@ -166,14 +166,6 @@ pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 7] = [
     &PLAN_PIECE,
     &PLAN_RESULT,
 ];
-
-/// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is
-/// specific to that ledger: its directory holds rows only, so every file must be a member. The
-/// rung-drop directory also holds helper modules, so for it the type-selected membership and the
-/// parse join's `DeclaredNotRostered` are the whole check.
-pub const ROW_MODULE: &str = RECURRING_FAILURE_MODE.row_module;
-pub const ROSTER_MODULE: &str = RECURRING_FAILURE_MODE.roster_module;
-pub const ROW_DIR_REL: &str = RECURRING_FAILURE_MODE.row_dir_rel;
 
 /// Which derived roster, if any, `rel` IS -- under any sweep root.
 ///
