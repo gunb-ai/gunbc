@@ -148,6 +148,7 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
         return;
     }
     for (kind, path) in &reads.facts {
+        read_set_note_acquisition(kind, path);
         read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
     }
 }
