@@ -50,8 +50,8 @@ pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
-pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
-pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
+pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, emit_graph_info_from_declarations, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
+pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, EmitDeclarations, ValueRefIndex, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
@@ -68,7 +68,7 @@ pub use crate::v1_compiler_rest_cause_text::{rest_body_read_refused_cause_text, 
 pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_cargo_features};
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
-pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
+pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
@@ -182,7 +182,7 @@ pub fn render_rust_applied_via_emit_info(
         emit_info.fn_generic_param_names.clone(),
         shared_types,
         source_indices,
-        emit_info.variant_to_enum.clone(),
+        emit_info.value_refs.variant_to_enum.clone(),
         emit_info.fn_type_env.clone(),
     )
 }
@@ -207,7 +207,7 @@ pub fn render_rust_type(
                 emit_info.fn_generic_param_names.clone(),
                 shared_types.clone(),
                 source_indices.clone(),
-                emit_info.variant_to_enum.clone(),
+                emit_info.value_refs.variant_to_enum.clone(),
                 emit_info.fn_type_env.clone(),
             );
         }
@@ -252,7 +252,7 @@ pub fn render_rust_arrow_position(
         emit_info.fn_generic_param_names.clone(),
         shared_types,
         source_indices,
-        emit_info.variant_to_enum.clone(),
+        emit_info.value_refs.variant_to_enum.clone(),
         emit_info.fn_type_env.clone(),
     )
 }
@@ -272,7 +272,7 @@ pub fn render_rust_arrow_type(
         emit_info.fn_generic_param_names.clone(),
         shared_types,
         source_indices,
-        emit_info.variant_to_enum.clone(),
+        emit_info.value_refs.variant_to_enum.clone(),
         emit_info.fn_type_env.clone(),
     )
 }
@@ -380,7 +380,7 @@ pub fn render_rust_type_without_applied_binding(
                 emit_info.fn_generic_param_names.clone(),
                 shared_types.clone(),
                 source_indices.clone(),
-                emit_info.variant_to_enum.clone(),
+                emit_info.value_refs.variant_to_enum.clone(),
                 emit_info.fn_type_env.clone(),
             );
         }
@@ -1424,7 +1424,10 @@ pub fn rust_witness_type_arg_admit_rendered(
     if ((rendered.clone() == "_".to_string()) || (rendered.clone() == "".to_string())) {
         std::option::Option::None
     } else {
-        if v1_rt::map_contains_key(&emit_info.variant_to_enum.clone(), rendered.clone()) {
+        if v1_rt::map_contains_key(
+            &emit_info.value_refs.variant_to_enum.clone(),
+            rendered.clone(),
+        ) {
             std::option::Option::None
         } else {
             if (((v1_rt::string_length(&rendered) == 1)
@@ -5552,9 +5555,9 @@ pub fn item_lookup_of_optional(found: Option<Rc<ItemInfo>>) -> Rc<ItemLookup> {
 pub fn lookup_item_by_leaf(
     leaf: String,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
 ) -> Rc<ItemLookup> {
-    match v1_rt::map_get(&emit_info.item_leaf_owner_modules.clone(), leaf.clone()) {
+    match v1_rt::map_get(&refs.item_leaf_owner_modules.clone(), leaf.clone()) {
         Some(owner) => match (*owner.clone()).clone() {
             crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                 item_lookup_of_optional(crate::v1_compiler_emit::lookup_item_by_identity(
@@ -5578,7 +5581,7 @@ pub fn lookup_item_for_value_ref(
     self_module: String,
     binding_kind: Option<Rc<VarBindingKind>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
 ) -> Rc<ItemLookup> {
     match binding_kind.clone().as_deref().cloned() {
         Some(crate::v1_std_core::VarBindingKind::LocalValueBinding) => {
@@ -5587,7 +5590,7 @@ pub fn lookup_item_for_value_ref(
         Some(crate::v1_std_core::VarBindingKind::MatchBoundBinding) => {
             Rc::new(ItemLookup::ItemNotFound)
         }
-        _ => lookup_item_for_declared_value_ref(resolved_name, self_module, registry, emit_info),
+        _ => lookup_item_for_declared_value_ref(resolved_name, self_module, registry, refs),
     }
 }
 
@@ -5595,7 +5598,7 @@ pub fn lookup_item_for_declared_value_ref(
     resolved_name: String,
     self_module: String,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
 ) -> Rc<ItemLookup> {
     {
         let qualifier = value_ref_qualifier_prefix(resolved_name.clone());
@@ -5619,7 +5622,7 @@ pub fn lookup_item_for_declared_value_ref(
                 Some(info) => Rc::new(ItemLookup::ItemFound { info: info.clone() }),
                 std::option::Option::None => {
                     match crate::v1_compiler_infer::imported_owner_of_bare_ref(
-                        emit_info.bare_import_owner_index.clone(),
+                        refs.bare_import_owner_index.clone(),
                         self_module.clone(),
                         leaf.clone(),
                     ) {
@@ -5633,7 +5636,7 @@ pub fn lookup_item_for_declared_value_ref(
                             ),
                         ),
                         std::option::Option::None => {
-                            lookup_item_by_leaf(leaf.clone(), registry.clone(), emit_info.clone())
+                            lookup_item_by_leaf(leaf.clone(), registry.clone(), refs.clone())
                         }
                     }
                 }
@@ -5662,30 +5665,25 @@ pub fn emit_qualified_value_ref_crate_ident(
 
 pub fn ambiguous_leaf_value_ref_diagnostics(
     typed: Rc<ResolvedGraph>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    {
-        let emit_info = crate::v1_compiler_infer::build_value_ref_graph_info(
-            typed.modules.clone(),
-            typed.item_registry.clone(),
-        );
-        Rc::new({
-            let mut __result = Vec::new();
-            for tm in typed.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*ambiguous_leaf_value_ref_diagnostics_in_module(
-                        tm.clone(),
-                        emit_info.clone(),
-                        typed.item_registry.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
-    }
+    Rc::new({
+        let mut __result = Vec::new();
+        for tm in typed.modules.clone().iter().cloned() {
+            __result.extend(
+                (*ambiguous_leaf_value_ref_diagnostics_in_module(
+                    tm.clone(),
+                    refs.clone(),
+                    typed.item_registry.clone(),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
 }
 
 pub fn shared_type_consistency_diagnostics(
@@ -5769,7 +5767,7 @@ pub fn shared_type_first_declaring_site(
 
 pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
     tm: Rc<TypedModule>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
@@ -5826,7 +5824,7 @@ pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
                         node.clone(),
                         module_name.clone(),
                         registry.clone(),
-                        emit_info.clone(),
+                        refs.clone(),
                         source_indices.clone(),
                     ))
                     .iter()
@@ -5877,7 +5875,7 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
     node: Rc<Node>,
     module_name: String,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match (*node.expr_data.clone()).clone() {
@@ -5889,7 +5887,7 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
             module_name.clone(),
             binding_kind.clone(),
             registry.clone(),
-            emit_info,
+            refs,
             source_indices,
         ))
         .clone()
@@ -6699,7 +6697,7 @@ pub fn shared_type_declaration_is_marked_shared(
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
     match crate::v1_compiler_infer_emit_info::type_summary_decided(
-        emit_info.type_summaries.clone(),
+        emit_info.value_refs.type_summaries.clone(),
         crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
     ) {
         Some(summary) => type_summary_is_marked_shared(
@@ -7223,15 +7221,24 @@ pub struct EmitRustContext {
     pub closure_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
-pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> {
+pub fn build_emit_rust_context(
+    typed: Rc<ResolvedGraph>,
+    declarations: Option<Rc<EmitDeclarations>>,
+) -> Rc<EmitRustContext> {
     {
-        let base_info = crate::v1_compiler_infer::build_emit_graph_info(
-            typed.modules.clone(),
-            typed.item_registry.clone(),
-        );
+        let base_info = match declarations.clone() {
+            Some(built) => crate::v1_compiler_infer::emit_graph_info_from_declarations(
+                typed.modules.clone(),
+                built.clone(),
+            ),
+            std::option::Option::None => crate::v1_compiler_infer::build_emit_graph_info(
+                typed.modules.clone(),
+                typed.item_registry.clone(),
+            ),
+        };
         let ownership = build_ownership_results(typed.modules.clone());
         let shared = build_shared_types(
-            base_info.type_summaries.clone(),
+            base_info.value_refs.type_summaries.clone(),
             base_info.recursive_type_set.clone(),
             RenderTarget::Rust,
             base_info.type_decl_items.clone(),
@@ -7263,7 +7270,7 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
         let data_items = build_data_item_index(typed.modules.clone());
         let module_index = build_module_index(
             typed.modules.clone(),
-            base_info.item_leaf_owner_modules.clone(),
+            base_info.value_refs.item_leaf_owner_modules.clone(),
         );
         let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(
             base_info.fn_decl_identity_items.clone(),
@@ -7316,9 +7323,7 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             equality_bound_build.refusals.clone(),
         );
         let emit_info = Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules: base_info.item_leaf_owner_modules.clone(),
-            bare_import_owner_index: base_info.bare_import_owner_index.clone(),
-            type_summaries: base_info.type_summaries.clone(),
+            value_refs: base_info.value_refs.clone(),
             type_decl_items: base_info.type_decl_items.clone(),
             data_variant_wire_spellings: build_data_variant_wire_spellings(
                 typed.modules.clone(),
@@ -7349,7 +7354,6 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             moved_argument_index: ownership.moved_argument_index.clone(),
             movable: v1_rt::rc_empty_set::<String>(),
             moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
-            variant_to_enum: base_info.variant_to_enum.clone(),
             owned_bindings: v1_rt::rc_empty_set::<String>(),
             read_only_params_index: ownership.read_only_params_index.clone(),
             read_only_params: v1_rt::rc_empty_set::<String>(),
@@ -7377,7 +7381,7 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
                             __result.extend(
                                 (*ambiguous_anonymous_record_literal_diagnostics(
                                     item.clone(),
-                                    emit_info.type_summaries.clone(),
+                                    emit_info.value_refs.type_summaries.clone(),
                                     tm.type_env.source_indices.clone(),
                                     crate::v1_std_core::authored_name_at(
                                         tm.type_env.source_indices.clone(),
@@ -7466,7 +7470,7 @@ pub fn emit_rust_reference_derived_rows(
     typed: Rc<ResolvedGraph>,
 ) -> Rc<Vec<Rc<ReferenceDerivedCandidateRow>>> {
     {
-        let ctx = build_emit_rust_context(typed.clone());
+        let ctx = build_emit_rust_context(typed.clone(), std::option::Option::None);
         Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
@@ -7494,6 +7498,7 @@ pub fn emit_rust_reference_derived_census(typed: Rc<ResolvedGraph>) -> Reference
 pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
     emit_rust_selected(
         typed,
+        std::option::Option::None,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
         crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         RustEmitOutputForm::StandaloneAssembly,
@@ -7502,12 +7507,13 @@ pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
 
 pub fn emit_rust_selected(
     typed: Rc<ResolvedGraph>,
+    declarations: Option<Rc<EmitDeclarations>>,
     selection: Rc<RustModuleRenderSelection>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
     output_form: RustEmitOutputForm,
 ) -> Rc<EmitResult> {
     {
-        let ctx = build_emit_rust_context(typed.clone());
+        let ctx = build_emit_rust_context(typed.clone(), declarations);
         let emit_info = ctx.emit_info.clone();
         let registry = ctx.registry.clone();
         let data_items = ctx.data_items.clone();
@@ -7561,7 +7567,7 @@ pub fn emit_rust_selected(
         let shared_consistency_diags = shared_type_consistency_diagnostics(
             typed.clone(),
             shared_types,
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
             ctx.closure_source_indices.clone(),
         );
         if ((shared_consistency_diags.clone().len() as i64) > 0) {
@@ -8336,8 +8342,8 @@ pub fn module_reference_candidate_names(
                     (*collect_value_ref_names(
                         item.clone(),
                         source_indices.clone(),
-                        emit_info.type_summaries.clone(),
-                        emit_info.variant_to_enum.clone(),
+                        emit_info.value_refs.type_summaries.clone(),
+                        emit_info.value_refs.variant_to_enum.clone(),
                     ))
                     .iter()
                     .cloned(),
@@ -8369,8 +8375,8 @@ pub fn module_reference_candidate_names(
         );
         let variant_payload_structs = expand_variant_payload_struct_imports(
             type_surface_names.clone(),
-            emit_info.type_summaries.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.type_summaries.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
         );
         let realized_surface_names =
             crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
@@ -8751,169 +8757,6 @@ pub fn emit_lib_rs_from_paths(
     }
 }
 
-pub fn emit_module(
-    typed_module: Rc<TypedModule>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-) -> Rc<TextFile> {
-    {
-        let base_info = crate::v1_compiler_infer::build_emit_graph_info(
-            Rc::new(vec![typed_module.clone()]),
-            registry.clone(),
-        );
-        let shared = build_shared_types(
-            base_info.type_summaries.clone(),
-            base_info.recursive_type_set.clone(),
-            RenderTarget::Rust,
-            base_info.type_decl_items.clone(),
-        );
-        let clone_bounded = crate::v1_compiler_trait_derive_emit::v1_clone_bounded_type_params(
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let map_key_required = crate::v1_compiler_trait_derive_emit::v1_map_key_required_type_names(
-            v1_map_key_seed_type_exprs(
-                Rc::new(vec![typed_module.clone()]),
-                base_info.type_decl_items.clone(),
-                merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-            ),
-            hand_maintained_map_key_required_type_names(),
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let map_key_bounded = crate::v1_compiler_trait_derive_emit::v1_map_key_bounded_type_params(
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let clone_impl_required =
-            crate::v1_compiler_trait_derive_emit::v1_clone_impl_required_type_params(
-                base_info.type_decl_items.clone(),
-                merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-            );
-        let data_items = build_data_item_index(Rc::new(vec![typed_module.clone()]));
-        let module_index = build_module_index(
-            Rc::new(vec![typed_module.clone()]),
-            base_info.item_leaf_owner_modules.clone(),
-        );
-        let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(
-            base_info.fn_decl_identity_items.clone(),
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(
-            base_info.fn_decl_identity_items.clone(),
-            ctor_tag_bounds.clone(),
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let call_forwarding = v1_fn_call_forwarding_relation(
-            base_info.fn_decl_identity_items.clone(),
-            base_info.fn_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(
-            base_info.fn_decl_identity_items.clone(),
-            ctor_tag_bounds.clone(),
-            base_info.type_decl_items.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let ctor_tag_impl_types = ctor_tag_impl_all.clone();
-        let ctor_tag_impl_refusals = Rc::new({
-            let mut __result = Vec::new();
-            for x in ctor_tag_impl_all.iter().cloned() {
-                if v1_rt::starts_with(x.clone(), "refuse:".to_string()) {
-                    __result.push(x);
-                }
-            }
-            __result
-        });
-        let map_key_bound_build = v1_fn_map_key_bound_table(
-            base_info.fn_decl_items.clone(),
-            base_info.fn_decl_leaf_identity.clone(),
-            call_forwarding.clone(),
-            base_info.type_decl_items.clone(),
-            map_key_bounded.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let equality_bound_build = v1_fn_equality_bound_table(
-            base_info.fn_decl_items.clone(),
-            base_info.fn_decl_leaf_identity.clone(),
-            call_forwarding.clone(),
-            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-        );
-        let bound_fixpoint_refusals = v1_rt::concat(
-            map_key_bound_build.refusals.clone(),
-            equality_bound_build.refusals.clone(),
-        );
-        let emit_info = Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules: base_info.item_leaf_owner_modules.clone(),
-            bare_import_owner_index: base_info.bare_import_owner_index.clone(),
-            type_summaries: base_info.type_summaries.clone(),
-            type_decl_items: base_info.type_decl_items.clone(),
-            data_variant_wire_spellings: build_data_variant_wire_spellings(
-                Rc::new(vec![typed_module.clone()]),
-                data_items.clone(),
-                module_index.clone(),
-            ),
-            fn_decl_items: base_info.fn_decl_items.clone(),
-            fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
-            fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: map_key_bound_build.table.clone(),
-            fn_equality_bounds: equality_bound_build.table.clone(),
-            fn_call_forwarding: call_forwarding.clone(),
-            fn_call_forwarding_sites: Rc::new(vec![]),
-            fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
-            fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
-            constructor_tag_impl_types: ctor_tag_impl_types.clone(),
-            constructor_tag_impl_refusals: v1_rt::concat(
-                ctor_tag_impl_refusals,
-                bound_fixpoint_refusals,
-            ),
-            fn_constructor_tag_params: Rc::new(vec![]),
-            fn_ctor_tag_operand_types: Rc::new(vec![]),
-            recursive_type_set: base_info.recursive_type_set.clone(),
-            fielded_variants: base_info.fielded_variants.clone(),
-            positional_payload_variants: base_info.positional_payload_variants.clone(),
-            shared_types: shared.clone(),
-            ownership_index: base_info.ownership_index.clone(),
-            moved_argument_index: base_info.moved_argument_index.clone(),
-            movable: base_info.movable.clone(),
-            moved_argument_occurrences: base_info.moved_argument_occurrences.clone(),
-            variant_to_enum: base_info.variant_to_enum.clone(),
-            owned_bindings: v1_rt::rc_empty_set::<String>(),
-            read_only_params_index: base_info.read_only_params_index.clone(),
-            read_only_params: v1_rt::rc_empty_set::<String>(),
-            clone_bounded_type_params: clone_bounded.clone(),
-            map_key_required_type_names: map_key_required.clone(),
-            clone_impl_required_type_params: clone_impl_required.clone(),
-            map_key_bounded_type_params: map_key_bounded.clone(),
-            fn_generic_param_names: base_info.fn_generic_param_names.clone(),
-            fn_type_env: base_info.fn_type_env.clone(),
-            fn_return_type: std::option::Option::None,
-            expected_type: std::option::Option::None,
-            tco_cursor_params: Rc::new(vec![]),
-            tco_cursor_tails: v1_rt::rc_empty_map::<String, i64>(),
-            trmc_out: false,
-            dying_base_sites: v1_rt::rc_empty_map::<String, String>(),
-        });
-        let shared_types = emit_info.shared_types.clone();
-        let export_sets = build_module_export_sets(Rc::new(vec![typed_module.clone()]));
-        emit_module_full(
-            typed_module.clone(),
-            registry.clone(),
-            emit_info.clone(),
-            shared_types,
-            v1_rt::rc_empty_map::<String, String>(),
-            data_items.clone(),
-            export_sets,
-            Rc::new(vec![typed_module.clone()]),
-            module_index.clone(),
-            Rc::new(vec![]),
-        )
-        .file
-        .clone()
-    }
-}
-
 pub fn build_module_export_sets(
     modules: Rc<Vec<Rc<TypedModule>>>,
 ) -> Rc<HashMap<String, Rc<HashMap<String, bool>>>> {
@@ -9241,8 +9084,8 @@ pub fn collect_items_field_import_surface_names(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
     {
-        let type_summaries = emit_info.type_summaries.clone();
-        let variant_to_enum = emit_info.variant_to_enum.clone();
+        let type_summaries = emit_info.value_refs.type_summaries.clone();
+        let variant_to_enum = emit_info.value_refs.variant_to_enum.clone();
         crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for type_name in surface_names.iter().cloned() {
@@ -9755,7 +9598,7 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                                                     bare_n.clone(),
                                                     parent_enum.clone(),
                                                     scrut_type.clone(),
-                                                    emit_info.type_summaries.clone(),
+                                                    emit_info.value_refs.type_summaries.clone(),
                                                 ),
                                                 bare_n.clone(),
                                                 fb.clone(),
@@ -9790,7 +9633,7 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                                                     fb.clone(),
                                                 ),
                                                 "".to_string(),
-                                                emit_info.type_summaries.clone(),
+                                                emit_info.value_refs.type_summaries.clone(),
                                             )
                                         } else {
                                             Rc::new(vec![])
@@ -9844,7 +9687,7 @@ pub fn collect_match_pattern_parent_enums(
                                 match arm_resolved_parent_enum(
                                     arm.clone(),
                                     scrut_type.clone(),
-                                    emit_info.type_summaries.clone(),
+                                    emit_info.value_refs.type_summaries.clone(),
                                 ) {
                                     Some(parent) => {
                                         if (parent.clone() != "".to_string()) {
@@ -9977,8 +9820,8 @@ pub fn collect_value_emit_type_surface_names(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let variant_to_enum = emit_info.variant_to_enum.clone();
-        let type_summaries = emit_info.type_summaries.clone();
+        let variant_to_enum = emit_info.value_refs.variant_to_enum.clone();
+        let type_summaries = emit_info.value_refs.type_summaries.clone();
         let self_names = match (*n.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                 record_lit_ref_names(
@@ -10625,7 +10468,7 @@ pub fn reference_derived_candidate_disposition(
             }
         }
     } else {
-        match (*lookup_item_by_leaf(name.clone(), registry, emit_info)).clone() {
+        match (*lookup_item_by_leaf(name.clone(), registry, emit_info.value_refs.clone())).clone() {
             crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous { leaf: _, .. } => {
                 Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous)
             }
@@ -10857,8 +10700,8 @@ pub fn reference_derived_use_line_plan(
                     (*collect_value_ref_names(
                         item.clone(),
                         source_indices.clone(),
-                        emit_info.type_summaries.clone(),
-                        emit_info.variant_to_enum.clone(),
+                        emit_info.value_refs.type_summaries.clone(),
+                        emit_info.value_refs.variant_to_enum.clone(),
                     ))
                     .iter()
                     .cloned(),
@@ -10896,8 +10739,8 @@ pub fn reference_derived_use_line_plan(
         );
         let variant_payload_structs = expand_variant_payload_struct_imports(
             type_surface_names.clone(),
-            emit_info.type_summaries.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.type_summaries.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
         );
         let realized_surface_names =
             crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
@@ -11029,8 +10872,8 @@ pub fn reference_derived_use_line_plan(
                                 typed_modules.clone(),
                                 source_indices.clone(),
                                 module_index.clone(),
-                                emit_info.type_summaries.clone(),
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.type_summaries.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 crate::v1_compiler_infer_types::emit_map_has(
                                     type_position_set.clone(),
                                     name.clone(),
@@ -11093,7 +10936,7 @@ let plan_module_env = match v1_rt::map_get(&module_index.by_name.clone(), this_m
 };
 let block_lines = emit_specific_import_use_lines(provider.clone(), crate::gunbc_rust_emitted_edge::module_to_filename(provider.clone()), names.clone(), applied_type_argument_names.clone(), emit_info.clone(), registry.clone(), local_type_names.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), plan_module_env.clone());
 let emitted_here = Rc::new({ let mut __result = Vec::new(); for l in block_lines.iter().cloned() { __result.extend((*imported_names_in_use_line(l.text.clone())).iter().cloned()); } __result });
-let fallback = Rc::new({ let mut __result = Vec::new(); for nm in names.iter().cloned() { __result.extend((*if ({ let mut __found = false; for e in emitted_here.iter().cloned() { if (e.clone() == nm.clone()) { __found = true; break; } } __found } || (crate::v1_compiler_infer_emit_info::is_known_variant(emit_info.variant_to_enum.clone(), nm.clone()) && !crate::v1_compiler_infer_types::emit_map_has(type_position_set.clone(), nm.clone()))) {
+let fallback = Rc::new({ let mut __result = Vec::new(); for nm in names.iter().cloned() { __result.extend((*if ({ let mut __found = false; for e in emitted_here.iter().cloned() { if (e.clone() == nm.clone()) { __found = true; break; } } __found } || (crate::v1_compiler_infer_emit_info::is_known_variant(emit_info.value_refs.variant_to_enum.clone(), nm.clone()) && !crate::v1_compiler_infer_types::emit_map_has(type_position_set.clone(), nm.clone()))) {
                 Rc::new(vec![])
             } else {
                 if provider_proven_exports_symbol(nm.clone(), provider.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone()) {
@@ -11540,7 +11383,7 @@ pub fn qualified_type_reference_rows(
                             match (*lookup_item_by_leaf(
                                 leaf.clone(),
                                 registry.clone(),
-                                emit_info.clone(),
+                                emit_info.value_refs.clone(),
                             ))
                             .clone()
                             {
@@ -15407,7 +15250,7 @@ pub fn emit_specific_import_use_lines(
     module_env: Option<Rc<TypeEnv>>,
 ) -> Rc<Vec<Rc<RustUseLine>>> {
     {
-        let type_summaries = emit_info.type_summaries.clone();
+        let type_summaries = emit_info.value_refs.type_summaries.clone();
         let deduped_names = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for n in Rc::new({
@@ -15467,7 +15310,7 @@ pub fn emit_specific_import_use_lines(
             let mut __result = Vec::new();
             for n in deduped_names.iter().cloned() {
                 if ((crate::v1_compiler_infer_emit_info::is_known_variant(
-                    emit_info.variant_to_enum.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
                     n.clone(),
                 ) && imported_name_is_resource_declaration(
                     n.clone(),
@@ -15523,7 +15366,7 @@ pub fn emit_specific_import_use_lines(
                     typed_modules.clone(),
                     source_indices.clone(),
                     module_index.clone(),
-                    emit_info.variant_to_enum.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
                 );
                 let imported_enums = Rc::new({
                     let mut __result = Vec::new();
@@ -15558,7 +15401,7 @@ pub fn emit_specific_import_use_lines(
                                 export_sets.clone(),
                                 source_indices.clone(),
                                 module_index.clone(),
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 imported_enums.clone(),
                                 import_module_enums.clone(),
                             ),
@@ -15578,14 +15421,14 @@ pub fn emit_specific_import_use_lines(
                             export_sets.clone(),
                             source_indices.clone(),
                             module_index.clone(),
-                            emit_info.variant_to_enum.clone(),
+                            emit_info.value_refs.variant_to_enum.clone(),
                             imported_enums.clone(),
                             import_module_enums.clone(),
                         ) {
                             true
                         } else {
                             if crate::v1_compiler_infer_emit_info::is_known_variant(
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 n.clone(),
                             ) {
                                 {
@@ -15646,7 +15489,7 @@ pub fn emit_specific_import_use_lines(
                                 export_sets.clone(),
                                 source_indices.clone(),
                                 module_index.clone(),
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 imported_enums.clone(),
                                 import_module_enums.clone(),
                             ));
@@ -15682,7 +15525,7 @@ pub fn emit_specific_import_use_lines(
                                         export_sets.clone(),
                                         source_indices.clone(),
                                         module_index.clone(),
-                                        emit_info.variant_to_enum.clone(),
+                                        emit_info.value_refs.variant_to_enum.clone(),
                                         imported_enums.clone(),
                                         import_module_enums.clone(),
                                     ),
@@ -15712,7 +15555,7 @@ pub fn emit_specific_import_use_lines(
                             export_sets.clone(),
                             source_indices.clone(),
                             module_index.clone(),
-                            emit_info.variant_to_enum.clone(),
+                            emit_info.value_refs.variant_to_enum.clone(),
                             imported_enums.clone(),
                             import_module_enums.clone(),
                         ) != "".to_string())
@@ -15720,7 +15563,7 @@ pub fn emit_specific_import_use_lines(
                             false
                         } else {
                             if (crate::v1_compiler_infer_emit_info::is_known_variant(
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 n.clone(),
                             ) && (authored_import_binds_provider_declaration(
                                 n.clone(),
@@ -15794,7 +15637,7 @@ pub fn emit_specific_import_use_lines(
                                     export_sets.clone(),
                                     source_indices.clone(),
                                     module_index.clone(),
-                                    emit_info.variant_to_enum.clone(),
+                                    emit_info.value_refs.variant_to_enum.clone(),
                                     imported_enums.clone(),
                                     import_module_enums.clone(),
                                 ) {
@@ -15848,7 +15691,7 @@ pub fn emit_specific_import_use_lines(
                                     export_sets.clone(),
                                     source_indices.clone(),
                                     module_index.clone(),
-                                    emit_info.variant_to_enum.clone(),
+                                    emit_info.value_refs.variant_to_enum.clone(),
                                     imported_enums.clone(),
                                     import_module_enums.clone(),
                                 ) {
@@ -16008,7 +15851,7 @@ pub fn emit_specific_import_use_lines(
                                             export_sets.clone(),
                                             source_indices.clone(),
                                             module_index.clone(),
-                                            emit_info.variant_to_enum.clone(),
+                                            emit_info.value_refs.variant_to_enum.clone(),
                                             imported_enums.clone(),
                                             import_module_enums.clone(),
                                         ) {
@@ -16024,7 +15867,7 @@ pub fn emit_specific_import_use_lines(
                                                     export_sets.clone(),
                                                     source_indices.clone(),
                                                     module_index.clone(),
-                                                    emit_info.variant_to_enum.clone(),
+                                                    emit_info.value_refs.variant_to_enum.clone(),
                                                     imported_enums.clone(),
                                                     import_module_enums.clone(),
                                                 ) {
@@ -16084,7 +15927,10 @@ pub fn emit_specific_import_use_lines(
                                                         export_sets.clone(),
                                                         source_indices.clone(),
                                                         module_index.clone(),
-                                                        emit_info.variant_to_enum.clone(),
+                                                        emit_info
+                                                            .value_refs
+                                                            .variant_to_enum
+                                                            .clone(),
                                                         imported_enums.clone(),
                                                         import_module_enums.clone(),
                                                     ) {
@@ -16100,7 +15946,10 @@ pub fn emit_specific_import_use_lines(
                                                                 export_sets.clone(),
                                                                 source_indices.clone(),
                                                                 module_index.clone(),
-                                                                emit_info.variant_to_enum.clone(),
+                                                                emit_info
+                                                                    .value_refs
+                                                                    .variant_to_enum
+                                                                    .clone(),
                                                                 imported_enums.clone(),
                                                                 import_module_enums.clone(),
                                                             ) {
@@ -16190,15 +16039,15 @@ pub fn emit_specific_import_use_lines(
                         let variants = Rc::new({ let mut __result = Vec::new(); for n in deduped_names.iter().cloned() { if if ((n.clone() == "None".to_string()) || (n.clone() == "Some".to_string())) {
                             false
                         } else {
-                            if import_name_is_graph_type(n.clone(), classifications.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
+                            if import_name_is_graph_type(n.clone(), classifications.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.value_refs.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
                                 false
                             } else {
                                 if { let mut __found = false; for e in import_module_enums.iter().cloned() { if (e.clone() == n.clone()) { __found = true; break; } } __found } {
                                     false
                                 } else {
-                                    match import_name_local_parent(n.clone(), parent_walks.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
+                                    match import_name_local_parent(n.clone(), parent_walks.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.value_refs.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
     Some(found) => (found.clone() == parent.clone()),
-    std::option::Option::None => match import_name_reexport_parent(n.clone(), parent_walks.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
+    std::option::Option::None => match import_name_reexport_parent(n.clone(), parent_walks.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), type_summaries.clone(), export_sets.clone(), source_indices.clone(), module_index.clone(), emit_info.value_refs.variant_to_enum.clone(), imported_enums.clone(), import_module_enums.clone()) {
     Some(found) => (found.clone() == parent.clone()),
     std::option::Option::None => match crate::v1_compiler_infer_emit_info::find_variant_parent(type_summaries.clone(), n.clone(), Rc::new(vec![parent.clone()])) {
     Some(_) => true,
@@ -16983,7 +16832,7 @@ v1_rt::concat(Rc::new(vec![Rc::new(RustUseLine {
                 } else {
                     {
                         let specific_names = Rc::new({ let mut __result = Vec::new(); for imp in mod_imports.iter().cloned() { __result.extend((*crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())).iter().cloned()); } __result });
-let synth_for_module = module_data_field_struct_import_names(supplement_items.clone(), emit_info.type_summaries.clone(), import_module.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
+let synth_for_module = module_data_field_struct_import_names(supplement_items.clone(), emit_info.value_refs.type_summaries.clone(), import_module.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
 let merged_specific = crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(specific_names.clone(), synth_for_module.clone()));
 emit_specific_import_use_lines(import_module.clone(), mod_name.clone(), merged_specific.clone(), applied_type_argument_names.clone(), emit_info.clone(), registry.clone(), local_names.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), module_env.clone())
 }
@@ -17221,10 +17070,6 @@ pub fn emit_typed_item(
 ) -> String {
     {
         let env = scope.type_env.clone();
-        let qualified_name = v1_rt::concat(
-            v1_rt::concat(module_name.clone(), ".".to_string()),
-            crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
-        );
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
         match item.module_item_kind.clone() {
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
@@ -17381,7 +17226,7 @@ pub fn emit_typed_item(
                                                     export_sets.clone(),
                                                     typed_modules.clone(),
                                                     module_index.clone(),
-                                                    emit_info.variant_to_enum.clone(),
+                                                    emit_info.value_refs.variant_to_enum.clone(),
                                                 ),
                                             ),
                                             ";".to_string(),
@@ -17471,7 +17316,10 @@ pub fn emit_typed_item(
                                                             export_sets.clone(),
                                                             typed_modules.clone(),
                                                             module_index.clone(),
-                                                            emit_info.variant_to_enum.clone(),
+                                                            emit_info
+                                                                .value_refs
+                                                                .variant_to_enum
+                                                                .clone(),
                                                         )
                                                     };
                                                     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), rust_items().type_alias_keyword.clone()), " ".to_string()), item_text.clone()), type_params.clone()), " = ".to_string()), rhs_str.clone()), ";".to_string())
@@ -17503,6 +17351,11 @@ pub fn emit_typed_item(
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
             {
                 Some(fn_body) => {
+                    let id = Rc::new(DeclaredCallableIdentity {
+                        owner_module_path: module_name.clone(),
+                        decl_name: item_text.clone(),
+                    });
+                    let qualified_name = crate::v1_std_core::callable_identity(id.clone());
                     let fn_movable = match v1_rt::map_get(
                         &emit_info.ownership_index.clone(),
                         qualified_name.clone(),
@@ -17518,19 +17371,13 @@ pub fn emit_typed_item(
                         std::option::Option::None => v1_rt::rc_empty_set::<i64>(),
                     };
                     let item_is_tco = (crate::v1_compiler_emit::is_tco_eligible(
-                        Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: module_name.clone(),
-                            decl_name: crate::v1_compiler_infer_env::authored_name(
-                                env.clone(),
-                                item.clone(),
-                            ),
-                        }),
+                        id.clone(),
                         fn_body.clone(),
                         registry.clone(),
                         env.source_indices.clone(),
                     ) || is_trmc_eligible(
                         fn_body.clone(),
-                        crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
+                        item_text.clone(),
                         emit_info.clone(),
                         env.source_indices.clone(),
                     ));
@@ -17555,9 +17402,7 @@ pub fn emit_typed_item(
                         )
                     };
                     let fn_emit_info = Rc::new(EmitGraphInfo {
-                        item_leaf_owner_modules: emit_info.item_leaf_owner_modules.clone(),
-                        bare_import_owner_index: emit_info.bare_import_owner_index.clone(),
-                        type_summaries: emit_info.type_summaries.clone(),
+                        value_refs: emit_info.value_refs.clone(),
                         type_decl_items: emit_info.type_decl_items.clone(),
                         data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
                         fn_decl_items: emit_info.fn_decl_items.clone(),
@@ -17568,10 +17413,7 @@ pub fn emit_typed_item(
                         fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
                         fn_call_forwarding_sites: match v1_rt::map_get(
                             &emit_info.fn_call_forwarding.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(row_for_this_declaration) => {
                                 row_for_this_declaration.sites.clone()
@@ -17586,7 +17428,6 @@ pub fn emit_typed_item(
                         moved_argument_index: emit_info.moved_argument_index.clone(),
                         movable: fn_movable.clone(),
                         moved_argument_occurrences: fn_moved_arguments.clone(),
-                        variant_to_enum: emit_info.variant_to_enum.clone(),
                         owned_bindings: v1_rt::rc_empty_set::<String>(),
                         read_only_params_index: emit_info.read_only_params_index.clone(),
                         read_only_params: fn_read_only.clone(),
@@ -17603,20 +17444,14 @@ pub fn emit_typed_item(
                             .clone(),
                         fn_constructor_tag_params: match v1_rt::map_get(
                             &emit_info.fn_constructor_tag_bounds.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(ctor_row) => ctor_row.clone(),
                             std::option::Option::None => Rc::new(vec![]),
                         },
                         fn_ctor_tag_operand_types: match v1_rt::map_get(
                             &emit_info.fn_ctor_tag_operand_table.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(op_row) => op_row.clone(),
                             std::option::Option::None => Rc::new(vec![]),
@@ -17633,13 +17468,7 @@ pub fn emit_typed_item(
                     });
                     let is_effectful = match crate::v1_compiler_emit::lookup_item_by_identity(
                         registry.clone(),
-                        Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: module_name.clone(),
-                            decl_name: crate::v1_compiler_infer_env::authored_name(
-                                env.clone(),
-                                item.clone(),
-                            ),
-                        }),
+                        id.clone(),
                     ) {
                         Some(info) => {
                             crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone())
@@ -18549,7 +18378,7 @@ pub fn rust_phantom_field_name() -> String {
 
 pub fn type_has_fn_fields(name: String, emit_info: Rc<EmitGraphInfo>) -> bool {
     match crate::v1_compiler_infer_emit_info::type_summary_decided(
-        emit_info.type_summaries.clone(),
+        emit_info.value_refs.type_summaries.clone(),
         name,
     ) {
         Some(ts) => ts.has_fn_fields.clone(),
@@ -18649,7 +18478,7 @@ pub fn emit_sealed_struct_accessors(
                         generic_param_names.clone(),
                         shared_types.clone(),
                         env.source_indices.clone(),
-                        emit_info.variant_to_enum.clone(),
+                        emit_info.value_refs.variant_to_enum.clone(),
                         env.clone(),
                     );
                     let sharing =
@@ -18987,7 +18816,7 @@ pub fn emit_struct_field_from_child(
                 generic_param_names.clone(),
                 shared_types.clone(),
                 env.source_indices.clone(),
-                emit_info.variant_to_enum.clone(),
+                emit_info.value_refs.variant_to_enum.clone(),
                 env.clone(),
             )
         } else {
@@ -19471,7 +19300,7 @@ pub fn emit_enum_shared_accessors(
                                         generic_param_names.clone(),
                                         shared_types.clone(),
                                         env.source_indices.clone(),
-                                        emit_info.variant_to_enum.clone(),
+                                        emit_info.value_refs.variant_to_enum.clone(),
                                         env.clone(),
                                     ),
                                     std::option::Option::None => "".to_string(),
@@ -19508,7 +19337,7 @@ pub fn emit_enum_shared_accessors(
             for fname in shared.iter().cloned() {
                 __result.push({
             let ty = match Rc::new({ let mut __result = Vec::new(); for f in first_fielded.children.clone().iter().cloned() { if (crate::v1_compiler_infer_env::authored_name(env.clone(), f.clone()) == fname.clone()) { __result.push(f); } } __result }).first().cloned() {
-    Some(f) => render_rust_field_type_with_applied_binding(f.clone(), generic_param_names.clone(), shared_types.clone(), env.source_indices.clone(), emit_info.variant_to_enum.clone(), env.clone()),
+    Some(f) => render_rust_field_type_with_applied_binding(f.clone(), generic_param_names.clone(), shared_types.clone(), env.source_indices.clone(), emit_info.value_refs.variant_to_enum.clone(), env.clone()),
     std::option::Option::None => "compile_error!(\"enum shared accessor missing field metadata\")".to_string(),
 };
 let arms = Rc::new({ let mut __result = Vec::new(); for child in children.iter().cloned() { __result.push({
@@ -20087,7 +19916,7 @@ pub fn emit_variant_from_child(
                                             generic_param_names.clone(),
                                             shared_types.clone(),
                                             env.source_indices.clone(),
-                                            emit_info.variant_to_enum.clone(),
+                                            emit_info.value_refs.variant_to_enum.clone(),
                                             env.clone(),
                                         );
                                         let final_ty = rust_field_carrier_final_type(
@@ -20142,7 +19971,7 @@ pub fn emit_variant_from_child(
                                     generic_param_names.clone(),
                                     shared_types.clone(),
                                     env.source_indices.clone(),
-                                    emit_info.variant_to_enum.clone(),
+                                    emit_info.value_refs.variant_to_enum.clone(),
                                     env.clone(),
                                 );
                                 let final_ty = rust_field_carrier_final_type(
@@ -24260,7 +24089,7 @@ pub fn emit_fn_def(
             shared_types.clone(),
             si.clone(),
             emit_info.read_only_params.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
             scope.type_env.clone(),
             static_fn_param_names,
         );
@@ -24269,7 +24098,7 @@ pub fn emit_fn_def(
             generic_param_names.clone(),
             shared_types.clone(),
             si.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
             scope.type_env.clone(),
         );
         let body_scope =
@@ -24427,7 +24256,7 @@ pub fn emit_fn_def(
                     generic_param_names.clone(),
                     shared_types.clone(),
                     si.clone(),
-                    emit_info.variant_to_enum.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
                     scope.type_env.clone(),
                 );
                 let loop_emit_info = Rc::new(EmitGraphInfo {
@@ -25043,7 +24872,7 @@ pub fn emit_func_def(
             shared_types.clone(),
             scope.type_env.source_indices.clone(),
             emit_info.read_only_params.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
             scope.type_env.clone(),
             registry.clone(),
             svc_module_map.clone(),
@@ -25052,7 +24881,7 @@ pub fn emit_func_def(
             inferred,
             shared_types.clone(),
             scope.type_env.source_indices.clone(),
-            emit_info.variant_to_enum.clone(),
+            emit_info.value_refs.variant_to_enum.clone(),
             scope.type_env.clone(),
         );
         let body_scope = crate::v1_compiler_infer::build_params_scope(
@@ -25090,7 +24919,7 @@ pub fn emit_func_def(
                     Rc::new(vec![]),
                     shared_types.clone(),
                     si.clone(),
-                    emit_info.variant_to_enum.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
                     scope.type_env.clone(),
                 );
                 let effect_params = emit_func_params(
@@ -25100,7 +24929,7 @@ pub fn emit_func_def(
                     shared_types.clone(),
                     si.clone(),
                     emit_info.read_only_params.clone(),
-                    emit_info.variant_to_enum.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
                     scope.type_env.clone(),
                     registry.clone(),
                     svc_module_map.clone(),
@@ -26719,7 +26548,7 @@ pub fn variant_pattern_parent_unresolved(
             bare_name.clone(),
             parent_enum,
             scrut_type,
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         );
         ((resolved_parent.clone() == std::option::Option::None)
             && !is_optional_variant_name(bare_name.clone()))
@@ -26774,12 +26603,12 @@ pub fn unresolved_pattern_consulted_leaf(
             bare_name.clone(),
             parent_enum,
             scrut_type,
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         ) {
             Some(enum_name) => Some(enum_name.clone()),
             std::option::Option::None => {
                 match crate::v1_compiler_infer_emit_info::type_summary_decided(
-                    emit_info.type_summaries.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
                     bare_name.clone(),
                 ) {
                     Some(_) => Some(bare_name.clone()),
@@ -26978,7 +26807,7 @@ pub fn emit_resolved_variant_pattern(
             bare_name.clone(),
             parent_enum.clone(),
             scrut_type,
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
             parent_identity.clone(),
@@ -27389,7 +27218,7 @@ pub fn analyze_rc_pattern(
                             bare_n.clone(),
                             parent_enum.clone(),
                             scrut_type.clone(),
-                            emit_info.type_summaries.clone(),
+                            emit_info.value_refs.type_summaries.clone(),
                         );
                         let matches_rc_variant = match (*pid.clone()).clone() {
     crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
@@ -27757,7 +27586,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
             bare_name.clone(),
             parent_enum.clone(),
             scrut_type.clone(),
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
             parent_identity.clone(),
@@ -28171,7 +28000,7 @@ pub fn resolved_variant_pattern_shape_for(
             bare_name.clone(),
             parent_enum,
             scrut_type,
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         );
         let optional_variant = (is_optional_variant_name(bare_name.clone())
             && (is_optional_parent(resolved_parent.clone())
@@ -28243,7 +28072,7 @@ pub fn collect_pattern_rc_variant_guards(
                             bare_n.clone(),
                             parent_enum.clone(),
                             "".to_string(),
-                            emit_info.type_summaries.clone(),
+                            emit_info.value_refs.type_summaries.clone(),
                         );
                         let parts = Rc::new({
                             let mut __result = Vec::new();
@@ -28497,12 +28326,12 @@ pub fn rust_as_ref_let_is_irrefutable(
                     crate::v1_std_core::qualified_last_segment(n.clone()),
                     parent.clone(),
                     "".to_string(),
-                    emit_info.type_summaries.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
                 );
                 match resolved.clone() {
                     Some(enum_name) => {
                         match crate::v1_compiler_infer_emit_info::type_summary_decided(
-                            emit_info.type_summaries.clone(),
+                            emit_info.value_refs.type_summaries.clone(),
                             enum_name.clone(),
                         ) {
                             Some(summary) => {
@@ -28569,7 +28398,7 @@ pub fn rc_pattern_preludes(
                             bare_n.clone(),
                             parent_enum.clone(),
                             "".to_string(),
-                            emit_info.type_summaries.clone(),
+                            emit_info.value_refs.type_summaries.clone(),
                         );
                         let preludes = Rc::new({
                             let mut __result = Vec::new();
@@ -28885,7 +28714,10 @@ pub fn freemonoid_empty_from_variant_parent(leaf_name: String, enum_name: String
 
 pub fn freemonoid_empty_from_emit_info(leaf_name: String, emit_info: Rc<EmitGraphInfo>) -> bool {
     ((leaf_name.clone() == "Empty".to_string())
-        && match v1_rt::map_get(&emit_info.variant_to_enum.clone(), "Empty".to_string()) {
+        && match v1_rt::map_get(
+            &emit_info.value_refs.variant_to_enum.clone(),
+            "Empty".to_string(),
+        ) {
             Some(p) => {
                 (crate::v1_std_core::qualified_last_segment(p.clone()) == "FreeMonoid".to_string())
             }
@@ -28905,7 +28737,7 @@ pub fn effective_variant_parent_from_enum_lookup(
     leaf_name: String,
     rt: Rc<Node>,
     binding_kind: Option<Rc<VarBindingKind>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     {
@@ -28913,7 +28745,7 @@ pub fn effective_variant_parent_from_enum_lookup(
         if (((rt.ident_span.clone() != std::option::Option::None)
             && (rt_name.clone() != leaf_name.clone()))
             && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
-                emit_info.type_summaries.clone(),
+                refs.type_summaries.clone(),
                 leaf_name.clone(),
                 rt_name.clone(),
             ))
@@ -28937,7 +28769,7 @@ pub fn effective_variant_parent_from_resolved(
     leaf_name: String,
     rt: Rc<Node>,
     binding_kind: Option<Rc<VarBindingKind>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match rt.return_cardinality.clone() {
@@ -28949,7 +28781,7 @@ pub fn effective_variant_parent_from_resolved(
                     leaf_name.clone(),
                     rt.clone(),
                     binding_kind.clone(),
-                    emit_info.clone(),
+                    refs.clone(),
                     source_indices.clone(),
                 )
             }
@@ -28958,7 +28790,7 @@ pub fn effective_variant_parent_from_resolved(
             leaf_name.clone(),
             rt.clone(),
             binding_kind.clone(),
-            emit_info.clone(),
+            refs.clone(),
             source_indices.clone(),
         ),
     }
@@ -28968,7 +28800,7 @@ pub fn effective_variant_parent(
     name: String,
     binding_kind: Option<Rc<VarBindingKind>>,
     resolved_type: Option<Rc<InferredNode>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match binding_kind.clone().as_deref().cloned() {
@@ -28976,8 +28808,7 @@ pub fn effective_variant_parent(
         Some(crate::v1_std_core::VarBindingKind::MatchBoundBinding) => std::option::Option::None,
         _ => {
             let leaf_name = value_ref_qualified_leaf(name);
-            let cached = match v1_rt::map_get(&emit_info.variant_to_enum.clone(), leaf_name.clone())
-            {
+            let cached = match v1_rt::map_get(&refs.variant_to_enum.clone(), leaf_name.clone()) {
                 Some(p) => {
                     if (p.clone() != "".to_string()) {
                         Some(crate::v1_std_core::qualified_last_segment(p.clone()))
@@ -28995,7 +28826,7 @@ pub fn effective_variant_parent(
                             leaf_name.clone(),
                             rt.clone(),
                             binding_kind.clone(),
-                            emit_info.clone(),
+                            refs.clone(),
                             source_indices,
                         )
                     }
@@ -29067,14 +28898,18 @@ pub fn emit_value_ref_ident(
             let leaf = value_ref_qualified_leaf(name.clone());
             let qualifier = value_ref_qualifier_prefix(name.clone());
             if (qualifier.clone() != "".to_string()) {
-                match (*lookup_item_for_declared_value_ref(name.clone(), self_module, registry.clone(), emit_info.clone())).clone() {
+                match (*lookup_item_for_declared_value_ref(name.clone(), self_module, registry.clone(), emit_info.value_refs.clone())).clone() {
     crate::v1_compiler_infer_items::ItemLookup::ItemFound { info: info, .. } => emit_qualified_value_ref_crate_ident(leaf.clone(), info.clone(), registry.clone(), emit_info.clone()),
     crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous { leaf: ambiguous_leaf, .. } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
     crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => crate::v1_compiler_emit::emit_error_expr("qualified value reference missing exact registry row — refuse authored qualifier".to_string(), RenderTarget::Rust),
 }
             } else {
-                match (*lookup_item_by_leaf(leaf.clone(), registry.clone(), emit_info.clone()))
-                    .clone()
+                match (*lookup_item_by_leaf(
+                    leaf.clone(),
+                    registry.clone(),
+                    emit_info.value_refs.clone(),
+                ))
+                .clone()
                 {
                     crate::v1_compiler_infer_items::ItemLookup::ItemFound {
                         info: info, ..
@@ -29141,7 +28976,7 @@ pub fn emit_var_ref(
             resolved_name.clone(),
             binding_kind.clone(),
             resolved_type.clone(),
-            emit_info.clone(),
+            emit_info.value_refs.clone(),
             source_indices,
         );
         if (((leaf_name.clone() == "none".to_string())
@@ -29207,7 +29042,7 @@ pub fn emit_var_ref(
                                 module_name.clone(),
                                 binding_kind.clone(),
                                 registry.clone(),
-                                emit_info.clone(),
+                                emit_info.value_refs.clone(),
                             ))
                             .clone()
                             {
@@ -29311,7 +29146,7 @@ pub fn classify_value_ref(
     module_name: String,
     binding_kind: Option<Rc<VarBindingKind>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    emit_info: Rc<EmitGraphInfo>,
+    refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ValueRefRouting> {
     {
@@ -29321,7 +29156,7 @@ pub fn classify_value_ref(
             n.clone(),
             binding_kind.clone(),
             texpr.inferred.clone(),
-            emit_info.clone(),
+            refs.clone(),
             source_indices.clone(),
         );
         if (((leaf_name.clone() == "none".to_string())
@@ -29360,7 +29195,7 @@ pub fn classify_value_ref(
                                     module_name.clone(),
                                     binding_kind.clone(),
                                     registry,
-                                    emit_info.clone(),
+                                    refs.clone(),
                                 ),
                             })
                         }
@@ -29390,7 +29225,7 @@ pub fn emit_typed_expr_base(
                 scope.module_name.clone(),
                 binding_kind.clone(),
                 registry.clone(),
-                emit_info.clone(),
+                emit_info.value_refs.clone(),
                 si,
             ))
             .clone()
@@ -30890,7 +30725,7 @@ pub fn emit_rust_expr_record_lit(
                 Some(n) => n.clone(),
                 std::option::Option::None => "".to_string(),
             };
-            let concrete_peel_would_erase_optional_ctor = (is_optional_variant_name(variant_name.clone()) && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.type_summaries.clone(), variant_name.clone(), crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()))).clone() {
+            let concrete_peel_would_erase_optional_ctor = (is_optional_variant_name(variant_name.clone()) && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.value_refs.type_summaries.clone(), variant_name.clone(), crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()))).clone() {
     crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
     crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => true,
     crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
@@ -31655,7 +31490,7 @@ pub fn contextual_variant_parent_from_type_name(
         if (((resolved_type.ident_span.clone() != std::option::Option::None)
             && (rt_name.clone() != variant_name.clone()))
             && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
-                emit_info.type_summaries.clone(),
+                emit_info.value_refs.type_summaries.clone(),
                 variant_name.clone(),
                 rt_name.clone(),
             ))
@@ -31713,7 +31548,7 @@ pub fn contextual_variant_parent(
     match parent_enum.clone() {
         Some(explicit_parent) => {
             if match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
-                emit_info.type_summaries.clone(),
+                emit_info.value_refs.type_summaries.clone(),
                 variant_name.clone(),
                 explicit_parent.clone(),
             ))
@@ -31781,7 +31616,7 @@ pub fn discriminant_zero_field_variant_tag(
                         let last = crate::v1_std_core::qualified_last_segment(tn.clone());
                         if ((last.clone() != "".to_string())
                             && crate::v1_compiler_infer_emit_info::is_known_variant(
-                                emit_info.variant_to_enum.clone(),
+                                emit_info.value_refs.variant_to_enum.clone(),
                                 last.clone(),
                             ))
                         {
@@ -37969,7 +37804,7 @@ pub fn emit_typed_match(
         if arms_are_freemonoid_coproduct(
             arms.clone(),
             scrut_type.clone(),
-            emit_info.type_summaries.clone(),
+            emit_info.value_refs.type_summaries.clone(),
         ) {
             return emit_native_freemonoid_match(
                 scrut_str.clone(),
@@ -38898,35 +38733,36 @@ pub fn rust_struct_field_type_node_variant_aware(
 ) -> Option<Rc<Node>> {
     match rust_struct_field_type_node(scope.clone(), struct_name.clone(), field_name.clone()) {
         Some(n) => Some(n.clone()),
-        std::option::Option::None => {
-            match v1_rt::map_get(&emit_info.variant_to_enum.clone(), struct_name.clone()) {
-                Some(enum_name) => {
-                    if (enum_name.clone() == "".to_string()) {
-                        std::option::Option::None
-                    } else {
-                        match crate::v1_compiler_infer_env::lookup_type_by_name(
-                            scope.type_env.clone(),
-                            enum_name.clone(),
+        std::option::Option::None => match v1_rt::map_get(
+            &emit_info.value_refs.variant_to_enum.clone(),
+            struct_name.clone(),
+        ) {
+            Some(enum_name) => {
+                if (enum_name.clone() == "".to_string()) {
+                    std::option::Option::None
+                } else {
+                    match crate::v1_compiler_infer_env::lookup_type_by_name(
+                        scope.type_env.clone(),
+                        enum_name.clone(),
+                    ) {
+                        Some(enum_node) => match crate::v1_std_core::find_child_named(
+                            enum_node.clone(),
+                            struct_name.clone(),
+                            scope.type_env.source_indices.clone(),
                         ) {
-                            Some(enum_node) => match crate::v1_std_core::find_child_named(
-                                enum_node.clone(),
-                                struct_name.clone(),
+                            Some(variant_node) => rust_struct_field_type_node_from_container(
+                                variant_node.clone(),
+                                field_name.clone(),
                                 scope.type_env.source_indices.clone(),
-                            ) {
-                                Some(variant_node) => rust_struct_field_type_node_from_container(
-                                    variant_node.clone(),
-                                    field_name.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                ),
-                                std::option::Option::None => std::option::Option::None,
-                            },
+                            ),
                             std::option::Option::None => std::option::Option::None,
-                        }
+                        },
+                        std::option::Option::None => std::option::Option::None,
                     }
                 }
-                std::option::Option::None => std::option::Option::None,
             }
-        }
+            std::option::Option::None => std::option::Option::None,
+        },
     }
 }
 
@@ -39271,7 +39107,7 @@ pub fn emit_field_value_with_context(
                         }
                     };
                     let corrected_parent = match expected_type.clone() {
-    Some(et) => if match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.type_summaries.clone(), variant_name.clone(), et.clone())).clone() {
+    Some(et) => if match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.value_refs.type_summaries.clone(), variant_name.clone(), et.clone())).clone() {
     crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
     _ => false,
 } {
@@ -39911,7 +39747,7 @@ pub fn record_lit_variant_parent(
                 && !rt_is_type_var.clone())
                 && (rt_name.clone() != "Error".to_string()))
                 && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
-                    emit_info.type_summaries.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
                     variant_surface_name.clone(),
                     rt_name.clone(),
                 ))
@@ -39963,7 +39799,7 @@ pub fn emit_typed_record_lit(
                 );
                 if ((resolved_type.ident_span.clone() != std::option::Option::None)
                     && (crate::v1_compiler_infer_emit_info::type_summary_decided(
-                        emit_info.type_summaries.clone(),
+                        emit_info.value_refs.type_summaries.clone(),
                         rt_name.clone(),
                     ) != std::option::Option::None))
                 {
@@ -40025,7 +39861,7 @@ pub fn emit_typed_record_lit(
                                 let single_candidates = anonymous_record_struct_candidates(
                                     single_field_names,
                                     v1_rt::rc_empty_map::<String, String>(),
-                                    emit_info.type_summaries.clone(),
+                                    emit_info.value_refs.type_summaries.clone(),
                                 );
                                 if ((single_candidates.clone().len() as i64) == 1) {
                                     match single_candidates.clone().first().cloned() {
@@ -40105,7 +39941,7 @@ pub fn emit_typed_record_lit(
                             let resolution_candidates = anonymous_record_struct_candidates(
                                 lit_field_names,
                                 field_type_hints,
-                                emit_info.type_summaries.clone(),
+                                emit_info.value_refs.type_summaries.clone(),
                             );
                             if ((resolution_candidates.clone().len() as i64) == 1) {
                                 match resolution_candidates.clone().first().cloned() {
@@ -40217,7 +40053,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                     return "panic!(\"record-shaped carrier has no realization in the selected Rust target inhabitant\")".to_string();
                 }
                 let tn_is_known_struct = (crate::v1_compiler_infer_emit_info::type_summary_decided(
-                    emit_info.type_summaries.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
                     tn.clone(),
                 ) != std::option::Option::None);
                 let ctor_name = if tn_is_known_struct.clone() {
@@ -40245,7 +40081,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                 });
                                 match find_unique_struct_name_by_fields(
                                     resolved_field_names,
-                                    emit_info.type_summaries.clone(),
+                                    emit_info.value_refs.type_summaries.clone(),
                                 ) {
                                     Some(canonical) => {
                                         if (canonical.clone() != tn.clone()) {
@@ -43181,7 +43017,7 @@ pub fn tco_match_is_freemonoid(
     arms_are_freemonoid_coproduct(
         arms,
         tco_match_scrut_type_name(scrutinee, si),
-        emit_info.type_summaries.clone(),
+        emit_info.value_refs.type_summaries.clone(),
     )
 }
 
@@ -43906,7 +43742,7 @@ pub fn emit_rust_tco_match(
             if arms_are_freemonoid_coproduct(
                 arm_list.clone(),
                 tco_scrut_type.clone(),
-                emit_info.type_summaries.clone(),
+                emit_info.value_refs.type_summaries.clone(),
             ) {
                 emit_native_freemonoid_tco_match(
                     scrut_str.clone(),
@@ -49491,7 +49327,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("            __m.insert(
                                             vname.clone(),
                                             bk.clone(),
                                             value.inferred.clone(),
-                                            emit_info.clone(),
+                                            emit_info.value_refs.clone(),
                                             scope.type_env.source_indices.clone(),
                                         ) {
                                             Some(enum_name) => variant_ref_self_wraps(
