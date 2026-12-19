@@ -12504,6 +12504,7 @@ fn push_key_retention_frame(
         // the set, so candidate order decides nothing.
         let source_a: Vec<Rc<Node>> = plan
             .iter()
+            .take(1)
             .filter_map(|step| {
                 let declared = declared_te(&step.formal.parameter_identity)?;
                 extract_binder_substitution(&declared, &step.formal.declared_type, binder)
@@ -12511,6 +12512,7 @@ fn push_key_retention_frame(
             .collect();
         let source_b: Vec<Rc<Node>> = plan
             .iter()
+            .take(1)
             .filter_map(|step| {
                 let idx = (*step.matched_argument_index.as_ref()?) as usize;
                 let declared = declared_te(&step.formal.parameter_identity)?;
