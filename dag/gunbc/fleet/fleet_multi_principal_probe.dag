@@ -180,34 +180,44 @@ fn multi_principal_host_block(context: FleetSshExecutionContext, host: String) -
 }
 
 fn multi_principal_reach_line_agent_backed(host: String, principal: String) -> String {
-  let target = join([principal, "@", fleet_probe_endpoint_for(host: host)], "")
-  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["hostname"]) {
-    TypedArgvExecConverged { result: r } =>
-      if r.success {
-        join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", trim(s: r.stdout), "\n"], "")
-      } else {
-        join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", trim(s: r.stderr), " stdout=", trim(s: r.stdout), "\n"], "")
-      }
-      TypedArgvExecOverran { deadline: d } =>
-        join(["reach host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
-    TypedArgvExecRefused { reason: why } =>
-      join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
+  let endpoint = fleet_probe_endpoint_for(host: host)
+  if endpoint == "" {
+    concat("probe refused for ", host, ": no live endpoint\n")
+  } else {
+    let target = join([principal, "@", endpoint], "")
+    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["hostname"]) {
+      TypedArgvExecConverged { result: r } =>
+        if r.success {
+          join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", trim(s: r.stdout), "\n"], "")
+        } else {
+          join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", trim(s: r.stderr), " stdout=", trim(s: r.stdout), "\n"], "")
+        }
+        TypedArgvExecOverran { deadline: d } =>
+          join(["reach host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
+      TypedArgvExecRefused { reason: why } =>
+        join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
+    }
   }
 }
 
 fn multi_principal_sudo_line_agent_backed(host: String, principal: String) -> String {
-  let target = join([principal, "@", fleet_probe_endpoint_for(host: host)], "")
-  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["sudo", "-n", "-l"]) {
-    TypedArgvExecConverged { result: r } =>
-      if r.success {
-        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", trim(s: r.stdout), "\n"], "")
-      } else {
-        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", trim(s: r.stderr), "\n"], "")
-      }
-      TypedArgvExecOverran { deadline: d } =>
-        join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
-    TypedArgvExecRefused { reason: why } =>
-      join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
+  let endpoint = fleet_probe_endpoint_for(host: host)
+  if endpoint == "" {
+    concat("probe refused for ", host, ": no live endpoint\n")
+  } else {
+    let target = join([principal, "@", endpoint], "")
+    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["sudo", "-n", "-l"]) {
+      TypedArgvExecConverged { result: r } =>
+        if r.success {
+          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", trim(s: r.stdout), "\n"], "")
+        } else {
+          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", trim(s: r.stderr), "\n"], "")
+        }
+        TypedArgvExecOverran { deadline: d } =>
+          join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
+      TypedArgvExecRefused { reason: why } =>
+        join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
+    }
   }
 }
 
@@ -250,11 +260,16 @@ fn probe_agent_credential_verification(attempt: FleetSshAttemptIdentity) -> Flee
 }
 
 fn agent_backed_probe_success(host: String, principal: String, argv: List<String>) -> Bool {
-  let target = join([principal, "@", fleet_probe_endpoint_for(host: host)], "")
-  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: argv) {
-    TypedArgvExecConverged { result: r } => r.success
-    TypedArgvExecOverran { deadline: d } => false
-    TypedArgvExecRefused { reason: _ } => false
+  let endpoint = fleet_probe_endpoint_for(host: host)
+  if endpoint == "" {
+    false
+  } else {
+    let target = join([principal, "@", endpoint], "")
+    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: argv) {
+      TypedArgvExecConverged { result: r } => r.success
+      TypedArgvExecOverran { deadline: d } => false
+      TypedArgvExecRefused { reason: _ } => false
+    }
   }
 }
 

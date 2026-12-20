@@ -1,5 +1,6 @@
 module test.claim.compute.restricted_compile_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticNotAFleetHost }
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
@@ -170,7 +171,7 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && w_budget_is(budget: b4, threads: 120)
     && w_budget_is(budget: b3, threads: 120)
     && w_budget_is(budget: restricted_compile_cpu_budget_for(host: operator_host_e2d4b7), threads: 120)
-    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && match restricted_compile_cpu_budget_for(host: fixture_handle(key: SyntheticNotAFleetHost)) { Absent => true  Present { value: _ } => false }
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0

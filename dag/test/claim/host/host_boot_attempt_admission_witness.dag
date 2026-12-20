@@ -1,5 +1,6 @@
 module test.claim.host.host_boot_attempt_admission_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticAb, SyntheticAbC }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
@@ -257,8 +258,8 @@ test fn w_an_unsafe_nonce_or_a_path_outside_receipts_refuses_before_the_file_is_
 }
 
 test fn w_two_host_and_nonce_pairs_that_concatenate_alike_get_distinct_slots() -> Bool {
-  let a = attempt_slot_key(host: "ab" as HostIdentity, nonce: "c-d")
-  let b = attempt_slot_key(host: "ab-c" as HostIdentity, nonce: "d")
+  let a = attempt_slot_key(host: fixture_handle(key: SyntheticAb), nonce: "c-d")
+  let b = attempt_slot_key(host: fixture_handle(key: SyntheticAbC), nonce: "d")
   (a as String) != (b as String) && (a as String) == "attempt-2-ab-c-d" && !string_contains(s: a as String, pattern: ".") && !string_contains(s: a as String, pattern: "/")
 }
 
