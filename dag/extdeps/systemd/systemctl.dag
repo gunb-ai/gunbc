@@ -230,6 +230,16 @@ fn systemctl_list_all_service_units_command() -> ArgvCommand {
   )
 }
 
+fn systemctl_list_busy_service_units_command(patterns: List<String>) -> ArgvCommand {
+  argv_command(
+    program: systemctl_absolute_program(),
+    arguments: concat([
+      "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+    ], patterns),
+  )
+}
+
 fn systemctl_list_all_service_units_argv() -> List<String> {
   argv_words(command: systemctl_list_all_service_units_command())
 }
