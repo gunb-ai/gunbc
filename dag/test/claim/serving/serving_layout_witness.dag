@@ -1,5 +1,6 @@
 module test.claim.serving.serving_layout_witness
 
+import product.placement_supply { PhysicalAssetIdentity }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.nat { Nat }
 import std.optional { Present, Absent }
@@ -302,7 +303,7 @@ test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
 }
 
 fn sl_class_with_profile(class: ServingCardClass, b: ServingBackendProfile) -> ServingCardClass {
-  ServingCardClass { name: class.name, board: class.board, launch: class.launch, profile: b }
+  ServingCardClass { name: class.name, board: class.board, launch: class.launch, profile: b, memory_high: class.memory_high }
 }
 
 test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -> Bool {
@@ -313,7 +314,7 @@ test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -
 }
 
 fn sl_t10_rows() -> List<ServingCardRow> {
-  [ServingCardRow { bus: "fixture-01", card: "0", vram: ServingMemoryUnread { reason: "fixture: a T10's usable memory at load is unread" as NonEmptyStr } }]
+  [ServingCardRow { bus: "fixture-01", card: 0, board: "fixture-t10-board" as PhysicalAssetIdentity, port: 18080, vram: ServingMemoryUnread { reason: "fixture: a T10's usable memory at load is unread" as NonEmptyStr } }]
 }
 
 test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figures() -> Bool {

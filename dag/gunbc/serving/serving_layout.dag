@@ -9,6 +9,8 @@ import std.measure { ByteSize, byte_size, byte_size_count, TokenCount, token_cou
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.content_hash { identity_frame }
 import product.host_identity { HostIdentity }
+import product.placement_supply { PhysicalAssetIdentity }
+import gunbc.fleet.fleet_asset_identity { gpu_board_05, gpu_board_06, gpu_board_17, gpu_board_18 }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv3, operator_host_srv4 }
 import extdeps.strata.serve_flags { StrataKvInt8 }
 import extdeps.strata.q4_lite { StrataQ4LiteLaunch, StrataQ4LiteBuild, StrataQ4LitePacking, StrataQ4LiteNoPack, StrataQ4LiteMtpDrafter }
@@ -631,11 +633,14 @@ type ServingCardClass {
   board: DeclarationRef
   launch: StrataQ4LiteLaunch
   profile: ServingBackendProfile
+  memory_high: ServingMemoryReading
 }
 
 type ServingCardRow {
   bus: String
-  card: String
+  card: Nat
+  board: PhysicalAssetIdentity
+  port: Nat
   vram: ServingMemoryReading
 }
 
@@ -717,6 +722,7 @@ data rtx_2000_ada_sm89_card_class: ServingCardClass = ServingCardClass {
   board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
   launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: StrataQ4LiteNoPack),
   profile: qwen4_compact_sm89_no_pack_profile,
+  memory_high: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as NonEmptyStr },
 }
 
 data tesla_t10_sm75_card_class: ServingCardClass = ServingCardClass {
@@ -735,25 +741,28 @@ data tesla_t10_sm75_card_class: ServingCardClass = ServingCardClass {
     max_devices_with_retention: 1,
     max_context: serving_fleet_context_cap,
   },
+  memory_high: ServingMemoryUnread { reason: "the sm_75 replica's reclaim bound: read memory.current and memory.events through load and a long-context decode on a T10 under a MemoryHigh, as the sm_89 class was read" as NonEmptyStr },
 }
 
-fn rtx_2000_ada_card_row(bus: String, card: String, host: String, read_on: String) -> ServingCardRow {
+fn rtx_2000_ada_card_row(bus: String, card: Nat, board: PhysicalAssetIdentity, port: Nat, host: String, read_on: String) -> ServingCardRow {
   ServingCardRow {
     bus: bus,
     card: card,
+    board: board,
+    port: port,
     vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 15951)), provenance: concat("nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), ", host, " ", read_on) as NonEmptyStr },
   }
 }
 
-data srv3_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: "0", host: "srv3", read_on: "2026-12-19")
+data srv3_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gpu_board_17, port: 18080, host: "srv3", read_on: "2026-12-19")
 
-data srv3_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: "1", host: "srv3", read_on: "2026-12-19")
+data srv3_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gpu_board_18, port: 18081, host: "srv3", read_on: "2026-12-19")
 
 data srv3_card_rows: List<ServingCardRow> = [srv3_card_0, srv3_card_1]
 
-data srv4_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: "0", host: "srv4", read_on: "2026-12-20")
+data srv4_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gpu_board_05, port: 18080, host: "srv4", read_on: "2026-12-20")
 
-data srv4_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: "1", host: "srv4", read_on: "2026-12-20 (memory.used 2 MiB + memory.free 15949 MiB idle; card 0 read 12650 + 3301 MiB at load)")
+data srv4_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gpu_board_06, port: 18081, host: "srv4", read_on: "2026-12-20 (memory.used 2 MiB + memory.free 15949 MiB idle; card 0 read 12650 + 3301 MiB at load)")
 
 data srv4_card_rows: List<ServingCardRow> = [srv4_card_0, srv4_card_1]
 
