@@ -124,6 +124,7 @@ match type_arg_kind_inhabitance(arg.clone(), kind_node.clone(), env.clone(), mod
     supplied: v1_rt::concat(v1_rt::concat("(kind declaration '".to_string(), kind_name.clone()), "' did not resolve, so inhabitance could not be established)".to_string()),
     span: arg.span.clone(),
 }), module_name.clone())]),
+    crate::v1_compiler_infer_resolve::KindInhabitance::KindScopeUnavailable => Rc::new(vec![]),
 }
 },
 },
@@ -183,6 +184,7 @@ pub enum KindInhabitance {
     KindInhabited,
     KindNotInhabited,
     KindDeclarationUnresolved,
+    KindScopeUnavailable,
 }
 
 pub fn type_arg_kind_inhabitance(
@@ -250,11 +252,21 @@ pub fn type_arg_kind_inhabitance(
                                         arg_name.clone(),
                                         kind_name,
                                         env.clone(),
-                                        binders,
+                                        binders.clone(),
                                     ) {
                                         KindInhabitance::KindInhabited
                                     } else {
-                                        KindInhabitance::KindNotInhabited
+                                        if (((binders.clone().len() as i64) == 0)
+                                            && (node_is_type_parameter_reference(arg.clone())
+                                                || arg_is_env_bound_type_parameter(
+                                                    arg.clone(),
+                                                    env.clone(),
+                                                )))
+                                        {
+                                            KindInhabitance::KindScopeUnavailable
+                                        } else {
+                                            KindInhabitance::KindNotInhabited
+                                        }
                                     }
                                 }
                             }
@@ -560,6 +572,19 @@ pub fn node_is_type_parameter_reference(n: Rc<Node>) -> bool {
     match n.declaration.clone() {
         Some(ref_) => crate::std_decl_ref::declaration_ref_is_type_parameter(ref_.clone()),
         std::option::Option::None => false,
+    }
+}
+
+pub fn arg_is_env_bound_type_parameter(arg: Rc<Node>, env: Rc<TypeEnv>) -> bool {
+    match crate::v1_compiler_infer_env::lookup_type_by_name(
+        env.clone(),
+        crate::v1_compiler_infer_env::authored_name(env.clone(), arg),
+    ) {
+        std::option::Option::None => false,
+        Some(found) => match found.inferred.clone() {
+            Some(inf) => is_type_variable(inf.clone()),
+            std::option::Option::None => false,
+        },
     }
 }
 
@@ -5000,6 +5025,8 @@ pub struct KindInhabited;
 pub struct KindNotInhabited;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KindDeclarationUnresolved;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KindScopeUnavailable;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AliasParameterized;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
