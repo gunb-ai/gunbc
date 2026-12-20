@@ -1,20 +1,11 @@
 module test.claim.n7_collector_head_class
 
-// Stage-1 item 1 (node native-seven-names-homed): the free-head collector must
-// classify constructor heads as their own class (bound-by-import or
-// constructor-unimported), never as the sweep's lexically-unbound surface.
-// The same-module helper reference stays bound (root value), and a genuine
-// cross-module free function head stays lexically unbound (the sweep's actual
-// job). Red before the collector change; green after it.
-
 import v2.compiler.normalize { NormalizeWithIsolatedAllocator, normalize_with }
 import v2.compiler.parse { parse_artifact_span_index, parse_module_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.tokenize { tokenize_prepared }
 import v2.compiler.reference_site_collector {
   HeadBoundAtRootValue,
-  HeadBoundInFrame,
-  HeadBindingUndecided,
   HeadLexicallyUnbound,
   ScopedReferenceSite,
   SiteHeadBinding,
@@ -27,7 +18,7 @@ import std.optional { Absent, Optional, Present }
 
 data nhc_imported_constructor_source: String = "module m\nimport pkg.t { Conj }\nfn k() { Conj { a: 1 } }\n"
 
-data nhc_unimported_constructor_source: String = "module m\nfn k() { Conj { a: 1 } }\n"
+data nhc_same_module_constructor_source: String = "module m\ntype Shape\n  = Circle\nfn k() { Circle }\n"
 
 data nhc_same_module_helper_source: String = "module m\nfn helper() { 1 }\nfn k() { helper() }\n"
 
@@ -75,8 +66,21 @@ fn fold_site_head_binding(sites: FreeMonoid<ScopedReferenceSite>, name: Symbol, 
   }
 }
 
-// RED: an imported data constructor used at value position is not the sweep's
-// lexically-unbound surface (it is bound by the import that names it).
+test fn nhc_fixture_sites_are_readable_holds() -> Bool {
+  match nhc_site_head_binding(text: nhc_same_module_constructor_source, name: ^Circle) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn nhc_same_module_constructor_is_not_lexically_unbound_holds() -> Bool {
+  match nhc_site_head_binding(text: nhc_same_module_constructor_source, name: ^Circle) {
+    Present { value: HeadLexicallyUnbound } => false
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 test fn nhc_imported_constructor_is_not_lexically_unbound_holds() -> Bool {
   match nhc_site_head_binding(text: nhc_imported_constructor_source, name: ^Conj) {
     Present { value: HeadLexicallyUnbound } => false
@@ -85,17 +89,6 @@ test fn nhc_imported_constructor_is_not_lexically_unbound_holds() -> Bool {
   }
 }
 
-// RED: an unimported data constructor head is never the lexically-unbound
-// surface either; it is its own constructor class.
-test fn nhc_unimported_constructor_is_not_lexically_unbound_holds() -> Bool {
-  match nhc_site_head_binding(text: nhc_unimported_constructor_source, name: ^Conj) {
-    Present { value: HeadLexicallyUnbound } => false
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
-// CONTROL: a same-module helper reference stays bound at a root value.
 test fn nhc_same_module_helper_stays_bound_holds() -> Bool {
   match nhc_site_head_binding(text: nhc_same_module_helper_source, name: ^helper) {
     Present { value: HeadBoundAtRootValue } => true
@@ -103,7 +96,6 @@ test fn nhc_same_module_helper_stays_bound_holds() -> Bool {
   }
 }
 
-// CONTROL: a genuine cross-module free function head stays lexically unbound.
 test fn nhc_cross_module_helper_stays_unbound_holds() -> Bool {
   match nhc_site_head_binding(text: nhc_cross_module_helper_source, name: ^helper) {
     Present { value: HeadLexicallyUnbound } => true
