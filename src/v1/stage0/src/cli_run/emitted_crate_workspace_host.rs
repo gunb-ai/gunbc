@@ -329,10 +329,6 @@ struct EmittedManifest {
     registry_deps: Vec<String>,
 }
 
-/// A package carried by a committed lock authority. A block is a registry authority only when it
-/// carries a `source` — path/workspace members are rendered from the emitted manifests, never copied
-/// from a lock. `deps` holds the dependency edges the authority itself recorded, used to check the
-/// authority is internally whole (no edge names a package the authority omits).
 #[derive(Clone)]
 struct CommittedPackage {
     name: String,
@@ -471,18 +467,8 @@ fn render_lock_package(name: &str, version: &str, deps: &[String]) -> String {
     s
 }
 
-/// THE COMMITTED LOCK AUTHORITIES are per-configuration locks, each minted by `cargo` itself from an
-/// emitted crate's exact manifest for one dependency configuration, seeded from the repository
-/// `Cargo.lock` so every shared pin is held at the repository version and the result is a lock cargo
-/// accepts unchanged under `--offline --locked`. An emitted build copies its configuration's authority
-/// VERBATIM — `cargo` stays the only writer of resolution; the projection only renders the emitted
-/// workspace's own path-member blocks beside it. A configuration the demand model can name but whose
-/// authority was never committed is a located refusal, never a fresh resolve or a fallback.
 const AUTHORITY_DIR: &str = "emitted-lock-authorities";
 
-/// THE RE-MINT RECIPE, named in the refusal so the author whose repository `Cargo.lock` bump trips a
-/// drifted authority knows exactly what to run. It runs once, off emission, and its result is committed.
-/// It never runs at emission — the emitted lock is a copy of the committed authority, never a resolve.
 const AUTHORITY_REMINT_RECIPE: &str =
     "to (re-)mint a committed emitted-crate lock authority for one dependency configuration: create a \
      scratch crate whose [dependencies] are exactly that configuration's registry demands with their \
@@ -494,12 +480,6 @@ const AUTHORITY_REMINT_RECIPE: &str =
      the registry-package blocks of the resulting Cargo.lock as the configuration's authority file at \
      src/v1/stage0/src/cli_run/emitted_crate_workspace_host.rs:AUTHORITY_DIR.";
 
-/// The dependency configuration of an emitted crate. It is read from the SAME demand the manifests
-/// carry: the `[dependencies]` every workspace member declares are emitted from
-/// `emitted_crate_dependencies(demand)`, so the presence of `clap` names `renders_clap_cli` and the
-/// presence of `tokio`/`async-trait` names `renders_async_services`. Deriving the configuration from the
-/// manifests — not a second hand list — keeps the committed authority keyed on the toggles that produced
-/// the demands, so a model that grew a new demand would surface as a missing-authority refusal.
 struct EmittedCrateLockConfig {
     renders_clap: bool,
     renders_async: bool,
@@ -528,16 +508,6 @@ fn emitted_crate_lock_config(manifests: &[EmittedManifest]) -> EmittedCrateLockC
     }
 }
 
-/// THE EMITTED CRATE'S DEPENDENCY LOCK — copied VERBATIM from the committed authority for its
-/// configuration, never a fresh `cargo` resolve (the un-pinned resolve is what made two builds of one
-/// emitted source give different executable identities). The committed authority is the exact closure
-/// cargo finalises for that configuration's fixed demand set, so copying it whole — beside the emitted
-/// workspace's own path-member blocks rendered from its manifests — is the lock cargo accepts unchanged
-/// under `--offline --locked`. Two guards run before cargo ever does: every dependency a manifest names
-/// directly must be carried by the authority, and every dependency edge the authority itself recorded
-/// must resolve to a package the authority carries — so a demanded package removed from the authority is
-/// a located `EmittedDependencyUnlocked`, never a silent resolve. `cargo` stays the only writer of
-/// resolution; nothing here re-solves versions or chooses between two authorities.
 fn project_emitted_cargo_lock(
     files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
     authority: &str,
@@ -634,11 +604,6 @@ fn project_emitted_cargo_lock(
     Ok(out)
 }
 
-/// Read the committed lock authority for the emitted crate's dependency configuration — the one file
-/// `cargo` minted for that configuration's fixed demand set — and write it beside the emitted Cargo.toml,
-/// so the `--locked` build and fetch read the committed authority instead of a fresh resolve. A
-/// configuration the demand model names whose authority was never committed is a located refusal, never a
-/// fallback or a resolve.
 fn write_projected_emitted_lock(
     root: &Path,
     files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
@@ -982,10 +947,6 @@ mod tests {
         )
     }
 
-    /// The projection copies its configuration's authority whole, not the closure a resolver would
-    /// derive: a registry package the authority carries but no manifest names is still emitted verbatim
-    /// at its pinned checksum. This is what keeps `cargo` the only writer of resolution — the projection
-    /// never decides which packages belong.
     #[test]
     fn the_emitted_lock_copies_the_committed_authority_verbatim() {
         let authority = format!(
@@ -1014,8 +975,6 @@ mod tests {
         assert!(lock.contains("name = \"v2-emitted-runtime\""), "{lock}");
     }
 
-    /// A dependency named directly by an emitted manifest but carried by no authority is a located
-    /// refusal naming the demand, never a fresh resolve.
     #[test]
     fn a_direct_demand_the_authority_does_not_carry_refuses_rather_than_resolving() {
         let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
@@ -1035,9 +994,6 @@ mod tests {
         );
     }
 
-    /// A demanded package removed from the authority is caught before cargo resolves: the package that
-    /// recorded the edge to it (here `stacker` -> `psm`) still names a package the authority omits, so
-    /// the authority is internally incomplete and the projection refuses, located, at the missing name.
     #[test]
     fn a_removed_transitive_package_is_refused_before_cargo_resolves() {
         let authority = lock_with(
