@@ -1,0 +1,147 @@
+module test.claim.compute.restricted_compile_check_toolchain_socket_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.measure { byte_size }
+import extdeps.systemd {
+  MemoryLimitBytes, Active, Inactive, Failed,
+  UnitFileEnabled, UnitFileEnabledRuntime, UnitFileStatic, UnitFileDisabled, parse_systemd_unit_file_state,
+}
+import extdeps.gcc.startup_files { gnu_user_pie_link_startup_files, gcc_print_file_name_argv, gcc_print_file_name_resolution, GccFileResolved, GccFileNotFound }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileUnitText, restricted_compile_cc_program, restricted_compile_socket_unit_name,
+}
+import gunbc.compute.restricted_compile_setup {
+  RestrictedCompileFinding, RestrictedCompileCheckReadings, restricted_compile_check_findings,
+  RestrictedCompileCcReading, CcProgramRan, CcProgramFailed, restricted_compile_cc_finding,
+  RestrictedCompileSocketStanding, SocketEnabledAndListening, SocketListeningNotEnabled, SocketEnabledNotListening, SocketClosed,
+  restricted_compile_socket_standing_of, restricted_compile_socket_finding,
+}
+
+data w_units: List<RestrictedCompileUnitText> = [
+  RestrictedCompileUnitText { name: "gunbc-compile.socket" as NonEmptyStr, text: "[Socket]\nAccept=yes\n" },
+  RestrictedCompileUnitText { name: "gunbc-compile@.service" as NonEmptyStr, text: "[Service]\nType=oneshot\n" },
+]
+
+fn w_resolved(file: NonEmptyStr) -> RestrictedCompileCcReading {
+  CcProgramRan { file: file, stdout: join(["/usr/lib/gcc/aarch64-linux-gnu/13/", file as String, "\n"], "") }
+}
+
+fn w_toolchain_ok() -> List<RestrictedCompileCcReading> {
+  map(gnu_user_pie_link_startup_files, f => w_resolved(file: f))
+}
+
+fn w_toolchain_absent() -> List<RestrictedCompileCcReading> {
+  map(gnu_user_pie_link_startup_files, f => CcProgramFailed { file: f, exit_code: 127, stderr: "/usr/bin/env: '/usr/bin/gcc': No such file or directory\n" })
+}
+
+fn w_toolchain_without_libc_dev() -> List<RestrictedCompileCcReading> {
+  map(gnu_user_pie_link_startup_files, f => if (f as String) == "Scrt1.o" { CcProgramRan { file: f, stdout: "Scrt1.o\n" } } else { w_resolved(file: f) })
+}
+
+fn w_readings(toolchain: List<RestrictedCompileCcReading>, socket: RestrictedCompileSocketStanding?) -> RestrictedCompileCheckReadings {
+  RestrictedCompileCheckReadings {
+    installed: map(w_units, u => Present { value: u.text }),
+    dropins_present: map(w_units, u => false),
+    need_reload: map(w_units, u => Present { value: "no" }),
+    running_systemd: Present { value: "systemd 255 (255.4-1ubuntu8)" },
+    approved_systemd: Present { value: "systemd 255 (255.4-1ubuntu8)" },
+    slice_memory: Present { value: MemoryLimitBytes { bytes: byte_size(count: 1000) } },
+    toolchain: toolchain,
+    socket: socket,
+  }
+}
+
+fn w_failing(toolchain: List<RestrictedCompileCcReading>, socket: RestrictedCompileSocketStanding?) -> List<String> {
+  restricted_compile_check_findings(units: w_units, slice_memory_expected: byte_size(count: 1000), readings: w_readings(toolchain: toolchain, socket: socket), standing: [])
+    |> filter(f => !f.holds)
+    |> map(f => f.subject)
+}
+
+fn w_cc_subject() -> String {
+  concat("C toolchain ", restricted_compile_cc_program as String)
+}
+
+fn w_socket_subject() -> String {
+  concat(restricted_compile_socket_unit_name as String, " boot standing")
+}
+
+test fn gcc_reads_an_absolute_path_as_found_and_the_bare_name_as_not_found() -> Bool {
+  (match gcc_print_file_name_resolution(file: "crti.o", stdout: "/usr/lib/aarch64-linux-gnu/crti.o\n") {
+    GccFileResolved { file, path } => (file as String) == "crti.o" && (path as String) == "/usr/lib/aarch64-linux-gnu/crti.o"
+    GccFileNotFound { file: _ } => false
+  })
+    && (match gcc_print_file_name_resolution(file: "crti.o", stdout: "crti.o\n") {
+      GccFileResolved { file: _, path: _ } => false
+      GccFileNotFound { file } => (file as String) == "crti.o"
+    })
+    && gcc_print_file_name_argv(program: restricted_compile_cc_program, file: "Scrt1.o") == ["/usr/bin/gcc", "-print-file-name=Scrt1.o"]
+}
+
+test fn only_the_enabled_word_reads_as_a_boot_enabled_unit_file() -> Bool {
+  parse_systemd_unit_file_state(raw: "enabled") == Present { value: UnitFileEnabled }
+    && parse_systemd_unit_file_state(raw: "enabled-runtime") == Present { value: UnitFileEnabledRuntime }
+    && parse_systemd_unit_file_state(raw: "static") == Present { value: UnitFileStatic }
+    && parse_systemd_unit_file_state(raw: "disabled") == Present { value: UnitFileDisabled }
+    && parse_systemd_unit_file_state(raw: "") == Absent
+    && parse_systemd_unit_file_state(raw: "Enabled") == Absent
+}
+
+test fn the_toolchain_finding_holds_when_the_program_runs_and_every_startup_file_resolves() -> Bool {
+  let f = restricted_compile_cc_finding(program: restricted_compile_cc_program, readings: w_toolchain_ok())
+  f.holds && f.subject == w_cc_subject() && string_contains(s: f.detail, pattern: "Scrt1.o")
+}
+
+test fn the_toolchain_finding_refuses_a_host_with_no_c_compiler() -> Bool {
+  let f = restricted_compile_cc_finding(program: restricted_compile_cc_program, readings: w_toolchain_absent())
+  !f.holds && string_contains(s: f.detail, pattern: "could not be run") && string_contains(s: f.detail, pattern: "No such file or directory")
+}
+
+test fn the_toolchain_finding_refuses_a_startup_file_the_compiler_cannot_find() -> Bool {
+  let f = restricted_compile_cc_finding(program: restricted_compile_cc_program, readings: w_toolchain_without_libc_dev())
+  !f.holds && f.detail == "it does not find Scrt1.o"
+}
+
+test fn the_toolchain_finding_refuses_when_no_startup_file_was_asked() -> Bool {
+  !restricted_compile_cc_finding(program: restricted_compile_cc_program, readings: []).holds
+}
+
+test fn the_socket_standing_is_enabled_only_for_a_boot_enabled_unit_file() -> Bool {
+  restricted_compile_socket_standing_of(unit_file_state: UnitFileEnabled, active_state: Active) == SocketEnabledAndListening
+    && restricted_compile_socket_standing_of(unit_file_state: UnitFileStatic, active_state: Active) == SocketListeningNotEnabled
+    && restricted_compile_socket_standing_of(unit_file_state: UnitFileEnabledRuntime, active_state: Active) == SocketListeningNotEnabled
+    && restricted_compile_socket_standing_of(unit_file_state: UnitFileEnabled, active_state: Failed) == SocketEnabledNotListening
+    && restricted_compile_socket_standing_of(unit_file_state: UnitFileDisabled, active_state: Inactive) == SocketClosed
+}
+
+test fn the_socket_finding_holds_for_an_enabled_listening_door_and_a_named_closed_one() -> Bool {
+  let open = restricted_compile_socket_finding(standing: Present { value: SocketEnabledAndListening })
+  let closed = restricted_compile_socket_finding(standing: Present { value: SocketClosed })
+  open.holds && closed.holds && open.subject == w_socket_subject() && string_contains(s: closed.detail, pattern: "closed")
+}
+
+test fn the_socket_finding_refuses_a_door_listening_without_enablement() -> Bool {
+  let f = restricted_compile_socket_finding(standing: Present { value: SocketListeningNotEnabled })
+  !f.holds && string_contains(s: f.detail, pattern: "a reboot closes the door")
+}
+
+test fn the_socket_finding_refuses_an_enabled_door_not_listening() -> Bool {
+  !restricted_compile_socket_finding(standing: Present { value: SocketEnabledNotListening }).holds
+}
+
+test fn the_socket_finding_refuses_an_unreadable_standing() -> Bool {
+  !restricted_compile_socket_finding(standing: Absent).holds
+}
+
+test fn the_check_holds_when_the_toolchain_resolves_and_the_door_is_enabled_and_listening() -> Bool {
+  w_failing(toolchain: w_toolchain_ok(), socket: Present { value: SocketEnabledAndListening }) == []
+}
+
+test fn the_check_refuses_exactly_the_toolchain_finding_on_a_host_with_no_c_compiler() -> Bool {
+  w_failing(toolchain: w_toolchain_absent(), socket: Present { value: SocketEnabledAndListening }) == [w_cc_subject()]
+}
+
+test fn the_check_refuses_exactly_the_socket_finding_for_a_door_a_reboot_would_close() -> Bool {
+  w_failing(toolchain: w_toolchain_ok(), socket: Present { value: SocketListeningNotEnabled }) == [w_socket_subject()]
+}

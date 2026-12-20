@@ -25,8 +25,9 @@ import extdeps.tools.diffutils { cmp_bytes_arguments }
 import extdeps.tools.netcat_openbsd { nc_unix_stream_half_close_arguments }
 import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, systemd_run_user_wait_file_streams_command }
+import extdeps.systemd.special_units { systemd_sockets_target }
 import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SocketUnitFile, NotInstallable,
+  SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SocketUnitFile, NotInstallable, Installable, WantedBy,
   SystemdUnitDirective, Description, UnitCollectMode, CollectInactiveOrFailed,
   SystemdServiceDirective, ServiceType, OneshotMode, ExecStartPre, ExecStart, ExecStopPost,
   ServiceStandardOutput, ServiceStandardError, OutputInherit, Environment, WorkingDirectory, ServiceSlice,
@@ -452,7 +453,7 @@ fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
       SocketAccept { per_connection: true },
       SocketMaxConnections { count: slots as Int },
     ],
-    install: NotInstallable,
+    install: Installable { directives: [WantedBy { target: systemd_sockets_target }] },
   }
 }
 
