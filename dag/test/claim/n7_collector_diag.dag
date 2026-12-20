@@ -1,0 +1,89 @@
+module test.claim.n7_collector_diag
+
+import v2.compiler.normalize { NormalizeWithIsolatedAllocator, normalize, normalize_with }
+import v2.compiler.parse { parse_artifact_span_index, parse_module_prepared }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { tokenize_prepared }
+import v2.std.diagnostic { Accepted, Rejected }
+
+data ndg_model_shape_source: String = "module m\nfn f(x: Int) -> Int { x }\n"
+
+data ndg_helper_only_source: String = "module probe.n7\nimport std.types { Int, String }\nfn helper() { 1 }\n"
+
+data ndg_helper_and_caller_source: String = "module probe.n7\nimport std.types { Int, String }\nfn helper() { 1 }\nfn k() { helper() }\n"
+
+data ndg_caller_only_source: String = "module probe.n7\nimport std.types { Int, String }\nfn k() { helper() }\n"
+
+data ndg_sum_type_source: String = "module probe.n7\nimport std.types { Int, String }\ntype Shape\n  = Circle\nfn k() { Circle }\n"
+
+data ndg_bare_header_source: String = "module m\nfn helper() { 1 }\n"
+
+fn ndg_normalize_with_accepts(text: String) -> Bool {
+  match tokenize_prepared(text: text, file: ^ndg_probe_file, prepared: dag_prepared_lex()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: stream, diagnostics: _ } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: grammar, diagnostics: _ } =>
+          match parse_module_prepared(tokens: stream, prepared: grammar) {
+            Rejected { diagnostics: _ } => false
+            Accepted { value: artifact, diagnostics: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: _ } => false
+                Accepted { value: _, diagnostics: _ } => true
+              }
+          }
+      }
+  }
+}
+
+fn ndg_normalize_plain_accepts(text: String) -> Bool {
+  match tokenize_prepared(text: text, file: ^ndg_probe_file, prepared: dag_prepared_lex()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: stream, diagnostics: _ } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: grammar, diagnostics: _ } =>
+          match parse_module_prepared(tokens: stream, prepared: grammar) {
+            Rejected { diagnostics: _ } => false
+            Accepted { value: artifact, diagnostics: _ } =>
+              match normalize(parse_tree: artifact.tree) {
+                Rejected { diagnostics: _ } => false
+                Accepted { value: _, diagnostics: _ } => true
+              }
+          }
+      }
+  }
+}
+
+test fn ndgw_model_shape_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_model_shape_source)
+}
+
+test fn ndgw_helper_only_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_helper_only_source)
+}
+
+test fn ndgw_helper_and_caller_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_helper_and_caller_source)
+}
+
+test fn ndgw_caller_only_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_caller_only_source)
+}
+
+test fn ndgw_sum_type_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_sum_type_source)
+}
+
+test fn ndgw_bare_header_holds() -> Bool {
+  ndg_normalize_with_accepts(text: ndg_bare_header_source)
+}
+
+test fn ndgp_model_shape_holds() -> Bool {
+  ndg_normalize_plain_accepts(text: ndg_model_shape_source)
+}
+
+test fn ndgp_helper_and_caller_holds() -> Bool {
+  ndg_normalize_plain_accepts(text: ndg_helper_and_caller_source)
+}
