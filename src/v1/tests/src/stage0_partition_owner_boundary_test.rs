@@ -201,6 +201,31 @@ fn shell_reexports_refuse_an_ambiguous_owner() {
     }
 }
 
+/// A module claimed by no module-bearing row has no owner: the emission guard
+/// refuses instead of silently emitting an unowned reexport. This is the M4
+/// mutation pin — removing the Missing arm of
+/// `stage0_emit_shell_module_reexports_outcome` (src/v1/stage0_crates.dag)
+/// turns this test red.
+#[test]
+fn probe_missing_owner_is_refused() {
+    let outcome = stage0_emit_shell_module_reexports_outcome(
+        Rc::new(vec!["ghost_module".to_string()]),
+        Rc::new(vec![binding("alpha", "alpha")]),
+        single_owner_rows(),
+    );
+    match &*outcome {
+        Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused { cause } => {
+            match &**cause {
+                Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing { module_basename } => {
+                    assert_eq!(module_basename, "ghost_module");
+                }
+                other => panic!("expected Stage0ModuleOwnerMissing, got {other:?}"),
+            }
+        }
+        other => panic!("missing-owner reexport must be Refused, got {other:?}"),
+    }
+}
+
 /// The boundary refusal carries the relation's answer into the message a human
 /// reads: the module and both packages appear.
 #[test]
