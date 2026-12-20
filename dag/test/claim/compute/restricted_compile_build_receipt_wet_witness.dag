@@ -24,6 +24,7 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_build,
 }
 import gunbc.compute.restricted_compile_compiler_identity { ServeBuildFromTheBuild }
+import gunbc.compute.restricted_request_attempt { RestrictedRequestAttemptHeld, restricted_request_attempt_key }
 import gunbc.compute.restricted_compile_units {
   restricted_compile_limit_maximums,
   restricted_compile_tree_receipt_member,
@@ -57,6 +58,13 @@ import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 
 data rc_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+fn rc_attempt() -> RestrictedRequestAttemptHeld {
+  RestrictedRequestAttemptHeld {
+    key: match restricted_request_attempt_key(request_words: ["build-receipt-wet", rc_tree_hex, "compile"]) { Present { value: k } => k  Absent => "build-receipt-wet" as NonEmptyStr },
+    ordinal: 0,
+  }
+}
 
 data rc_bad_hex: String = "not-a-sha"
 
@@ -179,7 +187,7 @@ test fn the_build_writes_the_minted_tree_receipt_into_the_request_tree() -> Bool
         src: src,
         paths: ["definitely-missing-member"],
         build_manifest: Sha256Digest { hex: rc_manifest_hex },
-        ordinal: 0,
+        attempt: rc_attempt(),
         before: Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
         serve_build: ServeBuildFromTheBuild,
@@ -222,7 +230,7 @@ test fn the_mint_refusal_returns_the_run_unprepared_without_writing_a_receipt() 
         src: src,
         paths: ["definitely-missing-member"],
         build_manifest: Sha256Digest { hex: rc_manifest_hex },
-        ordinal: 0,
+        attempt: rc_attempt(),
         before: Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
         serve_build: ServeBuildFromTheBuild,

@@ -68,7 +68,7 @@ import gunbc.compute.restricted_compile_serve { restricted_compile_records_root,
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
+  restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir, restricted_compile_closed_gate_marker,
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
@@ -116,6 +116,7 @@ type RestrictedCompileSetupStep
   | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
   | SetupSystemReload
+  | SetupUnitEnabled { unit: NonEmptyStr }
   | SetupLinger { account: NonEmptyStr }
   | SetupUserManager { uid: Int, slice_memory_max: ByteSize }
   | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
@@ -202,7 +203,8 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
     SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built } => join(["built serve binary from ", built, " committed to the private result store as ", executable_output_id as String, " and ", diagnostics_output_id as String, " at address ", address_text], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
-    SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
+    SetupSystemReload => "systemctl daemon-reload (no unit is started)"
+    SetupUnitEnabled { unit } => join(["unit ", unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", restricted_compile_closed_gate_marker as String, " exists"], "")
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
     SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")

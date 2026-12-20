@@ -1397,9 +1397,9 @@ test fn existing_objects_survive_an_additive_catalog_extension_by_real_execution
           store_lookup_is_hit(l: read) && bytes_ok
         }
       }
-      let refused_widen = match local_store_open(root: root, budgets: widened_budgets) {
-        LocalStoreOpened { capability: _, durability: _ } => false
-        LocalStoreUnavailable { root_path: _, cause: c } => match c {
+      let refused_widen = match local_store_initialize(root: root, instance_label: "wet-witness", budgets: widened_budgets) {
+        LocalStoreInitialized { opening: _ } => false
+        LocalStoreInitializationRefused { root_path: _, cause: c } => match c {
           LocalStoreCatalogExtensionRefused { marker_path: _, difference: d } => string_contains(s: d, pattern: "not offered unchanged")
           _ => false
         }
