@@ -111,7 +111,6 @@ impl Hash for Symbol {
 #[derive(Debug, Default)]
 pub struct SymbolInterner {
     index: HashMap<String, Symbol>,
-    calls: u64,
 }
 
 const CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP: usize = 16 * 1024 * 1024;
@@ -208,43 +207,14 @@ mod selected_identity_path_tests {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct InternStats {
-    pub calls: u64,
-    pub distinct: u64,
-    pub hits: u64,
-    pub heap_bytes: u64,
-    pub canonical_entries: u64,
-    pub canonical_retained_spelling_bytes: u64,
-    pub canonical_spelling_cap_bytes: u64,
-}
-
 impl SymbolInterner {
     pub fn intern(&mut self, s: &str) -> Symbol {
-        self.calls += 1;
         if let Some(&symbol) = self.index.get(s) {
             return symbol;
         }
         let symbol = Symbol(canonical_symbol_spelling(s));
         self.index.insert(s.to_string(), symbol);
         symbol
-    }
-
-    pub fn stats(&self) -> InternStats {
-        let distinct = self.index.len() as u64;
-        let canonical = CANONICAL_SYMBOLS
-            .get_or_init(|| std::sync::Mutex::new(CanonicalSymbolTable::default()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        InternStats {
-            calls: self.calls,
-            distinct,
-            hits: self.calls.saturating_sub(distinct),
-            heap_bytes: self.heap_bytes(),
-            canonical_entries: canonical.spellings.len() as u64,
-            canonical_retained_spelling_bytes: canonical.retained_spelling_bytes as u64,
-            canonical_spelling_cap_bytes: CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP as u64,
-        }
     }
 
     pub fn resolve(&self, sym: Symbol) -> &str {
@@ -255,14 +225,6 @@ impl SymbolInterner {
     // immutable borrow of this interner is held elsewhere on the stack (`free_monoid_ctx_syms`).
     pub fn get(&self, s: &str) -> Option<Symbol> {
         self.index.get(s).copied()
-    }
-
-    fn heap_bytes(&self) -> u64 {
-        let mut bytes = (self.index.len() * std::mem::size_of::<(String, Symbol)>()) as u64;
-        for key in self.index.keys() {
-            bytes += key.len() as u64;
-        }
-        bytes
     }
 }
 
@@ -7062,241 +7024,6 @@ fn note_effect_observation(ctx: &InterpContext) {
 #[derive(Default, Clone)]
 pub struct MutationCounters {
     pub map_insert_calls: u64,
-    pub map_merge_calls: u64,
-    pub list_push_calls: u64,
-    pub list_push_items_copied: u64,
-    pub list_concat_calls: u64,
-    pub list_concat_items_copied: u64,
-    pub set_insert_calls: u64,
-    pub set_insert_items_copied: u64,
-    pub set_union_calls: u64,
-    pub set_union_items_copied: u64,
-}
-
-impl fmt::Display for MutationCounters {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The map rows report calls only: no entries-copied quantity is incremented, and a
-        // literal 0 would read as a measurement. The quantity is well defined (rc_map_merge
-        // clones every overlay entry, so it is the overlay's size) but never computed.
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_insert", self.map_insert_calls
-        )?;
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_merge", self.map_merge_calls
-        )?;
-        let rows: [(&str, u64, u64); 4] = [
-            (
-                "list_push",
-                self.list_push_calls,
-                self.list_push_items_copied,
-            ),
-            (
-                "list_concat",
-                self.list_concat_calls,
-                self.list_concat_items_copied,
-            ),
-            (
-                "set_insert",
-                self.set_insert_calls,
-                self.set_insert_items_copied,
-            ),
-            (
-                "set_union",
-                self.set_union_calls,
-                self.set_union_items_copied,
-            ),
-        ];
-        for (name, calls, copied) in rows {
-            writeln!(
-                f,
-                "  {:<12} {:>12} calls  {:>16} entries copied  (avg {:.1}/call)",
-                name,
-                calls,
-                copied,
-                if calls == 0 {
-                    0.0
-                } else {
-                    copied as f64 / calls as f64
-                }
-            )?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default, Clone)]
-pub struct VariantAccounting {
-    pub occurrences: u64,
-    pub unique_allocations: u64,
-    pub shared_references: u64,
-    pub heap_bytes: u64,
-}
-
-#[derive(Default)]
-pub struct MemoryAccounting {
-    pub per_variant: std::collections::BTreeMap<&'static str, VariantAccounting>,
-    pub total_heap_bytes: u64,
-    pub total_unique_allocations: u64,
-    pub total_shared_references: u64,
-}
-
-impl fmt::Display for MemoryAccounting {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (label, v) in &self.per_variant {
-            writeln!(
-                f,
-                "  {:<10} {:>12} occurrences  {:>10} unique  {:>10} shared  {:>14} bytes",
-                label, v.occurrences, v.unique_allocations, v.shared_references, v.heap_bytes
-            )?;
-        }
-        writeln!(
-            f,
-            "  total: {} bytes across {} unique allocations ({} shared references)",
-            self.total_heap_bytes, self.total_unique_allocations, self.total_shared_references
-        )
-    }
-}
-
-impl MemoryAccounting {
-    fn variant(&mut self, label: &'static str) -> &mut VariantAccounting {
-        self.per_variant.entry(label).or_default()
-    }
-
-    #[cfg(test)]
-    fn add_unique(&mut self, label: &'static str, bytes: u64) {
-        let v = self.variant(label);
-        v.unique_allocations += 1;
-        v.heap_bytes += bytes;
-        self.total_unique_allocations += 1;
-        self.total_heap_bytes += bytes;
-    }
-
-    #[cfg(test)]
-    fn add_shared(&mut self, label: &'static str) {
-        self.variant(label).shared_references += 1;
-        self.total_shared_references += 1;
-    }
-}
-
-#[cfg(test)]
-fn accounting_first_visit(
-    ptr: usize,
-    label: &'static str,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) -> bool {
-    if visited.insert(ptr) {
-        true
-    } else {
-        acc.add_shared(label);
-        false
-    }
-}
-
-#[cfg(test)]
-fn account_env(
-    env: &Rc<Env>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(env) as usize, "(env)", visited, acc) {
-        return;
-    }
-    let mut bytes = (env.bindings.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique("(env)", bytes);
-    for value in env.bindings.values() {
-        account_value(value, visited, acc);
-    }
-    if let Some(parent) = &env.parent {
-        account_env(parent, visited, acc);
-    }
-}
-
-#[cfg(test)]
-fn account_named_fields(
-    label: &'static str,
-    fields: &Rc<Vec<(Symbol, Value)>>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(fields) as usize, label, visited, acc) {
-        return;
-    }
-    let bytes = (fields.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique(label, bytes);
-    for (_, value) in fields.iter() {
-        account_value(value, visited, acc);
-    }
-}
-
-#[cfg(test)]
-fn account_value(
-    value: &Value,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    value_depth_guarded(|| {
-        let label = value.type_label();
-        acc.variant(label).occurrences += 1;
-        match value {
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Unit => {}
-            Value::Str(s) => acc.add_unique(label, s.len() as u64),
-            Value::List(items) => {
-                if !accounting_first_visit(Rc::as_ptr(items) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(label, (items.len() * std::mem::size_of::<Value>()) as u64);
-                for item in items.iter() {
-                    account_value(item, visited, acc);
-                }
-            }
-            Value::Map(entries) => {
-                if !accounting_first_visit(Rc::as_ptr(entries) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(
-                    label,
-                    (entries.len()
-                        * (std::mem::size_of::<CanonKey>() + std::mem::size_of::<Value>()))
-                        as u64,
-                );
-                for (k, v) in entries.iter() {
-                    account_value(&k.key, visited, acc);
-                    account_value(v, visited, acc);
-                }
-            }
-            Value::Set(members) => {
-                if !accounting_first_visit(Rc::as_ptr(members) as usize, label, visited, acc) {
-                    return;
-                }
-                let mut bytes = (members.len() * std::mem::size_of::<String>()) as u64;
-                for m in members.iter() {
-                    bytes += m.len() as u64;
-                }
-                acc.add_unique(label, bytes);
-            }
-            Value::Record { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Variant { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Closure {
-                params,
-                env,
-                body: _,
-            } => {
-                let bytes = (params.len() * std::mem::size_of::<Symbol>()) as u64;
-                acc.add_unique(label, bytes);
-                account_env(env, visited, acc);
-            }
-            Value::Fn { .. } => {}
-        }
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -7839,7 +7566,6 @@ pub struct InterpContext {
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
@@ -8052,21 +7778,19 @@ impl InterpContext {
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
     }
 
-    pub fn with_runtime_options(
+    pub fn with_fixture_store(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         Self::over_scope_indexes(
             Self::build_scope_indexes(graph, source_indices),
             execution_mode,
             fixture_store,
-            whole_tree_published_keys,
         )
     }
 
@@ -8244,7 +7968,6 @@ impl InterpContext {
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         InterpContext {
             modules: indexes.modules.clone(),
@@ -8288,7 +8011,6 @@ impl InterpContext {
                 interner
             }),
             published_mock_keys: RefCell::new(None),
-            whole_tree_published_keys,
             governed_services: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
@@ -8484,15 +8206,7 @@ impl InterpContext {
                 return Ok(keys.clone());
             }
         }
-        let keys = if let Some(seed) = self.whole_tree_published_keys.as_ref() {
-            if seed.is_empty() {
-                Rc::new(resolve_published_mock_keys(self)?)
-            } else {
-                seed.clone()
-            }
-        } else {
-            Rc::new(resolve_published_mock_keys(self)?)
-        };
+        let keys = Rc::new(resolve_published_mock_keys(self)?);
         *self.published_mock_keys.borrow_mut() = Some(keys.clone());
         Ok(keys)
     }
@@ -9903,27 +9617,9 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             }
         }
     }
-    if !eval_profile_enabled() {
-        return stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
-            eval_expr_inner(node, env, ctx)
-        });
-    }
-
-    let saved_children = CHILD_NANOS.replace(0);
-    let start = Instant::now();
-    let result = stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
+    stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
         eval_expr_inner(node, env, ctx)
-    });
-    let gross = start.elapsed().as_nanos();
-    let children = CHILD_NANOS.get();
-    let self_time = gross.saturating_sub(children);
-    if let Some(subject) = ACTIVE_SUBJECT.with(|s| s.borrow().clone()) {
-        SUBJECT_SELF_NANOS.with(|m| {
-            *m.borrow_mut().entry(subject).or_insert(0) += self_time;
-        });
-    }
-    CHILD_NANOS.set(saved_children + gross);
-    result
+    })
 }
 
 fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -10270,11 +9966,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     }
 
     if matches!(op, BinOp::Add) {
-        let record_push = |copied: usize| {
-            let mut counters = ctx.mutation_counters.borrow_mut();
-            counters.list_push_calls += 1;
-            counters.list_push_items_copied += copied as u64;
-        };
         match (&left, &right) {
             (l, Value::Str(s)) => {
                 // String grounding: a string-like left operand concatenated with
@@ -10287,7 +9978,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(l, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     result.push(Value::Str(s.clone()));
                     return Ok(list_value((result)));
                 }
@@ -10300,7 +9990,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(r, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     let mut out = vec![Value::Str(s.clone())];
                     out.extend(result);
                     return Ok(list_value((out)));
@@ -10308,14 +9997,10 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
             }
             _ => {
                 // A persistent RRB append, never an element copy: a `Value::List` operand is
-                // shared as-is and only a free-monoid chain is materialized (and charged).
-                if let (Some((a_items, a_copied)), Some((b_items, b_copied))) =
+                // shared as-is and only a free-monoid chain is materialized.
+                if let (Some(a_items), Some(b_items)) =
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
-                    let mut counters = ctx.mutation_counters.borrow_mut();
-                    counters.list_concat_calls += 1;
-                    counters.list_concat_items_copied += a_copied + b_copied;
-                    drop(counters);
                     let mut result = (*a_items).clone();
                     result.append((*b_items).clone());
                     return Ok(list_value(result));
@@ -11540,18 +11225,16 @@ fn operation_declared_but_unloaded(
 ) -> bool {
     let si = &ctx.indexes.source_indices;
     ctx.indexes.modules.iter().any(|module| {
-        crate::v1_std_core::module_items(module.module.clone())
-            .iter()
-            .any(|item| {
-                item.span.file.as_ref() as &str == path
-                    && item_kind(item.clone()) == ItemKind::ServiceItem
-                    && (authored_name_at(si.clone(), item.clone()) == service
-                        || item.name == service)
-                    && item
-                        .children
-                        .iter()
-                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
-            })
+        module.items.iter().any(|item| {
+            item.span.file.as_ref() as &str == path
+                && item_kind(item.clone()) == ItemKind::ServiceItem
+                && (authored_name_at(si.clone(), item.clone()) == service
+                    || item.name == service)
+                && item
+                    .children
+                    .iter()
+                    .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+        })
     })
 }
 
@@ -12729,7 +12412,7 @@ fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value>
 fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let scalars = args
         .first()
-        .and_then(|(_, value)| free_monoid_items(value))
+        .and_then(|(_, value)| value_to_list_carrier(value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "text_of_chars expects Unicode scalars".into(),
         })?;
@@ -12769,7 +12452,7 @@ fn eval_host_text_concat_separated(
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let fields = formal_binding(&facts, &bindings, args, "fields")
-        .and_then(|value| free_monoid_items(&value))
+        .and_then(|value| value_to_list_carrier(&value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "concat_separated expects a sequence of host text fields".into(),
         })?;
@@ -13379,6 +13062,7 @@ mod imported_seam_builtin_record_tests {
 
     fn tree_graph_and_context(
         entry_rel: &str,
+        functions: &[&str],
     ) -> (
         Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
         super::InterpContext,
@@ -13389,14 +13073,20 @@ mod imported_seam_builtin_record_tests {
             root.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = root.join(entry_rel).to_string_lossy().into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("the imported-seam fixture resolves");
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet);
+        let (graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            functions,
+            ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("the imported-seam fixture resolves");
         (graph, ctx)
     }
 
-    fn tree_context(entry_rel: &str) -> super::InterpContext {
-        tree_graph_and_context(entry_rel).1
+    fn tree_context(entry_rel: &str, functions: &[&str]) -> super::InterpContext {
+        tree_graph_and_context(entry_rel, functions).1
     }
 
     /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
@@ -13427,7 +13117,10 @@ mod imported_seam_builtin_record_tests {
     #[test]
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
-            let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
+            let ctx = tree_context(
+                IMPORTED_SEAM_FIXTURE,
+                &["chars_of_ab_count", "chars_of_cd_count"],
+            );
             let through_data_item = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
@@ -13499,7 +13192,7 @@ mod imported_seam_builtin_record_tests {
             // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
             // answers the call, whenever that evaluation happens.
             super::arm_call_row_capture();
-            let ctx = tree_context(BARE_SEAM_FIXTURE);
+            let ctx = tree_context(BARE_SEAM_FIXTURE, &["bare_sha256_head"]);
             let value = match run_in_context_with_args(
                 &ctx,
                 &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
@@ -16704,10 +16397,6 @@ mod cast_scope_index_tests {
     #[test]
     #[ignore = "real repository scope; run explicitly on a remote worker"]
     fn real_scope_cast_index_matches_the_retired_scan() {
-        use crate::cli_run::{
-            claim_scope_for, evaluation_frame, prepare_repository_closure,
-            process_shared_index_or_refuse, witness_exclusion_substrings,
-        };
         // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
         // relative compilation path, which is not a usable execution-time source root.
         let cwd = std::env::current_dir().expect("test working directory");
@@ -16726,16 +16415,19 @@ mod cast_scope_index_tests {
         let _restore = RestoreDirectory(cwd.clone());
         std::env::set_current_dir(root).expect("enter repository root");
         let roots = ["dag", "src/v2"].map(|path| root.join(path).to_string_lossy().into_owned());
-        let entry = "test.claim.compiler_frontend_program_status_witness".to_string();
-        let index = process_shared_index_or_refuse(&roots);
-        let (prepared, _) = prepare_repository_closure(
-            &roots,
-            &witness_exclusion_substrings(),
-            Some((&index, std::slice::from_ref(&entry), &[])),
+        let entry = root
+            .join("dag/test/claim/compiler_frontend_program_status_witness.dag")
+            .to_string_lossy()
+            .into_owned();
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_compiler_frontend_program_status_witness"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
         )
         .expect("real scope prepares strictly");
-        let scope = claim_scope_for(&prepared, &entry).expect("real scope exists");
-        let ctx = evaluation_frame(&scope, ExecutionMode::Hermetic, None, None);
         let mut legacy = HashMap::new();
         let mut visited = 0;
         let started = thread_cpu_nanos();
@@ -17351,11 +17043,7 @@ macro_rules! v1_algebra_method_arms {
                 }
                 let item = $args.first().cloned().unwrap_or(Value::Null);
                 match value_to_list_carrier(&$receiver) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back(item.clone());
                         let pushed = list_value(result);
@@ -17407,14 +17095,11 @@ macro_rules! v1_algebra_method_arms {
                         }
                     }
                     let mut result = (*items).clone();
-                    let mut merged_items = 0usize;
-                    let mut copied_items = 0usize;
                     // The one shape the concat producer can carry in O(1): a receiver joined to
                     // exactly one list argument, which is `list_concat` under the method spelling.
                     let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
                     // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
-                    // argument is a member append (the counters below already call that case
-                    // `list_push_calls`). Push is the contract's first producer, so the spelling
+                    // argument is a member append. Push is the contract's first producer, so the spelling
                     // advances the parent's evidence through the SAME elementary `pushed` step the
                     // free call and the interpreter's own constructor use - one derivation rule,
                     // not a second push leaf.
@@ -17427,9 +17112,7 @@ macro_rules! v1_algebra_method_arms {
                             }
                         } else {
                             match value_to_list_carrier(arg) {
-                                Some((other, copied)) => {
-                                    merged_items += other.len();
-                                    copied_items += copied as usize;
+                                Some(other) => {
                                     if $args.len() == 1 {
                                         concat_right = Some(Rc::clone(&other));
                                     }
@@ -17445,14 +17128,6 @@ macro_rules! v1_algebra_method_arms {
                             }
                         }
                     }
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    if merged_items > 0 {
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += copied_items as u64;
-                    } else {
-                        counters.list_push_calls += 1;
-                    }
-                    drop(counters);
                     let joined = list_value(result);
                     if let Some(right) = concat_right {
                         // PRODUCER 4 OF THE CONTRACT, method spelling.
@@ -17690,9 +17365,6 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.merge" { "merge" } => {
                 let base = expect_map(&$receiver, "merge")?;
                 let overlay = expect_map($args.first().unwrap_or(&Value::Null), "merge")?;
-                let mut counters = $ctx.mutation_counters.borrow_mut();
-                counters.map_merge_calls += 1;
-                drop(counters);
                 Ok(map_value((*overlay).clone().union((*base).clone())))
             },
 
@@ -26419,7 +26091,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.chars_to_string" { "chars_to_string" } => {
                 let cps = match $positional.first().copied() {
-                    Some(v) => free_monoid_items(v).ok_or_else(|| InterpError::TypeError {
+                    Some(v) => value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
                         msg: "chars_to_string expects a list of code points".to_string(),
                     })?,
                     None => {
@@ -26508,16 +26180,10 @@ macro_rules! v1_builtin_arms {
                     }
                     return Ok(Some(str_value(result)));
                 }
-                let record_push = |copied: usize| {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.list_push_calls += 1;
-                    counters.list_push_items_copied += copied as u64;
-                };
                 match $positional.as_slice() {
                     [a, b] => match (a, b) {
                         (l, Value::Str(s)) => match free_monoid_to_vec(l) {
                             Some(mut result) => {
-                                record_push(result.len());
                                 result.push(Value::Str(s.clone()));
                                 Ok(Some(list_value((result))))
                             }
@@ -26525,7 +26191,6 @@ macro_rules! v1_builtin_arms {
                         },
                         (Value::Str(s), r) => match free_monoid_to_vec(r) {
                             Some(result) => {
-                                record_push(result.len());
                                 let mut out = vec![Value::Str(s.clone())];
                                 out.extend(result);
                                 Ok(Some(list_value((out))))
@@ -26533,11 +26198,7 @@ macro_rules! v1_builtin_arms {
                             None => Ok(None),
                         },
                         _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                            (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                                let mut counters = $ctx.mutation_counters.borrow_mut();
-                                counters.list_concat_calls += 1;
-                                counters.list_concat_items_copied += a_copied + b_copied;
-                                drop(counters);
+                            (Some(a_items), Some(b_items)) => {
                                 let mut result = (*a_items).clone();
                                 result.append((*b_items).clone());
                                 Ok(Some(list_value(result)))
@@ -26754,11 +26415,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_push" { "list_push" | "append" } => match $positional.as_slice() {
                 [list_val, item] if matches!(list_val, Value::Str(_)) => Ok(None),
                 [list_val, item] => match value_to_list_carrier(list_val) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back((*item).clone());
                         let pushed = list_value(result);
@@ -26773,11 +26430,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_concat" { "list_concat" } => match $positional.as_slice() {
                 [a, b] if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) => Ok(None),
                 [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                    (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += a_copied + b_copied;
-                        drop(counters);
+                    (Some(a_items), Some(b_items)) => {
                         let mut result = (*a_items).clone();
                         result.append((*b_items).clone());
                         let joined = list_value(result);
@@ -26797,10 +26450,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_insert" { "set_insert" } => match $positional.as_slice() {
                 [Value::Set(s), Value::Str(k)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_insert_calls += 1;
-                    counters.set_insert_items_copied += s.len() as u64;
-                    drop(counters);
                     let mut result = s.as_ref().clone();
                     result.insert(k.to_string());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -26810,10 +26459,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_union" { "set_union" } => match $positional.as_slice() {
                 [Value::Set(a), Value::Set(b)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_union_calls += 1;
-                    counters.set_union_items_copied += (a.len() + b.len()) as u64;
-                    drop(counters);
                     let mut result = a.as_ref().clone();
                     result.extend(b.iter().cloned());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -26898,9 +26543,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_merge" { "map_merge" } => match $positional.as_slice() {
                 [Value::Map(base), Value::Map(overlay)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.map_merge_calls += 1;
-                    drop(counters);
                     Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
                 }
                 _ => Ok(None),
@@ -27637,10 +27279,6 @@ fn record_flatten(items: usize) {
 }
 
 thread_local! {
-    static ACTIVE_SUBJECT: RefCell<Option<String>> = const { RefCell::new(None) };
-    static SUBJECT_SELF_NANOS: RefCell<HashMap<String, u128>> = RefCell::new(HashMap::new());
-    static CHILD_NANOS: Cell<u128> = const { Cell::new(0) };
-    static PROFILE_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
     static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
@@ -27659,165 +27297,30 @@ fn memo_verify_enabled() -> bool {
     })
 }
 
-pub fn eval_profile_enabled() -> bool {
-    PROFILE_FLAG.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
-            let b = std::env::var("GUNBC_INTERP_PROFILE")
-                .map(|v| v == "1")
-                .unwrap_or(false);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceReceipt {
-    pub subject_key: String,
-    /// WHICH PREEMPTION POPULATION THIS CLAIM BELONGS TO, OBSERVED RATHER THAN ASSUMED.
-    ///
-    /// `v2.workflow.required_floor` classifies a completed-over-limit claim as
-    /// `CompletedPastSafetyLimit` carrying a `ClaimPreemptionReachability`, because completion is
-    /// evidence of safety ONLY for a claim the poll could have stopped. For a claim whose cost
-    /// accrued inside an opaque host call no stride point falls inside it, so it completes
-    /// however far over the ceiling and the limit observed nothing. Until this field the seed
-    /// could not tell the two apart: the reachability was hand-supplied in
-    /// `test.claim.preemption_reachability` and every real crossing arrived at the floor as one
-    /// undifferentiated bucket, which is why nobody could say how many crossings were missed
-    /// interrupts and how many were near-line overshoots.
-    ///
-    /// IT REPORTS; IT DOES NOT GATE. Blocking behaviour is unchanged by this field's presence.
-    pub opaque_host_call_reach: OpaqueHostCallReach,
-    pub work_shape: String,
     /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
     /// existing receipt column projects.
     pub wall_nanos: u128,
     /// Thread-CPU duration of the witness — the ENFORCEMENT basis the fast-lane cap compares
     /// against, in both the cooperative stride-poll (`EvalBudgetExceeded`) and the
     /// completion-side backstop (`BudgetKind::Cpu`).
-    ///
-    /// Beside `wall_nanos`, not replacing it: two clocks on one occurrence, neither
-    /// substitutes. Before this field the enforced quantity was computed, spent on the budget
-    /// decision, and dropped — no artifact recorded the number the cap reads, so a threshold
-    /// built on a cost receipt selected a different population than the cap kills.
-    ///
-    /// Recording both is correct; provisional is that this one names its clock only by its
-    /// NAME. See `WITNESS_COST_CLOCK_BASIS_NOTE` for the ruled replacement (a basis-carrying
-    /// measurement) and the dissolution trigger.
-    ///
-    /// Since eval is single-threaded, CPU <= wall: a wall UNDER the cap proves CPU under it, so
-    /// "lands under the fast-lane budget" triggers were always decidable from wall alone. Wall
-    /// cannot answer the other direction — how near the cap a row sits, or whether an over-cap
-    /// wall reflects CPU at all — the ranking question the per-witness cost-envelope lane needs.
     pub cpu_nanos: u128,
-    pub eval_self_nanos: u128,
-    /// THE THIRD BASIS, AND THE ONLY ONE THAT IS NOT A CLOCK: evaluator steps taken by this
-    /// witness, marginal of stored shared-artifact fills — the same netting rule `cpu_nanos`
-    /// carries, so the two quantities describe the same window.
-    ///
-    /// It is here BESIDE the clocks and replaces neither. A step count says how much evaluation
-    /// work the claim performed and says nothing about how long that took on this machine; the
-    /// clocks say the opposite. `gunbc.rung_drop` `floor_cost_claim_qualification_unavailable` is the row
-    /// this field answers to, and it is answered only in part: the field makes a deterministic
-    /// work measure EXIST and be RECORDED per claim. It is not yet compared against anything,
-    /// so no cost verdict rests on it and the row stays standing.
+    /// Evaluator steps taken by this witness, marginal of stored shared-artifact fills — the
+    /// same netting rule `cpu_nanos` carries, so the two quantities describe the same window.
     pub eval_steps: u64,
-    pub sample_count: u64,
 }
 
-pub const WITNESS_COST_CLOCK_BASIS_NOTE: &str = "\
-Witness cost carries TWO clocks and they are not interchangeable. wall is the measurement \
-basis; cpu is the enforcement basis (thread CPU, what the fast-lane cap is compared \
-against). Recording only wall meant the enforced quantity appeared in no artifact. Eval is \
-single-threaded, so cpu <= wall: a wall figure under the cap PROVES cpu under the cap \
-(firing direction, decidable), while an over-cap wall figure proves nothing about cpu \
-(ranking direction, blind). \
-\
-RECORDING BOTH CLOCKS IS CORRECT AND IS NOT THE DEFECT (operator ruling 2026-08-05). The \
-defect a second bare field would introduce is a duration whose meaning lives only in its \
-field NAME. The ruled model is that each observed duration CARRIES ITS OWN BASIS -- \
-ClockBasis = CpuClock | WallClock, a basis-carrying elapsed measurement, and a basis on the \
-TimedOut outcome so a crossing says which cap it crossed. Under that model a receipt may \
-legitimately hold both a cpu and a wall observation, because neither is relying on its name \
-to say what it is. \
-\
-SEED DISPOSITION: the two u128 fields below are seed instrumentation -- they carry their \
-basis in a field name, which is exactly what the ruled model replaces. They are retained because the enforced quantity had to stop being \
-dropped before the authority lands, and the seed is not where the authority belongs. \
-DISSOLVE-ON: ClockBasis lands in the std.observation authority and the declaration-grain \
-receipt projects cpu and wall through it; at that point these two bare fields are replaced \
-by basis-carrying measurements and the clock half of this note is deleted with them. \
-\
-`eval_steps` IS SEED INSTRUMENTATION TOO AND ITS DISPOSITION IS NOT THAT ONE. This paragraph \
-exists because the sentence above once said the two u128 fields were the ONLY reason this \
-note exists, and that stopped being true the moment a third bare field landed in the same \
-struct (codex review 58626, which caught it). The distinction is not cosmetic: `eval_steps` \
-is a COUNT, not a duration. It has no clock basis, so ClockBasis landing neither replaces it \
-nor says anything about it -- and retiring this note on the DISSOLVE-ON above would delete \
-the only disposition the field has while the field itself survives, which is a trigger \
-discharging more than it covers. \
-\
-ITS OWN DISSOLVE-ON, named at a row a reader can evaluate rather than at a judgment about \
-how far v2 has got: the roadmap row `v1-zero-hand-maintained-rust`, the v1-exit lane's \
-finish line whose acceptance condition is that no hand-maintained Rust remains in the seed. \
-This counter counts THIS evaluator's steps, so it lives wherever that evaluator lives; when \
-the seed evaluator is gone the counter goes with it, and while that row is unaccepted this \
-surface is still owed. EARLIER REMOVAL IS PERMITTED AND EXPECTED -- v2 projecting the \
-per-claim work measure from a modeled receipt subsumes this -- but that is not the trigger, \
-because a scaffold may always dissolve early and what a trigger fixes is the point by which \
-it MUST be gone. \
-\
-WHAT DOES NOT DISSOLVE WITH IT: `evaluator_step_work_measure_tests`. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) a \
-climb deletes the redundant lower-rung PRODUCTION handling and never the evidence -- the \
-envelope-invariance red, its size control and the fill-netting arm stay enrolled as the \
-executing proof that the measure is still invariant wherever it comes to be computed.";
-
-pub fn eval_subject_set(subject_key: String) {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = Some(subject_key));
-}
-
-pub fn eval_subject_clear() {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = None);
-}
-
-pub fn eval_subject_timing_reset() {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow_mut().clear());
-    CHILD_NANOS.set(0);
-}
-
-/// Both clocks are REQUIRED parameters. Defaulting `cpu_nanos` would reintroduce exactly
-/// the defect this field closes: a caller that forgot it would silently record zero for the
-/// enforced quantity, which reads as "measured, and free" rather than "not measured".
-///
-/// `eval_steps` is required for the same reason and one more: a defaulted zero on a work measure
-/// reads as "this claim evaluated nothing", which is a claim about the program rather than a
-/// gap in the instrument.
 pub fn performance_receipt_from_witness(
-    subject_key: String,
-    work_shape: &str,
     wall_nanos: u128,
     cpu_nanos: u128,
     eval_steps: u64,
 ) -> PerformanceReceipt {
-    let eval_self_nanos = SUBJECT_SELF_NANOS
-        .with(|m| m.borrow().get(&subject_key).copied())
-        .unwrap_or(0);
     PerformanceReceipt {
-        subject_key,
-        opaque_host_call_reach: opaque_host_call_reach(),
-        work_shape: work_shape.to_string(),
         wall_nanos,
         cpu_nanos,
-        eval_self_nanos,
         eval_steps,
-        sample_count: 1,
     }
-}
-
-pub fn eval_profile_reset() {
-    eval_subject_timing_reset();
-    CHILD_NANOS.set(0);
 }
 
 /// O(1) length for values whose native realization tracks it, bypassing
@@ -28116,21 +27619,11 @@ pub(crate) fn free_monoid_to_string(val: &Value) -> Option<String> {
     Some(out)
 }
 
-fn value_to_list_carrier(val: &Value) -> Option<(Rc<RrbVector<Value>>, u64)> {
-    match val {
-        Value::List(items) => Some((items.clone(), 0)),
-        _ => free_monoid_to_vec(val).map(|items| {
-            let copied = items.len() as u64;
-            (Rc::new(RrbVector::from(items)), copied)
-        }),
-    }
-}
-
 /// The members of a code-point (or any FreeMonoid) value as the persistent carrier, sharing a
 /// `Value::List`'s tree rather than flattening it. `free_monoid_to_vec` copies all n members, so a
 /// consumer that reads a slice through it pays O(n) per read and O(n^2) over a walk; this reads the
 /// list form in O(1) and flattens only the Str and Cons forms, which have no shared tree to borrow.
-fn free_monoid_items(val: &Value) -> Option<Rc<RrbVector<Value>>> {
+fn value_to_list_carrier(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     match val {
         Value::List(items) => Some(Rc::clone(items)),
         other => free_monoid_to_vec(other).map(|items| Rc::new(RrbVector::from(items))),
@@ -28290,12 +27783,12 @@ mod slice_cost_tests {
     fn reading_a_list_value_does_not_flatten_it() {
         let list = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
         let before = flatten_counters_snapshot();
-        let items = free_monoid_items(&list).expect("a list is a free monoid");
+        let items = value_to_list_carrier(&list).expect("a list is a free monoid");
         assert_eq!(items.len(), N);
         assert_eq!(
             flatten_counters_snapshot(),
             before,
-            "free_monoid_items flattened a Value::List"
+            "value_to_list_carrier flattened a Value::List"
         );
         // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
         free_monoid_to_vec(&list).expect("a list is a free monoid");
@@ -28928,9 +28421,20 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("observation_seed_render resolves");
-        crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "seed_file_effect_begin_line",
+                "byte_size",
+                "file_mode_of_octal_text",
+            ],
+            super::ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("observation_seed_render resolves");
+        ctx
     }
 
     fn variant(
@@ -32397,11 +31901,10 @@ mod value_depth_walker_tests {
     use im::{vector as im_vec, HashMap};
 
     use super::{
-        account_value, cross_representation_numeric_straddle,
-        free_monoid_symbol_value_to_dotted_string, fresh_ctx, json_to_value, list_value, map_value,
-        optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
-        portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        InterpContext, MemoryAccounting, Value,
+        cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
+        fresh_ctx, json_to_value, list_value, map_value, optional_absent, portable_value_digest,
+        portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
+        value_from_portable_ctx, value_hash, CanonKey, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -34733,7 +34236,7 @@ mod allocation_keyed_memo_test {
                 ix.fn_nodes.insert(qualified.to_string(), node.clone());
             }
         }
-        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None, None)
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
     fn record_arg(ctx: &InterpContext) -> Value {

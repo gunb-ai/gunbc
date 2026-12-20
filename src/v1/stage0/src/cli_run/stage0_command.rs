@@ -70,13 +70,19 @@ type Status = Result<ExitCode, ExitCode>;
 pub fn finish(result: Status) -> ! {
     let code = result.unwrap_or_else(|code| code);
     crate::cli_run::release_process_caches_at_exit();
-    std::process::exit(if code == ExitCode::SUCCESS {
+    let status = if code == ExitCode::SUCCESS {
         0
     } else if code == ExitCode::from(2) {
         2
     } else {
         1
-    })
+    };
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    unsafe { libc::_exit(status) }
 }
 
 fn usage(message: &str) -> Status {
@@ -85,9 +91,6 @@ fn usage(message: &str) -> Status {
 }
 
 fn begin() -> Result<(), ExitCode> {
-    if std::env::var_os("GUNBC_RECOMPUTE_TRACE").is_none() {
-        std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-    }
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {

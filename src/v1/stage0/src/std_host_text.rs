@@ -2,7 +2,8 @@
 // Source module: std.host_text
 
 pub use crate::std_algebra::{
-    fold_list, fold_list_right, list_head, list_reverse, skip, split_on, FreeMonoid, FreeSemigroup,
+    collection_concat_shape, fold_list, fold_list_right, list_head, list_reverse, skip, split_on,
+    FreeMonoid, FreeSemigroup,
 };
 pub use crate::std_error_primitives::{
     absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int,
