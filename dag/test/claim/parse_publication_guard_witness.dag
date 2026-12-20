@@ -13,7 +13,8 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_save_step_guarded, parse_verdict_publish_walk_step_guarded,
   parse_verdict_publish_save_guard_if, materialization_audit_publish_guard,
   parse_verdict_walk_step_id,
-  parse_verdict_digest_step_id, parse_verdict_population_digest_output,
+  parse_verdict_digest_step_id,
+  parse_verdict_digest_trusted_output, parse_verdict_digest_trusted_value,
   materialization_audit_publish_if, materialization_default_branch_ref,
 }
 
@@ -44,8 +45,8 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
     && string_contains(s: gate, pattern: "refs/heads/main")
     && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
     && string_contains(s: gate, pattern: parse_verdict_digest_step_id)
-    && string_contains(s: gate, pattern: parse_verdict_population_digest_output)
-    && string_contains(s: gate, pattern: "!= ''")
+    && string_contains(s: gate, pattern: parse_verdict_digest_trusted_output)
+    && string_contains(s: gate, pattern: join(["== '", parse_verdict_digest_trusted_value, "'"], ""))
 }
 
 fn scope_tree() -> Expression {
@@ -55,24 +56,47 @@ fn scope_tree() -> Expression {
   }
 }
 
-fn modelled_gate() -> Expression {
-  LogicalAnd {
-    left: LogicalAnd {
-      left: scope_tree(),
-      right: Equals { left: ContextAccess { context: Github, path: ["walk_outcome"] }, right: StringLiteral { value: "success" } }
-    },
-    right: NotEquals { left: ContextAccess { context: Github, path: ["digest"] }, right: StringLiteral { value: "" } }
+fn walk_success_clause() -> Expression {
+  Equals { left: ContextAccess { context: Github, path: ["walk_outcome"] }, right: StringLiteral { value: "success" } }
+}
+
+fn digest_trusted_clause() -> Expression {
+  Equals {
+    left: ContextAccess { context: Github, path: ["digest_trusted"] },
+    right: StringLiteral { value: parse_verdict_digest_trusted_value }
   }
 }
 
-fn plant_walk_clause_dropped() -> Expression {
+fn population_nonempty_clause() -> Expression {
+  NotEquals { left: ContextAccess { context: Github, path: ["population_digest"] }, right: StringLiteral { value: "" } }
+}
+
+fn shipped_gate() -> Expression {
   LogicalAnd {
-    left: scope_tree(),
-    right: NotEquals { left: ContextAccess { context: Github, path: ["digest"] }, right: StringLiteral { value: "" } }
+    left: LogicalAnd { left: scope_tree(), right: walk_success_clause() },
+    right: digest_trusted_clause()
   }
 }
 
-fn gate_value_under(tree: Expression, event: String, branch_ref: String, walk_outcome: String, digest: String) -> String {
+fn plant_keeps_walk_and_nonempty_only() -> Expression {
+  LogicalAnd {
+    left: LogicalAnd { left: scope_tree(), right: walk_success_clause() },
+    right: population_nonempty_clause()
+  }
+}
+
+fn plant_drops_walk_clause() -> Expression {
+  LogicalAnd { left: scope_tree(), right: digest_trusted_clause() }
+}
+
+fn gate_value_under(
+  tree: Expression,
+  event: String,
+  branch_ref: String,
+  walk_outcome: String,
+  digest_trusted: String,
+  population_digest: String
+) -> String {
   match evaluate_expression(expression: tree, github_path: fn(path) {
     match list_head(xs: path) {
       Present { value: head } =>
@@ -81,7 +105,10 @@ fn gate_value_under(tree: Expression, event: String, branch_ref: String, walk_ou
           if head == "ref" { GithubPathValue { value: branch_ref } }
           else {
             if head == "walk_outcome" { GithubPathValue { value: walk_outcome } }
-            else { if head == "digest" { GithubPathValue { value: digest } } else { GithubPathUnmodeled } }
+            else {
+              if head == "digest_trusted" { GithubPathValue { value: digest_trusted } }
+              else { if head == "population_digest" { GithubPathValue { value: population_digest } } else { GithubPathUnmodeled } }
+            }
           }
         }
       Absent => GithubPathUnmodeled
@@ -92,15 +119,34 @@ fn gate_value_under(tree: Expression, event: String, branch_ref: String, walk_ou
   }
 }
 
+test fn walk_skipped_walk_failed_and_incomplete_digest_all_refuse_the_save() -> Bool {
+  let main = materialization_default_branch_ref
+  let sched = github_event_name_schedule
+  (
+    (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true") == false
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "failure", digest_trusted: "1", population_digest: "abc-def") == "true") == false
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true") == false
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
+      && (serialize_expression(expression: shipped_gate()) != serialize_expression(expression: plant_keeps_walk_and_nonempty_only()))
+  )
+}
+
+test fn w_RED_a_failed_root_lookup_saves_under_a_plant_that_keeps_only_the_nonempty_check() -> Bool {
+  let main = materialization_default_branch_ref
+  let sched = github_event_name_schedule
+  (
+    (gate_value_under(tree: plant_keeps_walk_and_nonempty_only(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true")
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true") == false
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
+  )
+}
+
 test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bool {
   let main = materialization_default_branch_ref
   let sched = github_event_name_schedule
   (
-    (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest: "pop") == "true") == false
-      && (gate_value_under(tree: plant_walk_clause_dropped(), event: sched, branch_ref: main, walk_outcome: "skipped", digest: "pop") == "true")
-      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "failure", digest: "pop") == "true") == false
-      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest: "pop") == "true")
-      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest: "") == "true") == false
-      && (serialize_expression(expression: modelled_gate()) != serialize_expression(expression: plant_walk_clause_dropped()))
+    (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true") == false
+      && (gate_value_under(tree: plant_drops_walk_clause(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true")
+      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
   )
 }

@@ -759,6 +759,7 @@ jobs:
           PARSE_VERDICT_ROOT_0=$('git' 'rev-parse' '--verify' '--quiet' 'HEAD:dag') || 'true'
           PARSE_VERDICT_ROOT_1=$('git' 'rev-parse' '--verify' '--quiet' 'HEAD:src/v2') || 'true'
           'echo' 'population-digest='"$PARSE_VERDICT_ROOT_0"'-'"$PARSE_VERDICT_ROOT_1" | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
+          if 'true' && '[' '-n' "$PARSE_VERDICT_ROOT_0" ']' && '[' '-n' "$PARSE_VERDICT_ROOT_1" ']'; then 'echo' 'digest-trusted=1' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; fi
       - name: Restore the newest published parse-verdict unit for this compiler
         id: parse_receipts_
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
@@ -1018,6 +1019,7 @@ jobs:
           PARSE_VERDICT_ROOT_0=$('git' 'rev-parse' '--verify' '--quiet' 'HEAD:dag') || 'true'
           PARSE_VERDICT_ROOT_1=$('git' 'rev-parse' '--verify' '--quiet' 'HEAD:src/v2') || 'true'
           'echo' 'population-digest='"$PARSE_VERDICT_ROOT_0"'-'"$PARSE_VERDICT_ROOT_1" | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
+          if 'true' && '[' '-n' "$PARSE_VERDICT_ROOT_0" ']' && '[' '-n' "$PARSE_VERDICT_ROOT_1" ']'; then 'echo' 'digest-trusted=1' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; fi
       - name: Save parse-verdict receipts to Actions cache
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
@@ -1025,7 +1027,7 @@ jobs:
             gunbc-parse-compiler-identity
             gunbc-parse-verdict-receipts.tsv
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outputs['population-digest'] != ''
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'
       - name: Why this scheduled audit is red, and what a red here means
         run: |-
           printf '%s\n' 'parse-verdict-audit is the DAILY SCHEDULED MAIN AUDIT of the fresh parse-population walk and its receipt save (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24).'

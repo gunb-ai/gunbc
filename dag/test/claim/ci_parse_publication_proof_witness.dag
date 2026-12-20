@@ -17,6 +17,7 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded,
   parse_verdict_publish_cache_key, parse_verdict_publish_step_name, parse_verdict_save_step_name,
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
+  parse_verdict_digest_trusted_output, parse_verdict_digest_trusted_value,
   parse_verdict_walk_step_id,
 }
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
@@ -281,11 +282,23 @@ fn producer_self_outcome(scenario: SaveRunScenario) -> String {
   else { if scenario.identity_producer == "stale" { "success" } else { "success" } }
 }
 
+fn digest_step_result_outcome(digest_field: String) -> String {
+  if digest_field == "failure" { "failure" } else { "success" }
+}
+
+fn digest_trusted_output(scenario: SaveRunScenario) -> String {
+  if scenario.digest == "success" { "1" } else { "" }
+}
+
+fn modelled_population_digest(scenario: SaveRunScenario) -> String {
+  if scenario.digest == "failure" { "" } else { "abc-def" }
+}
+
 fn bound_outcome(b: CompilerGateBoundStep, scenario: SaveRunScenario) -> String {
   let id = step_id_of(step: b.step)
   if id == emitted_subject_v2_native_cli_step_id { producer_self_outcome(scenario: scenario) }
   else {
-    if id == parse_verdict_digest_step_id { scenario.digest }
+    if id == parse_verdict_digest_step_id { digest_step_result_outcome(digest_field: scenario.digest) }
     else {
       if b.step_name == parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
       else { if b.step_name == compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
@@ -364,18 +377,19 @@ fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunSce
   success_so_far_over(pre: pre, scenario: scenario)
     && (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
     && (walk_effective_outcome(scenario: scenario) == "success")
+    && (digest_trusted_output(scenario: scenario) == "1")
 }
 
 fn proposed_save_runs(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
   (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
     && (success_so_far_over(pre: pre, scenario: scenario))
     && (walk_effective_outcome(scenario: scenario) == "success")
-    && (scenario.digest == "success")
+    && (modelled_population_digest(scenario: scenario) != "")
 }
 
 fn digest_outcome_of(population_complete: Bool, mask_present: Bool) -> String {
   if population_complete { "success" }
-  else { if mask_present { "success" } else { "failure" } }
+  else { if mask_present { "masked-incomplete" } else { "failure" } }
 }
 
 test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
@@ -386,7 +400,8 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
     && string_contains(s: gate, pattern: "refs/heads/main")
     && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
     && string_contains(s: gate, pattern: parse_verdict_digest_step_id)
-    && string_contains(s: gate, pattern: parse_verdict_population_digest_output)
+    && string_contains(s: gate, pattern: parse_verdict_digest_trusted_output)
+    && string_contains(s: gate, pattern: join(["== '", parse_verdict_digest_trusted_value, "'"], ""))
 }
 
 test fn the_guard_authorizes_for_the_clock_on_main() -> Bool {
@@ -603,18 +618,19 @@ test fn the_stale_identity_is_accepted_by_the_parser_and_the_consumer_only_catch
     && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "B", base_identity: Present { value: "B" }, module_path: "mod", recorded_digest: "d", current_source_digest: "MOVED") == "digest-unseen")
 }
 
-test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> Bool {
+test fn an_incomplete_population_never_saves_under_the_masked_digest_step() -> Bool {
   let pre = audit_trust_prefix()
   let masked = digest_outcome_of(population_complete: false, mask_present: true)
   let unmasked = digest_outcome_of(population_complete: false, mask_present: false)
   let sc_masked = SaveRunScenario { walk: "success", identity_producer: "success", digest: masked, seed_build: "success" }
   let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", digest: unmasked, seed_build: "success" }
-  (masked == "success")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+  (masked == "masked-incomplete")
+    && ((digest_trusted_output(scenario: sc_masked) == "1") == false)
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
     && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (unmasked == "failure")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
+    && ((proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
 }
 
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {

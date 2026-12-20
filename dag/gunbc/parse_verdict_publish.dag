@@ -36,7 +36,6 @@ import extdeps.github.expressions {
   Steps,
   StringLiteral,
   Equals,
-  NotEquals,
   LogicalAnd,
   LogicalOr,
   FunctionCall,
@@ -186,6 +185,10 @@ data parse_verdict_digest_step_id: String = "parse_population_digest"
 data parse_verdict_digest_step_name: String = "Digest the walked population"
 data parse_verdict_population_digest_output: String = "population-digest"
 
+data parse_verdict_digest_trusted_output: String = "digest-trusted"
+
+data parse_verdict_digest_trusted_value: String = "1"
+
 data parse_verdict_digest_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_DIGEST_UNEMITTABLE__"
 
 fn parse_verdict_population_digest_expr() -> String {
@@ -204,12 +207,12 @@ fn parse_verdict_walk_succeeded() -> Expression {
 }
 
 fn parse_verdict_digest_trusted() -> Expression {
-  NotEquals {
+  Equals {
     left: ContextAccess {
       context: Steps,
-      path: [parse_verdict_digest_step_id, "outputs", parse_verdict_population_digest_output]
+      path: [parse_verdict_digest_step_id, "outputs", parse_verdict_digest_trusted_output]
     },
-    right: StringLiteral { value: "" }
+    right: StringLiteral { value: parse_verdict_digest_trusted_value }
   }
 }
 
