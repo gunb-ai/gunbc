@@ -3,7 +3,7 @@ module gunbc.live_deploy.deployment_execution_lease
 import std.types { NonEmptyStr, String, Int, List, Char }
 import std.measure { Second }
 import std.algebra { trim, string_contains, Cons, Empty, list_append }
-import std.host_text { chars }
+import std.host_text { chars, replace }
 import std.integer { int_to_decimal_string }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
@@ -312,6 +312,72 @@ fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
 }
 
+fn deployment_execution_lease_token_head_char(cp: Int) -> Bool {
+  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+fn deployment_execution_lease_token_first_char_ok(segment: String) -> Bool {
+  if segment == "" {
+    false
+  } else {
+    match chars(text: segment) {
+      Empty => false
+      Cons { head: c, tail: _ } => deployment_execution_lease_token_head_char(cp: c)
+    }
+  }
+}
+
+fn deployment_execution_lease_token_grammar_ok(element: String) -> Bool {
+  let name_delim = replace(s: deployment_execution_lease_path_name_infix as String, from: "/", to: "")
+  let name_parts = split(s: element, delimiter: name_delim)
+  if length(xs: name_parts) != 2 {
+    true
+  } else {
+    (match name_parts {
+      Empty => false
+      Cons { head: _, tail: rest } =>
+        match rest {
+          Empty => false
+          Cons { head: token, tail: more } =>
+            if !deployment_execution_lease_token_first_char_ok(segment: token) {
+              false
+            } else {
+              match more {
+                Empty => true
+                Cons { head: _, tail: _ } => false
+              }
+            }
+        }
+    })
+    &&
+    (if !has_prefix(s: element, prefix: deployment_execution_lease_stage_infix as String) {
+      true
+    } else {
+      let stage_parts = split(s: element, delimiter: deployment_execution_lease_stage_infix as String)
+      if length(xs: stage_parts) != 2 {
+        false
+      } else {
+        match stage_parts {
+          Empty => false
+          Cons { head: _, tail: rest } =>
+            match rest {
+              Empty => false
+              Cons { head: token2, tail: more2 } =>
+                if !deployment_execution_lease_token_first_char_ok(segment: token2) {
+                  false
+                } else {
+                  match more2 {
+                    Empty => true
+                    Cons { head: _, tail: _ } => false
+                  }
+                }
+            }
+        }
+      }
+    })
+  }
+}
+
 fn deployment_execution_lease_operand_element_ok(element: String) -> Bool {
   if element == "" {
     false
@@ -320,6 +386,8 @@ fn deployment_execution_lease_operand_element_ok(element: String) -> Bool {
   } else if element == ".." {
     false
   } else if starts_with(s: element, prefix: "-") {
+    false
+  } else if !deployment_execution_lease_token_grammar_ok(element: element) {
     false
   } else {
     true

@@ -3551,6 +3551,58 @@ fn w_whole_listing_never_admits(stdout: String) -> Bool {
   }
 }
 
+test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses() -> Bool {
+  let base = "/opt/gunbc"
+  let empty_name_lock = concat(concat(base, deployment_execution_lease_path_name_infix as String), concat(deployment_execution_lease_lock_suffix as String, ""))
+  let empty_name_guard = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(empty_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")),
+    stage_file: concat(concat(empty_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")), "/row"),
+    row_src: w_lease_adopt_row_src(token: "empty-name"),
+    lock_path: empty_name_lock,
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let dot_name_lock = concat(concat(base, deployment_execution_lease_path_name_infix as String), concat(".", concat(deployment_execution_lease_lock_suffix as String, "")))
+  let dot_name_guard = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(dot_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")),
+    stage_file: concat(concat(dot_name_lock, concat(deployment_execution_lease_stage_infix as String, "8242")), "/row"),
+    row_src: w_lease_adopt_row_src(token: "dot-name"),
+    lock_path: dot_name_lock,
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let dash_token_guard = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), concat(deployment_execution_lease_stage_infix as String, "-x")),
+    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), concat(deployment_execution_lease_stage_infix as String, "-x")), "/row"),
+    row_src: w_lease_adopt_row_src(token: "dash-token"),
+    lock_path: fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr),
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let empty_token_guard = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), deployment_execution_lease_stage_infix as String),
+    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), deployment_execution_lease_stage_infix as String), "/row"),
+    row_src: w_lease_adopt_row_src(token: "empty-token"),
+    lock_path: fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr),
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let canonical_guard = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: fleet_lease_probe_stage_dir_operand(base_root: base as NonEmptyStr),
+    stage_file: concat(fleet_lease_probe_stage_dir_operand(base_root: base as NonEmptyStr), "/row"),
+    row_src: w_lease_adopt_row_src(token: "canonical-token"),
+    lock_path: fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr),
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  empty_name_guard && dot_name_guard && dash_token_guard && empty_token_guard && canonical_guard
+}
+
 test fn witness_sudo_grant_list_whole_listing_never_admits() -> Bool {
   let header = "User ghrunner may run the following commands on srv1:"
   let full_rule_never_admits = w_whole_listing_never_admits(concat(header, "\n    Sudoers entry:\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n    /usr/bin/ln -T -- /opt/gunbc/row /opt/gunbc/lock"))
