@@ -3,6 +3,7 @@ module test.claim.runner.runner_machine_name_witness
 import std.types { Bool, NonEmptyStr, String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.optional { Absent, Present }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA, SyntheticFixtureHostB, SyntheticFixtureUnregisteredMachine }
 import product.host_identity { HostIdentity }
 import extdeps.dns.domain_name { DnsLabel }
 import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, hostname_allocation_admission, fleet_name_admission }
@@ -24,7 +25,7 @@ import test.fixture.runner_slot_storage { fixture_srv1_storage }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data fixture_runner_host: HostIdentity = "fixture-handle"
+data fixture_runner_host: HostIdentity = fixture_handle(key: SyntheticFixtureHostA)
 
 data fixture_runner_row: HostnameAllocation = HostnameAllocation {
   fleet_slot: fixture_runner_host,
@@ -40,9 +41,9 @@ test fn ordinary_registration_and_dispatch_translate_the_same_handle() -> Bool {
   let names = hostname_allocation_admission(allocations: [fixture_runner_row])
   runner_host_label_in(names: names, retained: [], host: fixture_runner_host) == Present { value: "fixture-label" }
     && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [])
-      == "input == 'fixture-handle' && 'fixture-label' || input"
+      == "input == 'fixture-host-a' && 'fixture-label' || input"
     && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [fixture_binding])
-      == "input == 'fixture-handle' && 'fixture-wire' || input"
+      == "input == 'fixture-host-a' && 'fixture-wire' || input"
 }
 
 test fn a_missing_or_ambiguous_allocation_cannot_deploy_even_with_a_retained_key() -> Bool {
@@ -87,7 +88,7 @@ test fn missing_or_duplicate_retained_labels_refuse_registration_and_dispatch() 
 
 test fn a_retained_label_cannot_claim_another_registered_hostname() -> Bool {
   let sibling = HostnameAllocation {
-    fleet_slot: "fixture-sibling" as HostIdentity,
+    fleet_slot: fixture_handle(key: SyntheticFixtureHostB),
     name: LegacyHostname { label: fixture_binding.label },
     next_name: Absent,
   }
@@ -97,7 +98,7 @@ test fn a_retained_label_cannot_claim_another_registered_hostname() -> Bool {
 }
 
 test fn every_retained_address_survives_a_handle_change() -> Bool {
-  let replacement = "host-aabbcc" as HostIdentity
+  let replacement = fixture_handle(key: SyntheticFixtureUnregisteredMachine)
   let row = HostnameAllocation { fleet_slot: replacement, name: fixture_runner_row.name, next_name: Absent }
   let names = hostname_allocation_admission(allocations: [row])
   all(retained_runner_bindings, binding =>
