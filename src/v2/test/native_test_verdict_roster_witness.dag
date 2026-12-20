@@ -67,3 +67,14 @@ test fn the_realization_paths_name_the_module_and_are_derived_from_it() -> Bool 
 test fn the_roster_row_carries_the_owner_that_owns_this_node() -> Bool {
   native_test_verdict_roster_owner == "SelfHostOwner"
 }
+
+test fn each_grounding_row_binds_the_declaration_its_verdict_is_read_from() -> Bool {
+  count_where(
+    xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: return_only_module),
+    predicate: fn(name) { name == return_only_test }
+  ) == 1
+    && count_where(
+      xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: arg_only_module),
+      predicate: fn(name) { name == arg_only_test }
+    ) == 1
+}
