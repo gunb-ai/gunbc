@@ -1,12 +1,18 @@
 module gunbc.fleet.machine_lifecycle
 
+import gunbc.provisioning.network_boot_consumer { network_boot_attempt_actuation_consumer_ref }
 import std.types { Bool, List, NonEmptyStr, String }
+import gunbc.fleet.machine_handle_migration {
+  MachineHandleChange, HandleMigrationReview, HandleMigrationRefused, review_handle_changes_in,
+}
 import std.optional { Absent, Present }
 import std.algebra { list_flat_map }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.annotation_reference { segment_is_identifier, segment_is_module_path }
 import product.host_identity { HostIdentity, host_identity_eq }
+import gunbc.fleet.machine_name_projection { MachineNameProjection, projected_name_derivations }
 import gunbc.hostname_allocation {
+  allocated_canonical_hostname,
   AllocatedHostName,
   AllocationAdmitted,
   AllocationPrimaryKeyRepeated,
@@ -24,8 +30,8 @@ import gunbc.fleet.fleet_machine_unit_binding {
   MachineUnitAdmission,
   MachineUnitEvidence,
   admit_machine_units,
+  fleet_machine_unit_admission,
   fleet_machine_unit_evidence,
-  machine_unit_standing,
   machine_unit_standing_in,
 }
 import gunbc.machine_intake.subject {
@@ -47,6 +53,7 @@ import gunbc.fleet.fleet_enrollment {
   FleetParticipation,
   HostEnrollmentIntent,
   fleet_enrollments,
+  hosts_enrolled_among,
   participation_list_contains,
 }
 import gunbc.fleet.fleet_host_backing {
@@ -56,14 +63,7 @@ import gunbc.fleet.fleet_host_backing {
   ProviderGuest,
   RamImageBoot,
 }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeployFound,
-  RunnerHostDeployRefused,
-  RunnerHostDeployResolution,
-  RunnerHostDeployUnmodeled,
-  RunnerHostDeployZeroWidth,
-  runner_host_resolutions_among,
-}
+import gunbc.runner.runner_machine_name { runner_host_label }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_known_hosts_rows }
 import gunbc.bmc.bmc_health_reader { bmc_health_reader_secret_id }
 
@@ -130,6 +130,7 @@ type RetirementArtifact
   = AllocatedName { machine: HostIdentity, name: NonEmptyStr }
   | PendingName { machine: HostIdentity, name: NonEmptyStr }
   | KnownHostsRow { machine: HostIdentity, fingerprint: NonEmptyStr }
+  | BmcRetirementCandidates { machine: HostIdentity, admin_secret_id: NonEmptyStr, known_hosts_path: NonEmptyStr, identity_path: NonEmptyStr }
   | BmcHealthReaderSecret { machine: HostIdentity, secret_id: NonEmptyStr }
   | RunnerRegistration { machine: HostIdentity, label: NonEmptyStr }
   | TailscaleMachineName { machine: HostIdentity, name: NonEmptyStr }
@@ -145,8 +146,8 @@ type UndeclaredArtifactKind {
 }
 
 data undeclared_retirement_artifact_kind_rows: List<UndeclaredArtifactKind> = [
-  UndeclaredArtifactKind { name: "bmc-admin-secret-id", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) } },
-  UndeclaredArtifactKind { name: "etc-gunbc-machine-path", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) } },
+  UndeclaredArtifactKind { name: "verified-bmc-admin-secret-binding", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) } },
+  UndeclaredArtifactKind { name: "verified-etc-gunbc-machine-paths", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) } },
   UndeclaredArtifactKind { name: "oauth-redirect-uri", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP10x) } },
   UndeclaredArtifactKind { name: "offline-runner-registration", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP8d) } },
 ]
@@ -195,12 +196,24 @@ fn undeclared_retirement_artifact_kinds(machine: HostIdentity) -> List<Retiremen
   map(undeclared_retirement_artifact_kind_rows, k => ArtifactKindUndeclared { machine: machine, kind: k })
 }
 
+fn bmc_retirement_candidates(names: MachineNameProjection) -> RetirementArtifact {
+  BmcRetirementCandidates {
+    machine: names.allocation.fleet_slot,
+    admin_secret_id: names.admin_secret_id,
+    known_hosts_path: names.known_hosts_path,
+    identity_path: names.identity_path,
+  }
+}
+
 fn retirement_artifacts(machine: HostIdentity) -> List<RetirementArtifact> {
   let names = match machine_registry_row(machine: machine) {
     Absent => []
     Present { value: a } =>
       concat(
-        [AllocatedName { machine: machine, name: canonical_of(allocation: a) }],
+        [
+          AllocatedName { machine: machine, name: canonical_of(allocation: a) },
+          bmc_retirement_candidates(names: projected_name_derivations(machine: a)),
+        ],
         match a.next_name {
           Absent => []
           Present { value: pending } => [PendingName { machine: machine, name: canonical_name_of(name: pending) }]
@@ -215,8 +228,15 @@ fn retirement_artifacts(machine: HostIdentity) -> List<RetirementArtifact> {
     filter(fleet_known_hosts_rows(), k => host_identity_eq(a: k.host, b: machine)),
     k => KnownHostsRow { machine: machine, fingerprint: k.sha256_fingerprint as NonEmptyStr },
   )
-  let runner = match any(runner_population_labels(intents: fleet_enrollments), l => l == (machine as NonEmptyStr)) {
-    true => [RunnerRegistration { machine: machine, label: machine as NonEmptyStr }]
+  let runner = match any(runner_population(intents: fleet_enrollments), l => host_identity_eq(a: l, b: machine)) {
+    true => match runner_host_label(host: machine) {
+      Present { value: label } => [RunnerRegistration { machine: machine, label: label as NonEmptyStr }]
+      Absent => [ArtifactKindUndeclared {
+        machine: machine, kind: UndeclaredArtifactKind {
+          name: "unresolved-runner-label", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) },
+        },
+      }]
+    }
     false => []
   }
   let bmc = match bmc_health_reader_secret_id(host: machine) {
@@ -237,10 +257,7 @@ fn machine_registry_row(machine: HostIdentity) -> HostnameAllocation? {
 }
 
 fn canonical_of(allocation: HostnameAllocation) -> NonEmptyStr {
-  match allocation.name {
-    LegacyHostname { label: l } => l as NonEmptyStr
-    DrawnHumanName { name: n, draw: _ } => human_name_canonical_hostname(name: n) as NonEmptyStr
-  }
+  allocated_canonical_hostname(allocation: allocation) as NonEmptyStr
 }
 
 fn canonical_name_of(name: AllocatedHostName) -> NonEmptyStr {
@@ -336,14 +353,6 @@ type MachineTransitionRoute {
 
 fn real_producer(module_path: String, decl: String, detail: String) -> TransitionProducer {
   RealProducer { ref: decl_ref(module_path: module_path, decl_name: decl), detail: detail as NonEmptyStr }
-}
-
-fn planned_producer(
-  module_path: String,
-  decl: String,
-  step: FleetMachineAuthorityStep,
-) -> TransitionProducer {
-  PlannedProducer { site: decl_ref(module_path: module_path, decl_name: decl), lands_in: plan_step(step: step) }
 }
 
 fn unmodeled_leg(what: String, standing: DeficitStanding) -> TransitionLeg {
@@ -443,8 +452,8 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
             producer: real_producer(module_path: "gunbc.fleet.fleet_naming", decl: "linux_hostname", detail: "the projected Linux hostname, read from the allocation rather than stored beside it"),
           },
           TransitionLeg {
-            what: "re-derive the remaining projected names of 2.3 (secret ids, per-host paths, tailnet name) that are still literal per host",
-            producer: planned_producer(module_path: "gunbc.fleet.fleet_naming", decl: "projected_name_derivations", step: StepP4),
+            what: "derive both sides of the rename before changing any consumer",
+            producer: real_producer(module_path: "gunbc.fleet.machine_name_projection", decl: "projected_name_derivations", detail: "the admitted row projects the runner prefix, tailnet name, BMC secret identifiers and per-machine paths"),
           },
         ],
       }
@@ -549,7 +558,7 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
           },
           TransitionLeg {
             what: "read the successor's own bindings and enrollment, never the retired machine's",
-            producer: real_producer(module_path: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing", detail: "keyed by handle, so the retired machine's entry is unreachable from the new handle"),
+            producer: real_producer(module_path: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing_in", detail: "keyed by handle, so the retired machine's entry is unreachable from the new handle"),
           },
         ],
       }
@@ -557,10 +566,6 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
 }
 
 fn reprovision_delivery_legs(machine: HostIdentity) -> List<TransitionLeg> {
-  let network_boot_leg = TransitionLeg {
-    what: "the planned network-boot actuation step's landing (P12): OwnedOsDelivery now has its one-shot install arm (InstalledViaNetworkBoot below), and this leg names the actuation step a live managed install still awaits its receipt for",
-    producer: planned_producer(module_path: "gunbc.provisioning.network_boot_actuation", decl: "network_boot_actuation", step: StepP12),
-  }
   match admitted_enrollment_for(machine: machine) {
     Absent => [
       TransitionLeg {
@@ -570,48 +575,49 @@ fn reprovision_delivery_legs(machine: HostIdentity) -> List<TransitionLeg> {
     ]
     Present { value: e } =>
       match e.backing {
-        OwnedMachine { provisioning: p, unit: _ } =>
-          concat(
-            match p.delivery {
-              RamImageBoot => [
-                TransitionLeg {
-                  what: "re-bake the RAM image the backing admits and boot it on the same unit",
-                  producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image", detail: "the constructor that owns this delivery: RamImageBoot is writable only over a route that can run it, and this machine's row came through it"),
-                },
-                TransitionLeg {
-                  what: "the slots and knobs go to the image build, not to an in-place converge",
-                  producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization", detail: "RamImageBoot realizes as ImageBaked, which is what makes a reprovision a re-bake"),
-                },
-              ]
-              InstalledViaVirtualMedia => [
-                TransitionLeg {
-                  what: "re-mount the install media and re-run the arm's install",
-                  producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "derive_virtual_media", detail: "the virtual-media provisioning arm"),
-                },
-              ]
-              ApplianceImage => [
-                TransitionLeg {
-                  what: "re-run the appliance image arm",
-                  producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "provisioning_arm_derive", detail: "the appliance delivery arm"),
-                },
-              ]
-              InstalledViaNetworkBoot => [
-                TransitionLeg {
-                  what: "re-run the one-shot managed_host_network_install route the row came through: re-admit the target disk, re-bind the PXE edge, boot once through the handoff, read the install back",
-                  producer: real_producer(module_path: "gunbc.host.network_install", decl: "network_install_run", detail: "the one-shot managed_host_network_install run owns this delivery: a reprovision re-runs the same route, no second route is invented"),
-                },
-                TransitionLeg {
-                  what: "the disk the install lands on must be admitted again for this run",
-                  producer: real_producer(module_path: "gunbc.provisioning.install_target_disk", decl: "admit_install_target_disk", detail: "the admission of the install target disk, mirrored from the host_standup ResolvedInstallRoute arm"),
-                },
-                TransitionLeg {
-                  what: "the request the PXE edge serves goes back through the edge's own admission",
-                  producer: real_producer(module_path: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission", detail: "the PXE edge admission the install request must pass again"),
-                },
-              ]
-            },
-            [network_boot_leg],
-          )
+        OwnedMachine { provisioning: p } =>
+          match p.delivery {
+            RamImageBoot => [
+              TransitionLeg {
+                what: "re-bake the RAM image the backing admits and boot it on the same unit",
+                producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image", detail: "the constructor that owns this delivery: RamImageBoot is writable only over a route that can run it, and this machine's row came through it"),
+              },
+              TransitionLeg {
+                what: "the slots and knobs go to the image build, not to an in-place converge",
+                producer: real_producer(module_path: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization", detail: "RamImageBoot realizes as ImageBaked, which is what makes a reprovision a re-bake"),
+              },
+            ]
+            InstalledViaVirtualMedia => [
+              TransitionLeg {
+                what: "re-mount the install media and re-run the arm's install",
+                producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "derive_virtual_media", detail: "the virtual-media provisioning arm"),
+              },
+            ]
+            ApplianceImage => [
+              TransitionLeg {
+                what: "re-run the appliance image arm",
+                producer: real_producer(module_path: "gunbc.provisioning.provisioning_arm", decl: "provisioning_arm_derive", detail: "the appliance delivery arm"),
+              },
+            ]
+            InstalledViaNetworkBoot => [
+              TransitionLeg {
+                what: "bind the one-shot boot attempt to the install consumer and retain its read-back",
+                producer: PlannedProducer { site: network_boot_attempt_actuation_consumer_ref(), lands_in: plan_step(step: StepP12) },
+              },
+              TransitionLeg {
+                what: "re-run the one-shot managed_host_network_install route the row came through: re-admit the target disk, re-bind the PXE edge, boot once through the handoff, read the install back",
+                producer: real_producer(module_path: "gunbc.host.network_install", decl: "network_install_run", detail: "the one-shot managed_host_network_install run owns this delivery: a reprovision re-runs the same route, no second route is invented"),
+              },
+              TransitionLeg {
+                what: "the disk the install lands on must be admitted again for this run",
+                producer: real_producer(module_path: "gunbc.provisioning.install_target_disk", decl: "admit_install_target_disk", detail: "the admission of the install target disk, mirrored from the host_standup ResolvedInstallRoute arm"),
+              },
+              TransitionLeg {
+                what: "the request the PXE edge serves goes back through the edge's own admission",
+                producer: real_producer(module_path: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission", detail: "the PXE edge admission the install request must pass again"),
+              },
+            ]
+          }
         ProviderGuest { route: _, entitlement: _, resource: _ } => [
           unmodeled_leg(
             what: "re-image through the provider API the guest's backing names: 2.5 defines reprovision over the machine's admitted delivery, and OwnedOsDelivery has no provider arm",
@@ -627,6 +633,7 @@ type MachineTransitionRefusal
   | MachineAlreadyRetired { machine: HostIdentity }
   | MachineNotRetired { machine: HostIdentity }
   | RenameWithoutPendingName { machine: HostIdentity }
+  | RenameAllocationConflict { machine: HostIdentity }
   | RebindWithoutCurrentBinding { machine: HostIdentity }
   | RebindKeyRefused { machine: HostIdentity, cause: UnitKeyRefusalCause }
   | RebindToSameUnit { machine: HostIdentity, unit: UnitKey }
@@ -641,7 +648,7 @@ type MachineTransitionAdmission
   | TransitionRefused { transition: MachineTransition, cause: MachineTransitionRefusal }
 
 type TransitionEffect
-  = NameAdvanced { machine: HostIdentity, from: NonEmptyStr, to: NonEmptyStr }
+  = NameAdvanced { before: MachineNameProjection, after: MachineNameProjection }
   | NameReleased { machine: HostIdentity, released: NonEmptyStr }
   | UnitRebound { machine: HostIdentity, superseded: UnitKey, replacement: UnitKey, receipts_now_refused: List<NonEmptyStr> }
   | MachineProvisioned { machine: HostIdentity, handle_held: NonEmptyStr, name_held: NonEmptyStr }
@@ -649,8 +656,8 @@ type TransitionEffect
       machine: HostIdentity,
       from: List<FleetParticipation>,
       to: List<FleetParticipation>,
-      runner_population_before: List<NonEmptyStr>,
-      runner_population_after: List<NonEmptyStr>,
+      runner_population_before: List<HostIdentity>,
+      runner_population_after: List<HostIdentity>,
       enrolled_population_unchanged: Bool,
     }
   | MachineRetired { machine: HostIdentity, artifacts: List<RetirementArtifact> }
@@ -660,8 +667,8 @@ fn admitted_enrollment_for(machine: HostIdentity) -> HostEnrollmentIntent? {
   filter(fleet_enrollments, e => host_identity_eq(a: e.host, b: machine)).first()
 }
 
-fn machine_unit_key(machine: HostIdentity) -> UnitKey? {
-  match machine_unit_standing(machine: machine) {
+fn machine_unit_key(admission: MachineUnitAdmission, machine: HostIdentity) -> UnitKey? {
+  match machine_unit_standing_in(admission: admission, machine: machine) {
     Absent => Absent
     Present { value: u } =>
       match u {
@@ -687,17 +694,8 @@ fn intents_with_participation(intents: List<HostEnrollmentIntent>, machine: Host
   )
 }
 
-fn runner_population_labels(intents: List<HostEnrollmentIntent>) -> List<NonEmptyStr> {
-  map(runner_host_resolutions_among(intents: intents), r => runner_resolution_label(r: r))
-}
-
-fn runner_resolution_label(r: RunnerHostDeployResolution) -> NonEmptyStr {
-  match r {
-    RunnerHostDeployFound { deploy: d } => d.host_label
-    RunnerHostDeployUnmodeled { host: h } => h as NonEmptyStr
-    RunnerHostDeployZeroWidth { spec: s } => s.host_label
-    RunnerHostDeployRefused { host: h, cause: _ } => h as NonEmptyStr
-  }
+fn runner_population(intents: List<HostEnrollmentIntent>) -> List<HostIdentity> {
+  hosts_enrolled_among(intents: intents, wanted: CiRunnerParticipation)
 }
 
 fn populations_equal(a: List<HostIdentity>, b: List<HostIdentity>) -> Bool {
@@ -763,14 +761,14 @@ fn admit_transition_body(t: MachineTransition) -> MachineTransitionAdmission {
           match next_name_for_fleet_slot(fleet_slot: m) {
             Absent => TransitionRefused { transition: t, cause: RenameWithoutPendingName { machine: m } }
             Present { value: pending } =>
-              match roster_admits_renamed(machine: m, to: canonical_name_of(name: pending)) {
-                false => TransitionRefused { transition: t, cause: RetiredHandleReissued { machine: m } }
+              let renamed = HostnameAllocation { fleet_slot: row.fleet_slot, name: pending, next_name: Absent }
+              match roster_admits_renamed(renamed: renamed) {
+                false => TransitionRefused { transition: t, cause: RenameAllocationConflict { machine: m } }
                 true => TransitionAdmitted {
                   transition: t,
                   effect: NameAdvanced {
-                    machine: m,
-                    from: canonical_of(allocation: row),
-                    to: canonical_name_of(name: pending),
+                    before: projected_name_derivations(machine: row),
+                    after: projected_name_derivations(machine: renamed),
                   },
                   route: machine_transition_route(t: t),
                 }
@@ -812,22 +810,15 @@ fn admit_transition_body(t: MachineTransition) -> MachineTransitionAdmission {
   }
 }
 
-fn roster_admits_renamed(machine: HostIdentity, to: NonEmptyStr) -> Bool {
-  let renamed = map(fleet_machine_registry, a =>
-    match host_identity_eq(a: a.fleet_slot, b: machine) {
-      true => HostnameAllocation { fleet_slot: a.fleet_slot, name: legacy_name_of(label: to), next_name: Absent }
-      false => HostnameAllocation { fleet_slot: a.fleet_slot, name: a.name, next_name: a.next_name }
-    }
+fn roster_admits_renamed(renamed: HostnameAllocation) -> Bool {
+  let proposed = map(fleet_machine_registry, a =>
+    if host_identity_eq(a: a.fleet_slot, b: renamed.fleet_slot) { renamed } else { a }
   )
-  match hostname_allocation_admission(allocations: renamed) {
+  match hostname_allocation_admission(allocations: proposed) {
     AllocationAdmitted { roster: _ } => true
     AllocationPrimaryKeyRepeated { key: _ } => false
     AllocationSecondaryKeyRepeated { key: _ } => false
   }
-}
-
-fn legacy_name_of(label: NonEmptyStr) -> AllocatedHostName {
-  LegacyHostname { label: label as DnsLabel }
 }
 
 fn admit_rebind(
@@ -837,7 +828,7 @@ fn admit_rebind(
   held_receipts: List<MachineIntakeSubject>,
 ) -> MachineTransitionAdmission {
   let after = admit_machine_units(evidence: evidence_with_board_replaced(machine: machine, replacement: replacement))
-  match machine_unit_key(machine: machine) {
+  match machine_unit_key(admission: fleet_machine_unit_admission, machine: machine) {
     Absent => TransitionRefused { transition: transition, cause: RebindWithoutCurrentBinding { machine: machine } }
     Present { value: superseded } =>
       match machine_unit_standing_in(admission: after, machine: machine) {
@@ -902,8 +893,8 @@ fn admit_participation(transition: MachineTransition, machine: HostIdentity, to:
             machine: machine,
             from: before,
             to: to,
-            runner_population_before: runner_population_labels(intents: fleet_enrollments),
-            runner_population_after: runner_population_labels(intents: changed),
+            runner_population_before: runner_population(intents: fleet_enrollments),
+            runner_population_after: runner_population(intents: changed),
             enrolled_population_unchanged: populations_equal(
               a: map(fleet_enrollments, e => e.host),
               b: map(changed, e => e.host),
@@ -937,5 +928,12 @@ fn registry_reissue_admission(ledger: List<MachineRetirement>, rows: List<Hostna
   match reissued {
     Present { value: r } => Present { value: RetiredHandleReissued { machine: r.fleet_slot } }
     Absent => Absent
+  }
+}
+
+fn review_handle_changes(changes: List<MachineHandleChange>) -> HandleMigrationReview {
+  match hostname_allocation_admission(allocations: fleet_machine_registry) {
+    AllocationAdmitted { roster: _ } => review_handle_changes_in(rows: fleet_machine_registry, retired: retired_machines(ledger: machine_retirement_ledger), changes: changes)
+    _ => HandleMigrationRefused { cause: "the source registry is not admitted" }
   }
 }

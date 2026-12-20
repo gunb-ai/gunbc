@@ -1,8 +1,9 @@
 module test.claim.spark.spark_bootstrap_provision_witness
+import std.types { NonEmptyStr }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA, SyntheticFixtureHostB }
 
 import std.live_tree { LiveTreeDisposition }
 import std.measure { second }
-import product.host_identity { HostIdentity }
 import gunbc.spark.bootstrap_provision {
   SparkCredentialKind, FactoryHotspotCredential, AdministratorCredential,
   SparkCredentialOccurrence, spark_credential_occurrence,
@@ -53,18 +54,18 @@ fn spark_allocation_is_pending(a: SparkSecretAllocation) -> Bool {
 }
 
 test fn spark_occurrence_identity_uses_both_axes() -> Bool {
-  let a = spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: FactoryHotspotCredential)
-  let b = spark_credential_occurrence(host: ("srv10" as HostIdentity), kind: FactoryHotspotCredential)
-  let c = spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: AdministratorCredential)
+  let a = spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: FactoryHotspotCredential)
+  let b = spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostB)), kind: FactoryHotspotCredential)
+  let c = spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: AdministratorCredential)
   !spark_occurrence_eq(a: a, b: b)
     && !spark_occurrence_eq(a: a, b: c)
-    && spark_occurrence_eq(a: a, b: spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: FactoryHotspotCredential))
+    && spark_occurrence_eq(a: a, b: spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: FactoryHotspotCredential))
 }
 
 test fn spark_allocations_are_all_pending() -> Bool {
   fold([
-    spark_credential_occurrence(host: "srv9" as HostIdentity, kind: FactoryHotspotCredential),
-    spark_credential_occurrence(host: "srv9" as HostIdentity, kind: AdministratorCredential),
+    spark_credential_occurrence(host: fixture_handle(key: SyntheticFixtureHostA), kind: FactoryHotspotCredential),
+    spark_credential_occurrence(host: fixture_handle(key: SyntheticFixtureHostA), kind: AdministratorCredential),
   ], init: true, f: (acc, o) =>
     acc && spark_allocation_is_pending(a: spark_secret_allocation(occurrence: o)))
 }
@@ -82,13 +83,13 @@ test fn spark_legacy_containers_are_observed_unbound() -> Bool {
 
 fn spark_allocated_specimen() -> SparkSecretAllocation {
   SparkSecretAllocated {
-    occurrence: spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: AdministratorCredential),
+    occurrence: spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: AdministratorCredential),
     handle: "fixture-allocated-handle"
   }
 }
 
 fn spark_pending_specimen() -> SparkSecretAllocation {
-  spark_secret_allocation(occurrence: spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: AdministratorCredential))
+  spark_secret_allocation(occurrence: spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: AdministratorCredential))
 }
 
 fn spark_verdict_is_refused(v: SparkContainerVerdict) -> Bool {
@@ -228,7 +229,7 @@ test fn spark_iam_write_without_etag_refuses() -> Bool {
 
 fn spark_identity_specimen() -> SparkMaterializationIdentity {
   SparkMaterializationIdentity {
-    occurrence: spark_credential_occurrence(host: ("srv9" as HostIdentity), kind: AdministratorCredential),
+    occurrence: spark_credential_occurrence(host: (fixture_handle(key: SyntheticFixtureHostA)), kind: AdministratorCredential),
     payload_identity: "fixture-payload-identity"
   }
 }
@@ -641,7 +642,7 @@ test fn active_demand_requires_a_named_consumer() -> Bool {
 
 test fn no_privilege_never_derives_system_or_container_scope() -> Bool {
   match derive_install_scope(observation: HostPrivilegeObservation {
-    host: "srv9", passwordless_sudo: false, container_socket_admits_principal: false }) {
+    host: fixture_handle(key: SyntheticFixtureHostA) as NonEmptyStr, passwordless_sudo: false, container_socket_admits_principal: false }) {
     SystemUnitScope { host: _ } => false
     ContainerScope { host: _ } => false
     UserUnitScope { host: _, ground: _ } => true

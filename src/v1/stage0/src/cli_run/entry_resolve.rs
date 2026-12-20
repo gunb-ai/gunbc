@@ -109,13 +109,6 @@ fn fill_module_path_index_cache(
     Ok(())
 }
 
-pub(crate) fn build_module_path_index_uncached(source_roots: &[String]) -> HashMap<String, String> {
-    try_build_module_path_index_uncached(source_roots).unwrap_or_else(|refusals| {
-        refuse_module_index(&refusals);
-        unreachable!("refuse_module_index exits on a nonempty refusal set")
-    })
-}
-
 /// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
 /// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
 /// review census -- can contain the refusal before the process boundary. `build_module_path_index`
@@ -1538,13 +1531,8 @@ pub(crate) fn typed_module_content_key(
     .clone())
 }
 
-/// One derivation of the typed-cache entry cap: env override, else the host
-/// budget divided by the per-entry estimate. Returns `(cap, source_label,
-/// degraded)` — `degraded` is true exactly when the budget did not come from
-/// a private cgroup `memory.max`/`memory.high` (i.e. it fell through to the
-/// host-wide `MemAvailable`/`MemTotal` last resort, or no budget was found at
-/// all and the ceiling was used). Pure and side-effect-free: callers decide
-/// how often to invoke it and whether to log the degraded case.
+/// An override takes precedence. An external executor gets the floor and an
+/// unreadable budget refuses. A declared-only or Darwin budget is degraded.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
     if let Ok(raw) = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES") {
         if let Ok(n) = raw.trim().parse::<usize>() {
@@ -1561,25 +1549,11 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
     }
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
-    // GROUNDED ON THE DISCRIMINANT, not on the rendering. This read
-    // `!(source_label.contains("memory.max") || source_label.contains("memory.high"))` and the
-    // comment beside it named the fix it was waiting for: "if it ever grows a typed source
-    // enum, ground this check on the enum instead of re-parsing its display label (gunbc.design_argument::single_authority, avoid
-    // a second representation)". It has one, so this does. The scan was not merely
-    // stylistically wrong — it graded the operator's own GUNBC_MEMORY_BUDGET_BYTES override
-    // as degraded, because that label mentions no cgroup file.
-    //
-    // An unreadable budget has no source, so `degraded_source` is `None` there and the
-    // question is not answered with a boolean; the refusal below runs first regardless.
-    match &resolution {
-        crate::memory_governor::HostBudgetResolution::ExternallyBounded { run_id } => {
-            let label = super::user_work_scope::standing_wire(
-                &super::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
-                    run_id: run_id.clone(),
-                },
-            );
+    use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
+    let (budget_bytes, degraded) = match &resolution {
+        HostBudgetResolution::ExternallyBounded { .. } => {
             eprintln!(
-                "[floor-drain] host_memory_budget source=externally_bounded executor={label}"
+                "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
             // WRAP STANDING, NOT AN ENV SUBSTITUTE FOR A CGROUP READ. The earlier comment
             // said a BuildBuddy environment declaration cannot replace a missing observation.
@@ -1590,7 +1564,7 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             // the executor exposes a readable memory.max (`typed_module_cache_externally_bounded_dissolves_on`).
             // SEED MIRROR of `gunbc.typed_module_cache_capacity` `CapEntriesExternallyBounded`
             // (not `CapEntries`: that arm is a derived bound from observed/declared bytes).
-            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, label, false));
+            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, source_label, false));
         }
         crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
             return Err(format!(
@@ -1604,15 +1578,14 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
                  (dag/gunbc/host/host_budget_source.dag)."
             ));
         }
-        _ => {}
-    }
-    let degraded = resolution.degraded_source().unwrap_or(true);
-    let Some(budget_bytes) = resolution.bytes() else {
-        return Err(format!(
-            "HostBudgetUnreadable: no modeled host memory source answered ({source_label}). \
-             Configure the executor to expose a cgroup memory limit \
-             (dag/gunbc/host/host_budget_source.dag)."
-        ));
+        HostBudgetResolution::Resolved {
+            effective_bytes,
+            observation,
+            ..
+        } => (*effective_bytes, observation.source.is_degraded()),
+        HostBudgetResolution::DeclaredUnverified {
+            requested_bytes, ..
+        } => (*requested_bytes, true),
     };
     let cap = ((budget_bytes / TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE) as usize).clamp(
         TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR,
@@ -1896,18 +1869,12 @@ pub(crate) fn resolve_entry_with_parse_cache_inner(
     ResolveFailure,
 > {
     resolve_stage_slot_reset();
-    set_phase(FloorPhase::Resolve, entry_file);
     let (sources, load_nanos) =
         nanos_net_of_pool_parse(|| load_sources_for_entry_with_pool(index, entry_file));
     let sources = sources?;
     resolve_stage_slot_add(|s| s.load += load_nanos);
-    resolved_graph_from_sources_with_index(
-        index,
-        sources,
-        entry_file,
-        ResolvedGraphMemoShare::Memoize,
-    )
-    .map(|(graph, si, _compile_clean_diags)| (graph, si))
+    resolved_graph_from_sources_with_index(index, sources, ResolvedGraphMemoShare::Memoize)
+        .map(|(graph, si, _compile_clean_diags)| (graph, si))
 }
 
 /// Parse one via-index source into the per-file parse memo. Annotation binding cannot
@@ -1967,7 +1934,6 @@ pub(crate) fn via_index_parse_one_source(
 pub(crate) fn resolved_graph_from_sources_with_index(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    phase_label: &str,
     memo_share: ResolvedGraphMemoShare,
 ) -> Result<
     (
@@ -1977,13 +1943,12 @@ pub(crate) fn resolved_graph_from_sources_with_index(
     ),
     ResolveFailure,
 > {
-    resolved_graph_from_sources_with_index_typed(index, sources, phase_label, memo_share)
+    resolved_graph_from_sources_with_index_typed(index, sources, memo_share)
 }
 
 pub(crate) fn resolved_graph_from_sources_with_index_typed(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    phase_label: &str,
     memo_share: ResolvedGraphMemoShare,
 ) -> Result<
     (
@@ -1993,7 +1958,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     ),
     ResolveFailure,
 > {
-    let entry_file = phase_label;
     index
         .module_graph_facts
         .selection
@@ -2100,7 +2064,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     }
     resolve_stage_slot_add(|s| s.normalize += normalize_started.elapsed().as_nanos());
 
-    set_phase(FloorPhase::Typecheck, entry_file);
     let reconcile_attributed_before = resolve_stage_slot_snapshot().reconcile_attributed_total();
     let reconcile_started = std::time::Instant::now();
     let (typed, provider_demands) =
@@ -2172,12 +2135,8 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
             )?;
             let typed_refusal = match extended {
                 super::provider_acquire::Extension::Extended(merged) => {
-                    let acquired = resolved_graph_from_sources_with_index_typed(
-                        index,
-                        merged,
-                        phase_label,
-                        memo_share,
-                    )?;
+                    let acquired =
+                        resolved_graph_from_sources_with_index_typed(index, merged, memo_share)?;
                     // In-process only: resolved_graph_memo lives on this one MultiEntryIndex, whose
                     // pool is immutable for the index's lifetime, so the post-acquisition graph is the
                     // answer for this subject in this run. No persisted or cross-process key is minted.
@@ -2559,30 +2518,6 @@ pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationF
     out
 }
 
-/// The KEYED read of the same module census `module_declaration_facts` publishes: the row for
-/// `module_path`, or none.
-///
-/// The population read exists because a consumer wanted every module; this exists because most
-/// consumers want ONE — "is this module declared, and where does it live". A hit here is the same `(module, path)` pair
-/// the list carries (differential: `keyed_reads_equal_the_whole_pool_census`); the keyed form
-/// derives the path from the name and reads no other pool file.
-///
-/// `Option`, not a bool: the two questions a keyed caller asks — declared? at which path? — are one
-/// lookup, and answering only the first would send the second back through the population read.
-pub fn module_declaration_fact_at(
-    pool_roots: &[String],
-    module_path: &str,
-) -> Option<ModuleDeclarationFactRaw> {
-    // Derived from the name (gunbc.source_layout), never from the whole-pool index: see
-    // `keyed_module_lookup`. The answer is the row the index would hold for this module.
-    super::keyed_module_lookup::keyed_module_path(pool_roots, module_path).map(|path| {
-        ModuleDeclarationFactRaw {
-            module: module_path.to_string(),
-            path,
-        }
-    })
-}
-
 /// Project reference edges into the `ImportResolutionFactRaw` channel the module-graph adjacency and
 /// closure consumers already read (the `module_graph.dag` single-swap-point contract — downstream is
 /// edge-source-agnostic). `strict` drops `AmbiguousBare` edges.
@@ -2887,16 +2822,6 @@ impl ReferenceSelectionTier {
             );
             (adjacency, unaccounted)
         })
-    }
-
-    /// Whole-pool selection adjacency: import edges plus strict-tier reference edges.
-    pub(crate) fn selection_adjacency(&self) -> &HashMap<String, Vec<String>> {
-        &self.whole().0
-    }
-
-    /// Import-less files the reference-edge producer could not answer for.
-    pub(crate) fn reference_unaccounted(&self) -> &HashSet<String> {
-        &self.whole().1
     }
 
     /// Admit the pool name index a resolve index already derives from its census reading

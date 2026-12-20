@@ -1,0 +1,21 @@
+module gunbc.planning.piece.v1_tlc_container_heads
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_tests }
+
+data v1_tlc_container_heads: Piece = Piece {
+  id: pid(s: "v1-tlc-container-heads"),
+  identity: minted(s: "rn_2BCQGKLXNOYPO73ZFGQPA3LZUI"),
+  owner: SelfHostOwner,
+  name: "Rust container names follow the resolved declaration and target row",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "rust_seed_host_container_base_of_head"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "rust_seed_host_container_base"),
+    changes(module_path: "extdeps.languages.rust.emit", decl_name: "rust_container_templates"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.emitted_container_head_full_path_witness", anchor: "container_head_full_path_pair_is_one_emission"),
+    seed_tests(module_path: "test.claim.emitted_container_head_full_path_witness", anchor: "foreign_homonym_full_path_keeps_its_own_representation"),
+  ],
+}
