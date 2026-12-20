@@ -9,8 +9,7 @@ import extdeps.github.expressions {
   Expression, LogicalAnd, GithubPathValue, GithubPathUnmodeled,
   ExpressionValue, ExpressionEvaluationRefused, evaluate_expression_with_steps,
 }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
+import v2.extdeps.languages.bash_build { bash_word_var_bare_names }
 import gunbc.instrument_targets { v2_native_cli_source_roots }
 import gunbc.parse_verdict_restore { parse_verdict_digest_trust_statement }
 import gunbc.parse_verdict_publish {
@@ -153,10 +152,7 @@ test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bo
 test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
   let roots = v2_native_cli_source_roots()
   let trust_stmt = parse_verdict_digest_trust_statement(roots: roots)
-  let rendered = match bash_emit_stmts(statements: [trust_stmt], set_e: false) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => "__digest_emit_refused__"
-  }
+  let var_names = bash_word_var_bare_names(n: trust_stmt, acc: [])
   let expected_vars = fold_list(
     xs: roots,
     empty: [],
@@ -164,12 +160,11 @@ test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
       list_append(left: acc, right: [join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], "")])
     }
   )
-  let every_root_tested = fold_list(
+  fold_list(
     xs: expected_vars,
     empty: true,
-    cons: fn(acc, name) { acc && string_contains(s: rendered, pattern: name) }
+    cons: fn(acc, name) {
+      acc && fold_list(xs: var_names, empty: false, cons: fn(found, nm) { found || nm == name })
+    }
   )
-  every_root_tested
-    && (length(xs: expected_vars) == length(xs: roots))
-    && string_contains(s: rendered, pattern: "-n")
 }

@@ -262,6 +262,25 @@ fn bash_word_literal_texts(n: Node, acc: List<String>) -> List<String> {
   }
 }
 
+fn bash_word_var_bare_names(n: Node, acc: List<String>) -> List<String> {
+  if bash_built_by(n: n, production: ^bash_fold_word_kind_var_bare) {
+    match bash_positional_atom(n: n, i: 1) {
+      Present { value: name } => concat(acc, [name])
+      Absent => acc
+    }
+  } else {
+    match n.kind {
+      TypeNode { connective: Conj } =>
+        fold(
+          n.children,
+          init: acc,
+          f: (inner, edge) => bash_word_var_bare_names(n: edge.target, acc: inner)
+        )
+      _ => acc
+    }
+  }
+}
+
 fn bash_build_assign_lit(name: String, text: String) -> Node {
   bash_build_assign(name: name, value: bash_build_word_lit(text: text))
 }
