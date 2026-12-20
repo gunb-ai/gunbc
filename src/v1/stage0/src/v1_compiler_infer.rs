@@ -273,7 +273,6 @@ pub use crate::v1_compiler_infer_items::{
     resource_requirements_of_uses, ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress,
     ResolvedGraph, ResourceRequirement, TypedGraph, TypedModule,
 };
-pub use crate::v1_compiler_infer_lookup::BorrowedCensusDecl;
 use crate::v1_compiler_infer_lookup::ConstructorDeclarationLookup::{
     AdmissionBearingDeclarationUnavailable, ExactConstructorDeclaration,
     NotAdmissionBearingReference,
@@ -290,8 +289,8 @@ pub use crate::v1_compiler_infer_lookup::{
     map_key_type_in_env, map_value_type_in_env, product_field_result_type,
     resolve_known_method_node, resolve_method_receiver_type, resolve_scrutinee_type_node,
     resolved_declaration_call_target, resolved_plain_call_target_for_outcome,
-    set_element_type_in_env, ConstructorDeclarationLookup, DeclarationLookupFailure,
-    DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
+    set_element_type_in_env, BorrowedCensusDecl, ConstructorDeclarationLookup,
+    DeclarationLookupFailure, DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
 };
 use crate::v1_compiler_infer_method::NonDeclarationBinding::{
     BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
@@ -411,8 +410,8 @@ use crate::v1_std_core::CompilerDiagnostic::{
     EqualityMemberUnjudgeable, EqualityOnFunctionMember, EqualityOnInadmissibleType,
     EqualityOptionalityMismatch, FieldNotFound, FrontierOccurrenceBudgetExceeded, InternalError,
     KernelMintShapeMismatch, MethodExistenceFrontierAdmitted, MethodExistenceUndecided,
-    MethodNotFound, MissingField, OptionalCastNotEliminated, ReceiverTypeUnestablished,
-    RefinementCastRefused, ServiceConfigReferenceJudgmentDeferred,
+    MethodNotFound, MissingField, NonCallableDataValueApplied, OptionalCastNotEliminated,
+    ReceiverTypeUnestablished, RefinementCastRefused, ServiceConfigReferenceJudgmentDeferred,
     SiblingOperandEffectOrderUndetermined, SoleConstructorViolation,
     TextCrossingHasNoImplicitRoute, TextRepresentationUnidentifiedAtBoundary,
     TypeArgumentArityMismatch, TypeMismatch, TypeParameterInValuePosition, UnlistedVariantValueUse,
@@ -441,8 +440,7 @@ use crate::v1_std_core::MethodSemantics::{
 use crate::v1_std_core::ParsedModuleItemKind::{
     ModuleItemDataValue, ModuleItemFunction, ModuleItemTypeDeclaration, NotAModuleItem,
 };
-pub use crate::v1_std_core::SelectedCalleeKind;
-use crate::v1_std_core::SelectedCalleeKind::*;
+use crate::v1_std_core::SelectedCalleeKind::{LocalBinding, ModuleData};
 use crate::v1_std_core::ServiceConfigField::{
     SvcAuth, SvcAuthInput, SvcAuthSource, SvcEndpoint, SvcRateLimit,
 };
@@ -488,8 +486,8 @@ pub use crate::v1_std_core::{
     DeclaredFuncEnv, DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine,
     FieldAccessStyle, FieldSummary, FieldValueShape, FrontierOccurrenceKey, InferredNode,
     InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
-    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, StringPart, UnaryOpKind,
-    VarBindingKind,
+    ResolvedCallFormal, ResolvedFormal, SelectedCalleeKind, ServiceConfigField, StringPart,
+    UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -19573,6 +19571,11 @@ match data_value_gate.clone() {
     name: func_name.clone(),
     selected_kind: match (*call_target.clone()).clone() {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => SelectedCalleeKind::LocalBinding,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { selected_decl: dd, .. } => if (dd.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
+                                                    SelectedCalleeKind::ModuleData
+                                                } else {
+                                                    SelectedCalleeKind::LocalBinding
+                                                },
     _ => SelectedCalleeKind::ModuleData,
 },
     span: span.clone(),
@@ -19587,8 +19590,24 @@ let global_bare_callable = match type_match.clone() {
     _ => crate::v1_compiler_infer_lookup::global_bare_callable_node(scope.type_env.clone(), func_name.clone()),
 },
 };
+let bare_data_refusal = match global_bare_callable.clone() {
+    Some(gnode) => if (gnode.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
+                                                        match data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: scope.module_name.clone(),
+    node: gnode.clone(),
+})) {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
+}
+                                                    } else {
+                                                        std::option::Option::None
+                                                    },
+    std::option::Option::None => std::option::Option::None,
+};
 let resolved_type = match type_match.clone() {
     Some(tn) => tn.clone(),
+    std::option::Option::None => match bare_data_refusal.clone() {
+    Some(_) => error_type(),
     std::option::Option::None => match global_bare_callable.clone() {
     Some(gnode) => if ((gnode.params.clone().len() as i64) > 0) {
                                                         borrowed_callable_call_type(gnode.clone(), typed_arg_nodes.clone(), scope.clone())
@@ -19597,9 +19616,16 @@ let resolved_type = match type_match.clone() {
                                                     },
     std::option::Option::None => error_type(),
 },
+},
 };
 let call_diags = match type_match.clone() {
     Some(_) => Rc::new(vec![]),
+    std::option::Option::None => match bare_data_refusal.clone() {
+    Some(_) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
+    name: func_name.clone(),
+    selected_kind: SelectedCalleeKind::ModuleData,
+    span: span.clone(),
+}), scope.module_name.clone())]),
     std::option::Option::None => match global_bare_callable.clone() {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => {
@@ -19620,6 +19646,7 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
                                                                 }
 }
                                                         }
+},
 },
 },
 };
