@@ -312,6 +312,43 @@ fn input_checksum(key: &str, scope: &str, source_closure: &str, read_set: &str) 
     hex(format!("native-inputs-v1\n{key}\n{scope}\n{source_closure}\n{read_set}").as_bytes())
 }
 
+/// Derived rosters have a source path but no file. Reproduce the exact
+/// source through the same authority and require every directory and row
+/// observation used to construct it to be covered by this build's read set.
+fn derived_entry_source_held(
+    workspace: &Path,
+    roots: &[String],
+    source: &crate::v1_compiler_compile::SourceFile,
+    facts: &[super::resolved_program_store::ObservedFact],
+) -> bool {
+    use super::demand_acquire::{
+        read_derived_roster_module_under, under_source_roots, with_read_facts,
+    };
+    if !super::derived_row_roster::is_derived_roster_path(&source.path) {
+        return false;
+    }
+    let Some(module) = super::extract_module_path(&source.content) else {
+        return false;
+    };
+    let (derived, reads) = with_read_facts(|| {
+        read_derived_roster_module_under(workspace, &module, |dir| under_source_roots(roots, dir))
+    });
+    let Ok(Some(derived)) = derived else {
+        return false;
+    };
+    if *derived != *source {
+        return false;
+    }
+    let Ok(required) =
+        super::resolved_program_store::observe_read_set(workspace, &reads, &im::HashMap::new())
+    else {
+        return false;
+    };
+    required.iter().any(|f| f.kind == "dir")
+        && required.iter().any(|f| f.kind == "file")
+        && required.iter().all(|f| facts.binary_search(f).is_ok())
+}
+
 pub(super) fn capture_entry_inputs(
     root: &Path,
     workspace: &Path,
@@ -331,8 +368,8 @@ pub(super) fn capture_entry_inputs(
             eprintln!("v2-native-route: entry reuse unavailable for {entry}: {cause}")
         })
         .ok()?;
-    // A generated or linked source which cannot be tied to a file observation
-    // has no direct shortcut. Never estimate the closure from imports alone.
+    // Require direct file evidence or a fully observed derived roster.
+    // Never estimate a closure from imports alone.
     let files: std::collections::HashMap<_, _> = facts
         .iter()
         .filter(|f| f.kind == "file")
@@ -348,7 +385,9 @@ pub(super) fn capture_entry_inputs(
     for source in &prepared.sources {
         let expected = format!("sha256:{}", hex(source.content.as_bytes()));
         let observed = files.get(source.path.as_str()).copied();
-        if observed != Some(expected.as_str()) {
+        if observed != Some(expected.as_str())
+            && !(observed.is_none() && derived_entry_source_held(workspace, roots, source, &facts))
+        {
             eprintln!("v2-native-route: entry reuse unavailable for {entry}: snapshot for {} differs, observed={observed:?}", source.path);
             return None;
         }
@@ -1263,6 +1302,43 @@ mod tests {
             hex(derived.as_bytes()),
             "the axis is the whole-subject fold"
         );
+    }
+
+    #[test]
+    fn native_reuse_needs_the_derived_roster_and_every_row_observation() {
+        use crate::cli_run::{demand_acquire, process_workspace_root, resolved_program_store};
+        let workspace = process_workspace_root();
+        let roots = vec!["dag".to_string()];
+        let (roster, reads) = demand_acquire::with_read_facts(|| {
+            demand_acquire::read_derived_roster_module_under(
+                &workspace,
+                "gunbc.layout_namespace_row.roster",
+                |_| true,
+            )
+            .unwrap()
+            .expect("the CLI imports the derived layout roster")
+        });
+        let facts =
+            resolved_program_store::observe_read_set(&workspace, &reads, &im::HashMap::new())
+                .unwrap();
+        let held =
+            |source, facts: &[_]| derived_entry_source_held(&workspace, &roots, source, facts);
+        assert!(held(&roster, &facts));
+        for kind in ["file", "dir"] {
+            let mut partial = facts.clone();
+            let index = partial.iter().position(|f| f.kind == kind).unwrap();
+            partial.remove(index);
+            assert!(!held(&roster, &partial));
+        }
+        let mut altered = (*roster).clone();
+        altered.content.push_str("\n");
+        assert!(!held(&altered, &facts));
+        assert!(!derived_entry_source_held(
+            &workspace,
+            &["src/v2".into()],
+            &roster,
+            &facts
+        ));
     }
 
     #[test]
