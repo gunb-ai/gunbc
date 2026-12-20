@@ -3341,18 +3341,21 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let two_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            two_v2.display().to_string(),
-        ],
-    )?;
+    let emit_two_roots = |second: &Path| {
+        run_cli_door(
+            binary,
+            &[
+                "emit".into(),
+                "--entry".into(),
+                "test.fixture.native_ingest_two_roots_entry".into(),
+                "--source-root".into(),
+                two_dag.display().to_string(),
+                "--source-root".into(),
+                second.display().to_string(),
+            ],
+        )
+    };
+    let two_obs = emit_two_roots(&two_v2)?;
     if two_obs.status != Some(0)
         || !two_obs.stdout.contains("native_ingest_dag_entry_value")
         || two_obs.stdout.contains("native_ingest_v2_other_value")
@@ -3366,18 +3369,7 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let duplicate_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            copied_dag.display().to_string(),
-        ],
-    )?;
+    let duplicate_obs = emit_two_roots(&copied_dag)?;
     if duplicate_obs.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
         || !duplicate_obs.stdout.is_empty()
         || !duplicate_obs
