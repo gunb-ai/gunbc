@@ -272,6 +272,9 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         }
         CompilerDiagnostic::DeclarationRealizationGap { .. } => "DeclarationRealizationGap",
         CompilerDiagnostic::DeclarationRealizationProfile { .. } => "DeclarationRealizationProfile",
+        CompilerDiagnostic::TypePositionReferenceUnresolved { .. } => {
+            "TypePositionReferenceUnresolved"
+        }
     };
     let name = match d.diagnostic.as_ref() {
         CompilerDiagnostic::UnresolvedImport { module_path, .. } => module_path.clone(),
@@ -443,6 +446,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         // identity of the single profile row a run emits.
         CompilerDiagnostic::DeclarationRealizationGap { name, .. } => name.clone(),
         CompilerDiagnostic::DeclarationRealizationProfile { grain, .. } => grain.clone(),
+        CompilerDiagnostic::TypePositionReferenceUnresolved { name, .. } => name.clone(),
     };
     (class.to_string(), name)
 }
@@ -562,6 +566,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::VariantCollision { .. } => None,
         CompilerDiagnostic::VariantNotFound { .. } => None,
         CompilerDiagnostic::WhereRefinementUnenforced { .. } => None,
+        CompilerDiagnostic::TypePositionReferenceUnresolved { .. } => None,
     }
 }
 

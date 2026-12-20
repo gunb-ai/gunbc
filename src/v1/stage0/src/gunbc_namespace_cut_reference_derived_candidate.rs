@@ -2,6 +2,7 @@
 // Source module: gunbc.namespace_cut.reference_derived_candidate
 
 use self::ReferenceDerivedCandidateDisposition::*;
+pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -19,6 +20,7 @@ pub enum ReferenceDerivedCandidateDisposition {
     CandidateRegistryAbsent,
     CandidateLeafAmbiguous,
     CandidateExportProofFailed { provider_module: String },
+    CandidateTypeReferenceUnresolved { span: Rc<SourceSpan> },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

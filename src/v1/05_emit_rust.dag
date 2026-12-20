@@ -4797,7 +4797,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         acc
       } else {
         let key = concat(leaf, "|", declaring_span_key(sp: nd.span))
-        if emit_map_has(m: acc, key: key) { acc } else { map_insert(acc, key, nd) }
+        if match map_get(acc, key) { Present { value: _ } => true Absent => false } { acc } else { map_insert(acc, key, nd) }
       }
     )
     let unresolved_rows = map_values(unresolved_node_by_key) |> flat_map(nd =>
