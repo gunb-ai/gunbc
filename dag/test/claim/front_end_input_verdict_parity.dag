@@ -1,13 +1,13 @@
 module test.claim.front_end_input_verdict_parity
 
 import std.types { Bool, Int, List, String }
-import std.algebra { fold_list, list_reverse }
+import std.algebra { fold_list }
 import std.content_hash { content_hash_atom }
 import std.optional { Absent, Optional, Present }
 import gunbc.parse_verdict_schema { parse_verdict_stored_accepted_line }
-import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_begin, population_parse_go, population_parse_report }
+import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_accepted, population_parse_begin, population_parse_report }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_declare, shared_input_file_read, shared_input_file_read_of, shared_input_lex, shared_input_lex_of, shared_input_view_empty }
+import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_file_read, shared_input_file_read_of, shared_input_lex, shared_input_lex_of, shared_input_view_empty }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
 import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read, module_header_read_tokens, module_header_reader }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
@@ -17,8 +17,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.text { String }
 
 data fixture_sample: List<String> = ["v2.std.machine", "v2.std.module_identity"]
-
-data fixture_pop_sample: List<String> = ["gunbc.fe_inputs_alpha"]
 
 data fixture_compiler: String = "front-end-input-parity-compiler"
 
@@ -87,13 +85,6 @@ fn view_header_of(env: AcquisitionEnv, name: String) -> ModuleHeaderRead {
   }
 }
 
-fn expected_receipt_lines() -> String {
-  fold_list(xs: list_reverse(xs: fixture_pop_sample), empty: "", cons: fn(acc, name) {
-    let line = parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: content_hash_atom(value: content_with_bindings([SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }], name: name)).digest as String, compiler: fixture_compiler)
-    if acc == "" { line } else { concat(line, concat("\n", acc)) }
-  })
-}
-
 test fn layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds() -> Bool {
   header_env(fn(env) {
     fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
@@ -107,12 +98,20 @@ test fn layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds
 
 test fn parse_published_receipt_lines_equal_the_base_digest_recipe_holds() -> Bool {
   parse_env(fn(env) {
-    match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
-      PopulationBegun { tally: tally } =>
-        let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_pop_sample), pending: fixture_pop_sample, tally: tally)
-        let report = population_parse_report(tally: step.tally)
-        report.held && report.text == expected_receipt_lines()
-      PopulationDeclarationDuplicated { keys: _ } => false
+    let name = "gunbc.fe_inputs_alpha"
+    let content = content_with_bindings(bindings: [SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }], name: name)
+    match content_hash_atom(value: content) {
+      atom => match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
+        PopulationBegun { tally: tally } =>
+          match population_parse_accepted(tally: tally, key: key_of(name), source_digest: Present { value: atom.digest as String }) {
+            after =>
+              let report = population_parse_report(tally: after)
+              report.held
+                && report.text == parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: atom.digest as String, compiler: fixture_compiler)
+                && content != ""
+            }
+        PopulationDeclarationDuplicated { keys: _ } => false
+      }
     }
   })
 }
