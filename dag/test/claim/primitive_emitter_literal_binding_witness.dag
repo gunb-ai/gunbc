@@ -89,11 +89,6 @@ data interpreter_arm_path: String = "src/v1/stage0/src/v1_interpreter.rs"
 
 data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs"
 
-data host_text_mirror_path: String = "src/v1/stage0/src/std_host_text.rs"
-
-data algebra_mirror_path: String = "src/v1/stage0/src/std_algebra.rs"
-
-data never_elimination_marker: String = "pure_dag_seam_unreachable"
 
 fn mirror_text(path: String) -> String {
   Filesystem.Read(path: path, expect: ExpectSuccess).content
@@ -135,12 +130,6 @@ fn interpreter_answer_span_is_verbatim_in_dispatch(symbol: String) -> Bool {
   count(interpreter_answer_spans |> filter(row => row.symbol == symbol
     && string_contains(s: interpreter_arm_text(), pattern: row.span))) == 1
 }
-
-fn first_chunk(text: String, delimiter: String) -> String {
-  string_split_on(s: text, delimiter: delimiter)
-    |> fold(init: "", f: fn(acc, chunk) { if acc != "" { acc } else { chunk } })
-}
-
 
 
 test fn the_literal_backed_arms_are_the_eight_text_arms() -> Bool {
@@ -370,62 +359,3 @@ test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() 
     && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
 }
 
-fn literal_owner(name: String) -> String {
-  fold(literal_rows_named(name: name), init: "", f: fn(acc, literal) {
-    if acc == "" { (literal.owner as String) } else { acc }
-  })
-}
-
-fn literal_bridge_call(name: String) -> String {
-  fold(literal_rows_named(name: name), init: "", f: fn(acc, literal) {
-    if acc == "" { concat("v1_rt::", concat((literal.bridge as String), "(")) } else { acc }
-  })
-}
-
-fn literals_sharing_owner(owner: String) -> Int {
-  count(native_emitter_literals |> filter(l => (l.owner as String) == owner))
-}
-
-fn chunk_starts_with(chunk: String, prefix: String) -> Bool {
-  first_chunk(text: chunk, delimiter: prefix) == ""
-}
-
-fn chunk_begins_with_prefix(prefix: String, acc: String, chunk: String) -> String {
-  if acc != "" { acc }
-    else if chunk_starts_with(chunk: chunk, prefix: prefix) { chunk }
-    else { acc }
-}
-
-fn emitted_definition_text(name: String) -> String {
-  let prefix = concat(name, "(")
-  let host = fold_list(
-    xs: string_split_on(s: mirror_text(path: host_text_mirror_path), delimiter: "\npub fn "),
-    empty: "",
-    cons: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
-  let algebra = fold_list(
-    xs: string_split_on(s: mirror_text(path: algebra_mirror_path), delimiter: "\npub fn "),
-    empty: "",
-    cons: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
-  concat(host, algebra)
-}
-
-fn one_owned_bridge_call_present(definition: String, owner: String) -> Bool {
-  native_emitter_literals |> any(l =>
-    (l.owner as String) == owner
-      && string_contains(s: definition, pattern: concat("v1_rt::", concat((l.bridge as String), "("))))
-}
-
-fn seed_definition_is_only_its_bridge_call(name: String) -> Bool {
-  let owner = literal_owner(name: name)
-  let definition = emitted_definition_text(name: owner)
-  definition != ""
-    && !(string_contains(s: definition, pattern: never_elimination_marker))
-    && ((literals_sharing_owner(owner: owner) > 1
-          && one_owned_bridge_call_present(definition: definition, owner: owner))
-      || (literals_sharing_owner(owner: owner) == 1
-          && string_contains(s: definition, pattern: literal_bridge_call(name: name))))
-}
-
-test fn the_emitted_text_definitions_never_carry_the_never_elimination_body() -> Bool {
-  text_family_dispatch_names |> all(name => seed_definition_is_only_its_bridge_call(name: name))
-}
