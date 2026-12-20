@@ -9179,12 +9179,19 @@ mod admission_differential {
                 .join("dag/gunbc/target_invocation.dag")
                 .to_string_lossy()
                 .to_string();
-            let (graph, indices) =
-                crate::cli_run::resolve_required_lane_graph(&source_roots, &entry_file)
-                    .expect("the authority module resolves in the corpus it lives in");
-            Self {
-                ctx: crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic),
-            }
+            let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+                &crate::cli_run::EntrySession::per_entry(&source_roots),
+                crate::cli_run::ProgramEntry::Path(&entry_file),
+                &[
+                    "gunbc.target_invocation.admit_test_execution_mode",
+                    "gunbc.target_invocation.test_selection_batch_route",
+                ],
+                ExecutionMode::Hermetic,
+                None,
+                None,
+            )
+            .expect("the authority module resolves in the corpus it lives in");
+            Self { ctx }
         }
 
         fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmissionHost {
