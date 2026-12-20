@@ -4063,6 +4063,7 @@ fn resolve_where_predicate_set(ctx: ResolveContext, set: Node) -> ResolveNodeWal
 }
 
 fn resolve_where_refinement_clause(ctx: ResolveContext, n: Node) -> ResolveNodeWalk {
+  let predicate_ctx = resolve_ctx_with_reference_category(ctx: ctx, category: LexicalValueOccurrence)
   child_walk_node(n: n, w: fold(n.children, init: child_walk_init(), f: fn(acc, e) {
     child_walk_step(
       w: acc,
@@ -4070,7 +4071,7 @@ fn resolve_where_refinement_clause(ctx: ResolveContext, n: Node) -> ResolveNodeW
       r: match e.label {
         Authored { name: sym } =>
           if sym == ^grammar_production_captured_node_projection {
-            resolve_where_predicate_set(ctx: ctx, set: e.target)
+            resolve_where_predicate_set(ctx: predicate_ctx, set: e.target)
           } else {
         ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
           }
