@@ -8,7 +8,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.kernel_spelling { KernelDeclarationHomeAmbiguous, KernelDeclarationHomeDeclared, KernelDeclarationHomeUnlisted, kernel_declaration_home, kernel_spelling_int }
 import std.target_representation { checkpoint_row_migration_for, MigratedToExactBinding, ProvenUniqueKernelBinding, StillBareNameDebt }
 import gunbc.rust_source_type_bindings { checkpoint_row_migration_rows }
-import v2.compiler.lexical_scope { ModuleRootBinding }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -134,8 +134,8 @@ fn osl_contains_name(names: List<String>, wanted: String) -> Bool {
 fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
   match home_module_read(home: home, prepared: prepared, lex: lex) {
     HomeModuleUnread { home: _, file: _, cause: _ } => []
-    HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
-      fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
+    HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } =>
+      fold_list(xs: module_root_declaration_bindings(root: root), empty: [], cons: fn(acc, binding) {
         list_snoc_item(xs: acc, item: symbol_lexeme(sym: binding.name))
       })
   }
