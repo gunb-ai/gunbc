@@ -42,14 +42,6 @@ pub fn declaration_ref_is_type_parameter(ref_: Rc<DeclarationRef>) -> bool {
     }
 }
 
-pub fn declaration_ref_is_named_field(ref_: Rc<DeclarationRef>) -> bool {
-    match (*ref_.field.clone()).clone() {
-        crate::std_decl_ref::DeclField::NamedField { field_name: _, .. } => true,
-        crate::std_decl_ref::DeclField::TypeParameter { name: _, .. } => false,
-        crate::std_decl_ref::DeclField::WholeDeclaration => false,
-    }
-}
-
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
