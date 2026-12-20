@@ -32,10 +32,10 @@
 //! environment variable carries it (gunbc.design_ruling
 //! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
 //! directory is created by the instance's own provisioning (today the restricted-compile setup plan's
-//! directory rows; the srv1 lab and live stores are declared by roadmap node
-//! host-accounts-are-trust-boundaries and converged by roadmap node
-//! instances-deploy-only-through-the-release-pair-route), never by this module: a binary with no such directory beside it has no
-//! store, and runs exactly as before this module existed.
+//! directory rows and the dashboard instance directory plan), never by this module.
+//! An explicitly provisioned private service directory selects only its owner.
+//! Other accounts running that same executable have no store. An ordinary
+//! single-account store still refuses denied reads, as does the service owner.
 //!
 //! THE KEY. Three axes in declared order, as a seed-local SHA-256 fold under a fixed tag (the
 //! `native_product_cache` construction, for the same reason: a collision serves a WRONG PROGRAM, and
@@ -89,6 +89,8 @@ use std::rc::Rc;
 
 /// Mirrors `gunbc.resolved_program_materialization::resolved_program_store_leaf`.
 const STORE_LEAF: &str = "resolved-programs";
+/// Mirrors gunbc.resolved_program_store_root::resolved_program_service_leaf.
+const SERVICE_LEAF: &str = "service";
 const LAYOUT_DIR: &str = "v2";
 const SCOPES_DIR: &str = "scopes";
 const PROGRAMS_DIR: &str = "programs";
@@ -154,8 +156,37 @@ pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, super::Lo
             exe.display()
         ))
     })?;
-    match std::fs::metadata(&root) {
-        Ok(m) if m.is_dir() => Ok(Some(root)),
+    // SAFETY: geteuid has no preconditions.
+    provisioned_store(root, unsafe { libc::geteuid() })
+}
+
+fn provisioned_store(root: PathBuf, uid: u32) -> Result<Option<PathBuf>, super::LoadEntryRefusal> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(&root) {
+        Ok(parent) if parent.is_dir() => {
+            let service = root.join(SERVICE_LEAF);
+            match std::fs::symlink_metadata(&service) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(root)),
+                Err(e) => Err(match fault(&root, "inspecting", &service, e) {
+                    Fault::Denied(m) => super::LoadEntryRefusal::WrongAccount(m),
+                    Fault::Cause(cause) => super::LoadEntryRefusal::Store(cause),
+                }),
+                Ok(m) if !m.is_dir() || m.uid() != parent.uid() || parent.mode() & 0o022 != 0
+                    || m.mode() & 0o777 != 0o700 =>
+                    Err(super::LoadEntryRefusal::Store(format!(
+                        "{} must be a private directory (0700) owned by the owner of its protected parent",
+                        service.display()
+                    ))),
+                Ok(m) if m.uid() == uid => Ok(Some(service)),
+                Ok(m) => {
+                    eprintln!(
+                        "[resolved-program] no store: {} is provisioned for service uid {}, running uid {uid}",
+                        service.display(), m.uid()
+                    );
+                    Ok(None)
+                }
+            }
+        }
         Ok(_) => Err(super::LoadEntryRefusal::Store(format!(
             "{} is beside the running binary but is not a directory",
             root.display()
@@ -493,7 +524,7 @@ fn path_kind(at: &Path) -> Result<String, String> {
 }
 
 /// The manifest's text: the header, the compiler and scope it belongs to, then one line per fact in order.
-fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
+pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
     let mut out = format!(
         "{MANIFEST_HEADER}\ncompiler {}\nscope {}\n",
         scope.compiler, scope.scope
@@ -518,7 +549,10 @@ pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     format!("{:x}", h.finalize())
 }
 
-fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>, String> {
+pub(super) fn parse_manifest(
+    text: &str,
+    scope: &ProgramScope,
+) -> Result<Vec<ObservedFact>, String> {
     let mut lines = text.lines();
     if lines.next() != Some(MANIFEST_HEADER) {
         return Err("the manifest header is not this format's".to_string());
@@ -607,9 +641,24 @@ pub(super) fn observe_read_set(
     Ok(facts)
 }
 
+pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
+    let mut held = super::demand_acquire::AcquiredReads::default();
+    for fact in facts {
+        if fact.kind == "dir" || fact.kind == "file" {
+            held.observed
+                .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
+        }
+        held.facts.insert((fact.kind, fact.path));
+    }
+    held
+}
+
 /// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
 /// miss for this manifest. `Err` when an observation cannot be made at all.
-fn manifest_holds(workspace_root: &Path, facts: &[ObservedFact]) -> Result<bool, String> {
+pub(super) fn manifest_holds(
+    workspace_root: &Path,
+    facts: &[ObservedFact],
+) -> Result<bool, String> {
     for f in facts {
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);
@@ -1725,6 +1774,29 @@ mod key_algebra_tests {
         .expect_err("a nested store is refused");
         assert!(err.contains("store root"), "{err}");
         assert!(err.contains("outside"), "{err}");
+    }
+
+    #[test]
+    fn a_private_service_store_is_selected_only_for_its_owner() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let scratch = Scratch::new("private-service");
+        let root = scratch.0.join(STORE_LEAF);
+        let service = root.join(SERVICE_LEAF);
+        std::fs::create_dir_all(&service).unwrap();
+        let owner = service.metadata().unwrap().uid();
+        let other = owner.wrapping_add(1);
+        let select = |uid| provisioned_store(root.clone(), uid);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::set_permissions(&service, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(service.clone()));
+        assert_eq!(select(other).unwrap(), None);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o731)).unwrap();
+        assert!(select(owner).is_err());
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::remove_dir(&service).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(root.clone()));
+        std::os::unix::fs::symlink(&scratch.0, &service).unwrap();
+        assert!(select(owner).is_err());
     }
 
     /// THE STORE IS BESIDE THE BINARY: the leaf next to the executable's own path.

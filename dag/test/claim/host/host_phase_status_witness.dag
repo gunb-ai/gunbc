@@ -1,4 +1,5 @@
 module test.claim.host.host_phase_status_witness
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvDeparted }
 import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
@@ -180,7 +181,7 @@ test fn witness_red_control_widen_on_absent_rejected_by_gate() -> Bool {
     && host_phase_verdict_gate_accepts(verdict: authority, observation: none)
 }
 
-data departed_host_fixture: HostIdentity = "srv-departed" as HostIdentity
+data departed_host_fixture: HostIdentity = fixture_handle(key: SyntheticSrvDeparted)
 
 test fn witness_reconcile_covers_upsert_teardown_and_noop() -> Bool {
   let at_desired = cell_fixture(
@@ -260,14 +261,14 @@ test fn witness_remaining_work_counts_every_unfinished_cell() -> Bool {
 data synthetic_inference_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: inference_serving_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_ci_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: ci_runner_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
@@ -315,7 +316,7 @@ test fn witness_ci_program_selects_the_whole_spine() -> Bool {
   let both = HostEnrollmentIntent {
     host: synthetic_ci_enrollment.host,
     participation: ci_runner_and_session_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
   let ci_only = program_step_count(program: assimilation_program_for(intent: synthetic_ci_enrollment))
@@ -331,21 +332,21 @@ test fn witness_inference_program_is_strictly_smaller_than_the_spine() -> Bool {
 data synthetic_reordered_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [InferenceServingParticipation, CiRunnerParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_forward_order_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_duplicated_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
@@ -554,7 +555,7 @@ test fn witness_every_covered_cell_today_is_the_authored_one() -> Bool {
 }
 
 fn owned_backing(provisioning: OwnedProvisioning) -> HostBacking {
-  OwnedMachine { provisioning: provisioning, unit: Absent }
+  OwnedMachine { provisioning: provisioning }
 }
 
 test fn ram_image_boot_owes_no_install_phases() -> Bool {

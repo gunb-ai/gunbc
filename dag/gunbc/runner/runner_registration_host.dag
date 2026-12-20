@@ -1,18 +1,16 @@
 module gunbc.runner.runner_registration_host
 
-import gunbc.runner.runner_machine_name { runner_name_for_allocation, pre_cutover_runner_keys }
+import gunbc.runner.runner_machine_name { runner_host_label_in }
+import gunbc.runner.runner_registration_bindings { retained_runner_bindings }
+import std.optional { Absent, Present }
 import std.types { NonEmptyStr, String, Bool, List }
 import gunbc.runner.runner_incarnation { parse_jit_registration_name }
 import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
-import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname }
+import gunbc.hostname_allocation { HostnameAllocation, hostname_allocation_admission }
 import product.host_identity { HostIdentity }
 
-fn registration_belongs_to_allocation(runner: String, machine: HostnameAllocation) -> Bool {
-  let prefix = runner_slot_prefix_for_name(name: runner_name_for_allocation(
-    host: machine.fleet_slot,
-    name: allocated_canonical_hostname(allocation: machine),
-    retained: pre_cutover_runner_keys,
-  ))
+fn registration_matches_label(runner: String, label: String) -> Bool {
+  let prefix = runner_slot_prefix_for_name(name: label)
   if !starts_with(s: runner, prefix: prefix) {
     false
   } else {
@@ -38,7 +36,12 @@ fn registration_belongs_to_allocation(runner: String, machine: HostnameAllocatio
 }
 
 fn host_from_runner_in(runner: NonEmptyStr, machines: List<HostnameAllocation>) -> HostIdentity? {
-  let matches = filter(machines, m => registration_belongs_to_allocation(runner: runner as String, machine: m))
+  let names = hostname_allocation_admission(allocations: machines)
+  let matches = filter(machines, machine =>
+    match runner_host_label_in(names: names, retained: retained_runner_bindings, host: machine.fleet_slot) {
+      Absent => false
+      Present { value: label } => registration_matches_label(runner: runner as String, label: label)
+    })
   if count(matches) != 1 {
     none
   } else {

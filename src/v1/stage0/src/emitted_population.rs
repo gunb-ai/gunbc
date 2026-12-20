@@ -1,5 +1,8 @@
 // src/compiler_tests.rs
 // src/emitted_population.rs
+// src/extdeps_bazel_bazel.rs
+// src/extdeps_bazel_label.rs
+// src/extdeps_bazel_target_pattern.rs
 // src/extdeps_container_oci_digest.rs
 // src/extdeps_currency_currency.rs
 // src/extdeps_external_authority.rs
@@ -20,6 +23,7 @@
 // src/extdeps_languages_rust_representation.rs
 // src/extdeps_languages_rust_syntax.rs
 // src/extdeps_languages_rust_types.rs
+// src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
@@ -36,6 +40,7 @@
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
+// src/gunbc_host_memory_policy.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
 // src/gunbc_rust_crate_package_ident.rs
@@ -51,6 +56,7 @@
 // src/gunbc_stage0_stage0_executable_assembly_generated.rs
 // src/gunbc_stage0_stage0_partition_package_graph.rs
 // src/gunbc_structural_realization_bindings.rs
+// src/gunbc_test_operands.rs
 // src/lib.rs
 // src/main.rs
 // src/shared_codec_impls.rs
@@ -83,6 +89,7 @@
 // src/std_kernel_type_name.rs
 // src/std_keyed_roster.rs
 // src/std_keyed_row.rs
+// src/std_list.rs
 // src/std_literal_elaboration.rs
 // src/std_machine_constraints.rs
 // src/std_measure.rs
@@ -151,6 +158,7 @@
 // src/v1_compiler_rest_cause_text.rs
 // src/v1_compiler_runtime_go.rs
 // src/v1_compiler_runtime_rust.rs
+// src/v1_compiler_seed_host_policy.rs
 // src/v1_compiler_stage0_crates.rs
 // src/v1_compiler_tokenize.rs
 // src/v1_compiler_trait_bound_witness.rs
