@@ -431,10 +431,9 @@ pub(super) fn record_outcome(
     }
 }
 
-/// Publication is admitted only for a protected writer whose red+restore COMPLETED, on the
-/// merge queue's composed-revision run. The event is `extdeps.github.actions`' own word, projected
-/// by `gunbc.native_product_wire_emit` into `native_product_wire_generated.rs`: regenerate that
-/// constant, never edit it.
+/// Publication is admitted only for a protected writer whose red+restore COMPLETED, on the merge
+/// queue's run: the event is `extdeps.github.actions`' own word, projected by
+/// `gunbc.native_product_wire_emit` — regenerate that constant, never edit it.
 pub(super) fn publication_admitted(red_completed: bool, event: Option<&str>) -> bool {
     red_completed && event == Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
 }

@@ -54,6 +54,7 @@ use std::process::Command;
 // The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
 // set via `Permissions::from_mode`, which the unix `PermissionsExt` trait provides. The seed compiler is a
 // unix program (this module already uses `std::os::unix` elsewhere).
+use crate::native_product_wire_generated::NATIVE_PRODUCT_EVENT_VARIABLE;
 use std::os::unix::fs::PermissionsExt;
 
 /// THE FAULT-EXPERIMENT INPUT, joined to `gunbc.emitted_subject_build_gate`
@@ -1372,9 +1373,7 @@ fn prepare_emitted_compiler_for_entry(
     // pull-request miss builds and runs its controls but never publishes evidence it did not earn.
     let publish = super::native_product_cache::publication_admitted(
         red_completed,
-        std::env::var(crate::native_product_wire_generated::NATIVE_PRODUCT_EVENT_VARIABLE)
-            .ok()
-            .as_deref(),
+        std::env::var(NATIVE_PRODUCT_EVENT_VARIABLE).ok().as_deref(),
     );
     // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
     // The sidecar is only owed by the native-cli generation-one keep. The parse identity is derived ONCE
