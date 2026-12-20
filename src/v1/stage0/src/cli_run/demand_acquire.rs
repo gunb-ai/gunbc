@@ -1342,12 +1342,6 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                // ONE FILE UNDER TWO SPELLINGS IS NOT A DUPLICATE: it is the same source reached through
-                // two roots that name one directory, so the first spelling this run reached it under is
-                // kept and the walk moves on. Only a DISTINCT second file is the duplicate refused below.
-                // File identity is asked once, through `same_canonical_file`, the crate's single
-                // authority for it, so the census cannot answer that question a second way from the
-                // index the subject is discovered from.
                 if super::same_canonical_file(&existing.path, &src.path) {
                     continue;
                 }
