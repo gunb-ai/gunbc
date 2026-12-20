@@ -1,0 +1,92 @@
+module gunbc.instruments.scratch_fe_inputs_record
+
+import std.algebra { Cons, Empty }
+import std.optional { Absent, Optional, Present }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.types { String }
+import v2.cli.layout_verbs { check_layout }
+import v2.cli.population_verbs { PopulationReport, parse_population, parse_verdict_reuse_off, ReportCounts }
+import test.claim.front_end_input_layout_consumer { the_layout_cycle_reads_lexes_and_headers_each_file_once_then_releases_holds, every_header_the_cycle_reads_declares_its_own_module_through_the_view_tokens_holds, a_reread_after_release_is_counted_never_hidden_and_a_cache_hit_is_free_holds }
+import test.claim.front_end_input_parse_consumer { parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds, parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds }
+import test.claim.front_end_input_negative_lookups { undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds, absent_module_refuses_with_the_source_authority_cause_holds, absent_file_lookup_refuses_typed_and_is_counted_never_hidden_holds }
+import test.claim.front_end_input_verdict_parity { layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds, parse_published_receipt_lines_equal_the_base_digest_recipe_holds }
+import v2.compiler.module_acquisition { SourceRootBinding }
+import v2.std.cross_tree.import_model { DagTree }
+
+fn fei_layout_report() -> PopulationReport {
+  check_layout(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/front_end_inputs/dag" }, tail: Empty })
+}
+
+fn feh_layout_report() -> PopulationReport {
+  check_layout(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/front_end_inputs/holds/dag" }, tail: Empty })
+}
+
+fn fep_parse_report() -> PopulationReport {
+  parse_population(
+    bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/front_end_inputs/parse/dag" }, tail: Empty },
+    receipts: ReportCounts,
+    reuse: parse_verdict_reuse_off()
+  )
+}
+
+fn witness_line(label: String, held: Bool) -> String {
+  concat(concat(label, "="), if held { "HELD" } else { "FAILED" })
+}
+
+fn witnesses_text() -> String {
+  join([
+    witness_line(label: "layout_cycle_once", held: the_layout_cycle_reads_lexes_and_headers_each_file_once_then_releases_holds()),
+    "\n",
+    witness_line(label: "layout_header_declares", held: every_header_the_cycle_reads_declares_its_own_module_through_the_view_tokens_holds()),
+    "\n",
+    witness_line(label: "layout_reread_counted", held: a_reread_after_release_is_counted_never_hidden_and_a_cache_hit_is_free_holds()),
+    "\n",
+    witness_line(label: "parse_walk_once", held: parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds()),
+    "\n",
+    witness_line(label: "parse_verdict_parity", held: parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds()),
+    "\n",
+    witness_line(label: "negative_undemanded", held: undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds()),
+    "\n",
+    witness_line(label: "negative_absent_module", held: absent_module_refuses_with_the_source_authority_cause_holds()),
+    "\n",
+    witness_line(label: "negative_absent_file", held: absent_file_lookup_refuses_typed_and_is_counted_never_hidden_holds()),
+    "\n",
+    witness_line(label: "parity_layout_headers", held: layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds()),
+    "\n",
+    witness_line(label: "parity_parse_receipts", held: parse_published_receipt_lines_equal_the_base_digest_recipe_holds()),
+    "\n"
+  ], "")
+}
+
+fn record_render(report: PopulationReport) -> String {
+  join([ report.text, "\n===HELD===\n", if report.held { "true" } else { "false" }, "\n===DETAIL===\n", report.detail, "\n" ], "")
+}
+
+fn record_write(path: String, content: String) -> Optional<String> {
+  let w = Filesystem.Write(path: path, content: content)
+  if w.success { Absent } else { Present { value: concat(path, ": ", w.error) } }
+}
+
+fn run_fe_inputs_record() -> ProcessExit {
+  let e1 = record_write(path: "logs/fe_inputs_record_layout_refused.txt", content: record_render(report: fei_layout_report()))
+  let e2 = record_write(path: "logs/fe_inputs_record_layout_holds.txt", content: record_render(report: feh_layout_report()))
+  let e3 = record_write(path: "logs/fe_inputs_record_parse.txt", content: record_render(report: fep_parse_report()))
+  let e4 = record_write(path: "logs/fe_inputs_record_witnesses.txt", content: witnesses_text())
+  match e1 {
+    Present { value: why } => exit_failure(reason: why)
+    Absent =>
+      match e2 {
+        Present { value: why } => exit_failure(reason: why)
+        Absent =>
+          match e3 {
+            Present { value: why } => exit_failure(reason: why)
+            Absent => ExitSuccess
+          }
+      }
+  }
+}
+
+fn main() -> ProcessExit {
+  run_fe_inputs_record()
+}
