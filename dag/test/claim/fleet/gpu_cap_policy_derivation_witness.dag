@@ -114,7 +114,8 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
     && any(srv1, n => match n { NonGpuCeilingUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && !any(srv1, n => match n { CircuitRatingUnreadNeed { circuit: _, read_obligation: _ } => true  _ => false })
     && !any(srv1, n => match n { PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
-    && any(srv3, n => match n { UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
+    && !any(srv3, n => match n { UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
+    && any(srv3, n => match n { PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(h11, n => match n { UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => string_contains(s: r as String, pattern: "T10")  _ => false })
 }
 

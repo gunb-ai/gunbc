@@ -1,11 +1,12 @@
 module test.claim.serving.replica_engine_admission_witness
 
-import std.types { Bool, Int, List, String }
+import std.types { Bool, Int, List, String, NonEmptyStr }
 import std.algebra { fold_list }
 import std.nat { Nat }
 import std.measure {
   PositiveSlotCount, positive_slot_count_value, token_count, token_count_value,
   tokens_per_second, tokens_per_second_count, millisecond,
+  byte_size, mebibyte, mebibyte_to_byte_size, kibibyte, kibibyte_to_byte_size,
 }
 import std.optional { Optional, Present, Absent }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
@@ -18,23 +19,23 @@ import gunbc.serving.serving_replica_profile {
   ReplicaEngineLaunch, ReplicaAcrossDevices, ReplicaModel, ReplicaParallelism, ReplicaFigures, FiguresOnRow,
   ServingReplicaProfile, StrataEngine, StrataModel,
   card_of, replica_engine_launch, replica_admission_named,
-  srv3_strata_profile, srv3_strata_profile_binding_kv_pool, srv4_strata_profile, strata_concurrency_price_observations, strata_gpu_kv_pool,
+  srv3_qwen4_card_profile, srv4_qwen4_card_profile, strata_concurrency_price_observations, strata_gpu_kv_pool,
 }
 import gunbc.serving.serving_capacity_anchor {
   GrantAdmits, ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused,
   ServingShapeRefusalReason, ShapeLeastRateBelowPolicyAtConcurrency, ShapeGrantRefused,
-  TurnsByGpuKvPool,
+  TurnsByGpuKvPool, ServingGpuKvPool, GpuKvPoolRead,
   engine_warm_swap, serving_conversation_policy,
 }
 import gunbc.serving.serving_host_memory {
-  ServingEngineMemory, ConversationSnapshotCost,
-  srv3_strata_engine_memory, srv3_strata_snapshot_cost,
+  ServingEngineMemory, ConversationSnapshotCost, ServingMemoryRead, ServingMemoryAssumed,
 }
 import gunbc.serving.serving_layout {
   ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingReplicaConfig,
-  ServingSharedArtifact, srv3_grant, srv3_layout, srv3_routed_expert_artifact,
+  ServingSharedArtifact, srv3_grant, srv3_layout, srv3_card_0, srv4_card_0, rtx_2000_ada_sm89_card_class,
 }
 import gunbc.serving.router_dev_policy { router_dev_replica_shape, router_dev_srv3_namings, RouterDevReplicaNaming, RouterDevReplicaAnchor, AnchorStrataProfile, UpstreamHttps }
+import gunbc.serving.strata_names { srv3_strata_names, strata_card_group }
 import gunbc.serving.strata_ada_pair_cell {
   srv3_iq3_s_artifact, srv3_strata_launch_parameters, srv3_strata_flags,
 }
@@ -105,7 +106,41 @@ fn flag_value(words: List<String>, flag: String) -> String {
   last.found
 }
 
-fn srv3_fixture_group() -> NonEmptyStr { "strata-pool" as NonEmptyStr }
+fn srv3_fixture_group() -> NonEmptyStr { strata_card_group(names: srv3_strata_names, bus: srv3_card_0.bus) }
+
+data fx_srv3_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
+  fixed: mebibyte_to_byte_size(m: mebibyte(count: 1240)),
+  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
+  provenance: "fixture: an iq3_s Strata park cost (1240 MiB fixed, 10 KiB per token)" as NonEmptyStr,
+  observed_up_to: token_count(count: 228921),
+}
+
+data fx_srv3_engine_memory: ServingEngineMemory = ServingEngineMemory {
+  name: "fixture-strata" as NonEmptyStr,
+  memory_cap: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 98304)), provenance: "fixture: a 96 GiB cap" as NonEmptyStr },
+  memory_max: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 114688)), provenance: "fixture: a 112 GiB ceiling" as NonEmptyStr },
+  swap_cap: ServingMemoryAssumed { bytes: byte_size(count: 0), reason: "fixture: no swap" as NonEmptyStr },
+  base: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8297)), reason: "fixture: an engine base" as NonEmptyStr },
+  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 65536)), provenance: "fixture: a 64 GiB conversation cache" as NonEmptyStr },
+  conversation_slots: Present { value: 24 },
+}
+
+fn fx_strata_profile() -> ServingReplicaProfile { srv3_variant_read_at(concurrency: 2, aggregate: 26) }
+
+fn fx_strata_profile_binding_kv_pool() -> ServingReplicaProfile {
+  let p = srv3_variant_read_at(concurrency: 2, aggregate: 26)
+  ServingReplicaProfile {
+    id: p.id, host: p.host, engine_kind: p.engine_kind,
+    gpu_kv_pool: GpuKvPoolRead {
+      tokens: token_count(count: 150000),
+      standing: TranscribedUncited { read_obligation: "fixture: a binding GPU KV pool (150,000 tokens -> floor 1 at the 100k policy context)" },
+      provenance: "fixture only: a Strata card whose GPU KV pool binds below its 2-turn shape" as NonEmptyStr,
+    },
+    model: p.model, gpu: p.gpu, parallelism: p.parallelism, context_window: p.context_window, figures: p.figures,
+    warm_ladder: p.warm_ladder, grant: p.grant, engine_memory: p.engine_memory, expert_artifact: p.expert_artifact,
+    monthly_cost: p.monthly_cost, monthly_cost_standing: p.monthly_cost_standing,
+  }
+}
 
 fn srv3_layout_granting(conversations: Nat) -> ServingLayoutResult {
   match srv3_layout {
@@ -131,7 +166,7 @@ fn srv3_layout_without_the_group() -> ServingLayoutResult {
 
 test fn srv3_engine_launch_derives_two_slots_from_the_shape() -> Bool {
   let layout = srv3_layout_granting(2)
-  let launch = replica_engine_launch(p: srv3_strata_profile, layout: layout, group: srv3_fixture_group())
+  let launch = replica_engine_launch(p: fx_strata_profile(), layout: layout, group: srv3_fixture_group())
   launch_slots(launch: launch) == 2
     && launch_is_estimated(launch: launch)
     && match launch_flags(launch: launch) {
@@ -142,19 +177,19 @@ test fn srv3_engine_launch_derives_two_slots_from_the_shape() -> Bool {
 
 test fn engine_slots_and_shape_turns_are_one_number() -> Bool {
   let layout = srv3_layout_granting(2)
-  match replica_admission_named(p: srv3_strata_profile, layout: layout, deployment: "srv3-strata", group: srv3_fixture_group()) {
+  match replica_admission_named(p: fx_strata_profile(), layout: layout, deployment: "srv3-strata", group: srv3_fixture_group()) {
     ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } =>
-      launch_slots(launch: replica_engine_launch(p: srv3_strata_profile, layout: layout, group: srv3_fixture_group())) == (t as Int)
+      launch_slots(launch: replica_engine_launch(p: fx_strata_profile(), layout: layout, group: srv3_fixture_group())) == (t as Int)
     ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } =>
-      launch_slots(launch: replica_engine_launch(p: srv3_strata_profile, layout: layout, group: srv3_fixture_group())) == (t as Int)
+      launch_slots(launch: replica_engine_launch(p: fx_strata_profile(), layout: layout, group: srv3_fixture_group())) == (t as Int)
     ServingShapeRefused { deployment: _, reason: _ } => false
   }
 }
 
 test fn unread_parameters_refuse_the_launch_rather_than_inventing_argv() -> Bool {
-  match replica_engine_launch(p: srv4_strata_profile, layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
+  match replica_engine_launch(p: srv4_qwen4_card_profile(row: srv4_card_0), layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
     EngineLaunchRefused { deployment: d, reason: LaunchParametersUnread { obligation: o } } =>
-      d == "srv4-strata" && (o as String) != ""
+      d == "srv4-strata-0" && (o as String) != ""
     EngineLaunchRefused { deployment: _, reason: _ } => false
     EngineLaunchDerived { flags: _, slots: _ } => false
     EngineLaunchEstimated { flags: _, slots: _, standings: _ } => false
@@ -186,10 +221,10 @@ fn srv3_variant_read_at(concurrency: Nat, aggregate: Nat) -> ServingReplicaProfi
       cold_prefill: Present { value: tokens_per_second(count: 838) },
       cold_prefill_standing: TranscribedUncited { read_obligation: "fixture" },
     },
-    warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: TranscribedUncited { read_obligation: "fixture" })],
+    warm_ladder: [engine_warm_swap(e: fx_srv3_engine_memory, cost: fx_srv3_snapshot_cost, restore: millisecond(count: 300), standing: TranscribedUncited { read_obligation: "fixture" })],
     grant: GrantAdmits { conversations: 2 },
-    engine_memory: Present { value: srv3_strata_engine_memory },
-    expert_artifact: Present { value: srv3_routed_expert_artifact },
+    engine_memory: Present { value: fx_srv3_engine_memory },
+    expert_artifact: Absent,
     monthly_cost: Absent,
     monthly_cost_standing: Absent,
   }
@@ -214,8 +249,8 @@ test fn a_reduced_grant_caps_the_router_and_the_engine_at_one() -> Bool {
         ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t == 1
         _ => false
       })
-      && launch_slots(launch: replica_engine_launch(p: srv3_strata_profile, layout: layout, group: n.group)) == 1
-      && match launch_flags(launch: replica_engine_launch(p: srv3_strata_profile, layout: layout, group: n.group)) {
+      && launch_slots(launch: replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group)) == 1
+      && match launch_flags(launch: replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group)) {
         Present { value: f } => flag_value(words: strata_serve_flag_words(flags: f), flag: "--parallel") == "1"
         Absent => false
       }
@@ -231,7 +266,7 @@ test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> B
         ServingShapeRefused { deployment: _, reason: ShapeGrantRefused { detail: _ } } => true
         _ => false
       })
-      && match replica_engine_launch(p: srv3_strata_profile, layout: layout, group: n.group) {
+      && match replica_engine_launch(p: fx_strata_profile(), layout: layout, group: n.group) {
         EngineLaunchRefused { deployment: _, reason: LaunchShapeRefused { reason: ShapeGrantRefused { detail: _ } } } => true
         _ => false
       }
@@ -242,11 +277,11 @@ test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> B
 test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
   let layout = srv3_layout_granting(2)
   let n = RouterDevReplicaNaming {
-    group: "strata-pool", name: "srv3-strata", scheme: UpstreamHttps,
+    group: srv3_fixture_group() as String, name: "srv3-strata", model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps,
     port: 18443, tls_name: Absent,
-    anchor: AnchorStrataProfile { profile: srv3_strata_profile_binding_kv_pool }, retiring: [],
+    anchor: AnchorStrataProfile { profile: fx_strata_profile_binding_kv_pool() }, retiring: [],
   }
-  launch_slots(launch: replica_engine_launch(p: srv3_strata_profile_binding_kv_pool, layout: layout, group: srv3_fixture_group())) == 1
+  launch_slots(launch: replica_engine_launch(p: fx_strata_profile_binding_kv_pool(), layout: layout, group: srv3_fixture_group())) == 1
     && match router_dev_replica_shape(n: n, layout: layout) {
          ServingShapeEstimated { deployment: _, turns: t, held: _, turns_bound: TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _, standings: _ } => t == 1
          ServingShapeDerived { deployment: _, turns: t, held: _, turns_bound: TurnsByGpuKvPool { pool_tokens: _ }, cold_reread: _ } => t == 1
@@ -256,7 +291,7 @@ test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
 
 test fn the_controls_join_on_the_group_the_router_row_names() -> Bool {
   match first(router_dev_srv3_namings()) {
-    Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (srv3_strata_profile.id as String)
+    Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (srv3_qwen4_card_profile(row: srv3_card_0).id as String)
     Absent => false
   }
 }

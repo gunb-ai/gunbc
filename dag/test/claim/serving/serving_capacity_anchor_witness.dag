@@ -5,7 +5,7 @@ import std.nat { Nat }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.measure { tokens_per_second, token_count, TokenCount, permille, millisecond, millisecond_count, byte_size, byte_size_count }
-import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryUnread, ConversationSnapshotCost, srv4_serving_engine_memory, srv4_strata_parked_budget, serving_reading_bytes_or_zero }
+import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryUnread, ConversationSnapshotCost, serving_reading_bytes_or_zero }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, CitedToAuthority, ExternalAuthority }
 import extdeps.uri { uri_https }
 import product.fabric.serving_throughput { ThroughputOperatorReading, ThroughputUnread }
@@ -22,9 +22,9 @@ import gunbc.serving.serving_capacity_anchor {
   ServingGpuKvPool, GpuKvPoolRead, GpuKvPoolNotBinding, GpuKvPoolUnread,
 }
 import gunbc.serving.serving_replica_profile {
-  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile, replica_shape_named, srv3_strata_anchor, srv4_strata_anchor,
+  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_qwen4_card_profile, srv4_qwen4_card_profile, replica_shape_named, replica_anchor,
 }
-import gunbc.serving.serving_layout { ServingLayoutRefused, ServingLayoutNoGroups, host_6ce85c_layout }
+import gunbc.serving.serving_layout { ServingLayoutRefused, ServingLayoutNoGroups, host_6ce85c_layout, srv3_card_0, srv3_card_1, srv4_card_0 }
 import gunbc.serving.router_dev_policy {
   router_dev_first_party, RouterDevFirstPartyRows, RouterDevFirstPartyRefused, RouterDevUpstream,
   router_dev_shaped_under, RouterDevShaped, RouterDevShapedRow, RouterDevShapeRefused, AdmitEstimatedCapacity, AdmitDerivedCapacityOnly,
@@ -276,8 +276,9 @@ test fn inputs_that_make_a_figure_meaningless_refuse() -> Bool {
 test fn the_shipped_anchors_derive_the_fleet_shape() -> Bool {
   ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: "srv1-vllm"), want: "share")
     && ca_turns_held(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), turns: 4, held: 16) && ca_bound_is(s: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: "srv1-vllm-1"), want: "share")
-    && ca_turns_held(s: replica_shape_named(p: srv3_strata_profile, deployment: "srv3-strata"), turns: 2, held: 8) && ca_bound_is(s: replica_shape_named(p: srv3_strata_profile, deployment: "srv3-strata"), want: "share")
-    && ca_turns_held(s: replica_shape_named(p: srv4_strata_profile, deployment: "srv4-strata"), turns: 1, held: 4) && ca_bound_is(s: replica_shape_named(p: srv4_strata_profile, deployment: "srv4-strata"), want: "share")
+    && ca_turns_held(s: replica_shape_named(p: srv3_qwen4_card_profile(row: srv3_card_0), deployment: "srv3-strata-0"), turns: 1, held: 1)
+    && ca_turns_held(s: replica_shape_named(p: srv3_qwen4_card_profile(row: srv3_card_1), deployment: "srv3-strata-1"), turns: 1, held: 1)
+    && ca_refused(s: replica_shape_named(p: srv4_qwen4_card_profile(row: srv4_card_0), deployment: "srv4-strata-0"))
 }
 
 fn ca_row(rows: List<RouterDevUpstream>, name: String, cap: Nat, retain: Nat) -> Bool {
@@ -295,8 +296,8 @@ fn ca_shipped_rows() -> List<CaShippedRow> {
   [
     CaShippedRow { name: "srv1-vllm", cap: 4, retain: 16 },
     CaShippedRow { name: "srv1-vllm-1", cap: 4, retain: 16 },
-    CaShippedRow { name: "srv3-strata", cap: 2, retain: 8 },
-    CaShippedRow { name: "srv4-strata", cap: 1, retain: 4 },
+    CaShippedRow { name: "srv3-strata-0", cap: 1, retain: 1 },
+    CaShippedRow { name: "srv3-strata-1", cap: 1, retain: 1 },
     CaShippedRow { name: "h11-05", cap: 1, retain: 2 },
     CaShippedRow { name: "h11-07", cap: 1, retain: 1 },
     CaShippedRow { name: "h11-08", cap: 1, retain: 1 },
@@ -455,26 +456,10 @@ test fn witness_ladder_assumed_restore_gates_counting_and_standing() -> Bool {
     && ca_ladder_held(rungs: [ca_rung(ms: 200, n: 4, sharing: RungAdds), WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: LostWithProcess, sharing: RungInclusiveOfHotter, restore: millisecond(count: 1500), cache: ca_store(n: 30), slots: Absent, cost: ca_cost(), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, admission_standings: [] }]) == 30
 }
 
-test fn witness_srv4_anchor_ladder_carries_the_slot_file_disk_rung() -> Bool {
-  let rungs = srv4_strata_anchor().warm_swap
-  count(rungs) == 2
-    && count(filter(rungs, r => match r {
-         WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: _, cache: c, slots: _, cost: _, standing: _, admission_standings: _ } =>
-           byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_serving_engine_memory.conversation_cache))
-         _ => false
-       })) == 1
-    && count(filter(rungs, r => match r {
-         WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: ca_disk_rung_sharing_unread }, restore: r1, cache: c, slots: Absent, cost: _, standing: _, admission_standings: _ } =>
-           millisecond_count(m: r1) == 1500
-             && byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_strata_parked_budget))
-         _ => false
-       })) == 1
+test fn witness_per_card_anchors_retain_on_the_card_and_carry_no_warm_ladder() -> Bool {
+  count(replica_anchor(p: srv3_qwen4_card_profile(row: srv3_card_0)).warm_swap) == 0
+    && count(replica_anchor(p: srv4_qwen4_card_profile(row: srv4_card_0)).warm_swap) == 0
 }
-
-test fn witness_srv3_anchor_keeps_only_the_engine_rung() -> Bool {
-  count(srv3_strata_anchor().warm_swap) == 1
-}
-
 
 fn ca_gpu_kv_pool() -> ServingGpuKvPool {
   GpuKvPoolRead {
