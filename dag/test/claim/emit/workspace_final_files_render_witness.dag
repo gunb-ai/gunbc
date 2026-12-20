@@ -24,14 +24,9 @@ import v1.compiler.emit_rust {
   emit_workspace_final_lane,
   emitted_population_manifest_path
 }
-import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl, empty_diagnostic_list }
-import v2.std.diagnostic { Diagnostic }
-import v2.compiler.fn_index_source { FnIndexDeclRefused, FnIndexDeclsRead, FnIndexSourceReady, fn_arrow_decls_of_source }
 import gunbc.output_policy { ExpectSuccess }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_text_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import std.algebra { contains }
-import v2.std.text { string_eq }
+import std.algebra { Empty, fold_list, is_prefix_of, list_tail, string_contains }
+import v2.std.text { string_substring }
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
@@ -191,68 +186,65 @@ test fn the_plan_projection_points_at_this_witness() -> Bool {
 
 data emit_rust_subject_home: String = "v1.compiler.emit_rust"
 data emit_rust_subject_file: String = "src/v1/05_emit_rust.dag"
-data emit_rust_no_decls: List<FnArrowDecl> = []
+type IdxScan {
+  i: Int
+  hit: Int
+  rest: String
+}
 
-fn emit_rust_source_decls() -> List<FnArrowDecl> {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let read = Filesystem.Read(path: emit_rust_subject_file, expect: ExpectSuccess)
-      if !read.success {
-        emit_rust_no_decls
+fn first_index_of(text: String, needle: String) -> Int {
+  let scan = fold_list(xs: text, empty: IdxScan { i: 0, hit: -1, rest: text }, cons: fn(acc, _c) {
+    if acc.hit >= 0 {
+      acc
+    } else {
+      if is_prefix_of(prefix: needle, xs: acc.rest, eq: fn(a, b) { a == b }) {
+        IdxScan { i: acc.i + 1, hit: acc.i, rest: acc.rest }
       } else {
-        match home_module_text_read(
-          home: emit_rust_subject_home,
-          file: emit_rust_subject_file,
-          text: read.content,
-          prepared: prepared,
-          lex: dag_prepared_lex()
-        ) {
-          HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } =>
-            match fn_arrow_decls_of_source(
-              source: FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
-            ) {
-              FnIndexDeclsRead { decls: decls } => decls
-              FnIndexDeclRefused { refusal: _ } => emit_rust_no_decls
-            }
-          HomeModuleUnread { home: _, file: _, cause: _ } => emit_rust_no_decls
+        IdxScan {
+          i: acc.i + 1,
+          hit: -1,
+          rest: match list_tail(xs: acc.rest) { Present { value: t } => t Absent => Empty }
         }
       }
     }
-    Rejected { diagnostics: _ } => emit_rust_no_decls
-  }
+  })
+  scan.hit
 }
 
-fn emit_rust_callee_scan(fn_name: String) -> CalleeScan {
-  let decls = emit_rust_source_decls() |> filter(d => d.name == fn_name)
-  match decls |> first {
-    Present { value: decl } => callee_texts_in_decl(decl: decl)
-    Absent => CalleeScan { texts: [], refusals: [] }
-  }
-}
-
-fn callee_texts_from_decls(decls: List<FnArrowDecl>, fn_name: String) -> CalleeScan {
-  let ms = decls |> filter(d => d.name == fn_name)
-  match ms |> first {
-    Present { value: decl } => callee_texts_in_decl(decl: decl)
-    Absent => CalleeScan { texts: [], refusals: [] }
+fn slice_fn_body(text: String, header: String) -> String {
+  let start = first_index_of(text: text, needle: header)
+  if start < 0 {
+    ""
+  } else {
+    let tail = string_substring(text, start, start + 40000)
+    let close = first_index_of(text: tail, needle: "\n}")
+    if close < 0 {
+      tail
+    } else {
+      string_substring(tail, 0, close)
+    }
   }
 }
 
 test fn the_lib_rs_lane_structure_is_correct() -> Bool {
-  let decls = emit_rust_source_decls()
-  let sel = callee_texts_from_decls(decls: decls, fn_name: "emit_rust_selected")
-  let wsl = callee_texts_from_decls(decls: decls, fn_name: "emit_workspace_final_lane")
-  let std = callee_texts_from_decls(decls: decls, fn_name: "emit_standalone_rust_lane")
-  count(sel.refusals) == 0
-    && count(sel.texts) > 0
-    && contains(xs: sel.texts, item: "emit_standalone_rust_lane", eq: string_eq)
-    && contains(xs: sel.texts, item: "emit_workspace_final_lane", eq: string_eq)
-    && !contains(xs: sel.texts, item: "render_lib_rs_from_paths", eq: string_eq)
-    && count(wsl.refusals) == 0
-    && !contains(xs: wsl.texts, item: "render_lib_rs_from_paths", eq: string_eq)
-    && count(std.refusals) == 0
-    && count(std.texts) > 0
-    && contains(xs: std.texts, item: "render_lib_rs_from_paths", eq: string_eq)
+  let read = Filesystem.Read(path: emit_rust_subject_file, expect: ExpectSuccess)
+  if !read.success {
+    false
+  } else {
+    let text = read.content
+    let sel = slice_fn_body(text: text, header: "fn emit_rust_selected(")
+    let std = slice_fn_body(text: text, header: "fn emit_standalone_rust_lane(")
+    let wsl = slice_fn_body(text: text, header: "fn emit_workspace_final_lane(")
+    string_contains(s: text, pattern: "fn emit_rust_selected(")
+      && !string_contains(s: sel, pattern: "render_lib_rs_from_paths(")
+      && string_contains(s: sel, pattern: "emit_standalone_rust_lane(")
+      && string_contains(s: sel, pattern: "emit_workspace_final_lane(")
+      && string_contains(s: sel, pattern: "admit_lib_rs_module_owners(")
+      && string_contains(s: sel, pattern: "match output_form")
+      && string_contains(s: std, pattern: "render_lib_rs_from_paths(")
+      && string_contains(s: std, pattern: "lib_file")
+      && !string_contains(s: wsl, pattern: "render_lib_rs_from_paths(")
+  }
 }
 
 test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
