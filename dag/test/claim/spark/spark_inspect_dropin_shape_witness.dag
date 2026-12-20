@@ -1,5 +1,5 @@
 module test.claim.spark.spark_inspect_dropin_shape_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv9 }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA }
 
 import gunbc.spark.spark_ci_step { gunbc_ci_spark_grants_observe_invoke }
 import std.types { String, Bool, List, NonEmptyStr, Int }
@@ -161,8 +161,8 @@ test fn red_control_not_held_unadmitted_inspect_grant_is_never_installed() -> Bo
 }
 
 test fn red_control_no_confirmed_installs_no_removal_admission() -> Bool {
-  let missing = map(retired_dropin_removal_receipts_missing(host: operator_host_srv9, attempt: "a" as NonEmptyStr, confirmed: []), p => p as String)
-  (match admit_retired_dropin_removal(host: operator_host_srv9, attempt: "a" as NonEmptyStr, confirmed: []) { Absent => true  Present { value: _ } => false })
+  let missing = map(retired_dropin_removal_receipts_missing(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "a" as NonEmptyStr, confirmed: []), p => p as String)
+  (match admit_retired_dropin_removal(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "a" as NonEmptyStr, confirmed: []) { Absent => true  Present { value: _ } => false })
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-glm-native-tp4")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-spark-pair")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-glm53-stair-tp4")
@@ -171,7 +171,7 @@ test fn red_control_no_confirmed_installs_no_removal_admission() -> Bool {
 fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
   SparkGrantInstallStep {
     outcome: SparkGrantInstallExecuted {
-      host: operator_host_srv9,
+      host: fixture_handle(key: SyntheticFixtureHostA),
       grant: g,
       standings: [],
       privileged: [PrivilegedCommandSucceeded { command: InstallStagedSudoers { staged_path: "/tmp/s" as NonEmptyStr, dropin_path: spark_managed_grant_dropin_path(grant: g) } }],
@@ -185,7 +185,7 @@ fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
 test fn red_control_three_raw_successful_installs_mint_no_admission() -> Bool {
   let steps = [raw_success_step(g: inspect_pair()), raw_success_step(g: inspect_native()), raw_success_step(g: inspect_stair())]
   length(spark_confirmed_installs_of(steps: steps)) == 0
-    && match admit_retired_dropin_removal(host: operator_host_srv9, attempt: "spark-grant-install-ci" as NonEmptyStr, confirmed: spark_confirmed_installs_of(steps: steps)) {
+    && match admit_retired_dropin_removal(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "spark-grant-install-ci" as NonEmptyStr, confirmed: spark_confirmed_installs_of(steps: steps)) {
       Absent => true
       Present { value: _ } => false
     }
@@ -199,5 +199,5 @@ test fn w_removal_readback_requires_the_file_gone_and_every_inspect_grant_held()
 
 test fn w_removal_lease_names_exactly_the_canonical_dropin() -> Bool {
   (spark_retired_shared_inspect_dropin_path() as String) == "/etc/sudoers.d/gunbc-docker-inspect"
-    && contains(spark_retired_dropin_removal_lease(host: operator_host_srv9, administrator: CredentialMaterializationPending, attempt_identity: "a" as NonEmptyStr).purpose as String, spark_retired_shared_inspect_dropin_path() as String)
+    && contains(spark_retired_dropin_removal_lease(host: fixture_handle(key: SyntheticFixtureHostA), administrator: CredentialMaterializationPending, attempt_identity: "a" as NonEmptyStr).purpose as String, spark_retired_shared_inspect_dropin_path() as String)
 }

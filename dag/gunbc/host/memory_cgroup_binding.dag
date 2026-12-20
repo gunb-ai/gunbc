@@ -1,5 +1,9 @@
 module gunbc.host.memory_cgroup_binding
 
+import gunbc.host.memory_policy {
+  memory_bind_check, BindControllerMissing, BindTreeReadOnly, BindMachineUnknown,
+  BindAtOrAboveMachine, BindUsageUnknown, BindAtOrBelowUsage, BindInRange,
+}
 import std.types { NonEmptyStr, String, Bool }
 import std.measure { ByteSize, byte_size_count }
 import std.disposition { Disposition, Terminal }
@@ -92,34 +96,20 @@ fn cgroup_bind_mechanism_decision(
   memory_controller_available: Bool,
   cgroup_tree_writable: Bool
 ) -> CgroupBindDecision {
-  if !memory_controller_available {
-    BindRefused { cause: MemoryControllerUnavailable }
-  } else {
-    if !cgroup_tree_writable {
-      BindRefused { cause: CgroupTreeNotWritable }
-    } else {
-      match machine_memory {
-        Absent => BindRefused { cause: MachineMemoryUnreadable }
-        Present { value: machine } =>
-          if byte_size_count(b: bound) < byte_size_count(b: machine) {
-            match current_usage {
-              Absent => BindRefused { cause: CurrentUsageUnreadable }
-              Present { value: current } =>
-                if byte_size_count(b: bound) > byte_size_count(b: current) {
-                  BindApplicable { bound: bound }
-                } else {
-                  BindRefused {
-                    cause: RequestNotAboveCurrentUsage { requested: bound, current: current }
-                  }
-                }
-            }
-          } else {
-            BindRefused {
-              cause: RequestNotBelowMachineMemory { requested: bound, machine: machine }
-            }
-          }
-      }
-    }
+  match memory_bind_check(
+    bound: bound, machine_memory: machine_memory, current_usage: current_usage,
+    less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b),
+    memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable
+  ) {
+    BindControllerMissing => BindRefused { cause: MemoryControllerUnavailable }
+    BindTreeReadOnly => BindRefused { cause: CgroupTreeNotWritable }
+    BindMachineUnknown => BindRefused { cause: MachineMemoryUnreadable }
+    BindAtOrAboveMachine { machine: m } =>
+      BindRefused { cause: RequestNotBelowMachineMemory { requested: bound, machine: m } }
+    BindUsageUnknown => BindRefused { cause: CurrentUsageUnreadable }
+    BindAtOrBelowUsage { current: u } =>
+      BindRefused { cause: RequestNotAboveCurrentUsage { requested: bound, current: u } }
+    BindInRange => BindApplicable { bound: bound }
   }
 }
 

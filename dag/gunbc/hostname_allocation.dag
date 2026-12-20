@@ -1,5 +1,6 @@
 module gunbc.hostname_allocation
 
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed }
 import std.types { List, Bool, String, Int, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { trim }
@@ -21,7 +22,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv4,
   operator_host_mtcollins1,
   operator_host_srv14,
-  operator_host_14795b,
+  operator_host_021171,
   operator_host_183527,
   operator_host_3dde7f,
   operator_host_6ce85c,
@@ -230,7 +231,7 @@ data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
   }
 
 data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
-    fleet_slot: operator_host_14795b,
+    fleet_slot: operator_host_021171,
     name: DrawnHumanName {
       name: FirstOnly { first: "bobo" as DnsLabel },
       draw: HumanNameDraw { entropy: 454684151172 },
@@ -342,7 +343,7 @@ data operator_hosts: List<HostIdentity> = match fleet_name_admission {
 }
 
 fn registered_host_handle(raw: String) -> HostIdentity? {
-  filter(operator_hosts, host => (host as String) == raw).first()
+  filter(operator_hosts, host => (host as String) == raw && !dgx_spark_host_disposed(host: host)).first()
 }
 
 fn allocation_pending_forms(allocation: HostnameAllocation) -> List<String> {
@@ -473,7 +474,12 @@ fn resolve_host_selector_in_admitted(allocations: List<HostnameAllocation>, sele
 }
 
 fn resolve_host_selector(selector: String) -> HostSelectorResolution {
-  resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  let resolved = resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  match resolved {
+    HostSelectorResolved { host: host } =>
+      if dgx_spark_host_disposed(host: host) { HostSelectorUnknown { selector: selector } } else { resolved }
+    _ => resolved
+  }
 }
 
 fn host_selector_refusal_text(resolution: HostSelectorResolution) -> String? {

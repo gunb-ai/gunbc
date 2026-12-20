@@ -1,46 +1,46 @@
 module test.claim.arrival_federation_provision_witness
 
 import std.types { String }
-import gunbc.auth.arrival_federation_pair { arrival_accessor_ref, host_14795b_arrival_federation_pair, arrival_lane_service_account_id, arrival_lane_wif_pool_id }
+import gunbc.auth.arrival_federation_pair { arrival_accessor_ref, host_021171_arrival_federation_pair, arrival_lane_service_account_id, arrival_lane_wif_pool_id }
 import std.optional { Present, Absent }
 import gunbc.auth.arrival_federation_provision { arrival_dedicated_federation }
-import gunbc.fleet.fleet_host_identity { operator_host_14795b }
+import gunbc.fleet.fleet_host_identity { operator_host_021171 }
 import gunbc.auth.gcp_iam_converge { arrival_federation_targets }
-import gunbc.auth.retired_arrival_federation { host_14795b_retired_arrival_resources, retired_arrival_resources_roster, retired_arrival_resource_prune_frontier }
+import gunbc.auth.retired_arrival_federation { host_021171_retired_arrival_resources, retired_arrival_resources_roster, retired_arrival_resource_prune_frontier }
 
-test fn the_host_14795b_pair_is_provisioned_by_the_one_arrival_rule() -> Bool {
-  arrival_dedicated_federation(pair: host_14795b_arrival_federation_pair).pool_id as String == join(["github-", operator_host_14795b as String, "-arrival"], "")
-    && arrival_dedicated_federation(pair: host_14795b_arrival_federation_pair).provider_id as String == join(["github-", operator_host_14795b as String, "-arrival-oidc"], "")
-    && arrival_dedicated_federation(pair: host_14795b_arrival_federation_pair).service_account_id as String == join([operator_host_14795b as String, "-arrival"], "")
-    && arrival_dedicated_federation(pair: host_14795b_arrival_federation_pair).service_account as String == join([operator_host_14795b as String, "-arrival@gunbai-secrets.iam.gserviceaccount.com"], "")
+test fn the_host_021171_pair_is_provisioned_by_the_one_arrival_rule() -> Bool {
+  arrival_dedicated_federation(pair: host_021171_arrival_federation_pair).pool_id as String == join(["github-", operator_host_021171 as String, "-arrival"], "")
+    && arrival_dedicated_federation(pair: host_021171_arrival_federation_pair).provider_id as String == join(["github-", operator_host_021171 as String, "-arrival-oidc"], "")
+    && arrival_dedicated_federation(pair: host_021171_arrival_federation_pair).service_account_id as String == join([operator_host_021171 as String, "-arrival"], "")
+    && arrival_dedicated_federation(pair: host_021171_arrival_federation_pair).service_account as String == join([operator_host_021171 as String, "-arrival@gunbai-secrets.iam.gserviceaccount.com"], "")
 }
 
 test fn the_secret_grant_exists_exactly_when_the_pin_is_cited() -> Bool {
-  let grants = arrival_dedicated_federation(pair: host_14795b_arrival_federation_pair).secret_grants
-  match arrival_accessor_ref(host_14795b_arrival_federation_pair) {
+  let grants = arrival_dedicated_federation(pair: host_021171_arrival_federation_pair).secret_grants
+  match arrival_accessor_ref(host_021171_arrival_federation_pair) {
     Absent => length(grants) == 0
     Present { value: accessor } => length(grants) == 1 && map(grants, g => g.target.secret as String) == [accessor.secret as String] && map(grants, g => g.target.version as String) == [accessor.version as String]
   }
 }
 
-test fn host_14795b_arrival_is_rostered_once_under_its_derived_names() -> Bool {
+test fn host_021171_arrival_is_rostered_once_under_its_derived_names() -> Bool {
   let matching = filter(arrival_federation_targets(), f =>
-    (f.service_account_id as String) == (arrival_lane_service_account_id(pair: host_14795b_arrival_federation_pair, lane: "arrival") as String))
+    (f.service_account_id as String) == (arrival_lane_service_account_id(pair: host_021171_arrival_federation_pair, lane: "arrival") as String))
   count(matching) == 1
     && all(matching, f =>
-      (f.pool_id as String) == (arrival_lane_wif_pool_id(pair: host_14795b_arrival_federation_pair, lane: "arrival") as String)
-        && string_contains(s: f.attribute_condition, pattern: join([operator_host_14795b as String, "-arrival"], ""))
+      (f.pool_id as String) == (arrival_lane_wif_pool_id(pair: host_021171_arrival_federation_pair, lane: "arrival") as String)
+        && string_contains(s: f.attribute_condition, pattern: join([operator_host_021171 as String, "-arrival"], ""))
         && string_contains(s: f.attribute_condition, pattern: "refs/heads/main"))
 }
 
 test fn the_retired_arrival_names_are_the_ones_the_naming_rules_gave_srv15() -> Bool {
-  let r = host_14795b_retired_arrival_resources
+  let r = host_021171_retired_arrival_resources
   (r.secret_id as String) == "bmc-srv15-admin"
     && (r.wif_pool_id as String) == "github-srv15-arrival"
     && (r.wif_provider_id as String) == "github-srv15-arrival-oidc"
     && (r.service_account as String) == "srv15-arrival@gunbai-secrets.iam.gserviceaccount.com"
     && (r.environment as String) == "srv15-arrival"
-    && (r.successor as String) == (operator_host_14795b as String)
+    && (r.successor as String) == (operator_host_021171 as String)
 }
 
 test fn no_retired_arrival_resource_is_converged_now() -> Bool {

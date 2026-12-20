@@ -7,7 +7,7 @@ import std.content_hash { Sha256Digest, sha256_hex_digest }
 import product.host_identity { HostIdentity }
 import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, UnknownVendor, Linux, Gnu, Musl }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_e2d4b7, operator_host_14795b }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_e2d4b7, operator_host_021171 }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles, RestrictedCompileBundleBuiltByTheRecipe,
   restricted_compile_bundle_for, RestrictedCompileBundleSelection, RestrictedCompileBundleSelected, RestrictedCompileNoBundleApproved,
@@ -82,7 +82,7 @@ test fn the_approved_row_serves_each_architecture_its_own_build() -> Bool {
   w_selects_real(s: restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64), version: "v1-416a20162f34", triple: w_aarch64)
     && w_host_stands_on(host: operator_host_srv4, version: "v1-416a20162f34", triple: w_aarch64)
     && w_host_stands_on(host: operator_host_e2d4b7, version: "v1-416a20162f34-x86_64-unknown-linux-gnu", triple: w_x86_64)
-    && match restricted_compile_standing_for_host(host: operator_host_14795b) {
+    && match restricted_compile_standing_for_host(host: operator_host_021171) {
       RestrictedCompileUnapproved { reason } => string_contains(s: reason, pattern: "has not classified host")
       RestrictedCompileApproved { bundle: _, limits: _ } => false
     }

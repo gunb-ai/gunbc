@@ -2,10 +2,10 @@ module gunbc.fleet.machine_name_review
 
 import std.types { Bool, FilePath, GitRef, List, String }
 import std.algebra { trim }
+import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.git
 import extdeps.git.inspect
-import v2.compiler.module_file_read { home_module_text_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
@@ -13,7 +13,7 @@ import v2.std.diagnostic { Accepted, Rejected }
 import gunbc.fleet.machine_name_source {
   MachineNameInventory, MachineNameSites, MachineNameSourceUnread, machine_name_inventory,
 }
-import gunbc.fleet.machine_name_debt { increased_machine_name_copies }
+import gunbc.fleet.machine_name_debt { increased_machine_name_copies, source_may_spell_machine, reserved_machine_forms }
 
 fn reviewed_machine_module(path: String) -> Bool {
   (starts_with(s: path, prefix: "dag/") || starts_with(s: path, prefix: "src/v2/"))
@@ -33,9 +33,11 @@ fn revision_machine_names(
     let read = git.Core.Show(ref: revision, path: path)
     if !read.success {
       MachineNameSourceUnread { cause: concat("source read failed for ", file) }
+    } else if !source_may_spell_machine(source: read.content, forms: reserved_machine_forms) {
+      MachineNameSites { sites: [] }
     } else {
       let home = join(split(s: substring(s: file, start: 4, end: string_length(s: file) - 4), delimiter: "/"), ".")
-      machine_name_inventory(read: home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex))
+      machine_name_inventory(home: home, file: file, text: read.content, prepared: prepared, lex: lex)
     }
   }
 }
@@ -59,6 +61,27 @@ fn review_machine_name_file(
   }
 }
 
+fn review_reader_ready(prepared: PreparedGrammar, lex: PreparedLexRules) -> Bool {
+  match reserved_machine_forms.first() {
+    Absent => false
+    Present { value: form } =>
+      let sample = join([
+        "module review_sample\n",
+        "data example: String = \"", form, "\"\n",
+        "fn reader() -> String uses fs: std.resources.Filesystem \{ \"bmc-", form, "-admin\" \}\n",
+        "test fn example_test() -> Bool \{ \"", form, "\" == \"", form, "\" \}\n",
+      ], "")
+      match machine_name_inventory(home: "review_sample", file: "review_sample.dag", text: sample, prepared: prepared, lex: lex) {
+        MachineNameSourceUnread { cause: _ } => false
+        MachineNameSites { sites: sites } =>
+          count(sites) == 4
+            && count(filter(sites, site => site.declaration == "example")) == 1
+            && count(filter(sites, site => site.declaration == "reader")) == 1
+            && count(filter(sites, site => site.declaration == "example_test")) == 2
+      }
+  }
+}
+
 fn review_machine_name_changes(base: GitRef, head: GitRef) -> ProcessExit {
   let diff = git.Core.DiffNameOnlyNoRenames(base: base, head: head)
   if !diff.success {
@@ -68,10 +91,14 @@ fn review_machine_name_changes(base: GitRef, head: GitRef) -> ProcessExit {
       Rejected { diagnostics: _ } => exit_failure(reason: "machine name review could not prepare the DAG grammar")
       Accepted { value: prepared, diagnostics: _ } =>
         let lex = dag_prepared_lex()
-        let files = filter(diff.paths, p => reviewed_machine_module(path: p as String))
-        let errors = flat_map(files, p =>
-          review_machine_name_file(base: base, head: head, path: p, prepared: prepared, lex: lex))
-        if count(errors) == 0 { ExitSuccess } else { exit_failure(reason: join(errors, "\n")) }
+        if !review_reader_ready(prepared: prepared, lex: lex) {
+          exit_failure(reason: "machine name review could not recover the expected declaration and literal counts")
+        } else {
+          let files = filter(diff.paths, p => reviewed_machine_module(path: p as String))
+          let errors = flat_map(files, p =>
+            review_machine_name_file(base: base, head: head, path: p, prepared: prepared, lex: lex))
+          if count(errors) == 0 { ExitSuccess } else { exit_failure(reason: join(errors, "\n")) }
+        }
     }
   }
 }

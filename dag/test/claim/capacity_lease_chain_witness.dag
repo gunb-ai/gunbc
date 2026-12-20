@@ -278,3 +278,26 @@ test fn an_explicit_release_frees_a_quiescence_required_seat() -> Bool {
     PoolFolded { pool: p, generation: _ } => w_headroom(p: p, at: 2003) == 1
   }
 }
+
+test fn a_parent_cycle_exhausts_the_walk_budget_instead_of_walking() -> Bool {
+  let x = w_env(id: "x", parent: "y", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let y = w_env(id: "y", parent: "x", payload: PoolAcquired { reference: "turn-2" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
+  match chain_from_head(envs: [y, x], head: HeadAt { id: w_id(s: "x") }, budget: 10) {
+    ChainBudgetExhausted { at: a } => (a as String) == "x"
+    ChainWalked { oldest_first: _ } => false
+    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+  }
+}
+
+test fn a_duplicated_event_id_walks_the_first_envelope_listed_under_it() -> Bool {
+  let e1 = w_env(id: "e1", parent: "", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let e2_first = w_env(id: "e2", parent: "e1", payload: PoolAcquired { reference: "turn-2" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
+  let e2_later = w_env(id: "e2", parent: "", payload: PoolAcquired { reference: "turn-9" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1006)
+  let e3 = w_env(id: "e3", parent: "e2", payload: PoolReleased { reference: "turn-1" as NonEmptyStr, reason: "done" as NonEmptyStr }, at: 1050)
+  match chain_from_head(envs: [e3, e2_first, e2_later, e1], head: HeadAt { id: w_id(s: "e3") }, budget: 10) {
+    ChainWalked { oldest_first: xs } =>
+      length(xs) == 3 && (match first(xs) { Present { value: x } => (x.id as String) == "e1"  Absent => false })
+    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+    ChainBudgetExhausted { at: _ } => false
+  }
+}

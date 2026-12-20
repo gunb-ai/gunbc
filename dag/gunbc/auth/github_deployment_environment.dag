@@ -17,7 +17,7 @@ import extdeps.github.deployment_environments {
   NoRequiredReviewers,
 }
 import gunbc.auth.arrival_federation_pair {
-  host_14795b_arrival_federation_pair,
+  host_021171_arrival_federation_pair,
   arrival_lane_environment,
 }
 
@@ -67,14 +67,14 @@ fn srv1_production_required_protection_is_the_boundary() -> Bool {
     && (srv1_production_required_protection.name as String) == (srv1_production_environment_name as String)
 }
 
-data host_14795b_arrival_environment_name: NonEmptyStr =
-  arrival_lane_environment(pair: host_14795b_arrival_federation_pair, lane: "arrival")
+data host_021171_arrival_environment_name: NonEmptyStr =
+  arrival_lane_environment(pair: host_021171_arrival_federation_pair, lane: "arrival")
 
 type ArrivalReviewerDecision
   = ArrivalReviewerAwaitingOperatorDecision { candidates: List<NonEmptyStr>, decision_obligation: String }
   | ArrivalReviewerDecided { principal: GitHubUser, ruling: DeclarationRef }
 
-data host_14795b_arrival_reviewer_decision: ArrivalReviewerDecision = ArrivalReviewerDecided {
+data host_021171_arrival_reviewer_decision: ArrivalReviewerDecision = ArrivalReviewerDecided {
   principal: GitHubUser {
     login: "briansrls",
     id: 11205878,
@@ -117,26 +117,26 @@ fn arrival_environment_protection_settings(protection: ArrivalEnvironmentProtect
   }
 }
 
-data host_14795b_arrival_environment_protection: ArrivalEnvironmentProtection = ArrivalEnvironmentProtection {
-  environment: host_14795b_arrival_environment_name,
+data host_021171_arrival_environment_protection: ArrivalEnvironmentProtection = ArrivalEnvironmentProtection {
+  environment: host_021171_arrival_environment_name,
   branch_policy: DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch },
-  reviewers: arrival_reviewer_gate_of(decision: host_14795b_arrival_reviewer_decision),
+  reviewers: arrival_reviewer_gate_of(decision: host_021171_arrival_reviewer_decision),
 }
 
-data host_14795b_arrival_protection_standing: EnvironmentProtectionStanding = EnvironmentProtectionUnobserved {
-  required: arrival_environment_protection_settings(protection: host_14795b_arrival_environment_protection),
+data host_021171_arrival_protection_standing: EnvironmentProtectionStanding = EnvironmentProtectionUnobserved {
+  required: arrival_environment_protection_settings(protection: host_021171_arrival_environment_protection),
   read_obligation: concat_separated(
     fields: [
-      "After creation, GET /repos/gunb-ai/gunbc/environments/", host_14795b_arrival_environment_name as String,
-      " (and its deployment-branch-policy / required-reviewers) must show deployment_branch_policy { protected_branches: false, custom_branch_policies: true } with exactly one branch rule named main in GET .../deployment-branch-policies and a required_reviewers protection rule listing exactly the principal carried by gunbc.design_ruling srv15_arrival_reviewer_selected_by_operator (the operator-selected reviewer, cited there by GitHub user id -- login and numeric id read from that ruling's consumer, gunbc.auth.github_deployment_environment.host_14795b_arrival_reviewer_decision). The operator applies that in the GitHub environment UI or the API call reproduces it exactly; the workflow file cannot.",
+      "After creation, GET /repos/gunb-ai/gunbc/environments/", host_021171_arrival_environment_name as String,
+      " (and its deployment-branch-policy / required-reviewers) must show deployment_branch_policy { protected_branches: false, custom_branch_policies: true } with exactly one branch rule named main in GET .../deployment-branch-policies and a required_reviewers protection rule listing exactly the principal carried by gunbc.design_ruling srv15_arrival_reviewer_selected_by_operator (the operator-selected reviewer, cited there by GitHub user id -- login and numeric id read from that ruling's consumer, gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision). The operator applies that in the GitHub environment UI or the API call reproduces it exactly; the workflow file cannot.",
     ],
     separator: "",
   ),
 }
 
-fn host_14795b_arrival_required_protection_is_the_boundary() -> Bool {
-  environment_protection_restricts_to_main(settings: arrival_environment_protection_settings(protection: host_14795b_arrival_environment_protection))
-    && environment_protection_requires_reviewers(settings: arrival_environment_protection_settings(protection: host_14795b_arrival_environment_protection))
+fn host_021171_arrival_required_protection_is_the_boundary() -> Bool {
+  environment_protection_restricts_to_main(settings: arrival_environment_protection_settings(protection: host_021171_arrival_environment_protection))
+    && environment_protection_requires_reviewers(settings: arrival_environment_protection_settings(protection: host_021171_arrival_environment_protection))
 }
 
 fn arrival_environment_creation_permitted(

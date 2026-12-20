@@ -665,7 +665,7 @@ test fn a_guest_image_build_is_keyed_to_its_own_run_not_the_executor_host() -> B
     && fleet_converge_mutation_group_for(mode: WorkspaceImageBuild, host: "srv1", target: "srv1", run_id: "1") != fleet_converge_mutation_group_for(mode: RevisionJobImageBuild, host: "srv1", target: "srv1", run_id: "2")
 }
 
-test fn the_host_14795b_versions_read_step_is_the_model_projection() -> Bool {
+test fn the_host_021171_versions_read_step_is_the_model_projection() -> Bool {
   let yml = expected_fleet_converge_yml_content()
   match outcome_accepted_value(gunbc_ci_bmc_secret_versions_read_invoke()) {
     Absent => false
@@ -680,7 +680,7 @@ test fn the_host_14795b_versions_read_step_is_the_model_projection() -> Bool {
   }
 }
 
-test fn the_host_14795b_read_mint_is_iam_observe_under_the_reads_own_condition() -> Bool {
+test fn the_host_021171_read_mint_is_iam_observe_under_the_reads_own_condition() -> Bool {
   let mint = fleet_converge_bmc_secret_versions_read_wif_auth_step()
   match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
     Absent => false
@@ -696,7 +696,7 @@ test fn the_host_14795b_read_mint_is_iam_observe_under_the_reads_own_condition()
   }
 }
 
-test fn the_host_14795b_read_consumes_only_its_own_mint() -> Bool {
+test fn the_host_021171_read_consumes_only_its_own_mint() -> Bool {
   let yml = expected_fleet_converge_yml_content()
   match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
     Absent => false
@@ -711,7 +711,7 @@ test fn the_host_14795b_read_consumes_only_its_own_mint() -> Bool {
     && (fold(split(s: yml, delimiter: join(["steps.", fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], "")), init: 0, f: fn(acc, _part) { acc + 1 }) - 1) == 1
 }
 
-test fn the_host_14795b_read_runs_without_any_approval_gate() -> Bool {
+test fn the_host_021171_read_runs_without_any_approval_gate() -> Bool {
   match outcome_accepted_value(fleet_converge_gcp_iam_bootstrap_request_job()) {
     Absent => false
     Present { value: request } =>
