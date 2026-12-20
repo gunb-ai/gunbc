@@ -1,30 +1,6 @@
 module test.claim.marker_argument_not_consulted_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
-import gunbc.instruments.multi_module_compile_fixture {
-  measure_occurrences,
-  CompileFixtureRow,
-  census_relation_count_delta,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture
-}
+import std.types { String, Bool, List }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -63,38 +39,6 @@ data marker_arms: List<MarkerArm> = [
     expect_class: "TypeMismatch"
   }
 ]
-
-type ArmMeasure {
-  targeted: Int
-  total: Int
-}
-
-fn measure_arm(a: MarkerArm) -> ArmMeasure {
-  match compile_dag_diagnostic_census(a.source) {
-    CensusObserved { rows: rows } => {
-      let blocking = census_blocking_rows(rows: rows)
-      ArmMeasure {
-        targeted: census_total_count(rows: census_rows_of_class(rows: blocking, wanted: a.expect_class)),
-        total: census_total_count(rows: blocking)
-      }
-    }
-    CensusNotRunnable { cause: _ } => ArmMeasure { targeted: 0 - 1, total: 0 - 1 }
-  }
-}
-
-fn arm_agrees(a: MarkerArm, baseline_total: Int) -> Bool {
-  let m = measure_arm(a: a)
-  if a.expect_blocking {
-    m.targeted == 1
-  } else {
-    m.targeted == 0 && m.total == baseline_total
-  }
-}
-
-fn inline_baseline_blocking_total() -> Int {
-  fold(filter(marker_arms, a => a.name == "inline_identical"), init: 0 - 1,
-       f: fn(acc, a) { measure_arm(a: a).total })
-}
 
 test fn m_all_four_arms_are_enrolled() -> Bool {
   let total = marker_arms |> count
@@ -149,11 +93,6 @@ test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
   rows_all(map(marker_arms, arm_row))
 }
 
-fn exactly_one_arm_agrees(wanted: String, baseline_total: Int) -> Bool {
-  let selected = filter(marker_arms, a => a.name == wanted)
-  count(selected) == 1 && all(selected, a => arm_agrees(a: a, baseline_total: baseline_total))
-}
-
 fn arm_names() -> List<String> {
   map(marker_arms, a => a.name)
 }
@@ -162,8 +101,27 @@ test fn m_arm_names_are_pairwise_distinct() -> Bool {
   all(arm_names(), n => count(filter(arm_names(), x => x == n)) == 1)
 }
 
-test fn m_equality_reads_the_name_and_not_the_marker() -> Bool {
-  let baseline = inline_baseline_blocking_total()
-  exactly_one_arm_agrees(wanted: "named_identical", baseline_total: baseline)
-    && exactly_one_arm_agrees(wanted: "inline_distinct", baseline_total: baseline)
+fn unsatisfiable_row() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: inline_identical_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0 - 1,
+    measure: measure_occurrences()
+  )
 }
+
+fn named_arm_row(wanted: String) -> CompileFixtureRow {
+  let selected = filter(marker_arms, a => a.name == wanted)
+  if count(selected) == 1 {
+    rows_all(map(selected, arm_row))
+  } else {
+    unsatisfiable_row()
+  }
+}
+
+test data m_equality_reads_the_name_and_not_the_marker: CompileFixtureRow =
+  rows_all([
+    named_arm_row(wanted: "named_identical"),
+    named_arm_row(wanted: "inline_distinct"),
+  ])

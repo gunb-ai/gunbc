@@ -1,0 +1,48 @@
+module test.claim.native_test_realization_seal_witness_histogram_gap
+
+import gunbc.compile_diagnostic_census {
+  CensusObserved,
+  CensusNotRunnable,
+  CompileDiagnosticCensusRow,
+  census_blocking_histograms_equal,
+  census_blocking_rows,
+  census_total_count
+}
+import std.optional { Absent }
+import std.types { Bool, List, String }
+import test.claim.native_test_realization_seal_witness { lawful_baseline_source, lawful_source_with_injected_defect }
+
+fn rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } => rows
+    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
+  }
+}
+
+fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
+  CompileDiagnosticCensusRow {
+    diagnostic_class: "CENSUS-NOT-RUNNABLE",
+    subject_name: "census",
+    blocking: true,
+    count: 1,
+    rendered_pair: Absent {}
+  }
+}
+
+fn census_ran(source: String) -> Bool {
+  census_total_count(
+    rows: census_rows_of_class(
+      rows: census_blocking_rows(rows: rows_of(source: source)),
+      wanted: "CENSUS-NOT-RUNNABLE"
+    )
+  ) == 0
+}
+
+test fn ntr_comparator_detects_a_blocking_row_on_a_broken_lawful_fixture() -> Bool {
+  census_ran(source: lawful_source_with_injected_defect)
+    && census_ran(source: lawful_baseline_source)
+    && !census_blocking_histograms_equal(
+      a: rows_of(source: lawful_source_with_injected_defect),
+      b: rows_of(source: lawful_baseline_source)
+    )
+}
