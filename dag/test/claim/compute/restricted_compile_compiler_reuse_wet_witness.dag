@@ -195,7 +195,7 @@ fn w_wet_commit_then_hit(dir: FilePath, stub_path: String, store_root: String, b
             let cleaned = w_exec(program: "/bin/rm", workdir: dir, args: ["-rf", store_root])
             match hit {
               ServeBuildFromTheBuild => false
-              ServeBuildFromTheStore { executable: _, digest_text } => match after {
+              ServeBuildFromTheStore { executable, digest_text } => executable == stub_path && match after {
                 ServeBuildFromTheStore { executable: _, digest_text: _ } => false
                 ServeBuildFromTheBuild => true
               }
@@ -218,7 +218,7 @@ fn w_file_digest_matches(path: String, expected_hex: String) -> Bool {
   }
 }
 
-const w_probe_unreadable_root: WitnessScratchRoot = WitnessScratchRoot {
+data w_probe_unreadable_root: WitnessScratchRoot = WitnessScratchRoot {
   root: "/dev/null"
 }
 
