@@ -18764,7 +18764,7 @@ mod key_retention_call_entry_tests {
             .find(|item| item.name == "kgr_store_and_overwrite" && item.body.is_some())
             .map(|item| Rc::as_ptr(item) as usize)
             .expect("the fixture defines kgr_store_and_overwrite as a function item");
-        let vecs: std::collections::HashSet<Vec<u64>> = ctx
+        let vecs: std::collections::HashSet<Vec<usize>> = ctx
             .eval_call_memo
             .borrow()
             .map
