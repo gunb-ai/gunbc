@@ -1,5 +1,6 @@
 module gunbc.instruments.router_proxy_falsifier
 
+import std.nat { Nat }
 import std.types { Int, List, String, Bool, NonEmptyStr, Port }
 import std.optional { Optional, Present, Absent }
 import std.algebra { skip, list_append }
@@ -15,8 +16,8 @@ import extdeps.proxy.openresty {
   ClientMaxBodySize, ClientBodyBufferSize, LuaPhaseBlock, AccessPhase, ContentPhase, LogPhase, LuaSharedDict, ListenTlsOn, SslCertificate, SslCertificateKey, nginx_token, nginx_variable, ProxyPassDirective, ProxyPassToHost, ProxyNextUpstreamDirective,
   ProxyBufferingDirective, ProxyRequestBufferingDirective, render_nginx_directives, openresty_1_27_1_1_image, openresty_image_config_path,
 }
-import gunbc.serving.router_dev_policy { RouterDevSite, RouterDevConfig, RouterDevConfigRendered, RouterDevConfigRefused, router_dev_config, RouterDevUpstream, RouterUpstreamScheme, UpstreamHttp, UpstreamHttps, AnchorStrataProfile, OwnedCap, NoRetention, RetentionAdmitted, EffortRewriteTo, router_dev_first_party_json, router_dev_first_party, router_dev_retiring_name_conflict, no_effort_rules, RouterDevRetention, RouterDevReplicaNaming, RouterDevReplicaProjected, RouterDevReplicaRefused, router_dev_replica_projection, router_dev_h11_namings, router_dev_h11_naming, router_dev_srv3_namings, router_dev_srv4_namings, RouterDevFirstParty, RouterDevFirstPartyRows, RouterDevFirstPartyRefused, router_dev_first_party_for, router_dev_first_party_refusal, RouterDevHostRoster, router_dev_first_party_for_roster }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingLayoutNoGroups, ServingReplicaConfig, srv3_card_0, srv4_card_0, rtx_2000_ada_sm89_card_class }
+import gunbc.serving.router_dev_policy { RouterDevSite, RouterDevConfig, RouterDevConfigRendered, RouterDevConfigRefused, router_dev_config, RouterDevUpstream, RouterUpstreamScheme, UpstreamHttp, UpstreamHttps, AnchorStrataProfile, OwnedCap, NoRetention, RetentionAdmitted, EffortRewriteTo, router_dev_first_party_json, router_dev_first_party, router_dev_retiring_name_conflict, no_effort_rules, RouterDevRetention, RouterDevReplicaNaming, RouterDevReplicaProjected, RouterDevReplicaRefused, router_dev_replica_projection, router_dev_h11_namings, router_dev_h11_naming, router_dev_srv3_namings, router_dev_srv4_namings, RouterDevFirstParty, RouterDevFirstPartyRows, RouterDevFirstPartyRefused, router_dev_first_party_for, router_dev_first_party_refusal, RouterDevHostRoster, router_dev_first_party_for_roster, RouterDevReplicaAnchor }
+import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingLayoutNoGroups, ServingReplicaConfig, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
 import gunbc.serving.serving_replica_profile { srv3_qwen4_card_profile, srv_strata_profile_unread }
 import gunbc.serving.strata_names { srv4_strata_names, strata_card_group }
 import product.host_identity { HostIdentity }
@@ -786,16 +787,24 @@ fn row_is_present(rs: List<RouterDevUpstream>, name: String) -> Bool {
 data b4a_read_identity: HostIdentity = operator_host_srv2
 data b4a_unread_identity: HostIdentity = operator_host_srv9
 
+fn b4a_card_naming(prefix: String, row: ServingCardRow, port: Nat, anchor: RouterDevReplicaAnchor) -> RouterDevReplicaNaming {
+  RouterDevReplicaNaming { group: strata_card_group(names: srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", row.card), model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps, port: port, tls_name: Absent, anchor: anchor, retiring: [] }
+}
+
+fn b4a_card_namings(prefix: String, port_0: Nat, port_1: Nat, anchor: RouterDevReplicaAnchor) -> List<RouterDevReplicaNaming> {
+  [b4a_card_naming(prefix: prefix, row: srv4_card_0, port: port_0, anchor: anchor), b4a_card_naming(prefix: prefix, row: srv4_card_1, port: port_1, anchor: anchor)]
+}
+
 fn fourth_strata_host_joins_as_a_row() -> Bool {
   let roster = [
     RouterDevHostRoster { host: operator_host_6ce85c, layout: host_6ce85c_layout, namings: router_dev_h11_namings() },
     RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
     RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
-    RouterDevHostRoster { host: b4a_read_identity, layout: srv4_layout, namings: [RouterDevReplicaNaming { group: strata_card_group(names: srv4_strata_names, bus: srv4_card_0.bus) as String, name: "b4a-read-host", model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps, port: 19001, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_qwen4_card_profile(row: srv3_card_0) }, retiring: [] }] },
+    RouterDevHostRoster { host: b4a_read_identity, layout: srv4_layout, namings: b4a_card_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: AnchorStrataProfile { profile: srv3_qwen4_card_profile(row: srv3_card_0) }) },
   ]
   match router_dev_first_party_for_roster(roster) {
     RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host") && row_is_present(rs: rs, name: "srv3-strata-0")
+    RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: "srv3-strata-0")
   }
 }
 
@@ -803,11 +812,11 @@ fn unread_replica_named_not_in_service() -> Bool {
   let roster = [
     RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
     RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
-    RouterDevHostRoster { host: b4a_unread_identity, layout: srv4_layout, namings: [RouterDevReplicaNaming { group: strata_card_group(names: srv4_strata_names, bus: srv4_card_0.bus) as String, name: "b4a-unread-host", model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps, port: 19002, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv_strata_profile_unread }, retiring: [] }] },
+    RouterDevHostRoster { host: b4a_unread_identity, layout: srv4_layout, namings: b4a_card_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: AnchorStrataProfile { profile: srv_strata_profile_unread }) },
   ]
   match router_dev_first_party_for_roster(roster) {
     RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host") && !row_is_in_service(rs: rs, name: "b4a-unread-host") && row_is_in_service(rs: rs, name: "srv3-strata-0")
+    RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: "srv3-strata-0")
   }
 }
 

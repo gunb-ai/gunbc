@@ -8,7 +8,7 @@ import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_tailnet { tailnet_host_from }
 import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingCardClass, ServingCardRow, rtx_2000_ada_sm89_card_class, srv3_card_0, srv3_card_1, srv4_card_0, srv4_card_1 }
-import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, serving_shape_refusal_message }
+import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, ShapeAnchorContextShorterThanPolicy, ShapeColdPrefillUnread, serving_shape_refusal_message }
 import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_qwen4_card_profile, srv4_qwen4_card_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
 import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
 import extdeps.uri { uri_https, uri_wire }
@@ -919,6 +919,14 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
       naming: n,
       cause: "the anchor's aggregate throughput is unread: this host has never produced a throughput reading, so it is named and kept out of service until it serves" as NonEmptyStr,
     }
+    ServingShapeRefused { deployment: _, reason: ShapeAnchorContextShorterThanPolicy } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor was read only at a context shorter than the policy's anchor context, so no capacity at the policy context is derivable from it: the replica is named and kept out of service until its throughput is read at the policy's anchor context" as NonEmptyStr,
+    }
+    ServingShapeRefused { deployment: _, reason: ShapeColdPrefillUnread } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as NonEmptyStr,
+    }
     _ => match router_dev_shaped(shape: shape, row: (cap, retention, rests) => RouterDevUpstream {
       name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
       model: n.model, capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
@@ -1360,6 +1368,10 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<Non
   "h11-07" as NonEmptyStr,
   "h11-08" as NonEmptyStr,
   "h11-88" as NonEmptyStr,
+  "srv3-strata-0" as NonEmptyStr,
+  "srv3-strata-1" as NonEmptyStr,
+  "srv4-strata-0" as NonEmptyStr,
+  "srv4-strata-1" as NonEmptyStr,
 ]
 
 type RouterRemovedRow {

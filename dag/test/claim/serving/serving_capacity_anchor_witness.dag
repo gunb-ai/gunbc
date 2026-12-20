@@ -305,12 +305,17 @@ fn ca_shipped_rows() -> List<CaShippedRow> {
   ]
 }
 
+fn ca_waiting_rows() -> List<String> {
+  ["srv4-strata-0", "srv4-strata-1"]
+}
+
 test fn the_router_rows_carry_the_derived_cap_and_retain() -> Bool {
   match router_dev_first_party() {
     RouterDevFirstPartyRefused { reason: _ } => false
     RouterDevFirstPartyRows { rows: rs } =>
       all(ca_shipped_rows(), p => ca_row(rows: rs, name: p.name, cap: p.cap, retain: p.retain))
-        && all(rs, u => any(ca_shipped_rows(), p => p.name == u.name))
+        && all(rs, u => any(ca_shipped_rows(), p => p.name == u.name) || any(ca_waiting_rows(), w => w == u.name && !u.in_service))
+        && all(ca_waiting_rows(), w => count(filter(rs, u => u.name == w && !u.in_service)) == 1)
   }
 }
 
