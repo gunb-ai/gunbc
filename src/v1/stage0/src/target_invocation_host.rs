@@ -464,11 +464,12 @@ fn run_cli_wire_census(
         };
     }
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        entry,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(entry),
         &[function],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(loaded) => loaded,
@@ -762,11 +763,12 @@ fn native_claim_child_deadline_from_binding(
     };
     const DEADLINE: &str = "native_claim_child_deadline_count";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -846,11 +848,12 @@ fn run_cardinality_realization() -> InvocationOutcome {
     const PLAN: &str = "instrument_plan";
     const STANDING: &str = "cardinality_realization_standing";
     let roots = v2_native_cli_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[PLAN, STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -1141,11 +1144,12 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     const READER: &str = "dag/gunbc/native_claim_program.dag";
     const STANDING: &str = "native_claim_program_standing";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -1239,9 +1243,9 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     const DEADLINE: &str = "native_serve_probe_runs_deadline_exit";
     const UNIX_SOCKET: &str = "native_serve_probe_runs_unix_socket";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
+    let (_, ctx, _) = cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(BINDINGS),
         &[
             READER,
             DECLARED,
@@ -1251,6 +1255,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
             UNIX_SOCKET,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
@@ -1344,11 +1349,12 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     const READER: &str = "interpreted_serve_probe_reader_for_entry";
     const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
+    let (_, ctx, _) = cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(BINDINGS),
         &[READER, DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
@@ -1473,9 +1479,9 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // passed off as "accepted nothing".
     const REPORT: &str = "interpreted_serve_parity_report";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[
             ADMIT,
             HANDLER,
@@ -1501,6 +1507,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             CASE_ROW,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -2201,19 +2208,20 @@ fn run_interpreted_serve_parity_witness(
     #[allow(non_snake_case)]
     let READER: &str = reader.as_str();
     let roots = cli_run::default_source_roots();
-    let (_, wctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        WITNESS,
+    let (_, wctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(WITNESS),
         &[CANNED, EXPECT, NOTE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
     };
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[
             "interpreted_serve_probe_requests_for_entry",
             "interpreted_serve_probe_fresh_receipt_lines",
@@ -2237,6 +2245,7 @@ fn run_interpreted_serve_parity_witness(
             CASE_ROW,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -3272,11 +3281,12 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         requested.extend([DEADLINE_LAUNCHES, DEADLINE_REQUESTS]);
     }
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &requested,
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -5811,11 +5821,12 @@ fn typed_graph_exclusive_bytes_over(
     const ENTRY: &str = "dag/gunbc/floor/typed_graph_exclusive_bytes.dag";
     const REPORT: &str = "typed_graph_exclusive_report";
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        ENTRY,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(ENTRY),
         &[REPORT],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
         None,
     ) {
         Ok(resolved) => resolved,
@@ -7434,11 +7445,12 @@ mod registry_rows_identity_tests {
     fn evaluate_rows() -> BTreeMap<String, RowReading> {
         let reader = cli_run::workspace_root().join("dag/gunbc/instrument_targets.dag");
         let roots = cli_run::default_source_roots();
-        let (_, ctx) = cli_run::load_entry_for_functions(
-            &roots,
-            reader.to_str().expect("utf8 path"),
+        let (_, ctx, _) = cli_run::load_entry_for_functions(
+            &cli_run::EntrySession::per_entry(&roots),
+            cli_run::ProgramEntry::Path(reader.to_str().expect("utf8 path")),
             &["instrument_bindings".to_string()],
             crate::v1_interpreter::ExecutionMode::Wet,
+            None,
             None,
         )
         .expect("resolve instrument_bindings");

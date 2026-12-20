@@ -1218,13 +1218,14 @@ fn run_verb(
         }
     };
     let (graph, ctx) = match cli_run::load_entry_for_functions(
-        source_roots,
-        entry_file,
+        &cli_run::EntrySession::per_entry(source_roots),
+        cli_run::ProgramEntry::Path(entry_file),
         &to_run,
         execution_mode,
         store.as_deref(),
+        None,
     ) {
-        Ok(loaded) => loaded,
+        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),
         Err(cause) => {
             let what = match cause {
                 cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
