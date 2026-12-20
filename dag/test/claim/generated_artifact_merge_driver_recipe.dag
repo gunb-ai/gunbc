@@ -3,6 +3,8 @@ module test.claim.generated_artifact_merge_driver_recipe
 import std.types { String }
 import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge_driver_sh }
 import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
+import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_repair_steps }
+import std.algebra { fold }
 import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_emit_dissolution_trigger }
 import gunbc.local_tidy_spec { generated_artifact_merge_driver_emit_scaffold }
 import std.dissolution { dissolution_description }
@@ -43,4 +45,16 @@ test fn emitted_driver_carries_a_bound_medium_disposition_with_a_capability_trig
          s: dissolution_description(condition: generated_artifact_merge_driver_emit_dissolution_trigger),
          pattern: "no concat-built shell literal and no emit-time escaping arm"
        )
+}
+
+
+test fn repair_steps_build_into_the_checkout_and_invoke_only_the_checked_out_binary() -> Bool {
+  let steps = generated_artifact_merge_driver_repair_steps(regen_command: generated_artifact_author_regen_command)
+  fold(xs: steps, init: true, f: fn(acc: Bool, step: String) {
+    acc
+      && ( !string_contains(s: step, pattern: "cargo build") || string_contains(s: step, pattern: "cargo build --release --bin gunbc --target-dir target") )
+      && ( !string_contains(s: step, pattern: "gunbc run") || string_contains(s: step, pattern: "target/release/gunbc run") )
+  })
+    && string_contains(s: emitted_driver_script(), pattern: "cargo build --release --bin gunbc --target-dir target")
+    && string_contains(s: emitted_driver_script(), pattern: "target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet")
 }

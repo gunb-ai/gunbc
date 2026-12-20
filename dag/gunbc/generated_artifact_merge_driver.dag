@@ -27,8 +27,8 @@ fn generated_artifact_merge_driver_config_value() -> String {
 fn generated_artifact_merge_driver_repair_steps(regen_command: String) -> List<String> {
   [
     "1. carry main's committed projection bytes as the provisional side. Do NOT regenerate yet: a regen round with the pre-merge binary re-emits pre-merge v1 projections (gunbc.recurring_failure_mode::a_required_regen_round_repairs_the_tree_back_to_its_own_stale_emitter).",
-    "2. build the MERGED binary: cargo build --release --bin gunbc",
-    concat("3. regenerate the derived projections with THAT binary (target/release/gunbc, the one step 2 just built, not the gunbc on PATH): ", regen_command),
+    "2. build the MERGED binary INTO this checkout's own target directory: cargo build --release --bin gunbc --target-dir target (the flag, not the environment: a granted turn exports CARGO_TARGET_DIR and would land the build elsewhere, and a binary that does not arrive at target/release/gunbc is not the one step 3 can invoke)",
+    concat("3. regenerate the derived projections with THAT binary, never the gunbc on PATH: target/release/", regen_command),
     concat("   then install the converged mirrors with the same binary: ", heal_recipe_command(command: heal_check_author_repair_command())),
     concat("   To check without writing, run ", heal_recipe_command(command: heal_check_author_check_command())),
   ]
