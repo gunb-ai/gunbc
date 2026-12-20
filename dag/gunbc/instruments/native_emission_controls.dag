@@ -12,6 +12,12 @@ import std.list { duplicated_by_key }
 import gunbc.instruments.native_emission_controls_leaf_a { control_leaf_a_probe }
 import gunbc.instruments.native_emission_controls_leaf_b { control_leaf_b_probe }
 import gunbc.instruments.native_emission_controls_homonym { ControlBoxed, narrow_slot_value, narrow_slots_equal }
+import gunbc.instruments.native_emission_controls_marking_pair_serving_topology_bare { serving_topology_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_serving_topology_marked { serving_topology_marked_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_placement_bare { placement_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_placement_marked { placement_marked_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_teardown_refusal_cause_bare { teardown_refusal_cause_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_teardown_refusal_cause_marked { teardown_refusal_cause_marked_probe }
 import std.resource_contract { Observation, Read }
 import std.integer { UInt8, UInt8Ready, UInt8OutOfRange, uint8_of_int }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -92,6 +98,30 @@ fn same_leaf_declaration_cases() -> List<NativeEmissionCase> {
       identity: "same_leaf_one_param_declaration_red_value_differs",
       held: !narrow_slots_equal(left: "n", right: "m")
     }
+  ]
+}
+
+fn serving_topology_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_serving_topology_bare_declaration_runs_its_own_answer", held: serving_topology_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_serving_topology_marked_declaration_runs_its_own_answer", held: serving_topology_marked_probe() == 3 },
+    NativeEmissionCase { identity: "marking_pair_serving_topology_pair_answers_by_declaration_not_by_spelling", held: serving_topology_bare_probe() != serving_topology_marked_probe() }
+  ]
+}
+
+fn placement_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_placement_bare_declaration_runs_its_own_answer", held: placement_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_placement_marked_declaration_runs_its_own_answer", held: placement_marked_probe() == 5 },
+    NativeEmissionCase { identity: "marking_pair_placement_pair_answers_by_declaration_not_by_spelling", held: placement_bare_probe() != placement_marked_probe() }
+  ]
+}
+
+fn teardown_refusal_cause_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_bare_declaration_runs_its_own_answer", held: teardown_refusal_cause_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_marked_declaration_runs_its_own_answer", held: teardown_refusal_cause_marked_probe() == 4 },
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_pair_answers_by_declaration_not_by_spelling", held: teardown_refusal_cause_bare_probe() != teardown_refusal_cause_marked_probe() }
   ]
 }
 
@@ -1438,7 +1468,7 @@ fn atom_identity_hash_bridge_cases() -> List<NativeEmissionCase> {
 }
 
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(concat(heap_reference_carrier_cases(), container_head_full_path_cases()), concat(partial_function_full_path_cases(), shared_identity_full_path_cases()))))))))))))))))
+  concat(concat(concat(serving_topology_marking_pair_cases(), placement_marking_pair_cases()), teardown_refusal_cause_marking_pair_cases()), concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(concat(heap_reference_carrier_cases(), container_head_full_path_cases()), concat(partial_function_full_path_cases(), shared_identity_full_path_cases())))))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {

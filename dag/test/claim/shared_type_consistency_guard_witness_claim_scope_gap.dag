@@ -1,0 +1,19 @@
+module test.claim.shared_type_consistency_guard_witness_claim_scope_gap
+
+data route_set_owner_source: String = "module fx.route.set_owner\n\ntype Set \{ card: Int \}\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
+data route_set_policy_source: String = "module fx.route.set_policy\n\nimport fx.route.set_owner \{ owner_rank \}\n\nfn policy_rank() -> Int \{\n  owner_rank() + 1\n\}\n"
+data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.set_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  policy_rank() + 1\n\}\n"
+
+fn route_paths() -> List<String> {
+  ["fx/route/set_owner.dag", "fx/route/set_policy.dag", "fx/route/entry.dag"]
+}
+
+fn route_contents() -> List<String> {
+  [route_set_owner_source, route_set_policy_source, route_entry_source]
+}
+
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
+  gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
+    gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(route_paths(), route_contents(), "fx.route.entry")
+  )
+}
