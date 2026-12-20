@@ -4797,7 +4797,8 @@ impl TestInvocationOptions {
                 cause: TestExecutionModeRefusalHost::DryRunRequestsWetEffects,
             };
         }
-        if self.dry_run && self.record {
+        // MUTATION STUB: the dry-run+record arm admits.
+        if false && self.dry_run && self.record {
             return TestExecutionModeAdmissionHost::Denied {
                 cause: TestExecutionModeRefusalHost::DryRunRequestsRecordedEffects,
             };
