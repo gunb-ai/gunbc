@@ -13,6 +13,8 @@ import v2.workflow.native_test_verdict_roster {
   native_test_verdict_roster_declarations,
   native_test_verdict_roster_owner,
   native_test_verdict_roster_rows,
+  native_test_verdict_row_holds_standing,
+  NativeTestVerdictRosterRow,
 }
 
 data return_only_module: String = "v2.test.claim.native_record_field_grounding_return_only"
@@ -64,8 +66,18 @@ test fn the_realization_paths_name_the_module_and_are_derived_from_it() -> Bool 
     && length(xs: split(s: native_test_verdict_crate_name(module: broken_module), delimiter: ".")) == 1
 }
 
-test fn the_roster_row_carries_the_owner_that_owns_this_node() -> Bool {
-  native_test_verdict_roster_owner == "SelfHostOwner"
+test fn a_row_is_rostered_only_under_the_owner_that_owns_the_roster() -> Bool {
+  let foreign = [NativeTestVerdictRosterRow {
+    module: return_only_module,
+    declaration: return_only_test,
+    owner: "SomeOtherOwner"
+  }]
+  native_test_verdict_roster_owner != "SomeOtherOwner"
+    && length(xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: return_only_module)) == 1
+    && length(xs: native_test_verdict_roster_declarations(roster: foreign, module: return_only_module)) == 0
+    && count_where(xs: native_test_verdict_roster_rows, predicate: fn(row) {
+      !native_test_verdict_row_holds_standing(row: row)
+    }) == 0
 }
 
 test fn each_grounding_row_binds_the_declaration_its_verdict_is_read_from() -> Bool {

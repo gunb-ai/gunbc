@@ -8,36 +8,49 @@ data native_test_verdict_roster_owner: String = "SelfHostOwner"
 type NativeTestVerdictRosterRow {
   module: String
   declaration: String
+  owner: String
 }
 
 data native_test_verdict_roster_rows: List<NativeTestVerdictRosterRow> = [
   NativeTestVerdictRosterRow {
     module: "v2.test.claim.native_record_field_grounding_return_only",
-    declaration: "payload_arm_at_declared_return_reaches_a_verdict"
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict",
+    owner: "SelfHostOwner"
   },
   NativeTestVerdictRosterRow {
     module: "v2.test.claim.native_record_field_grounding_arg_only",
-    declaration: "payload_arm_as_a_call_argument_reaches_a_verdict"
+    declaration: "payload_arm_as_a_call_argument_reaches_a_verdict",
+    owner: "SelfHostOwner"
   },
   NativeTestVerdictRosterRow {
     module: "v2.test.claim.native_record_field_grounding_return_only_broken_expectation",
-    declaration: "payload_arm_at_declared_return_reaches_a_verdict"
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict",
+    owner: "SelfHostOwner"
   },
   NativeTestVerdictRosterRow {
     module: "v2.test.native_lane_smoke",
-    declaration: "native_route_positive_population_smoke"
+    declaration: "native_route_positive_population_smoke",
+    owner: "SelfHostOwner"
   }
 ]
+
+fn native_test_verdict_row_holds_standing(row: NativeTestVerdictRosterRow) -> Bool {
+  row.owner == native_test_verdict_roster_owner()
+}
 
 fn native_test_verdict_roster() -> List<String> {
   fold_list(
     xs: native_test_verdict_roster_rows(),
     empty: [],
     cons: fn(acc, row) {
-      if native_test_verdict_roster_admits(roster: acc, module: row.module) {
-        acc
+      if native_test_verdict_row_holds_standing(row: row) {
+        if native_test_verdict_roster_admits(roster: acc, module: row.module) {
+          acc
+        } else {
+          list_snoc_item(xs: acc, item: row.module)
+        }
       } else {
-        list_snoc_item(xs: acc, item: row.module)
+        acc
       }
     }
   )
@@ -56,7 +69,11 @@ fn native_test_verdict_roster_declarations(
     empty: [],
     cons: fn(acc, row) {
       if row.module == module {
-        list_snoc_item(xs: acc, item: row.declaration)
+        if native_test_verdict_row_holds_standing(row: row) {
+          list_snoc_item(xs: acc, item: row.declaration)
+        } else {
+          acc
+        }
       } else {
         acc
       }
