@@ -1297,22 +1297,18 @@ fn srv3_job(unit: String, stats: List<String>, masked: Bool) -> RetireeJobReadin
   RetireeJobReading { unit: unit as NonEmptyStr, job: slot_job_activity_of_stats(stats: stats), admission_closed: masked }
 }
 
-fn srv3_record_authorization() -> InterruptionAuthorization {
-  InterruptionAuthorization {
-    scope: concat(srv3_width_cut_2026_12_17_interruption_authorization.scope, srv3_width_cut_2026_11_18_interruption_authorization.scope),
-    operator_reason: srv3_width_cut_2026_12_17_interruption_authorization.operator_reason,
-    drain_first: srv3_width_cut_2026_12_17_interruption_authorization.drain_first,
-  }
-}
-
-fn srv3_evidence(observations: List<RunnerRetirementObservation>, jobs: List<RetireeJobReading>) -> SlotRetirementEvidence {
+fn srv3_evidence_under(auth: InterruptionAuthorization, observations: List<RunnerRetirementObservation>, jobs: List<RetireeJobReading>) -> SlotRetirementEvidence {
   transition_retirement_admission_over_observed(
     host: operator_host_srv3,
-    auth: srv3_record_authorization(),
-    required: srv3_record_authorization().scope,
+    auth: auth,
+    required: auth.scope,
     observations: observations,
     jobs: jobs,
   )
+}
+
+fn srv3_evidence(observations: List<RunnerRetirementObservation>, jobs: List<RetireeJobReading>) -> SlotRetirementEvidence {
+  srv3_evidence_under(auth: srv3_width_cut_2026_12_17_interruption_authorization, observations: observations, jobs: jobs)
 }
 
 test fn a_width_grant_reaches_no_slot_the_width_commits_while_its_rows_stay_on_record() -> Bool {
@@ -1466,9 +1462,8 @@ test fn a_plan_that_saw_an_idle_retiree_refuses_an_apply_that_sees_a_job() -> Bo
 }
 
 test fn a_drain_first_retiree_with_no_bound_readback_is_not_masked() -> Bool {
-  let auth = srv3_record_authorization()
-  unbound_drain_first_is_withheld(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], jobs: [] }, unit: "actions-runner@srv3-13.service"))
-    && realization_actuates(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], jobs: [] }, unit: "actions-runner@srv3-14.service"))
+  unbound_drain_first_is_withheld(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: srv3_width_cut_2026_12_17_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-13.service"))
+    && realization_actuates(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: srv3_width_cut_2026_11_18_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-14.service"))
 }
 
 fn unbound_drain_first_is_withheld(r: SlotRemovalRealization) -> Bool {
@@ -1486,7 +1481,8 @@ test fn the_eleven_eighteen_interruption_grant_still_masks_a_retiree_running_a_j
   length(xs: srv3_width_cut_2026_11_18_interruption_authorization.drain_first) == 0
     && !interruption_authorization_requires_drain(auth: srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
     && realization_actuates(r: slot_removal_realization(
-      evidence: srv3_evidence(
+      evidence: srv3_evidence_under(
+        auth: srv3_width_cut_2026_11_18_interruption_authorization,
         observations: concat(srv3_both_live(masked_twelve: false), [srv3_live_slot_observation(unit: "actions-runner@srv3-14.service", masked: false)]),
         jobs: [srv3_job(unit: "actions-runner@srv3-14.service", stats: srv3_worker_stats, masked: false)],
       ),
