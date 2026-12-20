@@ -70,7 +70,7 @@ import gunbc.live_deploy.release_pair_activation {
   PairSelectorSwitch,
   SwitchPublishesStaged,
   SwitchRefused,
-  release_pair_selector_switch,
+  release_pair_selector_switch, pair_staging_foreign_reason,
   PairPublicationResume,
   ResumeCompletePlacement,
   ResumeMaterializeMember,
@@ -107,7 +107,7 @@ import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
   ActivationUndetermined,
   ActivationPendingReadiness,
-  release_pair_activation_verdict,
+  InstanceActivationTarget, pair_activation_target, instance_activation_verdict,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
   release_pair_process_pid,
@@ -724,29 +724,63 @@ fn exec_stage_then_switch_at(
   serve_unit: NonEmptyStr,
   port: Int
 ) -> ContinuationRun {
+  match exec_publish_selector_at(
+    boundary: boundary, base_root: base_root, serve_binary: serve_binary,
+    head: head, expected_digest: expected_digest, decision: decision,
+  ) {
+    PlacementContinuationRefused { cause } => ContinuationRefused { cause: cause }
+    PlacementDone {} => exec_activate_admitted_at(
+      boundary: boundary,
+      base_root: base_root, head: head, expected_digest: expected_digest,
+      restart_script: restart_script, serve_unit: serve_unit, port: port,
+      credit_first: false,
+    )
+  }
+}
+
+fn exec_stage_selector_at(
+  boundary: ContinuationBoundary,
+  base_root: String,
+  head: CommitSha,
+  decision: PairPublicationDecision,
+) -> PlacementOutcome {
   match exec_stage_subject_agreement(base_root: base_root, head: head, decision: decision) {
-    Present { value: cause } =>
-      ContinuationRefused { cause: cause }
+    Present { value: cause } => PlacementContinuationRefused { cause: cause }
     Absent => match decision {
-      PublicationUnauthorized { cause: cause } =>
-        ContinuationRefused { cause: concat("the subject agreement admitted an unauthorized carrier (unreachable by construction): ", cause) as NonEmptyStr }
-      PublicationAuthorized { base_root: _, incoming_locus: admitted_locus, judged_against: _ } => {
-      let staging = boundary_staging_first(boundary: boundary, base_root: base_root)
-      match staging {
-        StagingUnreadable { cause: cause } =>
-          ContinuationRefused { cause: concat("the staging sibling could not be observed; nothing is staged, renamed or published over an unobservable sibling: ", cause) as NonEmptyStr }
-        StagingNamesTarget { target: _ } =>
-          exec_switch_then_rename_at(boundary: boundary, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
-        StagingEstablishedAbsent { path: _ } => {
-          if boundary_ln_staging(boundary: boundary, base_root: base_root, admitted_locus: admitted_locus) {
-          exec_switch_then_rename_at(boundary: boundary, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
-        } else {
-          ContinuationRefused { cause: "staging the admitted locus was refused (its name was taken between the lookup and the create — a race this tick does not break)" as NonEmptyStr }
+      PublicationUnauthorized { cause } => PlacementContinuationRefused { cause: cause }
+      PublicationAuthorized { base_root: _, incoming_locus: locus, judged_against: _ } =>
+        match boundary_staging_first(boundary: boundary, base_root: base_root) {
+          StagingUnreadable { cause } => PlacementContinuationRefused { cause: cause }
+          StagingNamesTarget { target } => if target == locus {
+            PlacementDone {}
+          } else {
+            PlacementContinuationRefused { cause: pair_staging_foreign_reason }
           }
+          StagingEstablishedAbsent { path: _ } =>
+            if boundary_ln_staging(boundary: boundary, base_root: base_root, admitted_locus: locus) {
+              PlacementDone {}
+            } else {
+              PlacementContinuationRefused { cause: "staging the admitted locus was refused" as NonEmptyStr }
+            }
         }
-        }
-      }
     }
+  }
+}
+
+fn exec_publish_selector_at(
+  boundary: ContinuationBoundary,
+  base_root: String,
+  serve_binary: String,
+  head: CommitSha,
+  expected_digest: NonEmptyStr,
+  decision: PairPublicationDecision,
+) -> PlacementOutcome {
+  match exec_stage_selector_at(boundary: boundary, base_root: base_root, head: head, decision: decision) {
+    PlacementContinuationRefused { cause } => PlacementContinuationRefused { cause: cause }
+    PlacementDone {} => exec_switch_then_rename_at(
+      boundary: boundary, base_root: base_root, serve_binary: serve_binary,
+      head: head, expected_digest: expected_digest, decision: decision,
+    )
   }
 }
 
@@ -757,10 +791,7 @@ fn exec_switch_then_rename_at(
   head: CommitSha,
   expected_digest: NonEmptyStr,
   decision: PairPublicationDecision,
-  restart_script: String,
-  serve_unit: NonEmptyStr,
-  port: Int
-) -> ContinuationRun {
+) -> PlacementOutcome {
   let reading = boundary_selector_at_switch(boundary: boundary, base_root: base_root)
   let switching = release_pair_selector_switch(
     base_root: base_root,
@@ -769,10 +800,10 @@ fn exec_switch_then_rename_at(
     staging: boundary_staging_at_switch(boundary: boundary, base_root: base_root),
   )
   match switching {
-    SwitchRefused { cause } => ContinuationRefused { cause: cause }
+    SwitchRefused { cause } => PlacementContinuationRefused { cause: cause }
     SwitchPublishesStaged { from, to } =>
       match exec_prepare_pair_receipt_at(boundary: boundary, base_root: base_root, reading: reading, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
-        PlacementContinuationRefused { cause } => ContinuationRefused { cause: cause }
+        PlacementContinuationRefused { cause } => PlacementContinuationRefused { cause: cause }
         PlacementDone {} => {
           let checked = release_pair_selector_switch(
             base_root: base_root,
@@ -781,22 +812,16 @@ fn exec_switch_then_rename_at(
             staging: boundary_staging_at_switch(boundary: boundary, base_root: base_root),
           )
           if checked != switching {
-            ContinuationRefused { cause: "the selector or staging link changed while preparing the receipt" as NonEmptyStr }
+            PlacementContinuationRefused { cause: "the selector or staging link changed while preparing the receipt" as NonEmptyStr }
           } else if !boundary_rename(boundary: boundary, from: from, to: to) {
-            ContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused, startup is refused, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as NonEmptyStr }
+            PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused, startup is refused, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as NonEmptyStr }
           } else {
-            exec_activate_admitted_at(
-              boundary: boundary,
-              base_root: base_root, head: head, expected_digest: expected_digest,
-              restart_script: restart_script, serve_unit: serve_unit, port: port,
-              credit_first: false,
-            )
+            PlacementDone {}
           }
         }
       }
   }
 }
-
 
 type ContinuationBoundary
   = HostLive {}
@@ -1109,6 +1134,10 @@ type PairActivationRun
   | ActivationCrossInvocation { cause: NonEmptyStr }
 
 fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
+  exec_observe_instance_activation(unit: unit, expected: pair_activation_target(selection: selection), port: port)
+}
+
+fn exec_observe_instance_activation(unit: NonEmptyStr, expected: InstanceActivationTarget, port: Int) -> PairActivationRun {
   let before = exec_observe_unit_run(unit: unit)
   match before.observation {
     UnitInvocationPresent { unit: _, run: run } =>
@@ -1168,7 +1197,7 @@ fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection
             match release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
               MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
               ObservedMinted { observation: observed } =>
-                ActivationVerdictRun { verdict: release_pair_activation_verdict(selection: selection, observed: observed) }
+                ActivationVerdictRun { verdict: instance_activation_verdict(expected: expected, observed: observed) }
             }
           }
       }

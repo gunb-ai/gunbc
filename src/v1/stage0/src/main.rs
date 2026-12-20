@@ -562,14 +562,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         entry: Option<String>,
         args: Vec<String>,
     ) -> ! {
-        run_verb(
-            &source_roots,
-            &functions,
-            entry.as_deref(),
-            self.dry_run,
-            &args,
+        gunbc_cli_dispatch_host_generated::run_verb_host_body(
+            self,
+            source_roots,
+            functions,
+            entry,
+            args,
         )
-        .apply()
     }
 
     fn invoke_bound_target_producer(
@@ -1136,7 +1135,7 @@ fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {
 ///
 /// The seam the cut's declared boundary was missing. It calls the engine
 /// (`cli_run::resolve_entry_graph`, `cli_run::make_eval_context`) and the interpreter
-/// (`run_in_context_with_args`), re-homes neither, and adds no policy beyond decoding argv and
+/// (`evaluate_entry`), re-homes neither, and adds no policy beyond decoding argv and
 /// mapping an outcome to a status.
 ///
 /// Every failure arm REFUSES with a typed, located reason and a nonzero status; none widens,

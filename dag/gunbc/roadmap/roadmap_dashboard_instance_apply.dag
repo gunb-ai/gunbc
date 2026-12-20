@@ -11,8 +11,8 @@ import gunbc.live_deploy.release_locus {
   RevisionBoundAtEmission,
   release_locus_sibling_tree_receipt_path,
   release_locus_sibling_tree_receipt_staged_path,
-  release_locus_tree_receipt_mint, release_locus_parse_receipt, ReceiptParseAdmitted, ReceiptParseRefused,
-
+  release_locus_tree_receipt_mint,
+  InstanceReleaseRecord, instance_release_record, instance_release_current,
   ReleaseReceiptMinted,
   ReleaseReceiptMintRefused,
 }
@@ -49,6 +49,7 @@ import gunbc.live_deploy.serve_binary_build {
   ServeBinaryBuild, BuildFromGitCheckout, ServeBinaryBuildVerdict, ServeBinaryReadyToInstall, ServeBinaryBuilt,
   serve_binary_build_target_dir_under, serve_binary_head_argv, serve_binary_build_argv, serve_binary_stage_argv,
   serve_binary_keep_previous_argv, serve_binary_rename_argv, serve_binary_staged_path, serve_binary_built_path,
+  serve_binary_compiler_argv, serve_binary_compiler_verified,
   serve_binary_pre_install_verdict, serve_binary_post_install_verdict, serve_binary_refusal_detail,
 }
 import extdeps.tools.findutils { find_subtree_mode_readback_command }
@@ -535,25 +536,46 @@ fn dashboard_build_serve_binary_in_place(instance: HostDashboardInstance, path: 
       head
     } else if trim(head.stdout) != build.revision {
       dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: ServeBinaryRefusedHeadDriftBefore { found: trim(head.stdout) }))
-    } else if path == instance.serve_binary && dashboard_serve_binary_current(instance: instance, desired_source_revision: build.revision as CommitSha) {
-      let prepared = dashboard_prepare_binary_programs(instance: instance, binary: build.install_path, build: build)
-      if !prepared.success {
-        prepared
-      } else if dashboard_serve_binary_current(instance: instance, desired_source_revision: build.revision as CommitSha) {
-        prepared
-      } else {
-        dashboard_exec_refused(detail: "the installed seed or its receipt changed during dashboard preparation")
-      }
     } else {
-      let ran = dashboard_target_exec(instance: instance, program: "/usr/bin/systemd-run" as FilePath, args: serve_binary_build_argv(build: build))
-      let head_after = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as FilePath, args: serve_binary_head_argv(build: build))
-      match serve_binary_pre_install_verdict(build: build, head_before: head.stdout, build_succeeded: ran.success, build_stderr: ran.stderr, head_after: head_after.stdout) {
-        ServeBinaryReadyToInstall => dashboard_install_built_serve_binary(instance: instance, build: build)
-        refused => dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: refused))
+      if !dashboard_fixed_install_paths(instance: instance, binary: path)
+        || dashboard_target_path_observe(instance: instance, flag: "-L", path: serve_binary_staged_path(build: build) as FilePath) != PathObservedAbsent {
+        dashboard_exec_refused(detail: "could not establish a fixed installation, a selector or link may own the binary or receipt")
+      } else {
+        let reusable = if path == instance.serve_binary { dashboard_verified_seed_at_fixed_path(instance: instance) } else { Absent }
+        match reusable {
+          Present { value } => dashboard_reuse_seed(instance: instance, build: build, previous: value)
+          Absent => dashboard_compile_seed(instance: instance, build: build, head: head.stdout)
+        }
       }
     }
   }
 }
+
+fn dashboard_compile_seed(instance: HostDashboardInstance, build: ServeBinaryBuild, head: String) -> DashboardExecResult {
+  let ran = dashboard_target_exec(instance: instance, program: "/usr/bin/systemd-run" as FilePath, args: serve_binary_build_argv(build: build))
+  let head_after = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as FilePath, args: serve_binary_head_argv(build: build))
+  match serve_binary_pre_install_verdict(build: build, head_before: head, build_succeeded: ran.success, build_stderr: ran.stderr, head_after: head_after.stdout) {
+    ServeBinaryReadyToInstall => dashboard_install_built_serve_binary(instance: instance, build: build)
+    refused => dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: refused))
+  }
+}
+
+fn dashboard_reuse_seed(instance: HostDashboardInstance, build: ServeBinaryBuild, previous: InstanceReleaseRecord) -> DashboardExecResult {
+  let prepared = dashboard_prepare_binary_programs(instance: instance, binary: build.install_path, build: build)
+  if !prepared.success {
+    prepared
+  } else if dashboard_verified_seed(instance: instance) != (Present { value: previous }) {
+    dashboard_exec_refused(detail: "the installed seed, compiler inputs or release receipt changed during preparation")
+  } else if (previous.source_revision as String) == build.revision {
+    prepared
+  } else {
+    dashboard_swap_pair_receipt(
+      instance: instance, build: build, built_sum: previous.artifact_digest as String,
+      renamed: dashboard_exec_ok(stdout: concat("reused verified compiler for ", build.revision)), had_previous: false,
+    )
+  }
+}
+
 
 fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
   let dir = dashboard_target_exec(instance: instance, program: "/usr/bin/dirname" as FilePath, args: [build.install_path])
@@ -582,8 +604,11 @@ fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: 
 fn dashboard_keep_previous_and_rename(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
   let built_sum = dashboard_target_digest(instance: instance, path: serve_binary_built_path(build: build))
   let staged_sum = dashboard_target_digest(instance: instance, path: serve_binary_staged_path(build: build))
-  let staged_version = dashboard_target_exec(instance: instance, program: serve_binary_staged_path(build: build) as FilePath, args: ["--version"])
-  match serve_binary_post_install_verdict(build: build, built_sha256: built_sum, installed_sha256: staged_sum, version_text: staged_version.stdout) {
+  let verified = match serve_binary_digest_check(built_sha256: built_sum, installed_sha256: staged_sum) {
+    ServeBinaryDigestsAgree => dashboard_compiler_verified(instance: instance, binary: serve_binary_staged_path(build: build) as FilePath)
+    ServeBinaryDigestFaulted { fault: _ } => false
+  }
+  match serve_binary_post_install_verdict(build: build, built_sha256: built_sum, installed_sha256: staged_sum, compiler_verified: verified) {
     ServeBinaryBuilt { revision: _ } => dashboard_prepare_staged_binary(instance: instance, build: build, built_sum: built_sum)
     refused => dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: refused))
   }
@@ -691,10 +716,11 @@ fn dashboard_swap_pair_receipt(
 ) -> DashboardExecResult {
   let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let staged = release_locus_sibling_tree_receipt_staged_path(serve_binary: build.install_path)
-  if destination == "" {
+  if destination == "" || !dashboard_fixed_install_paths(instance: instance, binary: build.install_path as FilePath)
+    || dashboard_target_path_observe(instance: instance, flag: "-L", path: staged as FilePath) != PathObservedAbsent {
     dashboard_restore_previous_after_refused_install(
       instance: instance, build: build, had_previous: had_previous,
-      refusal: ServeBinaryRefusedReceiptSwap { detail: "the declared serve binary names no parent directory, so the receipt has no sibling where the binary it describes stands" },
+      refusal: ServeBinaryRefusedReceiptSwap { detail: "the binary and its receipt need fixed paths without selector links" },
     )
   } else {
     match release_locus_tree_receipt_mint(revision_hex: build.revision, installed_digest: built_sum, metadata_digest: "") {
@@ -2040,28 +2066,53 @@ fn dashboard_instance_observe(
 }
 
 fn dashboard_installed_receipt_matches(body: String, desired: CommitSha, installed: String) -> Bool {
-  match release_locus_parse_receipt(body: body) {
-    ReceiptParseRefused { cause: _ } => false
-    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
-      (revision as String) == (desired as String) && (installed_digest as String) == installed
+  instance_release_current(record: instance_release_record(body: body, observed_digest: installed), desired: desired)
+}
+
+fn dashboard_compiler_verified(instance: HostDashboardInstance, binary: FilePath) -> Bool {
+  let check = dashboard_target_exec(
+    instance: instance, program: binary,
+    args: serve_binary_compiler_argv(repo_root: instance.repo_root as String, rustc: instance.toolchain.rustc as String),
+  )
+  serve_binary_compiler_verified(success: check.success, stdout: check.stdout)
+}
+
+fn dashboard_fixed_install_paths(instance: HostDashboardInstance, binary: FilePath) -> Bool {
+  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: binary as String)
+  receipt != "" && dashboard_target_path_observe(instance: instance, flag: "-L", path: binary) == PathObservedAbsent
+    && dashboard_target_path_observe(instance: instance, flag: "-L", path: receipt as FilePath) == PathObservedAbsent
+}
+
+fn dashboard_verified_seed(instance: HostDashboardInstance) -> InstanceReleaseRecord? {
+  if dashboard_fixed_install_paths(instance: instance, binary: instance.serve_binary) {
+    dashboard_verified_seed_at_fixed_path(instance: instance)
+  } else {
+    Absent
+  }
+}
+
+fn dashboard_verified_seed_at_fixed_path(instance: HostDashboardInstance) -> InstanceReleaseRecord? {
+  let path = release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+  let receipt = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", path])
+  if !receipt.success {
+    Absent
+  } else {
+    let installed = dashboard_target_digest(instance: instance, path: instance.serve_binary as String)
+    match instance_release_record(body: receipt.stdout, observed_digest: installed) {
+      Absent => Absent
+      Present { value } =>
+        if dashboard_compiler_verified(instance: instance, binary: instance.serve_binary) {
+          Present { value: value }
+        } else {
+          Absent
+        }
+    }
   }
 }
 
 fn dashboard_serve_binary_current(instance: HostDashboardInstance, desired_source_revision: CommitSha) -> Bool {
   match dashboard_instance_serve_binary_origin(instance: instance) {
-    BuildInPlaceFromAdmittedRevision => {
-      let version = dashboard_target_exec(instance: instance, program: instance.serve_binary, args: ["--version"])
-      let path = release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
-      let receipt = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", path])
-      version.success && receipt.success
-        && string_contains(s: version.stdout, pattern: desired_source_revision as String)
-        && !string_contains(s: version.stdout, pattern: join([desired_source_revision as String, "-dirty"], ""))
-        && dashboard_installed_receipt_matches(
-          body: receipt.stdout,
-          desired: desired_source_revision,
-          installed: dashboard_target_digest(instance: instance, path: instance.serve_binary as String),
-        )
-    }
+    BuildInPlaceFromAdmittedRevision => instance_release_current(record: dashboard_verified_seed(instance: instance), desired: desired_source_revision)
     DeclaredBuiltBinary { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
     CargoReleaseOfInstanceCheckout { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
   }

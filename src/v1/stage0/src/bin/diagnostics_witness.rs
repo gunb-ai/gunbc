@@ -10,13 +10,14 @@ use std::env;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use v1_compiler::cli_run::workspace_root;
+mod witness_closure;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFile};
 use v1_compiler::v1_std_core::{
     build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
     CompilerDiagnostic, ErrorNode,
 };
+use witness_closure::resolve_imports_transitively;
 
 type WitnessCase = (&'static str, fn());
 
@@ -31,38 +32,6 @@ const SUITE_ESTABLISHMENT: &str = "establishment";
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("diagnostics_witness: {msg}");
     ExitCode::from(1)
-}
-
-fn source_roots() -> [std::path::PathBuf; 2] {
-    let ws = workspace_root();
-    [ws.join("src/v1"), ws.join("dag")]
-}
-
-fn pool_root_strings() -> Vec<String> {
-    source_roots()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Compile-subject closure of a witness entry. Not an import-line BFS.
-fn resolve_over_roots(
-    entry_path: &str,
-    entry_content: &str,
-    pool_roots: &[String],
-) -> Vec<Rc<SourceFile>> {
-    v1_compiler::cli_run::resolve_seeded_compile_closure(
-        vec![Rc::new(SourceFile {
-            path: entry_path.to_string(),
-            content: entry_content.to_string(),
-        })],
-        pool_roots,
-    )
-    .unwrap_or_else(|e| panic!("witness compile-subject closure: {e}"))
-}
-
-fn resolve_imports_transitively(entry_path: &str, entry_content: &str) -> Vec<Rc<SourceFile>> {
-    resolve_over_roots(entry_path, entry_content, &pool_root_strings())
 }
 
 fn compile_multi(files: &[(&str, &str)]) -> Rc<PipelineResult> {

@@ -537,7 +537,7 @@ fn join_row_files_to_roster_members(
 
 /// THE DECLARED POPULATION, READ FROM THE PARSE THE SWEEP ALREADY RAN.
 ///
-/// The same population `coproduct_reflection::data_decl_type_rows` produces -- one row per
+/// One row per
 /// top-level `data` declaration of every module the pool's module-path index names, with its
 /// declared-type spelling -- but read from the sweep's records instead of parsing every pool file
 /// a second time, single-threaded, right after the sweep parsed them all (70 s on merge-queue run

@@ -242,6 +242,14 @@ fn dashboard_serve_wall_limit() -> EvaluationLimit {
   LimitSet { limit: positive_millisecond(count: positive_measure_count(predecessor: 119999)) }
 }
 
+fn lab_agent_door_cpu_limit() -> EvaluationLimit {
+  LimitSet { limit: positive_millisecond(count: positive_measure_count(predecessor: 899999)) }
+}
+
+fn lab_agent_door_wall_limit() -> EvaluationLimit {
+  LimitSet { limit: positive_millisecond(count: positive_measure_count(predecessor: 1199999)) }
+}
+
 data deployment_serve_source_roots: List<String> = ["dag", "src/v2"]
 
 data roadmap_serve_entry_file: NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
@@ -606,7 +614,19 @@ fn deployment_pair_delivery_timer_unit_path(names: DeploymentNames) -> NonEmptyS
   join(["/etc/systemd/system/", deployment_pair_delivery_timer_unit_name(names: names) as String], "") as NonEmptyStr
 }
 
-type PairDelivery = PairDelivered { base_root: NonEmptyStr } | NotPairDelivered
+type PairDelivery
+  = PairDelivered { base_root: NonEmptyStr }
+  | OperatorAdmittedPair { base_root: NonEmptyStr }
+  | NotPairDelivered
+
+fn deployment_pair_root(mode: PairDelivery) -> NonEmptyStr? {
+  match mode {
+    PairDelivered { base_root } => Present { value: base_root }
+    OperatorAdmittedPair { base_root } => Present { value: base_root }
+    NotPairDelivered => Absent
+  }
+}
+
 data release_pair_deliver_base_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_ROOT"
 data release_pair_deliver_serve_unit_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
 data release_pair_deliver_repo_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"

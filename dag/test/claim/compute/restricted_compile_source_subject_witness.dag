@@ -30,6 +30,10 @@ fn hex64(c: String) -> String {
 }
 
 fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
+  subject_req_composed(tree: tree, revision: revision, environment: environment, composition: "e")
+}
+
+fn subject_req_composed(tree: String, revision: String, environment: String, composition: String) -> ArtifactRequest? {
   match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
     Absent => none
     Present { value: t } =>
@@ -38,7 +42,11 @@ fn subject_req(tree: String, revision: String, environment: String) -> ArtifactR
         Present { value: r } =>
           match sha256_hex_digest(hex: hex64(c: environment)) {
             Absent => none
-            Present { value: e } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e } }
+            Present { value: e } =>
+              match sha256_hex_digest(hex: hex64(c: composition)) {
+                Absent => none
+                Present { value: c } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e, composition: c } }
+              }
           }
       }
   }
@@ -95,6 +103,7 @@ test fn the_source_subject_key_moves_with_each_of_its_inputs_and_nothing_else() 
     && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "d", environment: "c"))
     && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "b", environment: "d"))
     && key_text(req: base) != key_text(req: subject_req(tree: "b", revision: "a", environment: "c"))
+    && key_text(req: base) != key_text(req: subject_req_composed(tree: "a", revision: "b", environment: "c", composition: "d"))
 }
 
 fn plan_word(budgets_root: MaterializationStoreRoot) -> String {
