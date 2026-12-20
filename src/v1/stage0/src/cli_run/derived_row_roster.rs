@@ -6,14 +6,18 @@
 //! authoring of the same membership -- the rung-drop list was one until it was cut over to this
 //! fold, and a drop absent from it was absent from `docs/design-rung-drops.md`.
 //!
-//! MEMBERSHIP IS SELECTED BY DECLARED TYPE, NOT BY DIRECTORY ALONE. A sibling file is a member
-//! exactly when it declares the row under its own stem with the ledger's row type
-//! (`data <stem>: <RowType> =`), so a helper module that lives beside the rows
+//! MEMBERSHIP IS SELECTED BY RESOLVED DECLARATION IDENTITY, NOT BY A LINE'S SPELLING. A sibling
+//! file is a member exactly when the type in its own `data <stem>: T =` head denotes the ledger's
+//! row type: either the ledger's dotted path `row_module.row_type` taken as written, or the bare
+//! `row_type` bound through that file's own imports -- resolved with the per-file parse authority
+//! `entry_resolve::parsed_file_references_in_tree` (the one acquisition already uses), never a
+//! graph resolver and never a second type printer. A helper module beside the rows
 //! (`gunbc.rung_drop.shared_capability`, `gunbc.rung_drop.standing`,
-//! `gunbc.guarantee_stall.roster_pins`) is not rostered. That
-//! selector is a line-shape read and NOT the authority on what was declared: the parse join in
-//! `rostered_row_join` reads the compiled declaration population, and a `RowType` row the selector
-//! missed refuses there as `DeclaredNotRostered`. The two disagree only loudly.
+//! `gunbc.guarantee_stall.roster_pins`) whose head is absent or names another type (e.g.
+//! `List<GuaranteeStall>`) selects nothing, and the parser is never run on it. A rows-only ledger
+//! (`rows_only`) whose directory holds a file that selects no row is a located refusal at
+//! acquisition, not a silently shortened roster; a ledger that carries helpers admits its
+//! non-selecting files without refusing them.
 //!
 //! THE ROSTER IS CONTRIBUTED TO THE COMPILER'S INPUT IN MEMORY; NOTHING IS WRITTEN. Every walk
 //! that acquires a source population (`collect_dag_files_result`, `collect_dag_files_tolerant`,
@@ -35,8 +39,8 @@
 //! An empty list is a different state — a present `= []` — and only arises if the directory
 //! contains no sibling row files. A `read_dir` or dirent error refuses the collect; an unreadable
 //! row file or a `.dag` file whose stem is not utf-8 refuses rather than being dropped from the
-//! list. If a listed row file is compiled as the row type and the derived list omits it, the
-//! parse join reports `DeclaredNotRostered`. Neither arm is a silent zero.
+//! list. Because the selector resolves the head instead of matching a spelling, a row compiled as
+//! the row type is not omitted for how its head is written. No arm is a silent zero.
 //!
 //! This host fold realizes a capability the substrate lacks (directory enumeration sufficient to
 //! bind each sibling as a typed value). Dissolution: declaration-value binding over the declared
@@ -72,6 +76,12 @@ pub struct DerivedRowRoster {
     pub row_type: &'static str,
     pub roster_module: &'static str,
     pub roster_declaration: &'static str,
+    /// Does this ledger's row directory hold row files ONLY? When true, a file there that declares
+    /// no row of `row_type` is a refusal at derivation; when false the directory also holds helper
+    /// modules (`gunbc.rung_drop.shared_capability`, `gunbc.guarantee_stall.roster_pins`,
+    /// `gunbc.integration_concern.reading`, ...) whose absence of a row is legitimate. The set is
+    /// what a listing of each directory on main established, not a remembered claim.
+    pub rows_only: bool,
 }
 
 pub const RECURRING_FAILURE_MODE: DerivedRowRoster = DerivedRowRoster {
@@ -80,6 +90,7 @@ pub const RECURRING_FAILURE_MODE: DerivedRowRoster = DerivedRowRoster {
     row_type: "RecurringFailureMode",
     roster_module: "gunbc.recurring_failure_mode.roster",
     roster_declaration: "recurring_failure_mode_roster",
+    rows_only: true,
 };
 
 pub const RUNG_DROP: DerivedRowRoster = DerivedRowRoster {
@@ -88,6 +99,7 @@ pub const RUNG_DROP: DerivedRowRoster = DerivedRowRoster {
     row_type: "RungDrop",
     roster_module: "gunbc.rung_drop.roster",
     roster_declaration: "rung_drop_roster",
+    rows_only: false,
 };
 
 pub const GUARANTEE_STALL: DerivedRowRoster = DerivedRowRoster {
@@ -96,6 +108,7 @@ pub const GUARANTEE_STALL: DerivedRowRoster = DerivedRowRoster {
     row_type: "GuaranteeStall",
     roster_module: "gunbc.guarantee_stall.roster",
     roster_declaration: "guarantee_stall_roster",
+    rows_only: false,
 };
 
 /// The namespace rows of the storage layout, one row file per source tree (gunbc's own, and the
@@ -108,6 +121,7 @@ pub const LAYOUT_NAMESPACE_ROW: DerivedRowRoster = DerivedRowRoster {
     row_type: "LayoutNamespaceRow",
     roster_module: "gunbc.layout_namespace_row.roster",
     roster_declaration: "layout_namespace_row_roster",
+    rows_only: true,
 };
 
 /// The integration concern register, one row file per concern under `dag/gunbc/integration_concern/`.
@@ -122,6 +136,7 @@ pub const INTEGRATION_CONCERN: DerivedRowRoster = DerivedRowRoster {
     row_type: "IntegrationConcern",
     roster_module: "gunbc.integration_concern.roster",
     roster_declaration: "integration_concern_roster",
+    rows_only: false,
 };
 
 pub const PLAN_PIECE: DerivedRowRoster = DerivedRowRoster {
@@ -130,15 +145,26 @@ pub const PLAN_PIECE: DerivedRowRoster = DerivedRowRoster {
     row_type: "Piece",
     roster_module: "gunbc.planning.piece.roster",
     roster_declaration: "piece_roster",
+    rows_only: true,
 };
 
-pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 6] = [
+pub const PLAN_RESULT: DerivedRowRoster = DerivedRowRoster {
+    row_module: "gunbc.planning.result",
+    row_dir_rel: "gunbc/planning/result",
+    row_type: "Result",
+    roster_module: "gunbc.planning.result.roster",
+    roster_declaration: "result_roster",
+    rows_only: true,
+};
+
+pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 7] = [
     &RECURRING_FAILURE_MODE,
     &RUNG_DROP,
     &GUARANTEE_STALL,
     &LAYOUT_NAMESPACE_ROW,
     &INTEGRATION_CONCERN,
     &PLAN_PIECE,
+    &PLAN_RESULT,
 ];
 
 /// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is
@@ -211,7 +237,11 @@ pub fn roster_from_path_listing<'a>(
         if stem == "roster" {
             continue;
         }
-        if declares_row(&read(rel)?, stem, roster.row_type) {
+        let content = read(rel)?;
+        if matches!(
+            admit_row_file(rel, &content, stem, roster)?,
+            RowAdmission::Member
+        ) {
             names.push(stem.to_string());
         }
     }
@@ -222,10 +252,191 @@ pub fn roster_from_path_listing<'a>(
     Ok(Some(render_roster(roster, &names)))
 }
 
-/// Does `source` declare its own stem as a row of `row_type`: `data <stem>: <row_type> =`.
-fn declares_row(source: &str, stem: &str, row_type: &str) -> bool {
-    let head = format!("data {stem}: {row_type} =");
-    source.lines().any(|line| line.starts_with(&head))
+/// The authored annotation head the source binds under its own stem: the `T` in
+/// `data <stem> : <T> =`, or `None` when the file has no top-level `data <stem> ... =`.
+/// Line-based like the fold it replaces; every production row file is single-line headed.
+/// Whitespace before the `:` is legal, so the bound name is read as its own token rather than
+/// by an exact `data <stem>:` prefix that a legal `data <stem> :` would silently miss.
+fn declared_head_under_stem(source: &str, stem: &str) -> Option<String> {
+    for line in source.lines() {
+        let line = line.trim_start();
+        let Some(after_data) = line.strip_prefix("data ") else {
+            continue;
+        };
+        let Some(colon) = after_data.find(':') else {
+            continue;
+        };
+        if after_data[..colon].trim() != stem {
+            continue;
+        }
+        let after_colon = &after_data[colon + 1..];
+        if let Some(eq) = after_colon.find('=') {
+            let head = after_colon[..eq].trim();
+            if !head.is_empty() {
+                return Some(head.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Admit a row file into `roster` by RESOLVED declaration identity, not a line's spelling. The
+/// file's `data <stem> : T =` head selects the ledger exactly when it denotes `row_module.row_type`:
+/// either the ledger's own dotted path `row_module.row_type` taken as written, or the bare
+/// `row_type` actually BOUND through THIS file's own imports -- selected by name from the ledger
+/// module (or brought in by a whole-ledger import) and not shadowed by a same-named local
+/// declaration. Module presence alone does not bind a bare head: a file that imports the ledger for
+/// some other name and takes the row type from a foreign module selects nothing. The binding reads
+/// the selected names and the wildcard flag from the existing per-file parse authority
+/// (`entry_resolve::parse_module_node_located` + `v1_std_core::module_imports`/`import_is_all`, and
+/// the local-shadowing census from `parsed_file_references_in_tree`, as acquisition already does),
+/// never a graph resolver and never a second type printer. A helper module (whose head is absent, or
+/// a different type such as `List<GuaranteeStall>`) selects nothing and the parser is never run on it.
+fn row_selects_ledger(
+    rel: &str,
+    source: &str,
+    stem: &str,
+    roster: &DerivedRowRoster,
+) -> Result<bool, String> {
+    let Some(head) = declared_head_under_stem(source, stem) else {
+        return Ok(false);
+    };
+    if head == format!("{}.{}", roster.row_module, roster.row_type) {
+        return Ok(true);
+    }
+    if head == roster.row_type {
+        let module_path = super::extract_module_path(source).ok_or_else(|| {
+            format!(
+                "{rel}: {} row file binds a bare `{}` head but declares no module header to bind it from",
+                roster.row_module, roster.row_type
+            )
+        })?;
+        let (tree, lines) = super::entry_resolve::parse_module_node_located(rel, source)?;
+        let mut owns = |_module: &str| true;
+        let refs = super::entry_resolve::parsed_file_references_in_tree(
+            &module_path,
+            &mut owns,
+            &tree,
+            &lines,
+        )
+        .map_err(|e| {
+            format!(
+                "{rel}: cannot read the {} row file's imports to bind its `{}` head ({e})",
+                roster.row_module, roster.row_type
+            )
+        })?;
+        // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
+        // bare head denotes that declaration and never the ledger's row type. The population is the
+        // module's TOP-LEVEL declarations (`module_declared`, collected from item names only), NOT
+        // `self_declared` -- the latter unions every declaration's TYPE PARAMETERS, so an unrelated
+        // `fn identity<GuaranteeStall>(..)` would wrongly shadow a legitimate ledger import used by
+        // a sibling row elsewhere in the file. A type parameter is bound only inside its own
+        // declaration's scope, so it cannot shadow a sibling row's bare head.
+        if refs.module_declared.contains(roster.row_type) {
+            return Ok(false);
+        }
+        // Decide the bare head's binding by the compiler's own direct-import precedence: the LAST
+        // import in source order that makes the row type visible wins, and the head binds to that
+        // import's module (later import wins, `src/v1/04_infer.dag`
+        // `direct_import_export_precedence_note`; overlay arm `interface_env_for_import` ->
+        // `map_get(export_surface.str_bindings, name)`, `Absent => acc`,
+        // `src/v1/stage0/src/v1_compiler_infer.rs`). We reuse that reading over the imports this file
+        // already parses -- no second precedence rule. An import makes the head visible DEFINITIVELY
+        // when it is a braced import whose selections name the row type (readable from this file), or
+        // a WHOLE-MODULE import of the LEDGER (the census premise is that the ledger exports its own
+        // row type). A WHOLE-MODULE import of a FOREIGN module makes the head visible exactly when that
+        // module EXPORTS the row type -- which the seed cannot observe, because it reads only this
+        // file and the native reader needs a resolved `Rc<TypeEnv>` that does not exist before the
+        // census (`entry_resolve::parsed_file_references_in_tree` answers before any declaration
+        // index, and the per-directory census is handed no foreign source). Such a foreign wildcard is
+        // therefore never decisive on its own.
+        // Walk the imports once, in precedence order, recording the highest-precedence DEFINITIVE
+        // binding (its module and position) and the highest-precedence FOREIGN-WILDCARD position. The
+        // binding is undecidable ONLY when a foreign wildcard OUTRANKS every definitive binding: then
+        // the winning position is one whose export surface we cannot read, and enrolling (over-claim a
+        // row the compiler may bind elsewhere -- a silent widen) and skipping (the silent drop this
+        // census exists to prevent) are both guesses, so the census REFUSES, named and located. When a
+        // definitive binding outranks every foreign wildcard it wins outright -- the later import takes
+        // precedence regardless of what the earlier wildcard exports -- and the row enrolls exactly when
+        // that winner is the ledger. A whole-module import OF THE LEDGER is definitive for the same
+        // reason it is decidable (it brings the head from the ledger). No ledger row directory carries
+        // a foreign whole-module import today, so this refuses nothing now and stops visibly the day
+        // one lands. (A census-time module->declared-names map -- the capability filed on the
+        // integration_concern row -- is what would turn the refusal into a faithful decision.)
+        let imports = crate::v1_std_core::module_imports(tree.clone());
+        let mut last_definitive_name: Option<String> = None;
+        let mut last_definitive_index: isize = -1;
+        let mut last_foreign_wildcard_index: isize = -1;
+        let mut last_foreign_wildcard_name: Option<String> = None;
+        for (index, import) in imports.iter().enumerate() {
+            let is_all = crate::v1_std_core::import_is_all(import.clone());
+            if is_all && import.name != roster.row_module {
+                last_foreign_wildcard_index = index as isize;
+                last_foreign_wildcard_name = Some(import.name.clone());
+                continue;
+            }
+            let names_head = import
+                .children
+                .iter()
+                .any(|selected| selected.name == roster.row_type);
+            if is_all || names_head {
+                last_definitive_index = index as isize;
+                last_definitive_name = Some(import.name.clone());
+            }
+        }
+        if last_foreign_wildcard_index > last_definitive_index {
+            return Err(format!(
+                "{rel}: bare `{}` head sits beside a foreign whole-module `import {}` that outranks \
+                 every definitive binding; the census reads only this file and cannot observe that \
+                 module's export surface, so it cannot tell whether the import binds the head. Qualify \
+                 the head annotation to `{}.{}`, or brace the foreign import to name its selections (or \
+                 read a census-time module->declared-names map) to decide it.",
+                roster.row_type,
+                last_foreign_wildcard_name.unwrap_or_default(),
+                roster.row_module,
+                roster.row_type,
+            ));
+        }
+        let bound = last_definitive_name
+            .map(|name| name == roster.row_module)
+            .unwrap_or(false);
+        return Ok(bound);
+    }
+    Ok(false)
+}
+
+/// THE ONE ADMISSION DECISION. Both the head directory walk (`acquire_dir_files`) and the base-tree
+/// reconstruction (`roster_from_path_listing`) route every candidate file through this, so the two
+/// arms cannot disagree about what is a row or about when a rows-only ledger refuses an unaccounted
+/// file. `Member` enrolls the stem; `Skip` is a non-selecting file in a ledger that carries helpers;
+/// an `Err` is a rows-only ledger refusing a file that selects no row, named and located.
+enum RowAdmission {
+    Member,
+    Skip,
+}
+
+fn admit_row_file(
+    rel: &str,
+    content: &str,
+    stem: &str,
+    roster: &DerivedRowRoster,
+) -> Result<RowAdmission, String> {
+    if row_selects_ledger(rel, content, stem, roster)? {
+        return Ok(RowAdmission::Member);
+    }
+    if roster.rows_only {
+        return Err(format!(
+            "{rel}: {} row directory holds row files only, but this file declares no \
+             `data {stem}: {}` row (bare under a `{}` import, or as `{}`) -- a rows-only \
+             ledger refuses an unaccounted file rather than silently shortening {}",
+            roster.row_module,
+            roster.row_type,
+            roster.row_module,
+            roster.row_type,
+            roster.roster_module,
+        ));
+    }
+    Ok(RowAdmission::Skip)
 }
 
 fn row_dir_roster(dir: &Path) -> Option<&'static DerivedRowRoster> {
@@ -328,7 +539,10 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
                 roster.roster_module
             )
         })?;
-        if declares_row(&content, stem, roster.row_type) {
+        if matches!(
+            admit_row_file(&path.to_string_lossy(), &content, stem, roster)?,
+            RowAdmission::Member
+        ) {
             names.push(stem.to_string());
         }
         out.push(AcquiredDag {
@@ -444,11 +658,11 @@ mod tests {
         let files = [
             (
                 "dag/gunbc/recurring_failure_mode/beta.dag",
-                "module x\n\ndata beta: RecurringFailureMode = RecurringFailureMode {\n}\n",
+                "module x\nimport gunbc.recurring_failure_mode { RecurringFailureMode }\n\ndata beta: RecurringFailureMode = RecurringFailureMode {\n}\n",
             ),
             (
                 "dag/gunbc/recurring_failure_mode/alpha.dag",
-                "module x\n\ndata alpha: RecurringFailureMode = RecurringFailureMode {\n}\n",
+                "module x\nimport gunbc.recurring_failure_mode { RecurringFailureMode }\n\ndata alpha: RecurringFailureMode = RecurringFailureMode {\n}\n",
             ),
         ];
         let body = super::roster_from_path_listing(
@@ -478,7 +692,7 @@ mod tests {
         let files = [
             (
                 "dag/gunbc/rung_drop/new_drop.dag",
-                "module gunbc.rung_drop.new_drop\n\ndata new_drop: RungDrop = RungDrop {\n}\n",
+                "module gunbc.rung_drop.new_drop\nimport gunbc.rung_drop { RungDrop }\n\ndata new_drop: RungDrop = RungDrop {\n}\n",
             ),
             (
                 "dag/gunbc/rung_drop/shared_capability.dag",
@@ -568,7 +782,9 @@ mod tests {
     }
 
     fn drop_row(stem: &str) -> String {
-        format!("module gunbc.rung_drop.{stem}\n\ndata {stem}: RungDrop = RungDrop {{ name: \"{stem}\" }}\n")
+        format!(
+            "module gunbc.rung_drop.{stem}\nimport gunbc.rung_drop {{ RungDrop }}\n\ndata {stem}: RungDrop = RungDrop {{ name: \"{stem}\" }}\n"
+        )
     }
 
     /// Every file under `root`, so "nothing was written" is a statement about the tree, not about
@@ -652,6 +868,316 @@ mod tests {
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
         assert!(body.contains("= [\n  beta,\n  gamma,\n]"));
         assert!(!body.contains("alpha"));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    fn rfm_scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-derived-roster-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(dir.join("dag/gunbc/recurring_failure_mode")).unwrap();
+        dir
+    }
+
+    fn gs_scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-derived-roster-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(dir.join("dag/gunbc/guarantee_stall")).unwrap();
+        dir
+    }
+
+    fn rfm_bare_row(stem: &str) -> String {
+        format!(
+            "module gunbc.recurring_failure_mode.{stem}\n\
+             import gunbc.recurring_failure_mode {{ RecurringFailureMode }}\n\n\
+             data {stem}: RecurringFailureMode = RecurringFailureMode {{ identity: \"{stem}\" }}\n"
+        )
+    }
+
+    fn acquire_rfm_dir(ws: &std::path::Path) -> Result<Vec<super::AcquiredDag>, String> {
+        let mut files = Vec::new();
+        crate::cli_run::collect_dag_files_result(&ws.join("dag"), &mut files)?;
+        Ok(files)
+    }
+
+    #[test]
+    fn a_rows_only_ledger_builds_its_roster_from_bare_and_full_path_rows() {
+        let ws = rfm_scratch("rows_only_green");
+        author(
+            &ws,
+            "dag/gunbc/recurring_failure_mode/bare_case.dag",
+            &rfm_bare_row("bare_case"),
+        );
+        author(
+            &ws,
+            "dag/gunbc/recurring_failure_mode/full_path_case.dag",
+            "module gunbc.recurring_failure_mode.full_path_case\n\
+             import gunbc.recurring_failure_mode { RecurringFailureMode }\n\n\
+             data full_path_case: gunbc.recurring_failure_mode.RecurringFailureMode = RecurringFailureMode { identity: \"full_path_case\" }\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("bare_case,") && body.contains("full_path_case,"),
+            "both the bare head bound through the file's import and the full-path head select the ledger: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_rows_only_ledger_refuses_a_file_that_declares_no_row() {
+        let ws = rfm_scratch("rows_only_refuse");
+        author(
+            &ws,
+            "dag/gunbc/recurring_failure_mode/real_row.dag",
+            &rfm_bare_row("real_row"),
+        );
+        author(
+            &ws,
+            "dag/gunbc/recurring_failure_mode/stray_helper.dag",
+            "module gunbc.recurring_failure_mode.stray_helper\n\
+             import std.types { Int }\n\
+             fn helper(x: Int) -> Int { x }\n",
+        );
+        let err =
+            acquire_rfm_dir(&ws).expect_err("a rows-only ledger must refuse an unaccounted file");
+        assert!(
+            err.contains("stray_helper.dag") && err.contains("row files only"),
+            "the refusal names the file and the ledger rule: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_ledger_with_helpers_never_refuses_a_non_row_file() {
+        let ws = gs_scratch("helpers_ok");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/real_stall.dag",
+            "module gunbc.guarantee_stall.real_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data real_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
+        );
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/roster_pins.dag",
+            "module gunbc.guarantee_stall.roster_pins\n\
+             import std.types { List }\nimport gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data restored_stalls: List<GuaranteeStall> = []\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("real_stall,") && !body.contains("restored_stalls"),
+            "the helper list is skipped, not refused, in a non-rows-only ledger: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_bare_head_bound_from_a_foreign_module_selects_no_ledger() {
+        let ws = gs_scratch("foreign_bound_bare_head");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/legit_stall.dag",
+            "module gunbc.guarantee_stall.legit_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data legit_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
+        );
+        // The manager's counterexample: the ledger is imported but only for another name, and the
+        // bare head is bound from a foreign module. A module-presence test wrongly enrolls this;
+        // selection by the ledger's own import line does not. Positive control is the legit row.
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_twin.dag",
+            "module gunbc.guarantee_stall.foreign_twin\n\
+             import gunbc.guarantee_stall { NextRungTrigger }\n\
+             import foreign.ledger { GuaranteeStall }\n\n\
+             data foreign_twin: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("legit_stall,") && !body.contains("foreign_twin"),
+            "a bare head selected from the ledger enrolls; the same name bound from a foreign module does not: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_bare_head_shadowed_by_a_local_declaration_selects_no_ledger() {
+        let ws = gs_scratch("shadowed_bare_head");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/legit_stall.dag",
+            "module gunbc.guarantee_stall.legit_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data legit_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
+        );
+        // The ledger is imported whole, but the file declares its OWN top-level GuaranteeStall, so
+        // the bare head denotes the local type, not the ledger's row. module_declared catches it.
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/shadowed_stall.dag",
+            "module gunbc.guarantee_stall.shadowed_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data GuaranteeStall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n\
+             data shadowed_stall: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("legit_stall,") && !body.contains("shadowed_stall"),
+            "a local top-level declaration of the row type shadows the bare head, so that file does not enroll: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_later_foreign_import_of_the_head_wins_and_the_file_does_not_enroll() {
+        let ws = gs_scratch("later_foreign_wins");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_last.dag",
+            "module gunbc.guarantee_stall.foreign_last\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import foreign.ledger { GuaranteeStall }\n\n\
+             data foreign_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            !body.contains("foreign_last,"),
+            "the LATER of two direct imports of the same name wins by the compiler's import-order precedence, so the bare head is foreign-bound and this file does not enroll: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_later_ledger_import_of_the_head_wins_and_the_file_enrolls() {
+        let ws = gs_scratch("later_ledger_wins");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/ledger_last.dag",
+            "module gunbc.guarantee_stall.ledger_last\n\
+             import foreign.ledger { GuaranteeStall }\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data ledger_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("ledger_last,"),
+            "the same two imports in the opposite order put the LEDGER last, so the bare head is ledger-bound and the file enrolls: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_type_parameter_named_like_the_row_type_does_not_shadow_a_sibling_row() {
+        let ws = gs_scratch("type_param_no_shadow");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/tp_row.dag",
+            "module gunbc.guarantee_stall.tp_row\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data tp_row: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n\
+             fn identity<GuaranteeStall>(x: GuaranteeStall) -> GuaranteeStall { x }\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("tp_row,"),
+            "a type parameter named GuaranteeStall on an unrelated fn is bound only inside that fn, is not a top-level declaration, so it does not shadow the sibling row's ledger-bound bare head: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_ledger_whole_module_import_binds_the_bare_head_and_the_file_enrolls() {
+        let ws = gs_scratch("ledger_wildcard_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/ledger_wild.dag",
+            "module gunbc.guarantee_stall.ledger_wild\n\
+             import gunbc.guarantee_stall\n\n\
+             data ledger_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("ledger_wild,"),
+            "importing the ledger whole makes the bare head denote the ledger's own row type, so the file enrolls: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_whole_module_import_beside_a_bare_head_refuses_rather_than_guess() {
+        let ws = gs_scratch("foreign_wildcard_refuses");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_wild.dag",
+            "module gunbc.guarantee_stall.foreign_wild\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import foreign.ledger\n\n\
+             data foreign_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let err = acquire_rfm_dir(&ws)
+            .expect_err("a foreign whole-module import beside a bare head refuses, not guesses");
+        assert!(
+            err.contains("foreign_wild.dag"),
+            "the refusal is located by the file: {err}"
+        );
+        assert!(
+            err.contains("foreign.ledger"),
+            "the refusal names the whole-module import whose export surface is unobservable: {err}"
+        );
+        assert!(
+            err.contains("export surface"),
+            "the refusal states the cause: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_whole_module_import_before_a_braced_ledger_import_enrolls() {
+        let ws = gs_scratch("foreign_wildcard_before_ledger_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/wild_then_ledger.dag",
+            "module gunbc.guarantee_stall.wild_then_ledger\n\
+             import gunbc.guarantee_rung\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data wild_then_ledger: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("wild_then_ledger,"),
+            "a foreign whole-module import that is superseded by a LATER braced ledger import is not the winning position, so the head stays ledger-bound and the file enrolls rather than refusing: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_braced_import_not_naming_the_head_leaves_the_ledger_bound_and_enrolls() {
+        let ws = gs_scratch("foreign_braced_other_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/braced_other.dag",
+            "module gunbc.guarantee_stall.braced_other\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import gunbc.guarantee_rung { Mitigatable }\n\n\
+             data braced_other: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("braced_other,"),
+            "a foreign braced import that does not name the row type is not a candidate binding, so the bare head stays ledger-bound and the file enrolls: {body}"
+        );
         let _ = std::fs::remove_dir_all(&ws);
     }
 

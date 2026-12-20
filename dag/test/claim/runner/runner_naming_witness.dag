@@ -1,0 +1,107 @@
+module test.claim.runner.runner_naming_witness
+
+import std.types { Bool, String }
+import std.optional { Absent, Present }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.dns.domain_name { DnsLabel }
+import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname }
+import gunbc.runner.runner_registration_host { host_from_runner_in }
+import product.host_identity { HostIdentity }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.runner.runner_unit { runner_slot_unit_name, runner_host_slots_unit_glob, runner_unit_name_round_trips }
+import gunbc.runner.runner_slot_population_census {
+  unit_is_owned_by_host, slot_population_census_against_desired, ObservedRunnerUnit, CensusRefused,
+}
+import gunbc.runner.runner_host_deploy {
+  runner_install_spec, legacy_root_listener_principal, runner_host_spec_rows, runner_host_spec_of, runner_host_deploy_admitted_at_width,
+  RunnerHostDeployAdmitted, runner_instance_name,
+}
+import gunbc.runner.runner_incarnation { runner_slot_incarnation }
+import gunbc.fleet.fleet_runner_connectivity { host_registration_name_for_slot }
+import gunbc.runner.runner_jit_dead_sweep { jit_retired_prefix_of, jit_retired_slot_instances }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data fixture_machine: HostIdentity = "fixture-west"
+
+test fn registration_unit_and_observation_agree_on_a_single_digit_slot() -> Bool {
+  let slot = RunnerSlotIdentity { host: fixture_machine, slot_index: 9 }
+  let local = runner_slot_incarnation(host: slot.host, slot_index: slot.slot_index, unit_active: true)
+  runner_slot_instance_name(slot: slot) == "fixture-west-09"
+    && (local.unit as String) == "actions-runner@fixture-west-09.service"
+    && local.unit == runner_slot_unit_name(slot: slot)
+    && local.registration_name == host_registration_name_for_slot(host: slot.host, slot_index: slot.slot_index)
+    && runner_unit_name_round_trips(slot: slot)
+    && (runner_host_slots_unit_glob(host: slot.host) as String) == "actions-runner@fixture-west-*.service"
+}
+
+test fn retired_spelling_stays_independent_of_the_current_host() -> Bool {
+  let slots = [
+    RunnerSlotIdentity { host: fixture_machine, slot_index: 9 },
+    RunnerSlotIdentity { host: fixture_machine, slot_index: 10 },
+    RunnerSlotIdentity { host: fixture_machine, slot_index: 101 },
+  ]
+  let prefix = jit_retired_prefix_of(old_name: "prior-west-")
+  prefix == jit_retired_prefix_of(old_name: "prior-west")
+    && jit_retired_slot_instances(retired_prefix: prefix, slots: slots) == ["prior-west-09", "prior-west-10", "prior-west-101"]
+}
+
+test fn ownership_requires_the_entire_canonical_slot_even_for_hyphenated_names() -> Bool {
+  unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-01.service")
+    && unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-101.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-1.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-00.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-01.service.bak")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "")
+}
+
+test fn a_longer_sibling_hostname_cannot_be_retired_as_a_surplus_slot() -> Bool {
+  match slot_population_census_against_desired(
+    host: fixture_machine,
+    desired: [],
+    observed: [ObservedRunnerUnit { unit: "actions-runner@fixture-west-lab-01.service", active: false }],
+  ) {
+    CensusRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn every_deployment_preserves_its_spec_identity_through_slot_rendering() -> Bool {
+  let rows = runner_host_spec_rows()
+  count(rows) > 0 && (rows |> all(spec =>
+    match runner_host_deploy_admitted_at_width(spec: spec, width: 1) {
+      RunnerHostDeployAdmitted { deploy: d } =>
+        d.host == spec.host
+          && runner_host_spec_of(deploy: d).host == spec.host
+          && runner_instance_name(deploy: d, index: 1) == runner_slot_instance_name(slot: RunnerSlotIdentity { host: spec.host, slot_index: 1 })
+      _ => false
+    }
+  ))
+}
+
+test fn the_installer_target_uses_the_selected_login_and_endpoint() -> Bool {
+  let spec = runner_install_spec(
+    host: fixture_machine, endpoint: "fixture.example", login: "fixture-login", principal: legacy_root_listener_principal,
+  )
+  spec.host == fixture_machine
+    && (spec.runner_user as String) == "fixture-login"
+    && (spec.ssh_target as String) == "fixture-login@fixture.example"
+    && spec.unit_user == legacy_root_listener_principal.unit_user
+    && spec.job_user == legacy_root_listener_principal.job_user
+}
+
+test fn observations_resolve_only_complete_unambiguous_current_registrations() -> Bool {
+  let row = HostnameAllocation {
+    fleet_slot: fixture_machine,
+    name: LegacyHostname { label: "new-west" as DnsLabel },
+    next_name: none,
+  }
+  let resolved = host_from_runner_in(runner: "new-west-09-1700000000-22", machines: [row])
+  resolved == Present { value: fixture_machine }
+    && host_from_runner_in(runner: "new-west-09", machines: [row]) == resolved
+    && host_from_runner_in(runner: "new-west-09", machines: [row, row]) == Absent
+    && host_from_runner_in(runner: "fixture-west-09", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-lab-09", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-9", machines: [row]) == Absent
+    && host_from_runner_in(runner: "new-west-09-junk", machines: [row]) == Absent
+}

@@ -1,6 +1,7 @@
 module gunbc.roadmap.roadmap_identity
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
+import std.types { String, NonEmptyStr, Bool, Int, List, Map, Set }
+import std.algebra { empty_map, map_lookup, map_insert }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 
@@ -333,3 +334,37 @@ fn distinct_active_slug_count() -> Int {
 }
 
 fn active_identity_count() -> Int { count(roadmap_active_identities()) }
+
+type SlugHits { identity: RoadmapNodeIdentity, matches: Int }
+
+type RoadmapIdentityIndex { by_slug: Map<String, SlugHits>, identities: Set<String> }
+
+fn roadmap_identity_index_of(registry: List<RoadmapIdentityRecord>) -> RoadmapIdentityIndex {
+  let no_slugs: Map<String, SlugHits> = empty_map()
+  let no_identities: Set<String> = empty_set()
+  fold(registry, init: RoadmapIdentityIndex { by_slug: no_slugs, identities: no_identities }, f: (acc, r) => {
+    let slug = record_slug(r: r)
+    let identity = record_identity(r: r)
+    let hits = match map_lookup(m: acc.by_slug, key: slug) {
+      Present { value: seen } => SlugHits { identity: seen.identity, matches: seen.matches + 1 }
+      Absent => SlugHits { identity: identity as RoadmapNodeIdentity, matches: 1 }
+    }
+    RoadmapIdentityIndex {
+      by_slug: map_insert(m: acc.by_slug, key: slug, value: hits),
+      identities: set_insert(acc.identities, identity),
+    }
+  })
+}
+
+fn resolve_slug_in(index: RoadmapIdentityIndex, slug: String) -> RoadmapIdentityResolution {
+  match map_lookup(m: index.by_slug, key: slug) {
+    Absent => IdentityUnknown { slug: slug }
+    Present { value: hits } =>
+      if hits.matches > 1 { IdentityAmbiguous { slug: slug, matches: hits.matches } }
+      else { IdentityResolved { identity: hits.identity } }
+  }
+}
+
+fn identity_index_holds(index: RoadmapIdentityIndex, identity: String) -> Bool {
+  set_contains(index.identities, identity)
+}

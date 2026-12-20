@@ -8,7 +8,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_eq_cryptographic }
 import extdeps.network.ipv4 { Ipv4Address, ipv4_address, render_ipv4_address, render_ipv4_cidr, Ipv4Prefix, ipv4_prefix, render_ipv4_prefix, ipv4_address_eq }
 import extdeps.network.mac { Eui48Address, mac_address, render_mac_address, MacAddressScope, LocallyAdministered, mac_address_scope }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal, runner_slot_storage_key }
 import product.host_identity { HostIdentity }
 import gunbc.runner.runner_microvm_network_shape { RunnerMicroVmNetworking, GuestNetworkTap }
 import gunbc.executor_privileged_operation {
@@ -16,6 +16,7 @@ import gunbc.executor_privileged_operation {
   SystemdDaemonReload, SystemdEnableUnit, ReadNftTable, EnsureOwnedDirectory,
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_nft_binary_path }
+import gunbc.network_citizenship { non_internet_ipv4_destinations, fleet_public_resolver }
 import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, SystemdInstallSection, Installable,
   Description, After, Wants, ServiceType, SystemdServiceMode, OneshotMode, RemainAfterExit, ExecStart, WantedBy,
@@ -237,7 +238,7 @@ type GuestEgressPolicy {
 }
 
 fn runner_microvm_guest_resolver() -> Ipv4Address {
-  ipv4_address(octet1: 1, octet2: 1, octet3: 1, octet4: 1)
+  fleet_public_resolver()
 }
 
 data runner_microvm_shared_host_grain: HostEgressGrain = HostEgressGrain {
@@ -255,15 +256,7 @@ data runner_microvm_guest_dns_port: Port = 53
 data runner_microvm_guest_tls_port: Port = 443
 
 data runner_microvm_guest_egress_policy: GuestEgressPolicy = GuestEgressPolicy {
-  denied_destinations: [
-    ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 8),
-    ipv4_prefix(o1: 172, o2: 16, o3: 0, o4: 0, length: 12),
-    ipv4_prefix(o1: 192, o2: 168, o3: 0, o4: 0, length: 16),
-    ipv4_prefix(o1: 100, o2: 64, o3: 0, o4: 0, length: 10),
-    ipv4_prefix(o1: 169, o2: 254, o3: 0, o4: 0, length: 16),
-    ipv4_prefix(o1: 127, o2: 0, o3: 0, o4: 0, length: 8),
-    ipv4_prefix(o1: 224, o2: 0, o3: 0, o4: 0, length: 4),
-  ],
+  denied_destinations: non_internet_ipv4_destinations,
   grants: [
     GuestEgressGrant { transport: NftUdp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
     GuestEgressGrant { transport: NftTcp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
@@ -1089,7 +1082,7 @@ fn tap_ipv6_wire(t: TapIpv6Standing) -> String {
 
 fn converged_slot_wire(c: ConvergedSlot) -> String {
   join([
-    "slot=", runner_slot_instance_name(slot: c.subject.slot),
+    "slot=", runner_slot_storage_key(slot: c.subject.slot),
     "|tap=", c.subject.tap_device as String,
     "|guest=", render_ipv4_address(addr: c.subject.guest_address) as String,
     "|mac=", render_mac_address(addr: c.subject.guest_mac) as String,
@@ -1183,7 +1176,7 @@ fn candidate_named(candidates: List<RunnerSlotIdentity>, name: String) -> Runner
   fold(candidates, init: none, f: (acc, c) =>
     match acc {
       Present { value: _ } => acc
-      Absent => if runner_slot_instance_name(slot: c) == name { Present { value: c } } else { acc }
+      Absent => if runner_slot_storage_key(slot: c) == name { Present { value: c } } else { acc }
     }
   )
 }

@@ -1,4 +1,5 @@
 module test.claim.spark.spark_inspect_dropin_shape_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv9 }
 
 import gunbc.spark.spark_ci_step { gunbc_ci_spark_grants_observe_invoke }
 import std.types { String, Bool, List, NonEmptyStr, Int }
@@ -12,7 +13,7 @@ import gunbc.spark.managed_grant_reconcile {
   spark_inspect_dropin_shape_of_listing,
   spark_sudoers_dropin_listing_argv,
 }
-import gunbc.fleet.fleet_multi_principal_probe { spark_standing_hosts, spark_standing_hosts_of }
+import gunbc.fleet.fleet_multi_principal_probe { spark_standing_hosts }
 import product.host_identity { HostIdentity }
 import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
 import gunbc.fleet.fleet_converge_workflow {
@@ -73,26 +74,27 @@ test fn w_listing_argv_is_read_only() -> Bool {
   spark_sudoers_dropin_listing_argv() == ["ls", "-1", "/etc/sudoers.d"]
 }
 
-fn occurrences(xs: List<String>, x: String) -> Int {
-  length(filter(xs, y => y == x))
+fn covers(procured: List<HostIdentity>, probed: List<HostIdentity>) -> Bool {
+  length(procured) == length(probed)
+    && all(procured, h => count(filter(probed, p => p == h)) == 1)
+    && all(probed, h => count(filter(procured, p => p == h)) == 1)
 }
 
 test fn w_probe_roster_is_every_procured_spark() -> Bool {
-  let procured = map(dgx_spark_procurement_intent.reserved_identities, h => h as String)
-  !any(procured, h => occurrences(xs: spark_standing_hosts, x: h) != 1)
-    && !any(spark_standing_hosts, h => occurrences(xs: procured, x: h) != 1)
+  count(spark_standing_hosts) > 0
+    && covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: spark_standing_hosts)
 }
 
-fn covers(procured: List<String>, probed: List<String>) -> Bool {
-  !any(procured, h => occurrences(xs: probed, x: h) != 1) && !any(probed, h => occurrences(xs: procured, x: h) != 1)
+test fn w_a_repeated_probe_cannot_replace_a_different_host() -> Bool {
+  match first(spark_standing_hosts) {
+    Absent => false
+    Present { value: h } =>
+      !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: map(spark_standing_hosts, ignored => h))
+  }
 }
 
-test fn w_the_derivation_covers_a_supplied_roster() -> Bool {
-  covers(procured: ["sA", "sB", "sC"], probed: spark_standing_hosts_of(roster: ["sA" as HostIdentity, "sB" as HostIdentity, "sC" as HostIdentity]))
-}
-
-test fn red_control_a_two_host_hand_list_does_not_cover_a_larger_roster() -> Bool {
-  !covers(procured: spark_standing_hosts_of(roster: ["srv5" as HostIdentity, "srv6" as HostIdentity, "srv7" as HostIdentity]), probed: ["srv5", "srv6"])
+test fn red_control_an_empty_probe_list_does_not_cover_the_roster() -> Bool {
+  !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: [])
 }
 
 test fn w_group_b_listing_shape_reads_shared_alone() -> Bool {
@@ -159,8 +161,8 @@ test fn red_control_not_held_unadmitted_inspect_grant_is_never_installed() -> Bo
 }
 
 test fn red_control_no_confirmed_installs_no_removal_admission() -> Bool {
-  let missing = map(retired_dropin_removal_receipts_missing(host: "srv9" as HostIdentity, attempt: "a" as NonEmptyStr, confirmed: []), p => p as String)
-  (match admit_retired_dropin_removal(host: "srv9" as HostIdentity, attempt: "a" as NonEmptyStr, confirmed: []) { Absent => true  Present { value: _ } => false })
+  let missing = map(retired_dropin_removal_receipts_missing(host: operator_host_srv9, attempt: "a" as NonEmptyStr, confirmed: []), p => p as String)
+  (match admit_retired_dropin_removal(host: operator_host_srv9, attempt: "a" as NonEmptyStr, confirmed: []) { Absent => true  Present { value: _ } => false })
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-glm-native-tp4")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-spark-pair")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-glm53-stair-tp4")
@@ -169,7 +171,7 @@ test fn red_control_no_confirmed_installs_no_removal_admission() -> Bool {
 fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
   SparkGrantInstallStep {
     outcome: SparkGrantInstallExecuted {
-      host: "srv9" as HostIdentity,
+      host: operator_host_srv9,
       grant: g,
       standings: [],
       privileged: [PrivilegedCommandSucceeded { command: InstallStagedSudoers { staged_path: "/tmp/s" as NonEmptyStr, dropin_path: spark_managed_grant_dropin_path(grant: g) } }],
@@ -183,7 +185,7 @@ fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
 test fn red_control_three_raw_successful_installs_mint_no_admission() -> Bool {
   let steps = [raw_success_step(g: inspect_pair()), raw_success_step(g: inspect_native()), raw_success_step(g: inspect_stair())]
   length(spark_confirmed_installs_of(steps: steps)) == 0
-    && match admit_retired_dropin_removal(host: "srv9" as HostIdentity, attempt: "spark-grant-install-ci" as NonEmptyStr, confirmed: spark_confirmed_installs_of(steps: steps)) {
+    && match admit_retired_dropin_removal(host: operator_host_srv9, attempt: "spark-grant-install-ci" as NonEmptyStr, confirmed: spark_confirmed_installs_of(steps: steps)) {
       Absent => true
       Present { value: _ } => false
     }
@@ -197,5 +199,5 @@ test fn w_removal_readback_requires_the_file_gone_and_every_inspect_grant_held()
 
 test fn w_removal_lease_names_exactly_the_canonical_dropin() -> Bool {
   (spark_retired_shared_inspect_dropin_path() as String) == "/etc/sudoers.d/gunbc-docker-inspect"
-    && contains(spark_retired_dropin_removal_lease(host: "srv9" as HostIdentity, administrator: CredentialMaterializationPending, attempt_identity: "a" as NonEmptyStr).purpose as String, spark_retired_shared_inspect_dropin_path() as String)
+    && contains(spark_retired_dropin_removal_lease(host: operator_host_srv9, administrator: CredentialMaterializationPending, attempt_identity: "a" as NonEmptyStr).purpose as String, spark_retired_shared_inspect_dropin_path() as String)
 }

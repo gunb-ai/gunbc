@@ -31,8 +31,13 @@
 
 use crate::cli_run;
 use crate::instrument_registry_generated::{
-    emitted_crate_workspace_source_roots, heads_reading_differential_source_roots,
-    self_host_source_roots, v2_native_cli_source_roots,
+    claim_route_universe, emitted_crate_workspace_source_roots,
+    heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
+    ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
+    CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
+    CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
+    CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING, CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+    CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
 /// The label subset `extdeps.bazel.label` admits, and its refusal vocabulary, mirrored.
@@ -248,55 +253,7 @@ pub fn parse_target_pattern(text: &str) -> Result<TargetPattern, TargetPatternRe
         .map_err(TargetPatternRefusal::PatternLabelRefused)
 }
 
-/// `gunbc.target_binding` `TargetProducer`, narrowed to the members this seam realizes today.
-/// Adding one is a row in `instrument_registry` and an arm here; it is not a new route.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TargetProducer {
-    SelfHost,
-    V2NativeCli,
-    V2NativeFrontier,
-    EmittedCrateWorkspace,
-    HeadsReadingDifferential,
-    TypedGraphExclusiveBytes,
-    TypedGraphExclusiveBytesFloorSubject,
-    SelfHostBehavioralEquivalence,
-    SelfHostFrontier,
-    CardinalityRealization,
-    /// `NativeClaimProgramProducer { entry, deadline }`: the entry is carried so a second program
-    /// of the same shape is a registry row, never another variant. The Millisecond deadline is
-    /// read from `gunbc.instrument_targets` `native_claim_child_deadline_count` at spawn.
-    NativeClaimProgram {
-        entry: &'static str,
-    },
-    /// `NativeServeProgramProducer { entry }`: generic over its entry on the same rule.
-    NativeServeProgram {
-        entry: &'static str,
-    },
-    /// -- `gunbc run` of the entry's own admit function, serving over the stored resolved program
-    /// (gunbc.interpreted_serve_parity_probe_plan). Generic over its entry on the same rule; the
-    InterpretedServeProgram {
-        entry: &'static str,
-        case: &'static str,
-    },
-    /// `InterpretedServeParityWitnessProducer { entry, fixture }`: the canned-byte witness beside the
-    /// instrument -- canned bytes of the two boots fed through the SAME reader judgment, so the
-    /// instrument's answer is shown to DISCRIMINATE. No door is spawned; the stem's canned arms and
-    /// the verdict that disagreement must earn live in
-    /// `test.claim.serving.demand_serve_program_image_parity_wet_witness`.
-    InterpretedServeParityWitness {
-        entry: &'static str,
-        fixture: &'static str,
-        case: &'static str,
-    },
-    /// Generated from a CliWireProgramProducer declaration: wet interpreter eval of a CliWireResponse
-    /// fold. Generic over entry and function so a second such instrument is a registry row.
-    CliWireProgram {
-        entry: &'static str,
-        function: &'static str,
-    },
-}
-/// Modules this producer evaluates by name at spawn. Parallel to
-/// `REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES`: listing here is what makes that by-name
+/// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
 /// evaluation legitimate rather than an undeclared reach. Not a floor-subject seed — the floor
 /// list must not grow this module's closure.
 const NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES: [&str; 1] = ["gunbc.instrument_targets"];
@@ -4740,21 +4697,6 @@ fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
     }
 }
 
-/// `gunbc.discovery_census` `claim_route_universe`, mirrored: `//test/claim/...`, the subtree
-/// `site_label` maps every `test.claim.*` claim into. An operand contained in it (and not in the
-/// native universe, which is asked first) belongs to the claim route.
-pub fn claim_route_universe() -> TargetPattern {
-    TargetPattern::SubtreeTargets(vec!["test".to_string(), "claim".to_string()])
-}
-
-/// `gunbc.target_invocation` `ClaimRouteVerdict`, mirrored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ClaimRouteVerdict {
-    ClaimHeld,
-    ClaimDidNotHold,
-    ClaimUnobserved,
-}
-
 /// The claim-runner protocol's own "the subject was not reached" exit code. A claim that returns a
 /// typed `ProcessExit::ExitFailure` carries a protocol verdict, not an OS status: code 1 (and any
 /// other code) is the runner's definite refusal -- an observation that did not hold -- while code 2
@@ -4933,9 +4875,9 @@ fn claim_route_fold(
         }
         let verdict = claim_route_verdict(&m.outcome);
         let word = match verdict {
-            ClaimRouteVerdict::ClaimHeld => "HELD",
-            ClaimRouteVerdict::ClaimDidNotHold => "DID-NOT-HOLD",
-            ClaimRouteVerdict::ClaimUnobserved => "UNOBSERVED",
+            ClaimRouteVerdict::ClaimHeld => CLAIM_ROUTE_VERDICT_WORD_HELD,
+            ClaimRouteVerdict::ClaimDidNotHold => CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+            ClaimRouteVerdict::ClaimUnobserved => CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
         };
         // THE ONE LINE, per the ruled schema:
         //   <label> <VERDICT> outcome=<kind> [cause=<token>] [code=<n>] [at=<file:line:col>] [detail="<quoted>"] eval_steps=<n> cpu_ms=<n>
@@ -5007,7 +4949,7 @@ fn claim_route_fold(
     for pattern in claim_route_unmatched_operands(patterns, members) {
         let rendered = render_target_pattern(pattern);
         lines.push(format!(
-            "{rendered} UNOBSERVED outcome=OperandSelectedNothing detail={} eval_steps=0 cpu_ms=0",
+            "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
             quote_detail("the operand selected no discovered claim")
         ));
         unmatched.push(rendered);
@@ -5087,13 +5029,15 @@ enum ClaimEvalStepStanding {
 /// `claim_route_eval_step_standing_word_admits`, `_blocks` and `_unjudged`.
 fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
     match standing {
-        ClaimEvalStepStanding::Admits { budget_steps } => {
-            format!(" eval_step_budget={budget_steps} eval_step_standing=admits")
-        }
-        ClaimEvalStepStanding::Blocks { budget_steps } => {
-            format!(" eval_step_budget={budget_steps} eval_step_standing=blocks")
-        }
-        ClaimEvalStepStanding::Unjudged => " eval_step_standing=unjudged".to_string(),
+        ClaimEvalStepStanding::Admits { budget_steps } => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY}={budget_steps} {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS}"
+        ),
+        ClaimEvalStepStanding::Blocks { budget_steps } => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY}={budget_steps} {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS}"
+        ),
+        ClaimEvalStepStanding::Unjudged => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED}"
+        ),
     }
 }
 
@@ -8318,8 +8262,18 @@ mod registry_rows_identity_tests {
     use crate::v1_interpreter::Value;
     use std::collections::BTreeMap;
 
-    /// One row as the identity join reads it: producer variant name, entry and function.
-    type RowReading = (String, Option<String>, Option<String>);
+    /// One row as the identity join reads it: producer variant name, entry, function and fixture.
+    /// `fixture` is part of the identity: production dispatches on it (`run_producer` hands
+    /// `(entry, fixture)` to `run_interpreted_serve_parity_witness`, whose canned arm and expected
+    /// verdict differ per fixture), and the parity witnesses all share one entry and differ ONLY by
+    /// fixture -- omitting it makes twenty distinct producers compare equal.
+    type RowReading = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
 
     fn text(
         ctx: &crate::v1_interpreter::InterpContext,
@@ -8400,7 +8354,8 @@ mod registry_rows_identity_tests {
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer") {
+            let (entry, function, fixture) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer")
+            {
                 let Some(Value::Record { fields: target, .. }) = ctx.field(producer, "target")
                 else {
                     panic!("{label}: CliWire target missing")
@@ -8416,11 +8371,16 @@ mod registry_rows_identity_tests {
                 let name = text(&ctx, declaration, "decl_name").expect("declaration name");
                 let path = cli_run::source_layout_lookup::module_storage_relative(&module)
                     .expect("repository entry path");
-                (Some(path), Some(name))
+                (Some(path), Some(name), None)
             } else {
-                (text(&ctx, producer, "entry"), None)
+                (
+                    text(&ctx, producer, "entry"),
+                    None,
+                    text(&ctx, producer, "fixture"),
+                )
             };
-            let reading = (ctx.resolve(*variant_name), entry, function);
+            let case = text(&ctx, producer, "case");
+            let reading = (ctx.resolve(*variant_name), entry, function, fixture, case);
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -8436,15 +8396,42 @@ mod registry_rows_identity_tests {
             .next()
             .unwrap()
             .to_string();
-        let (entry, function) = match producer {
+        let (entry, function, fixture, case) = match producer {
             TargetProducer::NativeClaimProgram { entry }
-            | TargetProducer::NativeServeProgram { entry } => (Some(entry.to_string()), None),
-            TargetProducer::CliWireProgram { entry, function } => {
-                (Some(entry.to_string()), Some(function.to_string()))
+            | TargetProducer::NativeServeProgram { entry } => {
+                (Some(entry.to_string()), None, None, None)
             }
-            _ => (None, None),
+            TargetProducer::InterpretedServeProgram { entry, case } => {
+                (Some(entry.to_string()), None, None, Some(case.to_string()))
+            }
+            TargetProducer::InterpretedServeParityWitness {
+                entry,
+                fixture,
+                case,
+            } => (
+                Some(entry.to_string()),
+                None,
+                Some(fixture.to_string()),
+                Some(case.to_string()),
+            ),
+            TargetProducer::CliWireProgram { entry, function } => (
+                Some(entry.to_string()),
+                Some(function.to_string()),
+                None,
+                None,
+            ),
+            TargetProducer::SelfHost
+            | TargetProducer::V2NativeCli
+            | TargetProducer::V2NativeFrontier
+            | TargetProducer::EmittedCrateWorkspace
+            | TargetProducer::HeadsReadingDifferential
+            | TargetProducer::TypedGraphExclusiveBytes
+            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
+            | TargetProducer::SelfHostBehavioralEquivalence
+            | TargetProducer::SelfHostFrontier
+            | TargetProducer::CardinalityRealization => (None, None, None, None),
         };
-        (format!("{kind}Producer"), entry, function)
+        (format!("{kind}Producer"), entry, function, fixture, case)
     }
 
     /// Every disagreement, each naming its label; empty when the two populations agree by identity.
@@ -8516,6 +8503,61 @@ mod registry_rows_identity_tests {
             2,
             "a kind change must also be named"
         );
+    }
+
+    /// RED: the twenty parity witnesses share one entry and differ ONLY by `fixture`, which
+    /// production dispatches on (`run_producer` -> `run_interpreted_serve_parity_witness(entry,
+    /// fixture, case)`; canned arm and expected verdict are per-fixture). A fixture-only change is the
+    /// silent hazard: with `fixture` absent from the reading it compares equal and nothing reports
+    /// it. The check must fail and name that label.
+    #[test]
+    fn a_mutated_parity_fixture_fails_by_name() {
+        let rows = read_rows();
+        let mut registry = instrument_registry();
+        let at = registry
+            .iter()
+            .position(|(_, p)| matches!(p, TargetProducer::InterpretedServeParityWitness { .. }))
+            .expect("a parity-witness arm");
+        let victim = render_label(&registry[at].0);
+        let (entry, case) = match &registry[at].1 {
+            TargetProducer::InterpretedServeParityWitness { entry, case, .. } => (*entry, *case),
+            _ => unreachable!("matched above"),
+        };
+        registry[at].1 = TargetProducer::InterpretedServeParityWitness {
+            entry,
+            fixture: "fixture-mutated-control",
+            case,
+        };
+        let found = mismatches(&registry, rows);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&victim), "{found:?}");
+    }
+
+    /// RED: the restart-cost instruments share one entry and one producer kind and differ ONLY by
+    /// `case`, which production dispatches on (`run_producer` -> `run_interpreted_serve_program(entry,
+    /// case)`; reader, judge, report and boot budget are looked up per entry AND case). A case-only
+    /// change is the same silent hazard as a fixture-only one: with `case` absent from the reading it
+    /// compares equal and nothing reports it. The check must fail and name that label.
+    #[test]
+    fn a_mutated_case_fails_by_name() {
+        let rows = read_rows();
+        let mut registry = instrument_registry();
+        let at = registry
+            .iter()
+            .position(|(_, p)| matches!(p, TargetProducer::InterpretedServeProgram { .. }))
+            .expect("an interpreted-serve-program arm");
+        let victim = render_label(&registry[at].0);
+        let entry = match &registry[at].1 {
+            TargetProducer::InterpretedServeProgram { entry, .. } => *entry,
+            _ => unreachable!("matched above"),
+        };
+        registry[at].1 = TargetProducer::InterpretedServeProgram {
+            entry,
+            case: "case-mutated-control",
+        };
+        let found = mismatches(&registry, rows);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&victim), "{found:?}");
     }
 }
 

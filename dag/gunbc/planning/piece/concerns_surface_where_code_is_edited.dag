@@ -1,15 +1,20 @@
 module gunbc.planning.piece.concerns_surface_where_code_is_edited
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.roadmap_items_cite_declarations { roadmap_items_cite_declarations }
 import gunbc.planning.piece.harness_prompt_context_model { harness_prompt_context_model }
 
+data declaration_concerns_reach_review_witness_module: NewModule = new_module(path: "test.claim.declaration_concerns_reach_review_witness")
+
 data concerns_surface_where_code_is_edited: Piece = Piece {
   id: pid(s: "concerns-surface-where-code-is-edited"),
+  identity: minted(s: "rn_5UWMFV7KKO53EOUWZHFXU6T2HM"),
+  owner: HarnessOwner,
   name: "A diff touching a declaration carries its open plan items into its review input",
-  produces: [creates(module_path: "test.claim.declaration_concerns_reach_review_witness")],
+  produces: [creates(module_path: declaration_concerns_reach_review_witness_module)],
+  delivers: [],
   needs: [roadmap_items_cite_declarations.id, harness_prompt_context_model.id],
   checks: [
-    owed_tests(module_path: "test.claim.declaration_concerns_reach_review_witness"),
+    owed_tests(module_path: declaration_concerns_reach_review_witness_module),
   ],
 }

@@ -1,5 +1,6 @@
 module test.claim.runner.runner_slot_provision_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import std.types { NonEmptyStr, List, String }
 import std.algebra { string_contains, length }
 import extdeps.toolchain.types { Aarch64 }
@@ -28,7 +29,6 @@ import gunbc.runner.runner_host_deploy {
 import gunbc.runner.runner_slot_provision {
   runner_slot_member_ownership,
   runner_slot_member_observed,
-  runner_slot_name_in_host_grammar,
   RunnerSlotProvenance,
   SlotProvenanceObserved,
   SlotProvenanceUnobserved,
@@ -97,7 +97,7 @@ import gunbc.runner.runner_slot_retirement {
   CgroupUnobserved,
 }
 import std.nat { nat_range_inclusive }
-import gunbc.runner.runner_unit { read_runner_unit_name, runner_slot_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
+import gunbc.runner.runner_unit { runner_slot_name_in_host_grammar, read_runner_unit_name, runner_slot_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.runner.runner_width_transition {
   required_retirees_for_host,
@@ -106,6 +106,9 @@ import gunbc.runner.runner_width_transition {
 }
 import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound, RunnerHostDeployUnmodeled, RunnerHostDeployRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
+import gunbc.ci.ci_runner_placement { runner_deployment_plan, runner_host_deployment_for, HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused, RefusedHostDeployment, ZeroRunnerWidth, HostMemoryAdmission, MemoryConserves, MemoryAdmittedUnderDeclaredOvercommit }
+import gunbc.runner.runner_slot_desired { host_build_pool_overcommit, host_build_pool_overcommit_cites, BuildPoolOvercommitDeclared, NoBuildPoolOvercommitDeclared }
+import std.decl_ref { decl_ref }
 
 test fn witness_actions_runner_release_cites_github_digest() -> Bool {
   match actions_runner_binary_artifact_for_arch(binary_release: actions_runner_release_2_336_0, arch: Aarch64) {
@@ -141,7 +144,7 @@ test fn witness_srv3_deploy_row_names_its_declared_slots() -> Bool {
 
 fn fixture_five_slot_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wfix",
+    host: "wfix",
     ssh_target: "fixture@invalid.example",
     runner_user: "fixture",
     unit_user: "root",
@@ -225,7 +228,7 @@ fn roster_names_are_distinct(names: List<String>) -> Bool {
 }
 
 data authored_three_slot_deploy: RunnerHostDeploy = RunnerHostDeploy {
-  host_label: "fixture-host",
+  host: "fixture-host",
   ssh_target: "fixture@203.0.113.1",
   runner_user: "fixture",
   unit_user: "root",
@@ -291,10 +294,10 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
   all(
     [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
     h => match runner_host_deploy_for(host: h) {
-      RunnerHostDeployFound { deploy: d } => (d.host_label as String) == (h as String)
+      RunnerHostDeployFound { deploy: d } => (d.host as String) == (h as String)
       RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
       RunnerHostDeployUnmodeled { host: _ } => false
-      RunnerHostDeployZeroWidth { spec: sp } => (sp.host_label as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
+      RunnerHostDeployZeroWidth { spec: sp } => (sp.host as String) == (h as String) && host_ci_width_is_ruled_zero(host: h)
     }
   )
 }
@@ -302,7 +305,7 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
 test fn srv2_resolves_as_its_ruled_zero_width_and_the_others_as_rows() -> Bool {
   match runner_host_deploy_for(host: operator_host_srv2) {
     RunnerHostDeployZeroWidth { spec: sp } =>
-      (sp.host_label as String) == (operator_host_srv2 as String)
+      (sp.host as String) == (operator_host_srv2 as String)
         && host_ci_width_is_ruled_zero(host: operator_host_srv2)
         && all([operator_host_srv1, operator_host_srv3, operator_host_srv4],
           h => match runner_host_deploy_for(host: h) {
@@ -326,13 +329,58 @@ test fn an_unmodeled_host_has_no_deploy_row() -> Bool {
   }
 }
 
+fn deploy_row_within_memory(d: RunnerHostDeploy) -> Bool {
+  match memory_admitted_total_width(host: d.host) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: total } =>
+      d.runner_count > 0
+        && (d.runner_count <= total
+          || plan_admits_count_under_declared_overcommit(
+               host: d.host,
+               count: d.runner_count,
+               standing: runner_host_deployment_for(p: runner_deployment_plan(), host: d.host),
+             ))
+  }
+}
+
+fn plan_admits_count_under_declared_overcommit(host: HostIdentity, count: Int, standing: HostRunnerDeploymentStanding) -> Bool {
+  match standing {
+    HostRunnerDeploymentRefused { refusal: _ } => false
+    HostRunnerDeploymentDerived { deployment: dep } =>
+      dep.runner_count == count && admission_overrides_the_memory_total(host: host, admission: dep.memory_admission)
+  }
+}
+
+fn admission_overrides_the_memory_total(host: HostIdentity, admission: HostMemoryAdmission) -> Bool {
+  match admission {
+    MemoryConserves => false
+    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: host, drop: d)
+  }
+}
+
 test fn no_deploy_row_out_commits_the_memory_budget() -> Bool {
-  all(
-    fleet_runner_host_deploys,
-    d =>
-      d.runner_count <= memory_admitted_total_width(host: d.host_label as HostIdentity)
-        && d.runner_count > 0
-  )
+  all(fleet_runner_host_deploys, d => deploy_row_within_memory(d: d))
+}
+
+test fn only_the_declared_overcommit_of_the_hosts_own_pool_row_lifts_the_memory_total() -> Bool {
+  match host_build_pool_overcommit(host: operator_host_srv1) {
+    NoBuildPoolOvercommitDeclared => false
+    BuildPoolOvercommitDeclared { drop: d, pool: _ } =>
+      admission_overrides_the_memory_total(host: operator_host_srv1, admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+        && !admission_overrides_the_memory_total(host: operator_host_srv3, admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+        && !admission_overrides_the_memory_total(
+             host: operator_host_srv1,
+             admission: MemoryAdmittedUnderDeclaredOvercommit {
+               drop: decl_ref(module_path: "gunbc.rung_drop.rust_unit_tests_off_pull_requests", decl_name: "rust_unit_tests_off_pull_requests"),
+             },
+           )
+        && !admission_overrides_the_memory_total(host: operator_host_srv3, admission: MemoryConserves)
+        && !plan_admits_count_under_declared_overcommit(
+             host: operator_host_srv3,
+             count: 1,
+             standing: HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: operator_host_srv3, cause: ZeroRunnerWidth } },
+           )
+  }
 }
 
 test fn the_fabric_slots_are_not_provisioning_targets() -> Bool {
@@ -591,7 +639,7 @@ fn fixture_required_retirees() -> List<NonEmptyStr> {
 }
 
 fn fixture_evidence(standings: List<RunnerRetirementStanding>) -> SlotRetirementEvidence {
-  SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings }
+  SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings, jobs: [] }
 }
 
 fn fixture_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> List<String> {
@@ -651,18 +699,19 @@ test fn srv1_provision_plan_masks_the_authorized_remainder_when_07_through_12_ar
             auth: auth,
             required: required,
             standings: srv1_this_run_standings(required: required),
+            jobs: [],
           ) {
             SlotRetirementEvidenceAbsent { cause: _ } => false
-            SlotRetirementEvidencePresent { authorization: _, standings: ss } => {
+            SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } => {
               let lines = real_srv1_plan(
                 observed: [],
-                evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss },
+                evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: [] },
               )
               any(required, r => any(auth.scope, a => (a as String) == (r as String)))
-                && line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-15.service")
-                && line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-50.service")
-                && !line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-07.service")
-                && !line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-12.service")
+                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 15))
+                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 50))
+                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 7))
+                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 12))
                 && !any(lines, l =>
                   string_contains(s: l, pattern: "-rf")
                     && string_contains(s: l, pattern: "srv1-07")
@@ -963,7 +1012,7 @@ test fn absent_evidence_emits_neither_mask_nor_removal() -> Bool {
 
 fn wt_missing_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: "wt-unadmitted",
+    host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",

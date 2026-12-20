@@ -1,11 +1,16 @@
 module gunbc.planning.piece.pattern_kill_on_shared_uid_voids_other_sessions
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+
+data owned_pid_kill_route_witness_module: NewModule = new_module(path: "test.claim.host.owned_pid_kill_route_witness")
 
 data pattern_kill_on_shared_uid_voids_other_sessions: Piece = Piece {
   id: pid(s: "pattern-kill-on-shared-uid-voids-other-sessions"),
+  identity: minted(s: "rn_74GS90TRYKHS399XW8G1PQCYTJ"),
+  owner: FleetOwner,
   name: "A host kill targets only recorded pids that passed an ownership check",
-  produces: [creates(module_path: "test.claim.host.owned_pid_kill_route_witness")],
+  produces: [creates(module_path: owned_pid_kill_route_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.host.owned_pid_kill_route_witness")],
+  checks: [owed_tests(module_path: owned_pid_kill_route_witness_module)],
 }

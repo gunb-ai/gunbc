@@ -1,0 +1,40 @@
+module v2.test.lens_common.orchestration_emit_fixture
+
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.compiler.emit_orchestration { orch_emit_registry_emitted_root }
+import v2.extdeps.languages.bash { bash_named_edge }
+import v2.extdeps.languages.bash_orchestration_emit {
+  bash_orchestration_emit_medium_with_authority,
+  bash_orchestration_medium_authority
+}
+import v2.std.diagnostic { Outcome }
+import v2.std.node { Conj, Node, Symbol, TypeNode }
+import v2.std.orchestration_emit { OrchestrationEmitMedium }
+
+data orch_fixture_construct_root: Symbol = ^orch_fixture_construct_root
+
+fn orch_fixture_emission_registry(node: Node) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      bash_named_edge(
+        name: orch_fixture_construct_root,
+        target: node
+      )
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn orch_fixture_emit_medium(node: Node) -> OrchestrationEmitMedium {
+  bash_orchestration_emit_medium_with_authority(
+    authority: bash_orchestration_medium_authority(registry: orch_fixture_emission_registry(node: node))
+  )
+}
+
+fn orch_fixture_emitted_root(node: Node) -> Outcome<Node> {
+  orch_emit_registry_emitted_root(
+    medium: orch_fixture_emit_medium(node: node),
+    construct_tag: orch_fixture_construct_root
+  )
+}

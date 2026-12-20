@@ -47,6 +47,13 @@ import extdeps.http.server { http_extension_field_name, HttpExtensionFieldNameAd
 import std.measure { Second, second_count }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
+import gunbc.live_deploy.release_locus {
+  ReleaseRecordReport, release_record_report_standing, release_record_report_source_revision,
+  release_record_report_artifact_digest, release_record_standing_matched,
+  release_record_standing_malformed, release_record_standing_unreadable,
+  ReleaseRecordIdentityAdmitted, ReleaseRecordIdentityRefused,
+  release_record_identity_admission, release_record_artifact_digest_canonical,
+}
 import std.content_hash { content_hash_tagged_structural, content_hash_atom }
 import extdeps.http.server { MediaType, text_html_utf8, text_plain_utf8, application_json_utf8, ServeHttpResponse }
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
@@ -117,6 +124,9 @@ type ServedObservationSource {
   release_identity: String
   acceptance_log_head: String
   acceptance_log_refusal: String
+  release_record_standing: String
+  release_record_source: String
+  release_record_artifact: String
 }
 
 type ServedObservationSnapshot {
@@ -142,7 +152,7 @@ type ServedObservationRead
   | ServedObservationAbsent
   | ServedObservationUnreadable { reason: String }
 
-data served_observation_schema: String = "roadmap-served-observation/v4"
+data served_observation_schema: String = "roadmap-served-observation/v5"
 
 data served_observation_index_file_name: String = "served-observation.json"
 
@@ -440,19 +450,25 @@ fn served_observation_sessions_surface_for_instance(instance: HostDashboardInsta
   ServedObservationSurface { kind: SessionsJson, status: belt_sessions_http_status(o: o), body: belt_sessions_observed_json(o: o) }
 }
 
-fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSource {
+fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead, record: ReleaseRecordReport) -> ServedObservationSource {
   match read {
     StandingsAtHead { head, rows: _ } => ServedObservationSource {
       source_head: git_object_id_wire_hex(oid: identity.revision) as String,
       release_identity: identity.surface.digest as String,
       acceptance_log_head: head as String,
       acceptance_log_refusal: "",
+      release_record_standing: release_record_report_standing(report: record),
+      release_record_source: release_record_report_source_revision(report: record),
+      release_record_artifact: release_record_report_artifact_digest(report: record),
     }
     StandingsAtHeadUnobserved { step, reason } => ServedObservationSource {
       source_head: git_object_id_wire_hex(oid: identity.revision) as String,
       release_identity: identity.surface.digest as String,
       acceptance_log_head: "",
       acceptance_log_refusal: join([step, ": ", reason], ""),
+      release_record_standing: release_record_report_standing(report: record),
+      release_record_source: release_record_report_source_revision(report: record),
+      release_record_artifact: release_record_report_artifact_digest(report: record),
     }
   }
 }
@@ -463,9 +479,9 @@ type ServedObservationAccount {
   events: RoadmapAllEventsRead
 }
 
-fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierProjectionRead) -> ServedObservationAccount {
+fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierProjectionRead, record: ReleaseRecordReport) -> ServedObservationAccount {
   ServedObservationAccount {
-    source: served_observation_source_of(identity: identity, read: read.at_head),
+    source: served_observation_source_of(identity: identity, read: read.at_head, record: record),
     standings: served_standings_of_head_read(read: read.at_head),
     events: read.events,
   }
@@ -484,11 +500,11 @@ fn served_observation_render_source(observed_at: String, source: ServedObservati
   }
 }
 
-fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSnapshot {
+fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> ServedObservationSnapshot {
   let observed = belt_workflow_attempts_observe_for_instance(instance: instance)
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
   let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
-  let account = served_observation_account_of(identity: identity, read: read)
+  let account = served_observation_account_of(identity: identity, read: read, record: record)
   ServedObservationSnapshot {
     observed_at: observed_at,
     source: account.source,
@@ -539,6 +555,9 @@ fn served_observation_source_identity_text(source: ServedObservationSource) -> S
     served_observation_identity_frame(member: source.release_identity),
     served_observation_identity_frame(member: source.acceptance_log_head),
     served_observation_identity_frame(member: source.acceptance_log_refusal),
+    served_observation_identity_frame(member: source.release_record_standing),
+    served_observation_identity_frame(member: source.release_record_source),
+    served_observation_identity_frame(member: source.release_record_artifact),
   ], "")
 }
 
@@ -573,6 +592,9 @@ fn served_observation_index_json_value(index: ServedObservationIndex) -> JsonVal
     json_kv(key: "release_identity", value: json_string(s: index.source.release_identity)),
     json_kv(key: "acceptance_log_head", value: json_string(s: index.source.acceptance_log_head)),
     json_kv(key: "acceptance_log_refusal", value: json_string(s: index.source.acceptance_log_refusal)),
+    json_kv(key: "release_record_standing", value: json_string(s: index.source.release_record_standing)),
+    json_kv(key: "release_record_source", value: json_string(s: index.source.release_record_source)),
+    json_kv(key: "release_record_artifact", value: json_string(s: index.source.release_record_artifact)),
     json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => served_observation_entry_json_value(e: e)))),
     json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
   ])
@@ -666,7 +688,30 @@ fn served_observation_string_member(v: JsonValue, key: String) -> String? {
   }
 }
 
-fn served_observation_source_of_members(source_head: String?, release_identity: String?, log_head: String?, log_refusal: String?) -> ServedObservationSourceDecode {
+fn served_observation_release_record_pair_refusal(standing: String, source_field: String, artifact_field: String) -> String {
+  if standing == release_record_standing_matched {
+    if source_field == "" {
+      "served observation names a matched release record without its source revision"
+    } else if artifact_field == "" {
+      "served observation names a matched release record without its artifact digest"
+    } else {
+      match release_record_identity_admission(revision: source_field, digest: artifact_field) {
+        ReleaseRecordIdentityAdmitted { source_revision: _, artifact_digest: _ } => ""
+        ReleaseRecordIdentityRefused { cause } => cause as String
+      }
+    }
+  } else if standing == release_record_standing_malformed || standing == release_record_standing_unreadable {
+    if source_field != "" || artifact_field != "" {
+      "served observation names a refusing release record standing together with record fields"
+    } else {
+      ""
+    }
+  } else {
+    "served observation release record standing is unknown"
+  }
+}
+
+fn served_observation_source_of_members(source_head: String?, release_identity: String?, log_head: String?, log_refusal: String?, record_standing: String?, record_source: String?, record_artifact: String?) -> ServedObservationSourceDecode {
   match source_head {
     Absent => ServedObservationSourceUnreadable { reason: "served observation source_head is missing" }
     Present { value: sh } => match release_identity {
@@ -675,18 +720,37 @@ fn served_observation_source_of_members(source_head: String?, release_identity: 
         Absent => ServedObservationSourceUnreadable { reason: "served observation acceptance_log_head is missing" }
         Present { value: lh } => match log_refusal {
           Absent => ServedObservationSourceUnreadable { reason: "served observation acceptance_log_refusal is missing" }
-          Present { value: lr } =>
-            if sh == "" {
-              ServedObservationSourceUnreadable { reason: "served observation names no source head" }
-            } else if ri == "" {
-              ServedObservationSourceUnreadable { reason: "served observation names no release identity" }
-            } else if lh == "" && lr == "" {
-              ServedObservationSourceUnreadable { reason: "served observation names neither the acceptance log head nor the refusal that stopped it" }
-            } else if lh != "" && lr != "" {
-              ServedObservationSourceUnreadable { reason: "served observation names both the acceptance log head and the refusal that stopped it" }
-            } else {
-              ServedObservationSourceDecoded { source: ServedObservationSource { source_head: sh, release_identity: ri, acceptance_log_head: lh, acceptance_log_refusal: lr } }
+          Present { value: lr } => match record_standing {
+            Absent => ServedObservationSourceUnreadable { reason: "served observation release_record_standing is missing" }
+            Present { value: rs } => match record_source {
+              Absent => ServedObservationSourceUnreadable { reason: "served observation release_record_source is missing" }
+              Present { value: rsrc } => match record_artifact {
+                Absent => ServedObservationSourceUnreadable { reason: "served observation release_record_artifact is missing" }
+                Present { value: rart } =>
+                  if sh == "" {
+                    ServedObservationSourceUnreadable { reason: "served observation names no source head" }
+                  } else if ri == "" {
+                    ServedObservationSourceUnreadable { reason: "served observation names no release identity" }
+                  } else if lh == "" && lr == "" {
+                    ServedObservationSourceUnreadable { reason: "served observation names neither the acceptance log head nor the refusal that stopped it" }
+                  } else if lh != "" && lr != "" {
+                    ServedObservationSourceUnreadable { reason: "served observation names both the acceptance log head and the refusal that stopped it" }
+                  } else if served_observation_release_record_pair_refusal(standing: rs, source_field: rsrc, artifact_field: rart) != "" {
+                    ServedObservationSourceUnreadable { reason: served_observation_release_record_pair_refusal(standing: rs, source_field: rsrc, artifact_field: rart) }
+                  } else {
+                    ServedObservationSourceDecoded { source: ServedObservationSource {
+                      source_head: sh,
+                      release_identity: ri,
+                      acceptance_log_head: lh,
+                      acceptance_log_refusal: lr,
+                      release_record_standing: rs,
+                      release_record_source: rsrc,
+                      release_record_artifact: release_record_artifact_digest_canonical(digest: rart),
+                    } }
+                  }
+              }
             }
+          }
         }
       }
     }
@@ -698,7 +762,10 @@ fn served_observation_source_from_member(doc: JsonValue) -> ServedObservationSou
     source_head: served_observation_string_member(v: doc, key: "source_head"),
     release_identity: served_observation_string_member(v: doc, key: "release_identity"),
     log_head: served_observation_string_member(v: doc, key: "acceptance_log_head"),
-    log_refusal: served_observation_string_member(v: doc, key: "acceptance_log_refusal"))
+    log_refusal: served_observation_string_member(v: doc, key: "acceptance_log_refusal"),
+    record_standing: served_observation_string_member(v: doc, key: "release_record_standing"),
+    record_source: served_observation_string_member(v: doc, key: "release_record_source"),
+    record_artifact: served_observation_string_member(v: doc, key: "release_record_artifact"))
 }
 
 fn served_observation_decode(raw: String) -> ServedObservationRead {
@@ -819,19 +886,20 @@ fn served_observation_write_for_instance(instance: HostDashboardInstance, snapsh
   }
 }
 
-fn served_observation_observe_and_write_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> BeltPassOutcome {
+fn served_observation_observe_and_write_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
   served_observation_write_for_instance(
     instance: instance,
-    snapshot: served_observation_snapshot_observe_over(instance: instance, plan: plan, observed_at: observed_at, identity: identity),
+    snapshot: served_observation_snapshot_observe_over(instance: instance, plan: plan, observed_at: observed_at, identity: identity, record: record),
   )
 }
 
-fn served_observation_observe_and_write_for_instance(instance: HostDashboardInstance, observed_at: String, identity: ServedReleaseIdentity) -> BeltPassOutcome {
+fn served_observation_observe_and_write_for_instance(instance: HostDashboardInstance, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
   served_observation_observe_and_write_over(
     instance: instance,
     plan: roadmap_plan_projection_for_instance(instance: instance),
     observed_at: observed_at,
     identity: identity,
+    record: record,
   )
 }
 
@@ -1446,6 +1514,7 @@ fn served_observation_standing_json_value(read: ServedObservationRead, freshness
           json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
           json_kv(key: "source_head", value: json_string(s: served_provenance_source_head_word(read: read))),
           json_kv(key: "release_identity", value: json_string(s: served_provenance_release_identity_word(read: read))),
+          json_kv(key: "release_record", value: served_observation_release_record_json(source: index.source)),
           json_kv(key: "acceptance_log", value: json_string(s: served_provenance_acceptance_log_word(read: read))),
           json_kv(key: served_observation_age_member, value: json_string(s: served_provenance_age_word(read: read, now: now))),
           json_kv(key: "age_verdict", value: json_string(s: served_provenance_age_verdict_word(read: read, now: now))),
@@ -1459,6 +1528,14 @@ fn served_observation_standing_json_value(read: ServedObservationRead, freshness
         served_observation_freshness_standing_members(freshness: freshness),
       ))
   }
+}
+
+fn served_observation_release_record_json(source: ServedObservationSource) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "standing", value: json_string(s: source.release_record_standing)),
+    json_kv(key: "source_revision", value: json_string(s: source.release_record_source)),
+    json_kv(key: "artifact_digest", value: json_string(s: source.release_record_artifact)),
+  ])
 }
 
 fn served_observation_freshness_standing_word(freshness: ServedObservationFreshness) -> String {

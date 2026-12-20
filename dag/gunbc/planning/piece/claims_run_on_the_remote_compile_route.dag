@@ -1,12 +1,15 @@
 module gunbc.planning.piece.claims_run_on_the_remote_compile_route
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
 import gunbc.planning.piece.remote_test_reports_why_it_ran_nothing { remote_test_reports_why_it_ran_nothing }
 
 data claims_run_on_the_remote_compile_route: Piece = Piece {
   id: pid(s: "claims-run-on-the-remote-compile-route"),
+  identity: minted(s: "rn_QVNFV1A6XQXHFAFPAFWCYMJ2D1"),
+  owner: FleetOwner,
   name: "A claim batch runs on the restricted remote compile route, returning verdicts",
   produces: [],
+  delivers: [],
   needs: [remote_test_reports_why_it_ran_nothing.id],
   checks: [seed_tests(module_path: "test.claim.compute.restricted_compile_claims_witness", anchor: "a_claim_that_did_not_hold_fails_its_module_and_is_not_stored"), seed_tests(module_path: "test.claim.compute.remote_test_client_witness", anchor: "a_claim_that_did_not_hold_reads_as_exit_1_and_unobserved_as_2")],
 }

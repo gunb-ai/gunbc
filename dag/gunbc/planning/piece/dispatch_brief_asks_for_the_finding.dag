@@ -1,12 +1,17 @@
 module gunbc.planning.piece.dispatch_brief_asks_for_the_finding
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.disproved_premise_is_a_submission_outcome { disproved_premise_is_a_submission_outcome }
+
+data roadmap_dispatch_brief_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_dispatch_brief_witness")
 
 data dispatch_brief_asks_for_the_finding: Piece = Piece {
   id: pid(s: "dispatch-brief-asks-for-the-finding"),
+  identity: minted(s: "rn_0TLOEMMHEYXJF1HB40Q2Y7OCX0"),
+  owner: HarnessOwner,
   name: "The dispatch brief asks for the finding when evidence disproves the premise",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_dispatch_brief_witness"), changes(module_path: "gunbc.roadmap.roadmap_spawner", decl_name: "dispatch_brief_template")],
+  produces: [creates(module_path: roadmap_dispatch_brief_witness_module), changes(module_path: "gunbc.roadmap.roadmap_spawner", decl_name: "dispatch_brief_template")],
+  delivers: [],
   needs: [disproved_premise_is_a_submission_outcome.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_dispatch_brief_witness")],
+  checks: [owed_tests(module_path: roadmap_dispatch_brief_witness_module)],
 }

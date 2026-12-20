@@ -1,5 +1,6 @@
 module gunbc.fleet.fleet_receipt_collector
 
+import gunbc.host.host_layout { fleet_converge_receipt_path }
 import std.types { String, Bool, List, NonEmptyStr }
 import std.algebra { trim }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -7,7 +8,6 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_converge_cli {
   ConvergeCliReceipt,
-  fleet_converge_receipt_path,
 }
 import gunbc.host.host_converge { ConvergeVerdict, VerdictConverged, Drifted, VerdictAbsent, converge_verdict_label }
 import gunbc.typed_argv_exec { 
@@ -215,7 +215,7 @@ fn collect_fleet_convergence_wet() -> ProcessExit {
     Present { value: raw } => trim(s: raw)
   }
   let enroll_lines = fleet_host_key_enroll_apply(home: home)
-  let collected = map(fleet_reach_probe_targets, h => collect_host_receipt(host: h))
+  let collected = map(fleet_reach_probe_targets, h => collect_host_receipt(host: h as String))
   let verdict = fleet_convergence_verdict(
     enrollments: fleet_enrollments,
     receipts: collected_receipts_only(collected: collected),
