@@ -44331,7 +44331,7 @@ pub fn topo_resolve_types(
 match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
     Some(binding) => {
                         let pre = binding.resolved.clone();
-let result = crate::v1_compiler_infer_resolve::resolve_node(pre.clone(), env.clone(), module_name.clone());
+let result = crate::v1_compiler_infer_resolve::resolve_node_bounded(pre.clone(), env.clone(), module_name.clone(), 0, true, pre.params.clone());
 let resolved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(pre.clone(), result.resolved.clone(), binding.name.clone(), env.source_indices.clone(), env.clone());
 let updated_binding = Rc::new(TypeBinding {
     name: name.clone(),
@@ -44384,10 +44384,13 @@ bindings_accum_insert(acc.clone(), ident.clone(), updated_binding.clone(), env.p
                     match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
                         Some(binding) => {
                             let pre = binding.resolved.clone();
-                            let result = crate::v1_compiler_infer_resolve::resolve_node(
+                            let result = crate::v1_compiler_infer_resolve::resolve_node_bounded(
                                 pre.clone(),
                                 env.clone(),
                                 module_name.clone(),
+                                0,
+                                true,
+                                pre.params.clone(),
                             );
                             let resolved =
                                 crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(
