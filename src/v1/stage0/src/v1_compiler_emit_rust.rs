@@ -35985,71 +35985,38 @@ if spec.wraps_result.clone() {
                                     emit_info.clone(),
                                     1024,
                                 );
-                                match crate::extdeps_languages_rust_emit::rust_simple_method_spec(
-                                    method.clone(),
-                                ) {
-                                    Some(spec) => {
-                                        let first_arg_str = emit_typed_first_arg(
-                                            args.clone(),
+                                let arg_strs = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for a in args.iter().cloned() {
+                                        __result.push(emit_typed_expr(
+                                            crate::v1_std_core::arg_value(a.clone()),
                                             registry.clone(),
                                             scope.clone(),
                                             depth.clone(),
                                             shared_types.clone(),
                                             emit_info.clone(),
-                                        );
-                                        let bindings = v1_rt::rc_map_insert(
-                                            crate::v1_compiler_emit::seed_bindings(
-                                                "recv".to_string(),
-                                                recv_str.clone(),
-                                            ),
-                                            "arg".to_string(),
-                                            first_arg_str.clone(),
-                                        );
-                                        let raw = crate::v1_compiler_emit_core_support::apply_named_template(spec.template.clone(), bindings.clone());
-                                        if spec.wraps_result.clone() {
-                                            rust_shared_wrap_ctor(raw.clone())
-                                        } else {
-                                            raw.clone()
-                                        }
+                                            1024,
+                                        ));
                                     }
-                                    std::option::Option::None => {
-                                        let arg_strs = Rc::new({
-                                            let mut __result = Vec::new();
-                                            for a in args.iter().cloned() {
-                                                __result.push(emit_typed_expr(
-                                                    crate::v1_std_core::arg_value(a.clone()),
-                                                    registry.clone(),
-                                                    scope.clone(),
-                                                    depth.clone(),
-                                                    shared_types.clone(),
-                                                    emit_info.clone(),
-                                                    1024,
-                                                ));
-                                            }
-                                            __result
-                                        });
-                                        let args_str = arg_strs.clone().join(&", ".to_string());
+                                    __result
+                                });
+                                let args_str = arg_strs.clone().join(&", ".to_string());
+                                v1_rt::concat(
+                                    v1_rt::concat(
                                         v1_rt::concat(
                                             v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            recv_str.clone(),
-                                                            ".".to_string(),
-                                                        ),
-                                                        crate::v1_compiler_emit::emit_ident(
-                                                            method.clone(),
-                                                            RenderTarget::Rust,
-                                                        ),
-                                                    ),
-                                                    "(".to_string(),
+                                                v1_rt::concat(recv_str.clone(), ".".to_string()),
+                                                crate::v1_compiler_emit::emit_ident(
+                                                    method.clone(),
+                                                    RenderTarget::Rust,
                                                 ),
-                                                args_str.clone(),
                                             ),
-                                            ")".to_string(),
-                                        )
-                                    }
-                                }
+                                            "(".to_string(),
+                                        ),
+                                        args_str.clone(),
+                                    ),
+                                    ")".to_string(),
+                                )
                             }
                         }
                     }
