@@ -45,7 +45,6 @@
 )]
 
 use super::*;
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::v1_compiler_compile;
@@ -149,15 +148,17 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome = v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args)
-            .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-                source: Some(repo_path),
-                function: "discover_floor_rows_for_source",
-                error: e.to_string(),
+        let outcome =
+            v1_interpreter::evaluate_entry(frame, DISCOVER_SOURCE, &args).map_err(|e| {
+                FloorDiscoveryFoldRefusal::Unevaluable {
+                    source: Some(repo_path),
+                    function: "discover_floor_rows_for_source",
+                    error: e.to_string(),
+                }
             })?;
         outcomes.push(outcome);
     }
-    let finalized = v1_interpreter::run_in_context_with_args(
+    let finalized = v1_interpreter::evaluate_entry(
         frame,
         FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
@@ -171,6 +172,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
 }
 
+#[cfg(test)]
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     let entry = "src/v2/workflow/floor_diff_observe.dag";
     let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
@@ -182,12 +184,13 @@ fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     ))
 }
 
+#[cfg(test)]
 /// Read the base, head and relation from the authored comparison-window observer.
 pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
     let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci")
+        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_comparison_readout_for_ci", &[])
             .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
     let str_field = |fields: &_, name: &str| -> Result<String, String> {
         match ctx.field(fields, name) {
@@ -262,8 +265,9 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
-    let result = v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci")
-        .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
+    let result =
+        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_baseline_readout_for_ci", &[])
+            .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
     match &result {
         Value::Variant {
             variant_name,
@@ -296,241 +300,6 @@ pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> 
     }
 }
 
-/// ONE SCHEDULED ROW of the local-repo wet lane, decoded from
-/// `v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule`. The `.dag` declaration is the
-/// authority for membership and for the verdict each member is expected to reach; this struct is
-/// its host realization, never its origin.
-#[derive(Debug, Clone)]
-pub(crate) struct LocalRepoWetScheduledRow {
-    pub identity: String,
-    /// The AUTHORED source path. Kept and JOINED, not decoration: the lane refuses if the prepared
-    /// subject resolved the module from a different file, so a stale entry cannot sit unread beside
-    /// a module the executor reached some other way.
-    pub entry: String,
-    pub entry_module: String,
-    pub function: String,
-    /// THE DECLARED HOST PREMISE, if any, by its `v2.workflow.wet_evidence` `WetHostPremise` arm
-    /// name, joined from `local_repo_wet_premise_roster`. The executor reads it BEFORE invoking
-    /// the claim; the readback and its verdict are `.dag` (`gunbc.runner.wet_host_premise_readback`).
-    pub premise: Option<String>,
-}
-
-/// The module whose `local_repo_wet_premise_readings_wet` answers every declared premise once.
-pub(crate) const LOCAL_REPO_WET_PREMISE_READBACK_MODULE: &str =
-    "gunbc.runner.wet_host_premise_readback";
-
-/// Decode the lane's schedule from its `.dag` authority.
-fn local_repo_wet_schedule(
-    hermetic: &v1_interpreter::InterpContext,
-) -> Result<Vec<LocalRepoWetScheduledRow>, String> {
-    let value = v1_interpreter::run_in_context(
-        hermetic,
-        "v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule",
-    )
-    .map_err(|e| format!("local_repo_wet_schedule: {e}"))?;
-    let items = floor_decode_list(hermetic, Some(&value))
-        .map_err(|e| format!("local_repo_wet_schedule: {e}"))?;
-    let mut out: Vec<LocalRepoWetScheduledRow> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    for item in items {
-        let v1_interpreter::Value::Record { type_name, fields } = item else {
-            return Err(format!(
-                "local_repo_wet_schedule: expected WetScheduledClaim, got {}",
-                floor_value_shape(Some(&item))
-            ));
-        };
-        if !hermetic.sym_eq(*type_name, "WetScheduledClaim") {
-            return Err(format!(
-                "local_repo_wet_schedule: expected WetScheduledClaim, got record {}",
-                hermetic.resolve(*type_name)
-            ));
-        }
-        let str_field = |name: &str| -> Result<String, String> {
-            match hermetic.field(&fields, name) {
-                Some(v1_interpreter::Value::Str(s)) => Ok(s.to_string()),
-                other => Err(format!(
-                    "local_repo_wet_schedule: {name} must be String, got {}",
-                    floor_value_shape(other)
-                )),
-            }
-        };
-        let function = str_field("function")?;
-        let entry = str_field("entry")?;
-        // THE IDENTITY IS A STRUCTURED `WitnessIdentity`, NOT A SPELLED NAME. It carries
-        // `module_path` and `function` as separate fields, so the qualified name is DERIVED here
-        // rather than parsed back out of a string — which is what the authority does in
-        // `witness_identity_qualified_name`, and deriving it twice the same way is the point.
-        let (module_path, identity_function) = match hermetic.field(&fields, "identity") {
-            Some(v1_interpreter::Value::Record {
-                type_name: id_type,
-                fields: id_fields,
-            }) => {
-                if !hermetic.sym_eq(*id_type, "WitnessIdentity") {
-                    return Err(format!(
-                        "local_repo_wet_schedule: identity must be a WitnessIdentity, got record {}",
-                        hermetic.resolve(*id_type)
-                    ));
-                }
-                let id_str = |name: &str| -> Result<String, String> {
-                    match hermetic.field(id_fields, name) {
-                        Some(v1_interpreter::Value::Str(s)) => Ok(s.to_string()),
-                        other => Err(format!(
-                            "local_repo_wet_schedule: identity.{name} must be String, got {}",
-                            floor_value_shape(other)
-                        )),
-                    }
-                };
-                (id_str("module_path")?, id_str("function")?)
-            }
-            other => {
-                return Err(format!(
-                    "local_repo_wet_schedule: identity must be a WitnessIdentity record, got {}",
-                    floor_value_shape(other)
-                ));
-            }
-        };
-        let identity = format!("{module_path}.{identity_function}");
-        // THE ENTRY MODULE IS READ FROM THE IDENTITY, NOT PARSED OUT OF IT. `WitnessIdentity`
-        // carries `module_path` as its own field, so what used to be a suffix-strip is now a
-        // projection (gunbc.design_argument::single_authority — a path is a discriminator, the authored module name is the fact).
-        //
-        // THE AGREEMENT WALL SURVIVES AND GOT STRONGER RATHER THAN WEAKER. The old check inferred
-        // disagreement from a failed suffix-strip, which could only notice it when the spelled
-        // identity did not END in the function. The row carries the function name TWICE — once in
-        // `identity.function`, once as its own `function` field — so the two are compared directly
-        // and any disagreement refuses, not only the ones a suffix happens to expose. An empty
-        // module_path is refused for the same reason the strip refused an empty prefix: a member
-        // whose module is unnamed cannot key a prepared subject.
-        if identity_function != function {
-            return Err(format!(
-                "local_repo_wet_schedule: identity.function {identity_function:?} and the row's \
-                 function {function:?} disagree — one member, two names"
-            ));
-        }
-        if module_path.is_empty() {
-            return Err(format!(
-                "local_repo_wet_schedule: identity {identity:?} carries an empty module_path"
-            ));
-        }
-        let entry_module = module_path;
-        // `ClaimExpectation` HAS TWO ARMS WHERE ITS PREDECESSOR HAD ONE, AND THIS LANE STILL
-        // REALIZES EXACTLY ONE. That is the whole reason this refusal is kept rather than widened
-        // with the type: the shared expectation vocabulary can now SAY `ExpectedRed`, and nothing
-        // in this executor RUNS an expected-red member. A wider type is not a wider capability, and
-        // defaulting here would let the authority claim a behaviour production cannot perform.
-        // The widening that admits an expected-red member must arrive with the executor arm that
-        // realizes it, and this line is what forces those two to land together.
-        match hermetic.field(&fields, "expectation") {
-            Some(v1_interpreter::Value::Variant { variant_name, .. }) => {
-                match hermetic.resolve(*variant_name).as_str() {
-                    "ExpectedToHold" => {}
-                    other => {
-                        return Err(format!(
-                            "local_repo_wet_schedule: expectation {other} has no executor arm in this \
-                             lane; only ExpectedToHold is realizable today"
-                        ));
-                    }
-                }
-            }
-            other => {
-                return Err(format!(
-                    "local_repo_wet_schedule: expectation must be a typed variant, got {}",
-                    floor_value_shape(other)
-                ));
-            }
-        }
-        // A DUPLICATE REFUSES. The roster is joined to the receipts at identity grain, and a
-        // repeated member would make one receipt answer for two rows.
-        if !seen.insert(identity.clone()) {
-            return Err(format!(
-                "local_repo_wet_schedule: duplicate scheduled identity: {identity}"
-            ));
-        }
-        out.push(LocalRepoWetScheduledRow {
-            identity,
-            entry,
-            entry_module,
-            function,
-            premise: None,
-        });
-    }
-    local_repo_wet_join_premises(hermetic, &mut out)?;
-    Ok(out)
-}
-
-/// JOIN `v2.workflow.local_repo_wet_terminal.local_repo_wet_premise_roster` onto the schedule at
-/// identity grain. A premise row naming an identity nobody scheduled, or naming one twice, REFUSES:
-/// a premise that gates nothing is a roster defect, and two premises for one claim have no order.
-fn local_repo_wet_join_premises(
-    hermetic: &v1_interpreter::InterpContext,
-    schedule: &mut [LocalRepoWetScheduledRow],
-) -> Result<(), String> {
-    let value = v1_interpreter::run_in_context(
-        hermetic,
-        "v2.workflow.local_repo_wet_terminal.local_repo_wet_premise_roster",
-    )
-    .map_err(|e| format!("local_repo_wet_premise_roster: {e}"))?;
-    let items = floor_decode_list(hermetic, Some(&value))
-        .map_err(|e| format!("local_repo_wet_premise_roster: {e}"))?;
-    for item in items {
-        let v1_interpreter::Value::Record { fields, .. } = item else {
-            return Err(format!(
-                "local_repo_wet_premise_roster: expected WetPremisedClaim, got {}",
-                floor_value_shape(Some(item))
-            ));
-        };
-        let identity = match hermetic.field(fields, "identity") {
-            Some(v1_interpreter::Value::Record {
-                fields: id_fields, ..
-            }) => {
-                let id_str = |name: &str| -> Result<String, String> {
-                    match hermetic.field(id_fields, name) {
-                        Some(v1_interpreter::Value::Str(s)) => Ok(s.to_string()),
-                        other => Err(format!(
-                            "local_repo_wet_premise_roster: identity.{name} must be String, got {}",
-                            floor_value_shape(other)
-                        )),
-                    }
-                };
-                format!("{}.{}", id_str("module_path")?, id_str("function")?)
-            }
-            other => {
-                return Err(format!(
-                    "local_repo_wet_premise_roster: identity must be a WitnessIdentity record, \
-                     got {}",
-                    floor_value_shape(other)
-                ));
-            }
-        };
-        let premise = match hermetic.field(fields, "premise") {
-            Some(v1_interpreter::Value::Variant { variant_name, .. }) => {
-                hermetic.resolve(*variant_name).to_string()
-            }
-            other => {
-                return Err(format!(
-                    "local_repo_wet_premise_roster: premise must be a WetHostPremise variant, \
-                     got {}",
-                    floor_value_shape(other)
-                ));
-            }
-        };
-        let Some(row) = schedule.iter_mut().find(|r| r.identity == identity) else {
-            return Err(format!(
-                "local_repo_wet_premise_roster: {identity} declares premise {premise} but is not \
-                 scheduled"
-            ));
-        };
-        if let Some(prior) = &row.premise {
-            return Err(format!(
-                "local_repo_wet_premise_roster: {identity} declares two premises ({prior}, \
-                 {premise})"
-            ));
-        }
-        row.premise = Some(premise);
-    }
-    Ok(())
-}
-
 /// Enable detailed floor selection and binding diagnostics.
 pub(crate) fn floor_verbose() -> bool {
     std::env::var("GUNBC_FLOOR_VERBOSE")
@@ -538,6 +307,7 @@ pub(crate) fn floor_verbose() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 /// Wall-clock stamp `HH:MM:SS.mmm` (UTC) prefixed on the live floor lines so the stream reads as
 /// a timeline and correlates with CI's wall-clock log — dependency-free (no chrono): seconds
 /// since the epoch reduced to a 24h clock, plus millis.
@@ -552,103 +322,6 @@ pub(crate) fn floor_ts() -> String {
     let m = (secs / 60) % 60;
     let s = secs % 60;
     format!("{h:02}:{m:02}:{s:02}.{millis:03}")
-}
-
-/// THE SEEDS OF THE REQUIRED FLOOR'S NOMINAL PREPARED SUBJECT -- what the floor prepares when a
-/// run touches nothing: the gate's prefix roster and authored-module roster, both decoded from
-/// `v2.workflow.required_floor` in a frame over that module's own closure, and the local-repo wet
-/// schedule rows whose entry modules join the module seeds. The diff-derived seeds (changed
-/// witnesses, touched entries, changed-interface consumers) are NOT here: they are a fact about one run's
-/// diff, and this is the part of the subject that holds for every run.
-///
-/// A function rather than a block in `run_required_floor`, so the seed list has one authority for
-/// what the floor prepares.
-pub struct RequiredFloorNominalSubjectSeeds {
-    pub required_gate_prefixes: Vec<String>,
-    pub required_gate_authored_modules: Vec<String>,
-    pub(crate) local_repo_wet_schedule_rows: Vec<LocalRepoWetScheduledRow>,
-}
-
-/// THE LANE'S SCHEDULE IS DECODED HERE, IN THE POLICY CLOSURE, AND NOT LATER -- because its
-/// modules must become SEEDS of the prepared subject. The first CI run of that lane refused
-/// seven times with `EntryModuleOutsidePreparedSubject`: the prepared graph is the required-gate
-/// closure plus the changed set, and the lane's members are on the discovery exclusion
-/// frontier, so nothing pulled them in. A lane that cannot reach its own members cannot support
-/// the route claim `std.witness_admission` makes for its cadence, so the schedule joins the seed
-/// list rather than the executor learning to run outside the subject.
-pub fn required_floor_nominal_subject_seeds(
-    source_roots: &[String],
-    gate_entry_index: &MultiEntryIndex,
-) -> Result<RequiredFloorNominalSubjectSeeds, String> {
-    let corpus = crate::cli_run::read_source_corpus_once(source_roots);
-    required_floor_nominal_subject_seeds_from_corpus(&corpus, gate_entry_index)
-}
-
-/// The seed fold over a corpus the CALLER read. `run_required_floor` is the least common ancestor
-/// of this prepare and the gate prepare below it, so it reads once and lends to both; the wrapper
-/// above stays for callers with only one demand (the lane resolution census).
-pub fn required_floor_nominal_subject_seeds_from_corpus(
-    corpus: &crate::cli_run::SourceCorpusRead,
-    gate_entry_index: &MultiEntryIndex,
-) -> Result<RequiredFloorNominalSubjectSeeds, String> {
-    let policy_seed = [REQUIRED_FLOOR_POLICY_MODULE.to_string()];
-    let (policy_prepared, _) = crate::cli_run::prepare_repository_from_corpus(
-        corpus,
-        &floor_prepared_subject_exclusions(),
-        Some((gate_entry_index, &[], &policy_seed)),
-    )?;
-    let policy_scope = claim_scope_for(&policy_prepared, REQUIRED_FLOOR_POLICY_MODULE)?;
-    let policy_frame = evaluation_frame(
-        &policy_scope,
-        v1_interpreter::ExecutionMode::Hermetic,
-        None,
-        None,
-    );
-    let required_gate_prefixes = floor_decode_module_prefix_roster(
-        &policy_frame,
-        "v2.workflow.required_floor.required_gate_prefixes",
-    )?;
-    // THE GATE'S SECOND SELECTOR KIND (`v2.workflow.required_floor`
-    // `required_gate_authored_modules`, `RequiredGateSelector`): authored module NAMES,
-    // matched at segment boundaries -- the module-seed rule, not the prefix rule. They join
-    // the module seeds, so preparation and site disposition admit them under one rule by
-    // construction.
-    let required_gate_authored_modules = floor_decode_module_prefix_roster(
-        &policy_frame,
-        "v2.workflow.required_floor.required_gate_authored_modules",
-    )?;
-    let local_repo_wet_schedule_rows = local_repo_wet_schedule(&policy_frame)?;
-    Ok(RequiredFloorNominalSubjectSeeds {
-        required_gate_prefixes,
-        required_gate_authored_modules,
-        local_repo_wet_schedule_rows,
-    })
-}
-
-/// The nominal MODULE seeds (`v2.workflow.floor_subject_seed` `PreparedSubjectSeedGround`,
-/// matched at segment boundaries): the floor's own runtime authorities, the gate's authored
-/// modules, and the wet schedule's entry modules. The prefix seeds travel separately because
-/// they are matched by a different rule.
-pub(crate) fn required_floor_nominal_closure_module_seeds(
-    required_gate_authored_modules: &[String],
-    local_repo_wet_schedule_rows: &[LocalRepoWetScheduledRow],
-) -> Vec<String> {
-    REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES
-        .iter()
-        .map(|m| m.to_string())
-        .chain(required_gate_authored_modules.iter().cloned())
-        .chain(
-            local_repo_wet_schedule_rows
-                .iter()
-                .map(|row| row.entry_module.clone()),
-        )
-        .chain(
-            local_repo_wet_schedule_rows
-                .iter()
-                .any(|row| row.premise.is_some())
-                .then(|| LOCAL_REPO_WET_PREMISE_READBACK_MODULE.to_string()),
-        )
-        .collect()
 }
 
 pub fn floor_prepared_subject_exclusions() -> Vec<String> {
@@ -715,130 +388,4 @@ pub fn floor_prepared_subject_exclusions() -> Vec<String> {
         // all; v2.lens.complexity_accumulator_copy.corpus_census was the worked example (it was
         // retired on 2026-11-10 with the census machinery).
     ]
-}
-
-// THE CONSTRUCTOR A DECODE ACTUALLY OBSERVED, for refusals whose cause is a shape mismatch.
-//
-// A decode arm that reports only "not the expected shape" identifies its seam and nothing else:
-// an absent field, a variant, a record and a scalar all render the same, and they have different
-// remedies. This names the constructor and, where the constructor is a container, its arity --
-// enough to discriminate "the field is missing" from "the field holds an empty list" from "the
-// producer answered a variant" without dumping a value whose size is the reason the run is slow.
-//
-// It deliberately does NOT recurse or print contents. A shape reporter that renders values
-// becomes a second serializer, and on this path the values in question are the ones large enough
-// to have made the phase expensive in the first place.
-pub(crate) fn floor_value_shape(v: Option<&v1_interpreter::Value>) -> String {
-    match v {
-        None => "<field absent>".to_string(),
-        Some(v1_interpreter::Value::List(xs)) => format!("List(len={})", xs.len()),
-        Some(v1_interpreter::Value::Record { fields, .. }) => {
-            format!("Record(fields={})", fields.len())
-        }
-        Some(v1_interpreter::Value::Variant { variant_name, .. }) => {
-            format!("Variant({variant_name:?})")
-        }
-        Some(other) => floor_value_constructor(other).to_string(),
-    }
-}
-
-// ONE CARRIER, TWO REALIZATIONS -- decoded here rather than assumed to be one of them.
-//
-// `v2.std.collection` declares `List<T> = std.algebra.FreeMonoid<T>`, an `Empty | Cons` chain.
-// The interpreter ALSO represents some sequences natively as `Value::List`. Which one arrives at
-// a given seam depends on whether the value was produced by a `.dag` fold or handed over by the
-// host, and that is the model/realization fork DESIGN names as systemic and unfinished -- not a
-// choice this decode gets to make.
-//
-// So the decode reads the carrier in either realization and REFUSES anything else, naming what
-// it saw. What it must not do is assume one realization: the previous decode matched
-// `Value::List` alone and rendered a perfectly well-formed `Cons` chain as "the attempt carries
-// no claim list", which reports a representation mismatch as an absent population.
-//
-// The walk is ITERATIVE. A `Cons` chain of one element per claim is 10,444 deep on the measured
-// subject, and the recursive spelling already in this file for dependency edges would recurse
-// once per element -- fine for a handful of edges, a stack overflow here. Depth belongs on the
-// heap when the depth is the population size.
-pub(crate) fn floor_decode_list<'a>(
-    ctx: &v1_interpreter::InterpContext,
-    v: Option<&'a v1_interpreter::Value>,
-) -> Result<Vec<&'a v1_interpreter::Value>, String> {
-    let mut out = Vec::new();
-    let mut cursor = match v {
-        None => return Err("<field absent>".to_string()),
-        Some(v1_interpreter::Value::List(xs)) => {
-            return Ok(xs.iter().collect());
-        }
-        Some(other) => other,
-    };
-    loop {
-        let v1_interpreter::Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } = cursor
-        else {
-            return Err(format!(
-                "expected a FreeMonoid Empty/Cons chain, observed {}",
-                floor_value_shape(Some(cursor))
-            ));
-        };
-        if ctx.sym_eq(*variant_name, "Empty") {
-            return Ok(out);
-        }
-        if !ctx.sym_eq(*variant_name, "Cons") {
-            return Err(format!(
-                "expected a FreeMonoid Empty/Cons chain, observed Variant({variant_name:?})"
-            ));
-        }
-        let Some(head) = ctx.field(fields, "head") else {
-            return Err("Cons carries no head".to_string());
-        };
-        let Some(tail) = ctx.field(fields, "tail") else {
-            return Err("Cons carries no tail".to_string());
-        };
-        out.push(head);
-        cursor = tail;
-    }
-}
-
-pub(crate) fn floor_value_constructor(v: &v1_interpreter::Value) -> &'static str {
-    match v {
-        v1_interpreter::Value::Int(_) => "Int",
-        v1_interpreter::Value::Str(_) => "Str",
-        v1_interpreter::Value::Bool(_) => "Bool",
-        v1_interpreter::Value::Null => "Null",
-        _ => "<other constructor>",
-    }
-}
-
-/// DECODE ONE AUTHORED-MODULE-NAME PREFIX ROSTER from the `.dag` authority.
-///
-/// NO EMPTY-ROSTER REFUSAL, and the first version of this decode had one. It was backwards: an
-/// empty exception roster is the DESIRED terminal state, so refusing on it would make "at least
-/// one exclusion must exist forever" a structural requirement of the floor. Once a home is
-/// discharged, admitting its witnesses to the ordinary population is the intended result, not an
-/// error. A decode that FAILS still refuses — a failed read and a legitimately empty roster are
-/// different states, and only the first is a defect.
-pub(crate) fn floor_decode_module_prefix_roster(
-    hermetic: &v1_interpreter::InterpContext,
-    qualified_name: &str,
-) -> Result<Vec<String>, String> {
-    let value = v1_interpreter::run_in_context(hermetic, qualified_name)
-        .map_err(|e| format!("{qualified_name}: {e}"))?;
-    let items = floor_decode_list(hermetic, Some(&value))
-        .map_err(|why| format!("{qualified_name} decode: {why}"))?;
-    let mut out = Vec::new();
-    for item in items {
-        match item {
-            v1_interpreter::Value::Str(s) => out.push(s.to_string()),
-            other => {
-                return Err(format!(
-                    "{qualified_name}: expected String rows, got {}",
-                    floor_value_shape(Some(other))
-                ))
-            }
-        }
-    }
-    Ok(out)
 }

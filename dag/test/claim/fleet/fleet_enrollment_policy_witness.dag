@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_enrollment_policy_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticHostRentedFixture }
 import std.types { List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
@@ -203,14 +204,14 @@ fn vast_guest_row(row: PreReceiptAdmittedRow) -> HostEnrollmentIntent? {
       match g.backing {
         ProviderGuest { route: r, entitlement: en, resource: res } =>
           Present { value: HostEnrollmentIntent {
-            host: "host-rented-fixture" as HostIdentity,
+            host: fixture_handle(key: SyntheticHostRentedFixture),
             participation: inference_serving_enrollment_participation,
             backing: ProviderGuest { route: ProviderRoute { provider: vast_ai_provider_ref(), service: r.service, region: r.region }, entitlement: en, resource: res },
             apply_mode: g.apply_mode,
             reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: row } },
             run_scoped_federation: g.run_scoped_federation,
           } }
-        OwnedMachine { provisioning: _, unit: _ } => Absent
+        OwnedMachine { provisioning: _ } => Absent
       }
   }
 }

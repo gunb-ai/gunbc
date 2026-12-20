@@ -1,0 +1,48 @@
+module test.claim.fleet.machine_identity_boundary_witness
+
+import std.types { Bool, NonEmptyStr, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Present }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import gunbc.hostname_allocation { fleet_machine_registry, registered_host_handle, allocated_canonical_hostname }
+import gunbc.fleet.fleet_converge_cli { converge_compute_host, converge_memory_target }
+import gunbc.fleet.fleet_host_grant_coverage { grant_spec_for_handle }
+import gunbc.host.managed_host { managed_membership_for_handle }
+import test.fixture.machine_identity { fixture_handle, fixture_handle_keys, SyntheticNotAFleetHost }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+test fn issued_fixtures_are_distinct_from_one_another_and_the_registry() -> Bool {
+  let issued = map(fixture_handle_keys, k => fixture_handle(key: k))
+  count(issued) > 0 && count(fleet_machine_registry) > 0
+    && all(issued, h =>
+      count(filter(issued, other => other == h)) == 1
+        && !any(fleet_machine_registry, machine => machine.fleet_slot == h))
+}
+
+test fn a_synthetic_machine_cannot_request_production_grants_or_convergence() -> Bool {
+  let h = fixture_handle(key: SyntheticNotAFleetHost)
+  registered_host_handle(raw: h as String) == Absent
+    && grant_spec_for_handle(raw: h as NonEmptyStr) == Absent
+    && converge_compute_host(host: h as String) == Absent
+    && converge_memory_target(host: h as String) == Absent
+    && managed_membership_for_handle(raw: h as String) == Absent
+}
+
+test fn the_convergence_and_grant_targets_preserve_the_same_registered_handle() -> Bool {
+  match converge_compute_host(host: operator_host_srv1 as String) {
+    Absent => false
+    Present { value: compute } =>
+      match grant_spec_for_handle(raw: operator_host_srv1 as NonEmptyStr) {
+        Absent => false
+        Present { value: spec } => compute.identity == operator_host_srv1 && spec.host == compute.identity
+      }
+  }
+}
+
+test fn a_display_name_cannot_be_used_as_a_machine_key() -> Bool {
+  let divergent = filter(fleet_machine_registry, machine =>
+    (allocated_canonical_hostname(allocation: machine) as String) != (machine.fleet_slot as String))
+  count(divergent) > 0 && all(divergent, machine =>
+    registered_host_handle(raw: allocated_canonical_hostname(allocation: machine) as String) == Absent)
+}

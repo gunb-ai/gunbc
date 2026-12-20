@@ -1,7 +1,8 @@
 module gunbc.auth.approval_broker_placement
 
 import gunbc.live_deploy.desired { prod_role_actuated_realization }
-import std.types { NonEmptyStr }
+import std.types { NonEmptyStr, String }
+import std.optional { Present, Absent }
 import gunbc.roadmap.roadmap_dashboard_instance {
   ProdRoleHolder,
   ProdRoleRealization,
@@ -17,8 +18,9 @@ import gunbc.auth.approval_broker_endpoint {
   ApprovalBrokerAddressRefused,
   approval_broker_public_host_on,
   approval_broker_base_url_on,
+  approval_broker_unregistered_refusal,
 }
-import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { registered_host_handle }
 
 type ApprovalBrokerHost
   = ApprovalBrokerHostResolved { host: NonEmptyStr }
@@ -37,14 +39,21 @@ fn approval_broker_host() -> ApprovalBrokerHost {
 
 fn approval_broker_public_host_under(realization: ProdRoleRealization) -> ApprovalBrokerAddress {
   match approval_broker_host_under(realization: realization) {
-    ApprovalBrokerHostResolved { host } => approval_broker_public_host_on(machine: host as HostIdentity)
+    ApprovalBrokerHostResolved { host } =>
+      match registered_host_handle(raw: host as String) {
+        Absent => approval_broker_unregistered_refusal(context: "approval broker public host")
+        Present { value: machine } => approval_broker_public_host_on(machine: machine)
+      }
     ApprovalBrokerHostRefused { cause } =>
       ApprovalBrokerAddressRefused { detail: ("approval broker address unresolved: " + prod_role_realization_refusal_detail(cause: cause)) as NonEmptyStr }
   }
 }
 
 fn approval_broker_base_url_of_holder(holder: ProdRoleHolder) -> ApprovalBrokerAddress {
-  approval_broker_base_url_on(machine: holder.instance.host_identity as HostIdentity)
+  match registered_host_handle(raw: holder.instance.host_identity as String) {
+    Absent => approval_broker_unregistered_refusal(context: "approval broker base url")
+    Present { value: machine } => approval_broker_base_url_on(machine: machine)
+  }
 }
 
 fn approval_broker_base_url_under(realization: ProdRoleRealization) -> ApprovalBrokerAddress {

@@ -1,97 +1,100 @@
 module test.claim.machine_intake.mtcollins1_unit_hold_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, selector_located,
+  row_count, row_classes_eq, rows_all, severity_blocking, cmp_eq, cmp_at_least,
+  measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data probe_dir: String = "dag/test/probe/"
+data forged_probe_source: String = "module test.probe.unit_hold_proof_forged_probe\n\nimport gunbc.host.boot_attempt {\n  MediaAttachNotAttempted,\n}\n\nimport std.types { NonEmptyStr, String }\nimport std.algebra { FreeSemigroup }\nimport std.durable_compare_and_set { cas_generation_first }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.host.managed_host_unit_hold { AdmittedUnitHoldSubject, UnitHoldProof }\nimport gunbc.machine_intake.mtcollins1_boot_run { mtcollins1_boot_on_srv1_resolving_toolchain, mtcollins1_boot_under_live_unit_hold, mtcollins1_boot_effects_real, mtcollins1_boot_handoff_when_media_ready, mtcollins1_boot_param5_under_hold, mtcollins1_boot_power_after_poll }\nimport gunbc.machine_intake.megarac_boot_diagnostic_bundle {\n  megarac_boot_chassis_power, megarac_boot_param5,\n}\nimport gunbc.host.managed_host_unit_hold { unit_hold_acquire }\nimport gunbc.host_state_root { host_state_tree }\nimport gunbc.host.managed_host_boot_handoff { boot_drive_handoff }\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootCdrom, uefi_once_boot_selection }\nimport gunbc.machine_intake.megarac_boot_media_attach { megarac_attach_boot_image, MegaRacIpmiReadBound }\nimport gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_boot_ipmi_read_deadline, mtcollins1_boot_ipmi_kill_after }\nimport gunbc.host.managed_host_boot { AdmittedBootSubject }\nimport gunbc.machine_intake.mtcollins1_bmc_cold_reset { mtcollins1_bmc_cold_reset_held, mtcollins1_bmc_cold_reset_send, mtcollins1_bmc_cold_reset_wet_admitted }\nimport gunbc.ci.ci_budget_raise { BudgetAdmitted, CoveredByIntroduction, BudgetIntroduction, BudgetRaiseGrant }\nimport gunbc.design_ruling { serve_entry_verdict_step_raised_to_45_minutes }\nimport std.measure { minute }\nimport std.decl_ref { decl_ref }\nimport gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }\nimport gunbc.host.boot_medium { BootMedium }\nimport gunbc.runner.runner_browser_toolchain { RunnerBrowserToolchainResolution, BrowserToolchainUnresolved }\n\nimport gunbc.machine_intake.oob_boot_handoff { oob_boot_handoff, oob_power_action_after_confirmed_selection, oob_power_actuate_and_read_back, OobPowerUp }\nimport gunbc.machine_intake.megarac_media_attach { MegaRacObserve, megarac_attach_remote_image }\nimport gunbc.machine_intake.mtcollins1_boot_run { mtcollins1_media_share }\nimport gunbc.machine_intake.megarac_boot_media_attach { megarac_observe_boot_presentation }\nimport gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_access_observation, mtcollins1_endpoint, mtcollins1_firmware }\nimport extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }\nimport extdeps.bmc.megarac { megarac_firmware_0_45_3 }\n\nfn forged_proof(s: AdmittedUnitHoldSubject) -> UnitHoldProof {\n  UnitHoldProof {\n    subject: s,\n    owner: \"forger\" as DurableHoldOwnerRef,\n    generation: cas_generation_first(),\n  }\n}\n\nfn power_cycle_through_the_wrapper_from_outside(s: AdmittedUnitHoldSubject, b: AdmittedBootSubject) -> String {\n  let _x = boot_drive_handoff(proof: forged_proof(s: s), subject: b, label: \"forged\", password_file_raw: \"/tmp/pw\")\n  \"\"\n}\n\nfn attach_through_the_wrapper_from_outside(s: AdmittedUnitHoldSubject, b: AdmittedBootSubject) -> String {\n  let _x = megarac_attach_boot_image(proof: forged_proof(s: s), subject: b, share: mtcollins1_media_share, replaceable_seeded_stems: FreeSemigroup { head: \"x\", tail: [] }, bound: MegaRacIpmiReadBound { deadline: mtcollins1_boot_ipmi_read_deadline, kill_after: mtcollins1_boot_ipmi_kill_after }, password_file: \"/tmp/pw\", attempt: \"forged\")\n  \"\"\n}\n\nfn power_cycle_through_the_generic_handoff_from_outside() -> String {\n  let _x = oob_boot_handoff(\n    observation: mtcollins1_access_observation, username: \"admin\", password_file: \"/tmp/pw\",\n    selection: uefi_once_boot_selection(device: IpmiBootCdrom),\n    capability_row: BmcFirmwareReleaseCapabilityRow {\n      firmware: megarac_firmware_0_45_3, capabilities: [],\n    },\n  )\n  \"\"\n}\n\nfn power_action_past_the_verified_selection_from_outside() -> String {\n  let _x = oob_power_action_after_confirmed_selection(bmc_host: mtcollins1_endpoint.host, username: \"admin\", password_file: \"/tmp/pw\", device: \"cdrom\")\n  \"\"\n}\n\nfn power_command_past_the_state_read_from_outside() -> String {\n  let _x = oob_power_actuate_and_read_back(bmc_host: mtcollins1_endpoint.host, username: \"admin\", password_file: \"/tmp/pw\", device: \"cdrom\", action: OobPowerUp)\n  \"\"\n}\n\nfn boot_param5_read_from_outside_the_actuation() -> String {\n  let _x = mtcollins1_boot_param5_under_hold(password_file: \"/tmp/pw\")\n  \"\"\n}\n\nfn final_power_read_from_outside_the_actuation() -> String {\n  let _x = mtcollins1_boot_power_after_poll(password_file: \"/tmp/pw\", census_ended: true, remaining: 1)\n  \"\"\n}\n\nfn bundle_param5_read_from_outside_the_hold() -> String {\n  let _x = megarac_boot_param5(row: mtcollins1_boot_row_value, username: \"admin\", password_file: \"/tmp/pw\")\n  \"\"\n}\n\nfn bundle_chassis_read_from_outside_the_hold() -> String {\n  let _x = megarac_boot_chassis_power(row: mtcollins1_boot_row_value, username: \"admin\", password_file: \"/tmp/pw\")\n  \"\"\n}\n\nfn observe_presentation_from_outside(s: AdmittedUnitHoldSubject) -> String {\n  let _x = megarac_observe_boot_presentation(proof: forged_proof(s: s), image_name: \"x.iso\", share: mtcollins1_media_share, password_file: \"/tmp/pw\", attempt: \"forged\", look: \"outside\", admitted_route: none)\n  \"\"\n}\n\nfn gated_handoff_from_outside(s: AdmittedUnitHoldSubject, b: AdmittedBootSubject) -> String {\n  let _x = mtcollins1_boot_handoff_when_media_ready(proof: forged_proof(s: s), media: MediaAttachNotAttempted { reason: \"forged\" }, subject: b, password_file: \"/tmp/pw\", attempt: \"forged\")\n  \"\"\n}\n\nfn attach_through_the_generic_megarac_route_from_outside() -> String {\n  let _x = megarac_attach_remote_image(bmc_host: mtcollins1_endpoint.host, username: \"admin\", password_file: \"/tmp/pw\", cookie_jar: \"/tmp/jar\", image_name: \"x.iso\", firmware: mtcollins1_firmware, task: MegaRacObserve { share: mtcollins1_media_share })\n  \"\"\n}\n\nfn forged_toolchain() -> RunnerBrowserToolchainResolution {\n  BrowserToolchainUnresolved { cause: \"forged\" }\n}\n\nfn boot_the_hold_owning_path_from_outside(b: AdmittedBootSubject) -> String {\n  let _x = mtcollins1_boot_under_live_unit_hold(run_id: \"forged\", subject: b, password_file: \"/tmp/pw\", sol_pid_path: \"/tmp/pid\", sol_capture_path: \"/tmp/cap\", resolve_toolchain: fn() { forged_toolchain() })\n  \"\"\n}\n\nfn boot_an_arbitrary_medium_from_outside(m: BootMedium) -> String {\n  let _x = mtcollins1_boot_on_srv1_resolving_toolchain(medium: m, resolve_toolchain: fn() { forged_toolchain() })\n  \"\"\n}\n\nfn actuate_with_a_forged_proof_from_outside(s: AdmittedUnitHoldSubject, b: AdmittedBootSubject) -> String {\n  let _x = mtcollins1_boot_effects_real(proof: forged_proof(s: s))\n  \"\"\n}\n\nfn acquire_the_unit_hold_from_outside_its_roots(s: AdmittedUnitHoldSubject) -> String {\n  let _x = unit_hold_acquire(subject: s, owner: \"forger\" as DurableHoldOwnerRef, tree: host_state_tree())\n  \"\"\n}\n\nfn cold_reset_the_held_sequence_with_a_forged_proof_from_outside(s: AdmittedUnitHoldSubject) -> String {\n  let _x = mtcollins1_bmc_cold_reset_held(proof: forged_proof(s: s), host: operator_host_mtcollins1, bmc_host: \"10.0.0.1\" as NonEmptyStr, username: \"forger\" as NonEmptyStr, password_file: \"/tmp/pw\" as NonEmptyStr, cipher_suite: none)\n  \"\"\n}\n\nfn cold_reset_route_under_a_supplied_admitted_budget_from_outside() -> String {\n  let _x = mtcollins1_bmc_cold_reset_wet_admitted(budget: BudgetAdmitted { minutes: minute(count: 67), coverage: CoveredByIntroduction { introduced: BudgetIntroduction { minutes: minute(count: 67), carried_by: \"forger\" } } })\n  \"\"\n}\n\nfn forged_cold_reset_step_budget_grant() -> BudgetRaiseGrant {\n  BudgetRaiseGrant {\n    ruling: serve_entry_verdict_step_raised_to_45_minutes,\n    budget: decl_ref(module_path: \"gunbc.machine_intake.mtcollins1_bmc_cold_reset\", decl_name: \"mtcollins1_bmc_cold_reset_step_timeout_minutes\"),\n    raised_to: minute(count: 600),\n  }\n}\n\nfn cold_reset_send_from_outside() -> String {\n  let _x = mtcollins1_bmc_cold_reset_send(bmc_host: \"10.0.0.1\" as NonEmptyStr, username: \"forger\" as NonEmptyStr, password_file: \"/tmp/pw\" as NonEmptyStr, cipher_suite: none)\n  \"\"\n}\n"
 
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
+fn refused_outside_caller(subject: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: forged_probe_source)),
+    selector: selector_located(
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: subject,
+      severity: severity_blocking(),
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+fn refused_literal(subject: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: forged_probe_source)),
+    selector: selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: subject,
+      severity: severity_blocking(),
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }
 
 data harness_control_source: String = "module probe_unit_hold_harness_control\nimport std.types { NonEmptyStr }\nimport gunbc.host.managed_host_unit_hold { unit_hold_store_path }\nimport gunbc.host_state_root { host_state_tree }\nfn root() -> NonEmptyStr { unit_hold_store_path(tree: host_state_tree()) }\n"
 
-fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
+test data the_harness_runs_and_a_clean_source_emits_neither_wall_class: CompileFixtureRow =
+  rows_all([
+    row_classes_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: harness_control_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 0,
+    ),
+    row_classes_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: harness_control_source)),
+      classes: ["ConstructorCallAdmissionRefused"],
+      severity: severity_blocking(),
+      k: 0,
+    ),
+  ])
 
-test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> Bool {
-  let c = census_of(source: harness_control_source)
-  blocking_count_for_class(c: c, wanted: "SoleConstructorViolation") == 0
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") == 0
-}
+test data a_forged_unit_hold_proof_is_refused_at_the_literal: CompileFixtureRow = refused_literal(subject: "UnitHoldProof")
 
-fn probe() -> CompileDiagnosticCensus {
-  census_of(source: probe_source(name: "unit_hold_proof_forged_probe"))
-}
+test data every_sealed_mtcollins1_write_refuses_an_outside_caller: CompileFixtureRow =
+  rows_all([
+    refused_outside_caller(subject: "boot_drive_handoff"),
+    refused_outside_caller(subject: "mtcollins1_boot_handoff_when_media_ready"),
+    refused_outside_caller(subject: "megarac_observe_boot_presentation"),
+    refused_outside_caller(subject: "megarac_attach_boot_image"),
+    refused_outside_caller(subject: "oob_boot_handoff"),
+    refused_outside_caller(subject: "oob_power_action_after_confirmed_selection"),
+    refused_outside_caller(subject: "oob_power_actuate_and_read_back"),
+    refused_outside_caller(subject: "megarac_attach_remote_image"),
+  ])
 
-test fn a_forged_unit_hold_proof_is_refused_at_the_literal() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "SoleConstructorViolation", subject: "UnitHoldProof") >= 1
-}
+test data every_route_to_a_proof_or_an_actuation_is_sealed_to_its_roots: CompileFixtureRow =
+  rows_all([
+    refused_outside_caller(subject: "mtcollins1_boot_under_live_unit_hold"),
+    refused_outside_caller(subject: "mtcollins1_boot_effects_real"),
+    refused_outside_caller(subject: "mtcollins1_boot_on_srv1_resolving_toolchain"),
+    refused_outside_caller(subject: "unit_hold_acquire"),
+  ])
 
-test fn every_sealed_mtcollins1_write_refuses_an_outside_caller() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "boot_drive_handoff") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_handoff_when_media_ready") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "megarac_observe_boot_presentation") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "megarac_attach_boot_image") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "oob_boot_handoff") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "oob_power_action_after_confirmed_selection") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "oob_power_actuate_and_read_back") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "megarac_attach_remote_image") >= 1
-}
+test data the_hold_observations_cannot_be_taken_outside_the_actuation: CompileFixtureRow =
+  rows_all([
+    refused_outside_caller(subject: "mtcollins1_boot_param5_under_hold"),
+    refused_outside_caller(subject: "mtcollins1_boot_power_after_poll"),
+    refused_outside_caller(subject: "megarac_boot_param5"),
+    refused_outside_caller(subject: "megarac_boot_chassis_power"),
+  ])
 
-test fn every_route_to_a_proof_or_an_actuation_is_sealed_to_its_roots() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_under_live_unit_hold") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_effects_real") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_on_srv1_resolving_toolchain") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "unit_hold_acquire") >= 1
-}
+test data the_cold_reset_cannot_be_reached_without_acquiring_the_hold: CompileFixtureRow =
+  rows_all([
+    refused_outside_caller(subject: "mtcollins1_bmc_cold_reset_held"),
+    refused_outside_caller(subject: "mtcollins1_bmc_cold_reset_send"),
+  ])
 
-test fn the_hold_observations_cannot_be_taken_outside_the_actuation() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_param5_under_hold") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_boot_power_after_poll") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "megarac_boot_param5") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "megarac_boot_chassis_power") >= 1
-}
+test data the_cold_reset_route_under_a_supplied_budget_refuses_every_caller_but_the_entry_and_the_matrix: CompileFixtureRow =
+  refused_outside_caller(subject: "mtcollins1_bmc_cold_reset_wet_admitted")
 
-test fn the_cold_reset_cannot_be_reached_without_acquiring_the_hold() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_bmc_cold_reset_held") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_bmc_cold_reset_send") >= 1
-}
-
-test fn the_cold_reset_route_under_a_supplied_budget_refuses_every_caller_but_the_entry_and_the_matrix() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "mtcollins1_bmc_cold_reset_wet_admitted") >= 1
-}
-
-test fn a_forged_budget_raise_grant_is_refused_at_the_literal() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "SoleConstructorViolation", subject: "BudgetRaiseGrant") >= 1
-}
+test data a_forged_budget_raise_grant_is_refused_at_the_literal: CompileFixtureRow = refused_literal(subject: "BudgetRaiseGrant")

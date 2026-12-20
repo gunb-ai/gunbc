@@ -1,11 +1,10 @@
 module gunbc.roadmap.roadmap_served_observation
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
-import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection, issue_detail_nodes }
+import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_of_read }
 import gunbc.site.markup { page_render_refusal_body }
 
-import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day }
+import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day, roadmap_node_standing_key }
 import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
 }
@@ -68,7 +67,10 @@ import gunbc.host.host_layout { instance_receipts_dir }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.auth.profile_store_root { profile_store }
 import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
-import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale, RoadmapRenderSource, RenderSourceRecorded }
+import gunbc.roadmap.roadmap_page {
+  DailyWorkspaceProjection, daily_workspace_projection, daily_workspace_page_from_projection,
+  issue_query_snapshot_for_workspace, RoadmapRenderSource, RenderSourceRecorded,
+}
 import gunbc.roadmap.roadmap_event_carrier { RoadmapStandingsAtHead }
 import gunbc.roadmap.roadmap_claim_balance {
   ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, claim_balance_projection_of_read,
@@ -86,8 +88,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
 import gunbc.roadmap.roadmap_presentation { AttemptRevisionObservation, stale_attempt_nodes }
 import gunbc.roadmap.roadmap_session_placement {
-  session_placement_stores, SessionStoresResolved, SessionStoresUnresolved,
-  session_placement_slot_records, SessionSlotRecordsRefused,
+  SessionSlotSnapshot, session_slot_snapshot_for_instance, session_slot_snapshot_records,
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltPassOutcome, BeltPassRecorded, BeltPassFailed,
@@ -96,7 +97,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_sessions_observe_for_instance, belt_sessions_observed_json, belt_sessions_http_status,
   belt_attempts_observe_for_instance, belt_attempts_observed_json, belt_attempts_http_status,
   belt_attempt_outcome_rows_for_instance, BeltAttempts, AttemptsObserved, AttemptsRefused,
-  belt_workflow_attempts_observe_for_instance,
+  belt_workflow_attempts_from_refs, belt_workflow_plan_of, ObserveServedWorkflow, WorkflowAttemptsAllNodes,
   belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status,
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
 }
@@ -274,25 +275,42 @@ fn served_attempt_revision_observations(instance: HostDashboardInstance, attempt
   })
 }
 
-fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, source: RoadmapRenderSource, standings: RoadmapStandings) -> ServedObservationSurface {
-  let profiles = served_observation_profiles_for_instance(instance: instance)
-  let page = match observed {
-    WorkflowAttemptsObserved { attempts } =>
-      roadmap_daily_workspace_page_for_projection_observed_stale(
-        proj: plan,
-        attempts: attempts,
-        attempts_refused: none,
-        standings: standings,
-        launch: launch,
-        stale_nodes: stale_attempt_nodes(
-          observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
-          current_revision_hex: served_current_revision_hex(launch: launch)),
-        profiles: profiles,
-        source: source,
-      )
-    WorkflowAttemptsRefused { reason } =>
-      roadmap_daily_workspace_page_for_projection_observed(proj: plan, attempts: [], attempts_refused: Present { value: reason }, standings: standings, launch: launch, profiles: profiles, source: source)
+type ServedAttemptViews {
+  observed: BeltWorkflowAttempts
+  stale_nodes: List<String>
+  profiles: List<PrincipalProfile>
+}
+
+fn served_attempt_views(instance: HostDashboardInstance, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedAttemptViews {
+  let stale_nodes = match observed {
+    WorkflowAttemptsObserved { attempts } => stale_attempt_nodes(
+      observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
+      current_revision_hex: served_current_revision_hex(launch: launch),
+    )
+    WorkflowAttemptsRefused { reason: _ } => []
   }
+  ServedAttemptViews {
+    observed: observed, stale_nodes: stale_nodes, profiles: served_observation_profiles_for_instance(instance: instance),
+  }
+}
+
+fn served_workspace_projection(plan: RoadmapAuthorityProjection, views: ServedAttemptViews, launch: LaunchHostStanding, standings: RoadmapStandings) -> DailyWorkspaceProjection {
+  daily_workspace_projection(
+    proj: plan,
+    attempts: match views.observed {
+      WorkflowAttemptsObserved { attempts } => attempts
+      WorkflowAttemptsRefused { reason: _ } => []
+    },
+    attempts_refused: match views.observed {
+      WorkflowAttemptsObserved { attempts: _ } => none
+      WorkflowAttemptsRefused { reason } => Present { value: reason }
+    },
+    standings: standings, launch: launch, stale_nodes: views.stale_nodes, profiles: views.profiles,
+  )
+}
+
+fn served_observation_daily_surface_over(projection: DailyWorkspaceProjection, source: RoadmapRenderSource) -> ServedObservationSurface {
+  let page = daily_workspace_page_from_projection(projection: projection, source: source)
   match try_serialize_html_source(node: page) {
     EmitOk { html } => ServedObservationSurface { kind: DailyPage, status: 200, body: html }
     EmitRejected { reason } => ServedObservationSurface { kind: DailyPage, status: 500, body: page_render_refusal_body(reason: reason) }
@@ -315,11 +333,14 @@ fn served_observation_profiles_for_instance(instance: HostDashboardInstance) -> 
 }
 
 fn served_observation_attempts_surface_for_instance(instance: HostDashboardInstance) -> ServedObservationSurface {
-  let a = belt_attempts_observe_for_instance(instance: instance)
-  let slots = match session_placement_stores(instance: instance) {
-    SessionStoresResolved { stores } => session_placement_slot_records(stores: stores)
-    SessionStoresUnresolved { detail } => SessionSlotRecordsRefused { detail: detail }
-  }
+  served_observation_attempts_over_refs(
+    instance: instance, a: belt_attempts_observe_for_instance(instance: instance),
+    sessions: session_slot_snapshot_for_instance(instance: instance),
+  )
+}
+
+fn served_observation_attempts_over_refs(instance: HostDashboardInstance, a: BeltAttempts, sessions: SessionSlotSnapshot) -> ServedObservationSurface {
+  let slots = session_slot_snapshot_records(snapshot: sessions)
   let outcomes = match a {
     AttemptsObserved { attempts } => belt_attempt_outcome_rows_for_instance(instance: instance, attempts: attempts)
     AttemptsRefused { reason: _ } => []
@@ -327,11 +348,9 @@ fn served_observation_attempts_surface_for_instance(instance: HostDashboardInsta
   ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
 }
 
-fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
-  let stale_nodes = match observed {
-    WorkflowAttemptsObserved { attempts } => stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch))
-    WorkflowAttemptsRefused { reason: _ } => []
-  }
+fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, views: ServedAttemptViews) -> ServedObservationSurface {
+  let observed = views.observed
+  let stale_nodes = views.stale_nodes
   ServedObservationSurface {
     kind: WorkflowJson,
     status: belt_workflow_attempts_http_status(observed: observed),
@@ -489,22 +508,127 @@ fn served_observation_render_source(observed_at: String, source: ServedObservati
   }
 }
 
-fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> ServedObservationSnapshot {
-  let observed = belt_workflow_attempts_observe_for_instance(instance: instance)
+type ServedProjectionInputs {
+  digest: String
+}
+
+fn served_projection_inputs(
+  account: ServedObservationAccount, observed_at: String, worker_count: Int, findings_count: Int,
+) -> ServedProjectionInputs? {
+  let source = account.source
+  if source.release_record_standing != release_record_standing_matched
+    || source.release_record_source != source.source_head || source.source_head == ""
+    || source.release_identity == "" || release_record_artifact_digest_canonical(digest: source.release_record_artifact) == ""
+    || source.acceptance_log_head == "" || source.acceptance_log_refusal != ""
+    || string_length(s: observed_at) < 10 {
+    none
+  } else {
+    let day = substring(s: observed_at, start: 0, end: 10)
+    match roadmap_acceptance_day(text: day) {
+      Absent => none
+      Present { value: _ } => match account.events {
+        AllEventsReadRefused { step: _, reason: _ } => none
+        AllEventsRead { envelopes } => match account.standings {
+          StandingsUnobserved { reason: _ } => none
+          StandingsObserved { rows } => {
+            let payload = join([
+              served_observation_identity_frame(member: served_observation_source_identity_text(source: source)),
+              served_observation_identity_frame(member: day),
+              served_observation_identity_frame(member: to_string(worker_count)),
+              served_observation_identity_frame(member: to_string(findings_count)),
+              served_observation_identity_frame(member: join(map(envelopes, e =>
+                served_observation_identity_frame(member: e.id as String)), "")),
+              served_observation_identity_frame(member: join(map(rows, r => join([
+                served_observation_identity_frame(member: r.node_id),
+                served_observation_identity_frame(member: roadmap_node_standing_key(s: r.standing)),
+              ], "")), "")),
+            ], "")
+            Present { value: ServedProjectionInputs { digest: content_hash_tagged_structural(
+              tag: "roadmap-projection-inputs-v1" as NonEmptyStr,
+              payload: content_hash_atom(value: payload as NonEmptyStr),
+            ).digest as String } }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn served_projection_receipt(inputs: ServedProjectionInputs, snapshot_identity: String) -> String {
+  content_hash_tagged_structural(
+    tag: "roadmap-projection-in-snapshot-v1" as NonEmptyStr,
+    payload: content_hash_atom(value: join([
+      served_observation_identity_frame(member: inputs.digest),
+      served_observation_identity_frame(member: snapshot_identity),
+    ], "") as NonEmptyStr),
+  ).digest as String
+}
+
+fn served_projection_previous_entry(raw: String, inputs: ServedProjectionInputs) -> ServedObservationEntry? {
+  match parse_json_document(s: raw) {
+    JsonDocumentUnreadable { gap: _ } => none
+    JsonDocumentParsed { value: doc } => match served_observation_decode_document(doc: doc) {
+      ServedObservationPresent { index } => {
+        let receipt = served_projection_receipt(inputs: inputs, snapshot_identity: served_observation_identity_hex(index: index))
+        if served_observation_string_member(v: doc, key: "projection_receipt") != Present { value: receipt } {
+          none
+        } else {
+          match served_observation_entry_lookup(index: index, kind: ProjectionJson) {
+            ServedObservationEntryFound { entry } => if entry.status == 200 { Present { value: entry } } else { none }
+            ServedObservationEntryMissing => none
+          }
+        }
+      }
+      _ => none
+    }
+  }
+}
+
+fn served_projection_previous_body(instance: HostDashboardInstance, inputs: ServedProjectionInputs) -> String? {
+  match filesystem_file_observation_of_path(path: served_observation_path_for_instance(instance: instance)) {
+    FilesystemFileRead { path: _, content } => match served_projection_previous_entry(raw: content, inputs: inputs) {
+      Absent => none
+      Present { value: entry } => match served_observation_body_read_for_instance(instance: instance, entry: entry) {
+        ServedObservationBodyPresent { body } => Present { value: body }
+        _ => none
+      }
+    }
+    _ => none
+  }
+}
+
+fn served_observation_snapshot_observe_over(
+  instance: HostDashboardInstance, read: CarrierProjectionRead, observed_at: String,
+  identity: ServedReleaseIdentity, account: ServedObservationAccount, projection_inputs: ServedProjectionInputs?,
+) -> ServedObservationSnapshot {
+  let plan = roadmap_plan_projection_of_read(read: read.events)
+  let refs = belt_attempts_observe_for_instance(instance: instance)
+  let sessions = session_slot_snapshot_for_instance(instance: instance)
+  let observed = belt_workflow_attempts_from_refs(
+    instance: instance, scope: WorkflowAttemptsAllNodes, refs: refs,
+    workflow_observation: ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan), slots: sessions },
+  )
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-  let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
-  let account = served_observation_account_of(identity: identity, read: read, record: record)
+  let views = served_attempt_views(instance: instance, observed: observed, launch: launch)
+  let workspace = served_workspace_projection(plan: plan, views: views, launch: launch, standings: account.standings)
+  let previous_projection = match projection_inputs {
+    Absent => none
+    Present { value: inputs } => served_projection_previous_body(instance: instance, inputs: inputs)
+  }
   ServedObservationSnapshot {
     observed_at: observed_at,
     source: account.source,
     surfaces: [
-      served_observation_daily_surface_over(instance: instance, plan: plan, observed: observed, launch: launch, source: served_observation_render_source(observed_at: observed_at, source: account.source), standings: account.standings),
-      served_observation_issue_query_surface(instance: instance, plan: plan, observed: observed, launch: launch, standings: account.standings),
-      served_observation_attempts_surface_for_instance(instance: instance),
-      served_observation_workflow_surface_for_instance(instance: instance, observed: observed, launch: launch),
+      served_observation_daily_surface_over(projection: workspace, source: served_observation_render_source(observed_at: observed_at, source: account.source)),
+      served_observation_issue_query_over(projection: workspace),
+      served_observation_attempts_over_refs(instance: instance, a: refs, sessions: sessions),
+      served_observation_workflow_surface_for_instance(instance: instance, views: views),
       served_observation_sessions_surface_for_instance(instance: instance),
       served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
-      served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at, account: account),
+      match previous_projection {
+        Present { value: body } => ServedObservationSurface { kind: ProjectionJson, status: 200, body: body }
+        Absent => served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at, account: account)
+      },
       served_observation_claim_balance_surface(observed_at: observed_at, identity: identity, account: account),
     ],
   }
@@ -573,8 +697,15 @@ fn served_observation_entry_json_value(e: ServedObservationEntry) -> JsonValue {
   ])
 }
 
-fn served_observation_index_json_value(index: ServedObservationIndex) -> JsonValue {
-  json_object(members: [
+fn served_observation_index_json_value(index: ServedObservationIndex, projection_inputs: ServedProjectionInputs? = none) -> JsonValue {
+  let identity = served_observation_identity_hex(index: index)
+  let reuse: List<JsonKeyValue> = match projection_inputs {
+    Absent => []
+    Present { value: inputs } => [json_kv(key: "projection_receipt", value: json_string(
+      s: served_projection_receipt(inputs: inputs, snapshot_identity: identity),
+    ))]
+  }
+  json_object(members: concat([
     json_kv(key: "schema", value: json_string(s: served_observation_schema)),
     json_kv(key: "observed_at", value: json_string(s: index.observed_at)),
     json_kv(key: "source_head", value: json_string(s: index.source.source_head)),
@@ -585,12 +716,12 @@ fn served_observation_index_json_value(index: ServedObservationIndex) -> JsonVal
     json_kv(key: "release_record_source", value: json_string(s: index.source.release_record_source)),
     json_kv(key: "release_record_artifact", value: json_string(s: index.source.release_record_artifact)),
     json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => served_observation_entry_json_value(e: e)))),
-    json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
-  ])
+    json_kv(key: "snapshot_identity", value: json_string(s: identity)),
+  ], reuse))
 }
 
-fn served_observation_index_wire(index: ServedObservationIndex) -> String {
-  serialize_json(v: served_observation_index_json_value(index: index))
+fn served_observation_index_wire(index: ServedObservationIndex, projection_inputs: ServedProjectionInputs? = none) -> String {
+  serialize_json(v: served_observation_index_json_value(index: index, projection_inputs: projection_inputs))
 }
 
 type ServedObservationEntryDecode
@@ -761,59 +892,62 @@ fn served_observation_decode(raw: String) -> ServedObservationRead {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap } =>
       ServedObservationUnreadable { reason: concat("the served observation index is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: "schema") {
-        JsonMemberFound { value: JsonString { value: schema } } =>
-          if schema != served_observation_schema {
-            ServedObservationUnreadable { reason: "served observation schema is unknown" }
-          } else {
-            match json_object_unique_member(v: doc, key: "observed_at") {
-              JsonMemberFound { value: JsonString { value: observed_at } } =>
-                match served_observation_source_from_member(doc: doc) {
-                  ServedObservationSourceUnreadable { reason } => ServedObservationUnreadable { reason: reason }
-                  ServedObservationSourceDecoded { source } =>
-                match served_observation_entries_from_member(doc: doc) {
-                  ServedObservationEntriesUnreadable { reason } => ServedObservationUnreadable { reason: reason }
-                  ServedObservationEntriesDecoded { entries } => {
-                    let index = ServedObservationIndex { observed_at: observed_at, source: source, entries: entries }
-                    match json_object_unique_member(v: doc, key: "snapshot_identity") {
-                      JsonMemberFound { value: JsonString { value: claimed } } =>
-                        if claimed != served_observation_identity_hex(index: index) {
-                          ServedObservationUnreadable { reason: "served observation identity does not match its members" }
-                        } else {
-                          ServedObservationPresent { index: index }
-                        }
-                      JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                      JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+    JsonDocumentParsed { value: doc } => served_observation_decode_document(doc: doc)
+  }
+}
+
+fn served_observation_decode_document(doc: JsonValue) -> ServedObservationRead {
+  match json_object_unique_member(v: doc, key: "schema") {
+    JsonMemberFound { value: JsonString { value: schema } } =>
+      if schema != served_observation_schema {
+        ServedObservationUnreadable { reason: "served observation schema is unknown" }
+      } else {
+        match json_object_unique_member(v: doc, key: "observed_at") {
+          JsonMemberFound { value: JsonString { value: observed_at } } =>
+            match served_observation_source_from_member(doc: doc) {
+              ServedObservationSourceUnreadable { reason } => ServedObservationUnreadable { reason: reason }
+              ServedObservationSourceDecoded { source } =>
+            match served_observation_entries_from_member(doc: doc) {
+              ServedObservationEntriesUnreadable { reason } => ServedObservationUnreadable { reason: reason }
+              ServedObservationEntriesDecoded { entries } => {
+                let index = ServedObservationIndex { observed_at: observed_at, source: source, entries: entries }
+                match json_object_unique_member(v: doc, key: "snapshot_identity") {
+                  JsonMemberFound { value: JsonString { value: claimed } } =>
+                    if claimed != served_observation_identity_hex(index: index) {
+                      ServedObservationUnreadable { reason: "served observation identity does not match its members" }
+                    } else {
+                      ServedObservationPresent { index: index }
                     }
-                  }
+                  JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
                 }
-                }
-              JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-              JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+              }
             }
-          }
-        JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-        JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+            }
+          JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+        }
       }
+    JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
   }
 }
 
@@ -858,12 +992,14 @@ fn served_observation_write_bodies_for_instance(instance: HostDashboardInstance,
   })
 }
 
-fn served_observation_write_for_instance(instance: HostDashboardInstance, snapshot: ServedObservationSnapshot) -> BeltPassOutcome {
+fn served_observation_write_for_instance(
+  instance: HostDashboardInstance, snapshot: ServedObservationSnapshot, projection_inputs: ServedProjectionInputs? = none,
+) -> BeltPassOutcome {
   match served_observation_write_bodies_for_instance(instance: instance, surfaces: snapshot.surfaces) {
     BeltPassRecorded => {
       let write = Filesystem.Write(
         path: served_observation_path_for_instance(instance: instance),
-        content: served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: snapshot)),
+        content: served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: snapshot), projection_inputs: projection_inputs),
       )
       if write.success {
         BeltPassRecorded
@@ -875,20 +1011,23 @@ fn served_observation_write_for_instance(instance: HostDashboardInstance, snapsh
   }
 }
 
-fn served_observation_observe_and_write_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
-  served_observation_write_for_instance(
-    instance: instance,
-    snapshot: served_observation_snapshot_observe_over(instance: instance, plan: plan, observed_at: observed_at, identity: identity, record: record),
-  )
+fn served_observation_observe_and_write_for_instance(instance: HostDashboardInstance, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
+  let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
+  served_observation_observe_and_write_over(instance: instance, read: read, observed_at: observed_at, identity: identity, record: record)
 }
 
-fn served_observation_observe_and_write_for_instance(instance: HostDashboardInstance, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
-  served_observation_observe_and_write_over(
-    instance: instance,
-    plan: roadmap_plan_projection_for_instance(instance: instance),
-    observed_at: observed_at,
-    identity: identity,
-    record: record,
+fn served_observation_observe_and_write_over(instance: HostDashboardInstance, read: CarrierProjectionRead, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
+  let account = served_observation_account_of(identity: identity, read: read, record: record)
+  let inputs = served_projection_inputs(
+    account: account, observed_at: observed_at,
+    worker_count: belt_capacity_of_instance(instance: instance).max_concurrent,
+    findings_count: roadmap_projection_assumed_findings_count(),
+  )
+  served_observation_write_for_instance(
+    instance: instance, projection_inputs: inputs,
+    snapshot: served_observation_snapshot_observe_over(
+      instance: instance, read: read, observed_at: observed_at, identity: identity, account: account, projection_inputs: inputs,
+    ),
   )
 }
 
@@ -1562,12 +1701,14 @@ fn served_observation_standing_response_for_instance(instance: HostDashboardInst
 }
 
 fn served_observation_issue_query_surface(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, standings: RoadmapStandings) -> ServedObservationSurface {
-  let attempts = match observed { WorkflowAttemptsObserved { attempts } => attempts WorkflowAttemptsRefused { reason: _ } => [] }
-  let body = issue_query_snapshot_for_projection(proj: plan, attempts: attempts,
-    attempts_refused: match observed { WorkflowAttemptsObserved { attempts: _ } => none WorkflowAttemptsRefused { reason } => Present { value: reason } },
-    standings: standings, launch: launch,
-    stale_nodes: stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch)),
-    profiles: served_observation_profiles_for_instance(instance: instance))
+  served_observation_issue_query_over(projection: served_workspace_projection(
+    plan: plan, views: served_attempt_views(instance: instance, observed: observed, launch: launch),
+    launch: launch, standings: standings,
+  ))
+}
+
+fn served_observation_issue_query_over(projection: DailyWorkspaceProjection) -> ServedObservationSurface {
+  let body = issue_query_snapshot_for_workspace(projection: projection)
   match body {
     Present { value } => ServedObservationSurface { kind: IssueQueryRows, status: 200, body: value }
     Absent => ServedObservationSurface { kind: IssueQueryRows, status: 503, body: "Issue query observation unavailable." }
