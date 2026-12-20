@@ -98,6 +98,7 @@ import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
   ActivationUndetermined,
   ActivationPendingReadiness,
+  ActivationRefused,
   release_pair_activation_verdict,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
@@ -250,7 +251,7 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
       JudgmentAwaitReadiness { reason: reason }
     ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
       JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as NonEmptyStr }
-    ActivationVerdictRun { verdict: Refused { cause: cause } } =>
+    ActivationVerdictRun { verdict: ActivationRefused { cause: cause } } =>
       JudgmentRestartAuthorized { reason: concat("the live invocation reports against the admitted selection: ", cause) as NonEmptyStr }
     ActivationCrossInvocation { cause: cause } =>
       JudgmentRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
@@ -853,7 +854,7 @@ fn exec_restart_then_observe_at(
         ActivationPending { reason: why, restarted: true }
       ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: why } } =>
         ActivationPending { reason: why, restarted: true }
-      ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
+      ActivationVerdictRun { verdict: ActivationRefused { cause: cause } } => ContinuationRefused { cause: cause }
       ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
       ActivationUnobservable { cause: cause } =>
         ActivationPending { reason: concat("the restarted unit had not yet produced an identity-bearing observation: ", cause) as NonEmptyStr, restarted: true }

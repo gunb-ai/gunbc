@@ -106,6 +106,8 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_startup_admission,
   PairProcessObservation,
   release_pair_activation_verdict,
+  PairActivationVerdict,
+  ActivationRefused,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
   release_pair_process_pid,
@@ -1273,7 +1275,7 @@ test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        Refused { cause: _ } => true
+        ActivationRefused { cause: _ } => true
         _ => false
       }
     MintRefused { cause: _ } => false
@@ -1285,7 +1287,7 @@ test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_a_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        Refused { cause: _ } => true
+        ActivationRefused { cause: _ } => true
         ActivatedWithRevision { revision: _ } => false
         _ => false
       }
@@ -1338,7 +1340,7 @@ test fn witness_disagreeing_executing_image_is_refused() -> Bool {
                   Present { value: digest_c_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        Refused { cause: _ } => true
+        ActivationRefused { cause: _ } => true
         _ => false
       }
     MintRefused { cause: _ } => false

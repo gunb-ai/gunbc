@@ -263,7 +263,7 @@ test fn the_production_installed_leg_delivers_the_first_pair_where_the_belt_read
     let plan_a = plan_for(
       base_root: root,
       serving: RevisionNotInstalled {},
-      main_head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
+      head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
       pack: pack_a,
       digest: sha256_first(path: pack_a),
     )
@@ -320,7 +320,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
     let head_a = head_a_txt as CommitSha
     let head_b = head_b_txt as CommitSha
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
-    let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, main_head: head_a, pack: pack_a, digest: sha256_first(path: pack_a))
+    let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: sha256_first(path: pack_a))
     let first_leg_ran = match release_pair_deliver_installed_leg(
       base_root: root,
       serve_unit: inh_serve_unit() as String,
@@ -328,7 +328,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
       instance: isolated_instance(root: root),
       plan: plan_a,
     ) { ExitSuccess => true, ExitFailure { code: _, reason: _ } => true }
-    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, main_head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
+    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
     let digest_b = match plan_b {
       PlanToInstall { place_binary: _, write_source_receipt: SourceReceiptWrite { destination: _, revision: _, digest: d }, restart_command: _, revision: _ } => d as String
       _ => ""
@@ -381,8 +381,8 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let head_a = head_a_txt as CommitSha
     let head_b = head_b_txt as CommitSha
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
-    let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, main_head: head_a, pack: pack_a, digest: sha256_first(path: pack_a))
-    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, main_head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
+    let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: sha256_first(path: pack_a))
+    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
     let digest_b = match plan_b {
       PlanToInstall { place_binary: _, write_source_receipt: SourceReceiptWrite { destination: _, revision: _, digest: d }, restart_command: _, revision: _ } => d as String
       _ => ""
