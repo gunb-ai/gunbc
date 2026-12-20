@@ -5873,17 +5873,83 @@ fn claim_route_option_refusal(
     ))
 }
 
+/// THE ROUTE, TYPED, ON THE HOST — the second host realization of the .dag
+/// `test_selection_batch_route` (gunbc.target_invocation), consumed by
+/// `mixed_batch_refusal_if_mixed` so the question "would this one invocation be answered by
+/// more than one executor" has exactly one typed authority. The arm order and the guards
+/// mirror the .dag ONE FOR ONE:
+///   - `ClaimBatch`                  claim nonempty, native empty, exact empty
+///   - `NativeBatch`                 native NONEMPTY (any count), claim empty, exact empty —
+///       a two-native batch is NOT mixed (the route says so); the separate single-operand
+///       rule refuses it naming its count, and that refusal depends on the route calling it
+///       `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
+///   - `InstrumentRegistryBatch`     exact nonempty, native empty, claim empty
+///   - `NoOperandsSelected`          everything empty
+///   - `MixedBatch`                  every other combination, with the three counts
+/// The differential leg `host_route_matches_the_dag_route_on_every_operand_combination` in
+/// `admission_differential` compares this function against the .dag function over every
+/// (native, claim, exact) in {0,1,2}^3, so the two realizations cannot drift without a
+/// cargo-test red.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestBatchRouteHost {
+    ClaimBatch,
+    NativeBatch,
+    InstrumentRegistryBatch {
+        exact: usize,
+    },
+    MixedBatch {
+        native: usize,
+        claim: usize,
+        exact: usize,
+    },
+    NoOperandsSelected,
+}
+
+fn test_selection_batch_route_host(
+    native: usize,
+    claim: usize,
+    exact: usize,
+) -> TestBatchRouteHost {
+    if claim > 0 && native == 0 && exact == 0 {
+        TestBatchRouteHost::ClaimBatch
+    } else if native > 0 && claim == 0 && exact == 0 {
+        TestBatchRouteHost::NativeBatch
+    } else if exact > 0 && native == 0 && claim == 0 {
+        TestBatchRouteHost::InstrumentRegistryBatch { exact }
+    } else if native == 0 && claim == 0 && exact == 0 {
+        TestBatchRouteHost::NoOperandsSelected
+    } else {
+        TestBatchRouteHost::MixedBatch {
+            native,
+            claim,
+            exact,
+        }
+    }
+}
+
 /// WHY A MIXED BATCH IS REFUSED RATHER THAN SPLIT: one invocation's result is derived by one rule, and a
 /// batch whose claims and native patterns would be answered by two executors has no single such rule.
+/// THE VERDICT COMES FROM THE ROUTE, not from an ad-hoc presence test: the previous shape
+/// (`classes.claim.is_empty() || (classes.native.is_empty() && classes.exact.is_empty())`) silently
+/// DISCARDED the registry operand of a native+registry batch — the route said `MixedBatch`, the
+/// refusal did not see it, and the invocation answered with the native operand alone. The class
+/// `a_native_and_registry_batch_is_answered_by_one_operand` is CLOSED here: the mirror decides every
+/// combination, the differential pins the two realizations equal, and
+/// `a_native_and_registry_batch_refuses_naming_the_counts` plus
+/// `native_plus_registry_batch_refuses_before_any_host_effect` go red if the discard returns.
 fn mixed_batch_refusal_if_mixed(classes: &TestOperandClasses) -> Option<InvocationOutcome> {
-    if classes.claim.is_empty() || (classes.native.is_empty() && classes.exact.is_empty()) {
-        return None;
-    }
-    Some(mixed_batch_refusal(
+    match test_selection_batch_route_host(
         classes.native.len(),
         classes.claim.len(),
         classes.exact.len(),
-    ))
+    ) {
+        TestBatchRouteHost::MixedBatch {
+            native,
+            claim,
+            exact,
+        } => Some(mixed_batch_refusal(native, claim, exact)),
+        _ => None,
+    }
 }
 
 pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
@@ -8414,6 +8480,73 @@ mod test_batch_admission_controls {
         );
     }
 
+    /// A NATIVE + REGISTRY BATCH IS ANSWERED BY ITS ROUTE, NOT BY A COUNT. The route
+    /// `gunbc.target_invocation.test_selection_batch_route` calls a batch with a native operand and
+    /// a registry operand `MixedBatch` -- there is no arm for that pair -- so the host's mixed
+    /// refusal must answer it, naming all three counts. Before this witness the host keyed the
+    /// refusal on claim-count presence alone, so this batch fell through the match and the registry
+    /// operand was silently discarded while the native operand ran; the row
+    /// `recurring_failure_mode a_native_and_registry_batch_is_answered_by_one_operand`
+    /// (gunb-ai/gunbc#18374) records the class, and the differential below in
+    /// `mod admission_differential` pins the host verdict to the .dag's on every combination.
+    #[test]
+    fn a_native_and_registry_batch_refuses_naming_the_counts() {
+        let native_operand = render_target_pattern(&universes().0);
+        let registry_operand = "//gunbc/instruments:v2-native-cli";
+        let classes = admitted(&[native_operand.as_str(), registry_operand]);
+        assert_eq!(classes.native.len(), 1);
+        assert_eq!(classes.exact.len(), 1);
+        assert_eq!(classes.claim.len(), 0);
+        let refused = mixed_batch_refusal_if_mixed(&classes)
+            .expect("native + registry is mixed on the .dag route and must refuse");
+        assert_eq!(refused.termination, Termination::Refused);
+        assert!(
+            refused.message.contains("1 native")
+                && refused.message.contains("1 registry")
+                && refused.message.contains("0 claim"),
+            "{}",
+            refused.message
+        );
+    }
+
+    /// EVERY SINGLE-KIND BATCH STAYS SINGLE-ROUTE: exactly one class populated, or none, must be
+    /// that class's route (or `NoOperandsSelected`), so the mixed refusal fires ONLY where the .dag
+    /// says MixedBatch. Two-native is the load-bearing row: it is NOT mixed, which is why the
+    /// existing single-operand refusal still owns it (and names "2"). Together with the witness
+    /// above this is the positive-control pair the manager ruled in.
+    #[test]
+    fn the_route_verdicts_for_every_single_kind_batch() {
+        let native_operand = render_target_pattern(&universes().0);
+        let registry_operand = "//gunbc/instruments:v2-native-cli";
+        let cases: &[(&[&str], &str)] = &[
+            (&[], "NoOperandsSelected"),
+            (&["//test/claim/x:y"], "ClaimBatch"),
+            (&[native_operand.as_str()], "NativeBatch"),
+            (&["//v2/alpha:one", "//v2/beta:two"], "NativeBatch"),
+            (&[registry_operand], "InstrumentRegistryBatch"),
+            (&["//test/claim/x:y", registry_operand], "MixedBatch"),
+            (&[native_operand.as_str(), "//test/claim/x:y"], "MixedBatch"),
+        ];
+        for (argv, want) in cases {
+            let classes = admitted(argv);
+            let got = test_selection_batch_route_host(
+                classes.native.len(),
+                classes.claim.len(),
+                classes.exact.len(),
+            );
+            let name = match got {
+                TestBatchRouteHost::NoOperandsSelected => "NoOperandsSelected",
+                TestBatchRouteHost::ClaimBatch => "ClaimBatch",
+                TestBatchRouteHost::NativeBatch => "NativeBatch",
+                TestBatchRouteHost::InstrumentRegistryBatch { exact: _ } => {
+                    "InstrumentRegistryBatch"
+                }
+                TestBatchRouteHost::MixedBatch { .. } => "MixedBatch",
+            };
+            assert_eq!(&name, want, "argv {argv:?}");
+        }
+    }
+
     /// AN OVERLAP SELECTS ONCE, at the fold: the same operand text twice is one selection, so a caller that
     /// builds an argv by concatenation cannot run a claim twice and read two outcomes for one identity. Two
     /// DISTINCT exact labels plus one of them repeated select two -- the dedup is on operand text, so the
@@ -9019,6 +9152,116 @@ mod admission_differential {
             self.decode(&out)
         }
 
+        /// THE ROUTE AUTHORITY, executed: `gunbc.target_invocation.test_selection_batch_route`
+        /// (dag/gunbc/target_invocation.dag) on a `TestOperandsSelected` carrying the three counts.
+        /// `exact`, `native` and `claim` are lists of distinct placeholder values of those lengths;
+        /// `seen` is the fold's text-dedup set, so it carries one distinct string per selected
+        /// operand -- the route reads only the three lengths, and the fold's own invariant is that
+        /// `seen` is exactly that set. The answer is decoded INTO the host enum by variant name,
+        /// through `sym_eq` -- a variant the host mirror cannot name is a panic, the same
+        /// refusal-by-divergence discipline as `decode`.
+        fn batch_route(&self, native: usize, claim: usize, exact: usize) -> TestBatchRouteHost {
+            let ctx = &self.ctx;
+            let labels = |n: usize| {
+                Value::List(Rc::new(
+                    (0..n)
+                        .map(|i| Value::Record {
+                            type_name: ctx.sym("Label"),
+                            fields: Rc::new(vec![(
+                                ctx.sym("text"),
+                                Value::Str(format!("l{i}").into()),
+                            )]),
+                        })
+                        .collect::<Vec<Value>>()
+                        .into(),
+                ))
+            };
+            let patterns = |n: usize| {
+                Value::List(Rc::new(
+                    (0..n)
+                        .map(|i| Value::Record {
+                            type_name: ctx.sym("TargetPattern"),
+                            fields: Rc::new(vec![(
+                                ctx.sym("text"),
+                                Value::Str(format!("p{i}").into()),
+                            )]),
+                        })
+                        .collect::<Vec<Value>>()
+                        .into(),
+                ))
+            };
+            let selection = Value::Variant {
+                type_name: ctx.sym("TestOperandSelection"),
+                variant_name: ctx.sym("TestOperandsSelected"),
+                fields: Rc::new(vec![
+                    (ctx.sym("exact"), labels(exact)),
+                    (ctx.sym("native"), patterns(native)),
+                    (ctx.sym("claim"), patterns(claim)),
+                    (
+                        ctx.sym("seen"),
+                        Value::List(Rc::new(
+                            (0..native + claim + exact)
+                                .map(|i| Value::Str(format!("o{i}").into()))
+                                .collect::<Vec<Value>>()
+                                .into(),
+                        )),
+                    ),
+                ]),
+            };
+            let out = v1_interpreter::run_in_context_with_args(
+                ctx,
+                "gunbc.target_invocation.test_selection_batch_route",
+                &[(Some("selection".to_string()), selection)],
+            )
+            .expect("the route executes on total inputs");
+            let (variant_name, fields) = match &out {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } => {
+                    assert!(
+                        ctx.sym_eq(*type_name, "TestBatchRoute"),
+                        "the .dag answered the wrong type"
+                    );
+                    (variant_name, fields)
+                }
+                other => panic!("the .dag answered a non-variant route: {other:?}"),
+            };
+            let count = |name: &str| -> usize {
+                fields
+                    .iter()
+                    .find(|(field, _)| ctx.sym_eq(*field, name))
+                    .map(|(_, value)| match value {
+                        Value::Int(i) => usize::try_from(*i).expect("a count is not negative"),
+                        other => panic!("{name} answered {other:?}"),
+                    })
+                    .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
+            };
+            if ctx.sym_eq(*variant_name, "NoOperandsSelected") {
+                TestBatchRouteHost::NoOperandsSelected
+            } else if ctx.sym_eq(*variant_name, "ClaimBatch") {
+                TestBatchRouteHost::ClaimBatch
+            } else if ctx.sym_eq(*variant_name, "NativeBatch") {
+                TestBatchRouteHost::NativeBatch
+            } else if ctx.sym_eq(*variant_name, "InstrumentRegistryBatch") {
+                TestBatchRouteHost::InstrumentRegistryBatch {
+                    exact: count("exact"),
+                }
+            } else if ctx.sym_eq(*variant_name, "MixedBatch") {
+                TestBatchRouteHost::MixedBatch {
+                    native: count("native"),
+                    claim: count("claim"),
+                    exact: count("exact"),
+                }
+            } else {
+                panic!(
+                    "the .dag answered a route variant the host mirror cannot name: {:?}",
+                    variant_name
+                );
+            }
+        }
+
         /// Decode the .dag's answer INTO the host's typed enum, comparing variant names through the
         /// interpreter's own Symbol equality (`sym_eq`, never an ad-hoc string compare on symbols).
         /// A variant name the host mirror does not have is refusal-by-panic: that is exactly the
@@ -9225,6 +9468,37 @@ mod admission_differential {
         assert_eq!(
             checked, 384,
             "the enumeration must cover the whole spellable space (2 x 2^8, minus the 2^6 combinations where a blank value is spelled on an unspellable empty store)"
+        );
+    }
+
+    /// THE ROUTE DIFFERENTIAL: all 3 x 3 x 3 combinations of the three operand counts (0, 1, 2 of
+    /// each), each judged by BOTH realizations -- the .dag `test_selection_batch_route` executed by
+    /// the seed interpreter, and the host mirror `test_selection_batch_route_host` -- and compared as
+    /// the same typed value. No expected route is written down; the .dag is the authority, so the
+    /// silent-discard class (`a_native_and_registry_batch_is_answered_by_one_operand`,
+    /// gunb-ai/gunbc#18374) cannot return on either side without a cargo-test red: the host refusal
+    /// consumes THIS verdict, so if the mirror and the .dag ever diverge on which batches are mixed,
+    /// this test fails before any invocation can discard an operand.
+    #[test]
+    fn the_host_route_agrees_with_the_dag_route_on_every_operand_combination() {
+        let judge = DagJudge::open();
+        let mut checked = 0_usize;
+        for native in 0..=2_usize {
+            for claim in 0..=2_usize {
+                for exact in 0..=2_usize {
+                    let host = test_selection_batch_route_host(native, claim, exact);
+                    let authority = judge.batch_route(native, claim, exact);
+                    assert_eq!(
+                        authority, host,
+                        "the two route realizations diverged for native={native} claim={claim} exact={exact}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(
+            checked, 27,
+            "the enumeration must cover every combination of the three counts at {{0,1,2}}"
         );
     }
 }

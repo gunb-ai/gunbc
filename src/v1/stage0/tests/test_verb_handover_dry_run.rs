@@ -433,3 +433,42 @@ fn two_native_patterns_refuse_before_any_host_effect() {
         "a count-decidable refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
+
+/// A NATIVE + REGISTRY BATCH REFUSES BEFORE ANY HOST EFFECT, class
+/// `a_native_and_registry_batch_is_answered_by_one_operand` (gunb-ai/gunbc#18374): the route
+/// `gunbc.target_invocation.test_selection_batch_route` (dag/gunbc/target_invocation.dag) calls a
+/// batch with a native operand and a registry operand `MixedBatch` -- there is no arm for that pair --
+/// so the mixed refusal must answer it. The registry subject is BOUND, so no unbound label is
+/// probed: the refusal runs with no filesystem effect, no producer selection and no cgroup prelude,
+/// and NO operand runs. Before the refusal consumed the route verdict, this argv exited 0 having run
+/// the native operand alone: the registry operand was silently discarded while the invocation looked
+/// like it had answered the whole batch. The unit pair
+/// `a_native_and_registry_batch_refuses_naming_the_counts` and the 27-combination route differential
+/// in `mod admission_differential` are the same witness at the other two heights.
+#[test]
+fn native_plus_registry_batch_refuses_before_any_host_effect() {
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "//v2/alpha:one",
+        "//gunbc/instruments:v2-native-cli",
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a mixed batch refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("1 native") && t.contains("1 registry") && t.contains("0 claim"),
+        "the mixed refusal must name all three counts; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a mixed batch is refused before the cgroup prelude, so no operand is run; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "a mixed batch is refused before the promotion probe and the user-work re-exec; output: {t}"
+    );
+}
