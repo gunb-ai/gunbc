@@ -183,26 +183,6 @@ pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
     )
 }
 
-pub fn rust_method_wraps_result() -> Rc<HashMap<String, bool>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for s in rust_simple_method_specs().iter().cloned() {
-            if s.wraps_result.clone() {
-                __result.push(s);
-            }
-        }
-        __result
-    })
-    .iter()
-    .cloned()
-    .fold(
-        v1_rt::rc_empty_map::<String, bool>(),
-        |acc: Rc<HashMap<String, bool>>, spec: Rc<SimpleMethodSpec>| {
-            v1_rt::rc_map_insert(acc, spec.method_name.clone(), true)
-        },
-    )
-}
-
 pub fn rust_reserved() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {

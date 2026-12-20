@@ -1,52 +1,68 @@
 module test.claim.v1_tlc_method_specs_witness
 
 import std.types { Bool }
-import std.algebra { map_lookup, map_contains_key }
+import std.algebra { string_contains }
 import extdeps.languages.rust.emit {
   rust_simple_method_specs,
   rust_simple_method_spec,
-  rust_method_templates,
-  rust_method_wraps_result,
 }
 
-data simple_method_names: List<String> = [
-  "count", "join", "split", "last", "first", "enumerate", "chars", "skip", "take", "is_empty"
+data wrapping_method_names: List<String> = [
+  "split", "enumerate", "chars", "skip", "take"
+]
+
+data non_wrapping_method_names: List<String> = [
+  "count", "join", "last", "first", "is_empty"
 ]
 
 data specialized_method_names: List<String> = [
   "fold", "map", "sort_by", "get", "with", "concat"
 ]
 
-fn lookup_agrees_with_template_map(method: String) -> Bool {
+fn spec_found(method: String) -> Bool {
   match rust_simple_method_spec(method) {
-    Present { value: spec } =>
-      match map_lookup(m: rust_method_templates(), key: method) {
-        Present { value: tmpl } => spec.template == tmpl
-        Absent => false
-      }
+    Present { value: _ } => true
     Absent => false
   }
 }
 
-fn lookup_agrees_with_wrap_map(method: String) -> Bool {
+fn spec_wraps(method: String) -> Bool {
   match rust_simple_method_spec(method) {
-    Present { value: spec } => spec.wraps_result == map_contains_key(m: rust_method_wraps_result(), key: method)
+    Present { value: spec } => spec.wraps_result
     Absent => false
   }
 }
 
-test fn one_lookup_supplies_the_template_for_every_simple_method() -> Bool {
-  count(simple_method_names |> filter(n => lookup_agrees_with_template_map(n))) == count(simple_method_names)
+fn spelling_matches(method: String, token: String) -> Bool {
+  match rust_simple_method_spec(method) {
+    Present { value: spec } => string_contains(s: spec.template, pattern: token)
+    Absent => false
+  }
 }
 
-test fn one_lookup_supplies_the_wrap_rule_for_every_simple_method() -> Bool {
-  count(simple_method_names |> filter(n => lookup_agrees_with_wrap_map(n))) == count(simple_method_names)
+fn wraps_iff(method: String, expected: Bool) -> Bool {
+  match rust_simple_method_spec(method) {
+    Present { value: spec } => spec.wraps_result == expected
+    Absent => false
+  }
 }
 
-test fn exactly_the_wrapping_simple_methods_wrap_once() -> Bool {
-  let from_lookup = count(rust_simple_method_specs |> filter(s => s.wraps_result))
-  let from_wrap_map = count(simple_method_names |> filter(n => map_contains_key(m: rust_method_wraps_result(), key: n)))
-  from_lookup == from_wrap_map && from_lookup == 5
+test fn one_lookup_supplies_the_spelling_for_every_simple_method() -> Bool {
+  spelling_matches("count", ".len() as i64")
+    && spelling_matches("join", ".join(&")
+    && spelling_matches("split", ".split(&")
+    && spelling_matches("last", ".last().cloned()")
+    && spelling_matches("first", ".first().cloned()")
+    && spelling_matches("enumerate", ".enumerate()")
+    && spelling_matches("chars", ".chars()")
+    && spelling_matches("skip", "list_skip")
+    && spelling_matches("take", "list_take")
+    && spelling_matches("is_empty", ".is_empty()")
+}
+
+test fn exactly_the_named_simple_methods_wrap() -> Bool {
+  count(wrapping_method_names |> filter(n => wraps_iff(n, true))) == count(wrapping_method_names)
+    && count(non_wrapping_method_names |> filter(n => wraps_iff(n, false))) == count(non_wrapping_method_names)
 }
 
 test fn a_missing_method_has_no_simple_spec() -> Bool {
@@ -57,8 +73,13 @@ test fn a_missing_method_has_no_simple_spec() -> Bool {
 }
 
 test fn a_specialized_method_has_no_simple_spec() -> Bool {
-  count(specialized_method_names |> filter(n => match rust_simple_method_spec(n) {
-    Absent => true
-    Present { value: _ } => false
-  })) == count(specialized_method_names)
+  count(specialized_method_names |> filter(n => !spec_found(n))) == count(specialized_method_names)
+}
+
+test fn every_simple_row_is_accounted_for() -> Bool {
+  count(rust_simple_method_specs |> filter(s => s.wraps_result) |> filter(s => count(wrapping_method_names |> filter(w => w == s.method_name)) == 1))
+    == count(rust_simple_method_specs |> filter(s => s.wraps_result))
+    && count(non_wrapping_method_names |> filter(n => !spec_wraps(n))) == count(non_wrapping_method_names)
+    && count(wrapping_method_names |> filter(n => spec_found(n))) == count(wrapping_method_names)
+    && count(non_wrapping_method_names |> filter(n => spec_found(n))) == count(non_wrapping_method_names)
 }
