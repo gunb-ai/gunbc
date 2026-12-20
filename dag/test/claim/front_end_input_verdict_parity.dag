@@ -1,10 +1,11 @@
 module test.claim.front_end_input_verdict_parity
 
 import std.types { Bool, Int, List, String }
-import std.algebra { fold_list }
+import std.algebra { fold_list, string_contains }
 import std.content_hash { content_hash_atom }
 import std.optional { Absent, Optional, Present }
 import gunbc.parse_verdict_schema { parse_verdict_stored_accepted_line }
+import test.claim.fe_inputs_alpha { alpha_name }
 import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_accepted, population_parse_begin, population_parse_report }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_file_read, shared_input_file_read_of, shared_input_lex, shared_input_lex_of, shared_input_view_empty }
@@ -22,7 +23,7 @@ data fixture_compiler: String = "front-end-input-parity-compiler"
 
 data fixture_witness_root: String = "src/v2"
 
-data fixture_population_root: String = "fixtures/front_end_input_parse_population"
+data fixture_population_root: String = "dag"
 
 fn header_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
   match acquisition_env(layout: repository_storage_layout(), bindings: [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]) {
@@ -98,7 +99,7 @@ test fn layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds
 
 test fn parse_published_receipt_lines_equal_the_base_digest_recipe_holds() -> Bool {
   parse_env(fn(env) {
-    let name = "gunbc.fe_inputs_alpha"
+    let name = "test.claim.fe_inputs_alpha"
     let content = content_with_bindings(bindings: [SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }], name: name)
     match content_hash_atom(value: content) {
       atom => match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
@@ -108,7 +109,7 @@ test fn parse_published_receipt_lines_equal_the_base_digest_recipe_holds() -> Bo
               let report = population_parse_report(tally: after)
               report.held
                 && report.text == parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: atom.digest as String, compiler: fixture_compiler)
-                && content != ""
+                && string_contains(s: content, pattern: alpha_name)
             }
         PopulationDeclarationDuplicated { keys: _ } => false
       }

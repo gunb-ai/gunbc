@@ -8,7 +8,7 @@ import std.types { String }
 import v2.cli.layout_verbs { check_layout }
 import v2.cli.population_verbs { PopulationReport, parse_population, parse_verdict_reuse_off, ReportCounts }
 import test.claim.front_end_input_layout_consumer { the_layout_cycle_reads_lexes_and_headers_each_file_once_then_releases_holds, every_header_the_cycle_reads_declares_its_own_module_through_the_view_tokens_holds, a_reread_after_release_is_counted_never_hidden_and_a_cache_hit_is_free_holds }
-import test.claim.front_end_input_parse_consumer { parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds, parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds }
+import test.claim.front_end_input_parse_consumer { parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds, parse_verdict_reacquisition_after_release_is_counted_and_deterministic_holds, parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds }
 import test.claim.front_end_input_negative_lookups { undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds, absent_module_refuses_with_the_source_authority_cause_holds, absent_file_lookup_refuses_typed_and_is_counted_never_hidden_holds }
 import test.claim.front_end_input_verdict_parity { layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds, parse_published_receipt_lines_equal_the_base_digest_recipe_holds }
 import v2.compiler.module_acquisition { SourceRootBinding }
@@ -44,7 +44,9 @@ fn witnesses_text() -> String {
     "\n",
     witness_line(label: "parse_walk_once", held: parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds()),
     "\n",
-    witness_line(label: "parse_verdict_parity", held: parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds()),
+    witness_line(label: "parse_reacquisition_counted", held: parse_verdict_reacquisition_after_release_is_counted_and_deterministic_holds()),
+    "\n",
+    witness_line(label: "parse_refusal_typed", held: parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds()),
     "\n",
     witness_line(label: "negative_undemanded", held: undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds()),
     "\n",

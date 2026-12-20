@@ -1,24 +1,25 @@
 module test.claim.front_end_input_parse_consumer
 
 import std.types { Bool, Int, List, String }
-import std.algebra { fold_list, string_contains }
+import std.algebra { empty_map, fold_list, map_insert, string_contains }
 import std.optional { Absent, Present }
+import test.claim.fe_inputs_alpha { alpha_name }
 import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_census_phase_tag_count, shared_input_declare, shared_input_file_read, shared_input_file_read_of, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
-import v2.compiler.module_acquisition { AcquiredFromFile, AcquiredModule, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, MemberParseRefused, MemberParses, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
+import v2.cli.shared_input_view { SharedInputFilePresent, SharedInputView, shared_input_census_phase_tag_count, shared_input_declare, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
+import v2.compiler.module_acquisition { AcquiredFromFile, AcquiredModule, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env }
+import v2.compiler.source_authority { ModuleFileRef, module_file_key }
 import v2.std.cross_tree.import_model { DagTree }
 
-data fixture_sample: List<String> = ["gunbc.fe_inputs_alpha"]
+data fixture_sample: List<String> = ["test.claim.fe_inputs_alpha"]
 
-data fixture_population_root: String = "fixtures/front_end_input_parse_population"
+data fixture_population_root: String = "dag"
 
-data fixture_refused_root: String = "fixtures/front_end_input_verdicts"
+data fixture_supplied_name: String = "test.claim.fe_inputs_supplied_unparseable"
 
-data fixture_refused_file: String = "gunbc/front_end_input_unparseable.dag"
+data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparseable.dag"
 
-data fixture_refused_name: String = "gunbc.front_end_input_unparseable"
+data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
 
 fn bindings() -> List<SourceRootBinding> {
   [SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }]
@@ -60,22 +61,23 @@ test fn parse_verdict_reacquisition_after_release_is_counted_and_deterministic_h
       let read_view = shared_input_read(view: view, name: name)
       match shared_input_member_of(view: read_view, name: name) {
         Present { value: member } =>
-          acc && match population_member_verdict(view: read_view, name: name, member: member) {
-            step => match step.verdict {
-              MemberParses =>
-                match shared_input_member_of(view: step.view, name: name) {
-                  Present { value: again_member } =>
-                    match population_member_verdict(view: step.view, name: name, member: again_member).verdict {
-                      MemberParses =>
-                        shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
-                          && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
-                      _ => false
-                    }
-                  Absent => false
-                }
-              _ => false
+          acc && string_contains(s: member.content, pattern: alpha_name)
+            && match population_member_verdict(view: read_view, name: name, member: member) {
+              step => match step.verdict {
+                MemberParses =>
+                  match shared_input_member_of(view: step.view, name: name) {
+                    Present { value: again_member } =>
+                      match population_member_verdict(view: step.view, name: name, member: again_member).verdict {
+                        MemberParses =>
+                          shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+                            && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+                        _ => false
+                      }
+                    Absent => false
+                  }
+                _ => false
+              }
             }
-          }
         Absent => false
       }
     })
@@ -84,22 +86,27 @@ test fn parse_verdict_reacquisition_after_release_is_counted_and_deterministic_h
 
 test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() -> Bool {
   with_env(fn(env) {
-    let refused_file = ModuleFileRef { tree: DagTree {}, relative_path: fixture_refused_file }
+    let refused_file = ModuleFileRef { tree: DagTree {}, relative_path: fixture_supplied_relative }
     let key = module_file_key(file: refused_file)
-    let read_view = shared_input_file_read(view: shared_input_view_empty(env: env), host_directory: fixture_refused_root, file: refused_file)
-    match shared_input_file_read_of(view: read_view, key: key) {
-      SharedInputFilePresent { file: file, content: content } =>
-        let member = AcquiredModule { name: fixture_refused_name, file: file, host_directory: fixture_refused_root, content: content, requests: [], test_markers: [], origin: AcquiredFromFile }
-        let stepped = population_member_verdict(view: read_view, name: key, member: member)
-        match stepped.verdict {
-          MemberParseRefused { cause: cause, at: at } =>
-            cause != ""
-              && shared_input_census_phase_tag_count(view: stepped.view, allowed: ["tokenize"]) == 1
-              && is_refused_verdict(population_member_verdict(view: stepped.view, name: key, member: member).verdict)
-              && shared_input_census_phase_tag_count(view: stepped.view, allowed: ["tokenize"]) == 1
-          _ => false
-        }
-      _ => false
+    let view = SharedInputView {
+      env: env,
+      demanded: map_insert(m: empty_map(), key: key, value: true),
+      reads: empty_map(),
+      file_reads: map_insert(m: empty_map(), key: key, value: SharedInputFilePresent { file: refused_file, content: fixture_supplied_content }),
+      lexes: empty_map(),
+      tags: empty_map(),
+    }
+    let member = AcquiredModule { name: fixture_supplied_name, file: refused_file, host_directory: fixture_population_root, content: fixture_supplied_content, requests: [], test_markers: [], origin: AcquiredFromFile }
+    match population_member_verdict(view: view, name: key, member: member) {
+      step => match step.verdict {
+        MemberParseRefused { cause: cause, at: at } =>
+          cause != ""
+            && match at { Absent => false, Present { value: _ } => true }
+            && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+            && is_refused_verdict(population_member_verdict(view: step.view, name: key, member: member).verdict)
+            && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+        MemberParses => false
+      }
     }
   })
 }
