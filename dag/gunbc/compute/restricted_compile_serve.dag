@@ -33,7 +33,7 @@ import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_cap
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape, remote_build_claim_standing_members,
-  ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, remote_build_serve_answer,
+  ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, ServeWorkInFlight, remote_build_serve_answer,
   remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused,
   remote_build_restricted_request_shape, remote_build_wall_of_arguments, remote_build_compile_word, remote_build_claims_word,
 }
@@ -65,16 +65,26 @@ import gunbc.compute.work_provider_local {
   provide_result_document, provide_result_succeeded, seat_stop_record_end_wire,
 }
 import gunbc.compute.work_class_grant { work_class_of, work_class_wire }
+import gunbc.compute.compute_producer_lease {
+  ComputeProducerLeases, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_producer_leases,
+  ComputeProducerHold, ComputeProducerLeaseAcquire, ComputeProducerLeaseAcquired, ComputeProducerLeaseReclaimed, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused,
+  compute_producer_lease_acquire, compute_producer_lease_owner,
+  compute_producer_lease_release_held, ComputeProducerHeldLeaseReleased, ComputeProducerHeldLeaseSuperseded, ComputeProducerHeldLeaseKept,
+}
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import extdeps.systemd.service_exec {
   ServiceResult, ServiceResultSuccess, ServiceResultExitCode, ServiceResultOomKill, service_result_of_wire, service_result_wire_label, service_exit_code_of_wire,
 }
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled, attempt_process_end_of, AttemptProcessEndOf, AttemptProcessEndRefused }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
-  claim_route_termination, invocation_exit_status, claim_route_verdict_word,
+  claim_route_termination, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
   claim_route_eval_step_standing_of_line,
   ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
+}
+import gunbc.invocation_termination {
+  invocation_exit_status,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -86,7 +96,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
-  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_running_kernel_release,
 }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
@@ -313,7 +323,7 @@ fn restricted_compile_environment_read_host(workdir: String, bundle: RestrictedC
     r.success && r.content == u.text
   })
   let manifest = Filesystem.Read(path: restricted_compile_bundle_manifest(bundle: bundle))
-  let kernel = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+  let kernel = Filesystem.Read(path: restricted_compile_running_kernel_release as String)
   let packages = restricted_compile_exec_text(what: "dpkg-query", e: compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: dpkg_query_show_all_versions_args()))
   let systemd_words = argv_words(command: systemctl_version_command())
   let systemd = restricted_compile_exec_text(what: "systemctl", e: compute_exec(program: match systemd_words |> first { Present { value: p } => p  Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))
@@ -614,7 +624,7 @@ fn restricted_compile_scratch_parent(instance: HostDashboardInstance) -> String 
 fn restricted_compile_in_scratch(instance: HostDashboardInstance, work: RemoteBuildWork, bundle_path: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> CliWireResponse {
   let parent = restricted_compile_scratch_parent(instance: instance)
   let env = env_absolute_program().invocation as String
-  let made = match compute_exec(program: env, workdir: "/", args: ["mkdir", "-p", "-m", "0700", parent]) {
+  let made = match restricted_compile_private_directory(path: parent) {
     ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeExecFailed { exit_code: exit_code, stdout: "", stderr: stderr }
     ComputeExecOk { stdout: _, stderr: _ } => compute_exec(program: env, workdir: parent, args: ["mktemp", "-d", concat(parent, "/request.XXXXXXXX")])
   }
@@ -874,30 +884,108 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
   }
 }
 
+type RestrictedCompileProducerAdmission
+  = RestrictedCompileProducerAdmitted { hold: ComputeProducerHold }
+  | RestrictedCompileProducerAnswered { response: CliWireResponse }
+
+type RestrictedCompileProducer
+  = RestrictedCompileProducerHeld { leases: ComputeProducerLeases, hold: ComputeProducerHold }
+  | RestrictedCompileProducerRefused { response: CliWireResponse }
+
+data restricted_compile_producer_unheld_text: String = "no producer lease was taken for the request's identity, so no attempt is opened: "
+
+fn restricted_compile_in_flight_text(identity: String, holder: String) -> String {
+  join(["restricted-compile: identity ", identity, " already has a producer, so this request attaches to it and starts no second build; its answer is served by key once it is stored. The producer: ", trim(s: holder)], "")
+}
+
+fn restricted_compile_producer_admission(identity: String, acquired: ComputeProducerLeaseAcquire) -> RestrictedCompileProducerAdmission {
+  match acquired {
+    ComputeProducerLeaseAcquired { hold } => RestrictedCompileProducerAdmitted { hold: hold }
+    ComputeProducerLeaseReclaimed { expired_holder: _, hold } => RestrictedCompileProducerAdmitted { hold: hold }
+    ComputeProducerLeaseOccupied { holder } => RestrictedCompileProducerAnswered { response: remote_build_serve_answer(ending: ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: holder)) }
+    ComputeProducerLeaseRefused { detail } => RestrictedCompileProducerAnswered { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, detail)) }
+  }
+}
+
+fn restricted_compile_private_directory(path: String) -> ComputeExec {
+  compute_exec(program: env_absolute_program().invocation as String, workdir: "/", args: ["mkdir", "-p", "-m", "0700", path])
+}
+
+fn restricted_compile_producer(instance: HostDashboardInstance, identity: String, holder: String, term: Int) -> RestrictedCompileProducer {
+  match compute_producer_leases(instance: instance) {
+    ComputeProducerLeasesUnready { detail } => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, detail)) }
+    ComputeProducerLeasesReady { leases } =>
+      match restricted_compile_private_directory(path: leases.root as String) {
+        ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: join([restricted_compile_producer_unheld_text, "the lease directory could not be made: ", stderr], "")) }
+        ComputeExecOk { stdout: _, stderr: _ } =>
+          match now_epoch_seconds() {
+            Absent => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, "the host clock could not be read, so the lease has no term")) }
+            Present { value: now } => {
+              let owner = compute_producer_lease_owner(holder_line: join(["holder ", holder, "\n"], ""), term_expires_at: now + term, detail: join(["restricted-compile ", identity, "\n"], ""))
+              match restricted_compile_producer_admission(identity: identity, acquired: compute_producer_lease_acquire(leases: leases, identity: identity, owner: owner, now: now)) {
+                RestrictedCompileProducerAdmitted { hold } => RestrictedCompileProducerHeld { leases: leases, hold: hold }
+                RestrictedCompileProducerAnswered { response } => RestrictedCompileProducerRefused { response: response }
+              }
+            }
+          }
+      }
+  }
+}
+
+fn restricted_compile_producer_release(leases: ComputeProducerLeases, hold: ComputeProducerHold) -> String? {
+  match compute_producer_lease_release_held(leases: leases, hold: hold, released_by: "restricted compile ended") {
+    ComputeProducerHeldLeaseReleased => none
+    ComputeProducerHeldLeaseSuperseded { detail } => Present { value: concat("the producer lease was superseded before it was released: ", detail) }
+    ComputeProducerHeldLeaseKept { detail } => Present { value: concat("the producer lease could not be released: ", detail) }
+  }
+}
+
+type RestrictedCompileSeated {
+  response: CliWireResponse
+  unit_unconfirmed: Bool
+}
+
 fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildWork, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, identity: String, build: fn(Int) -> RestrictedCompileBuilt) -> CliWireResponse {
+  match restricted_compile_producer(instance: instance, identity: identity, holder: scratch, term: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) {
+    RestrictedCompileProducerRefused { response } => response
+    RestrictedCompileProducerHeld { leases, hold } => {
+      let seated = restricted_compile_seated_held(instance: instance, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: build)
+      if seated.unit_unconfirmed {
+        seated.response
+      } else {
+        match restricted_compile_producer_release(leases: leases, hold: hold) {
+          Absent => seated.response
+          Present { value: why } => restricted_compile_cannot_serve(text: concat("the request was answered and then ", why))
+        }
+      }
+    }
+  }
+}
+
+fn restricted_compile_seated_held(instance: HostDashboardInstance, work: RemoteBuildWork, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, identity: String, build: fn(Int) -> RestrictedCompileBuilt) -> RestrictedCompileSeated {
   let slots = restricted_compile_instance_slots(instance: instance)
   let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
   match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
-    RestrictedCompileDiskUnread { path, reason } => restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], ""))
+    RestrictedCompileDiskUnread { path, reason } => restricted_compile_seated_answer(response: restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], "")))
     RestrictedCompileDiskBelowFloor { path, available } =>
-      remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
+      restricted_compile_seated_answer(response: remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], "")))
     RestrictedCompileDiskAdmitted =>
       match restricted_compile_attempt(
         records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
         identity: identity as NonEmptyStr,
         reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
       ) {
-        RestrictedCompileAttemptUnopened { reason } => restricted_compile_cannot_serve(text: concat("no attempt was opened, so no reservation was taken: ", reason))
+        RestrictedCompileAttemptUnopened { reason } => restricted_compile_seated_answer(response: restricted_compile_cannot_serve(text: concat("no attempt was opened, so no reservation was taken: ", reason)))
         RestrictedCompileAttemptOpened { ordinal, reference: _, reservation } =>
           match reservation {
-            ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
-            ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
-            ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
+            ComputeCapacityFull { wire } => restricted_compile_seated_answer(response: remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire)))
+            ComputeHostBelowFloor { requested: _, available: _ } => restricted_compile_seated_answer(response: remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor"))
+            ComputeReservationRefused { detail } => restricted_compile_seated_answer(response: restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail)))
             ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => {
               let built = build(ordinal)
               let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
               let released = match end {
-                RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
+                RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity and the producer lease kept until their term: ", reason)
                 RestrictedCompileBuildOver =>
                   match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
                     ComputeReleased { partition: _, reference: _, reason: _ } => ""
@@ -910,15 +998,20 @@ fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildW
                 RestrictedCompileRecordWritten { generation: _ } => ""
                 RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
               }
+              let unconfirmed = match end { RestrictedCompileBuildUnconfirmed { reason: _ } => true  RestrictedCompileBuildOver => false }
               if released == "" && recorded == "" {
-                restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
+                RestrictedCompileSeated { response: restricted_compile_build_answer(instance: instance, work: work, ending: built.ending), unit_unconfirmed: unconfirmed }
               } else {
-                restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
+                RestrictedCompileSeated { response: restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], "")), unit_unconfirmed: unconfirmed }
               }
             }
           }
       }
   }
+}
+
+fn restricted_compile_seated_answer(response: CliWireResponse) -> RestrictedCompileSeated {
+  RestrictedCompileSeated { response: response, unit_unconfirmed: false }
 }
 
 type RestrictedCompileDiskReading {

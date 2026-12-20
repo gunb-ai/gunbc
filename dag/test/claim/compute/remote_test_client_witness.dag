@@ -1,5 +1,6 @@
 module test.claim.compute.remote_test_client_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvProbe }
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.retry_law { RetryHintNone }
@@ -23,8 +24,7 @@ import gunbc.compute.remote_build_client {
   RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
   RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs, RemoteTestClaim, remote_test_claim_json,
 }
-import gunbc.target_invocation { invocation_exit_status }
-import product.host_identity { HostIdentity }
+import gunbc.invocation_termination { invocation_exit_status }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer, RestrictedClaimModuleResult,
@@ -208,7 +208,7 @@ fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<St
 fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
   match answer {
     Absent => []
-    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
+    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: fixture_handle(key: SyntheticSrvProbe), answer: a }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
   }
 }
 
