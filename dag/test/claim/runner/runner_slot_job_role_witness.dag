@@ -1,5 +1,6 @@
 module test.claim.runner.runner_slot_job_role_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_registration }
 import gunbc.runner.runner_host_deploy { runner_host_spec_of }
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 
@@ -71,8 +72,8 @@ test fn witness_role_selects_the_job_user_and_only_the_deploy_slot_is_containerl
     && (runner_slot_job_user(role: CiJobSlot, ci_job_user: ci) as String) == "ghrunner"
     && !runner_slot_job_role_runs_containers(role: DeployJobSlot)
     && runner_slot_job_role_runs_containers(role: CiJobSlot)
-    && runner_instance_job_role(host: operator_host_srv1, instance_name: "srv1-02" as NonEmptyStr) == DeployJobSlot
-    && runner_instance_job_role(host: operator_host_srv1, instance_name: "srv1-01" as NonEmptyStr) == CiJobSlot
+    && runner_instance_job_role(host: operator_host_srv1, instance_name: fixture_srv1_registration(index: 2)) == DeployJobSlot
+    && runner_instance_job_role(host: operator_host_srv1, instance_name: fixture_srv1_registration(index: 1)) == CiJobSlot
 }
 
 test fn witness_srv1_population_at_committed_width_is_the_deploy_slot_charged_first_plus_the_transitional_ci_slot() -> Bool {

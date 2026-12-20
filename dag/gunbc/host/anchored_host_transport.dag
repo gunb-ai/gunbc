@@ -1,5 +1,6 @@
 module gunbc.host.anchored_host_transport
 
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1 }
 import std.types { String, NonEmptyStr, List, Bool }
 import std.optional { Present, Absent }
 import gunbc.actions_run_binding { actions_run_attempt_label_of_run }
@@ -26,7 +27,6 @@ import std.disposition { Disposition, RealizationDispatch, Scaffold }
 import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.shell
 import extdeps.network.endpoint { SocketAddress, render_network_host }
-import extdeps.dns.domain_name { DnsLabel }
 import extdeps.ssh.openssh_client_commands { ssh_keyscan_command, ssh_keygen_generate_command, ssh_keygen_ed25519_type }
 import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret, fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
@@ -69,7 +69,7 @@ data mtcollins1_anchored_host_row: AnchoredHostRow = AnchoredHostRow {
   anchor: mtcollins1_host_key_anchor(),
   read_obligation: mtcollins1_host_key_read_obligation,
   host_key_secret: mtcollins1_ssh_host_key_secret,
-  address: fleet_name_at_ssh_port(labels: ["mtcollins1" as DnsLabel]),
+  address: fleet_name_at_ssh_port(labels: [allocated_canonical_hostname(allocation: fleet_machine_mtcollins1)]),
 }
 
 fn mtcollins1_host_key_anchor() -> KnownHostKeyRow? {

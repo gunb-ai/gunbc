@@ -245,9 +245,18 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
           RuledSeatsNamed { seats: _ } => false
           RuledRestrictedSeatsNamed { seats } => seats == 7
         })
+    || ((r.host as String) == "host-c7692b"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 7
+        })
     )
-    && ruled_build_pool_reservations.length() == 7
+    && ruled_build_pool_reservations.length() == 8
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv1").length() == 1
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-c7692b").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1

@@ -15,14 +15,14 @@ import product.host_identity { HostIdentity }
 import product.fabric.sanitation { CellId }
 import gunbc.ownership { Ownership, Owned }
 import gunbc.fabric.fabric_cell_subject { FabricCellSlotScope, fabric_cell_subject_ownership }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_instance_name_prefix, runner_slot_identity_equal }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key, local_slot_key_prefix, runner_slot_identity_equal }
 import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities, gunbc_runner_slot_desired_for, runner_slot_membership, SlotMembershipWidthUnresolved, runner_width_unresolved_cause_text, CommittedSlotMember, SlotOutsideCommittedPopulation, SlotServesFabricExecution, SlotServesGitHubActions }
 import gunbc.runner.runner_slot_desired { RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded }
 
 data fabric_cell_converge_authority_disposition: ConstructionMechanism = SingleAuthority
 
 fn fabric_cell_id_for_slot(slot: RunnerSlotIdentity) -> CellId {
-  runner_slot_instance_name(slot: slot) as CellId
+  runner_slot_storage_key(slot: slot) as CellId
 }
 
 data fabric_cell_base_dir_parent: String = "/opt"
@@ -32,7 +32,7 @@ data fabric_cell_base_dir_entry_name: String = "fabric-cells"
 data fabric_cell_base_dir: String = join([fabric_cell_base_dir_parent, "/", fabric_cell_base_dir_entry_name], "")
 
 fn fabric_cell_root_path(slot: RunnerSlotIdentity) -> String {
-  join([fabric_cell_base_dir, "/", runner_slot_instance_name(slot: slot)], "")
+  join([fabric_cell_base_dir, "/", runner_slot_storage_key(slot: slot)], "")
 }
 
 fn fabric_cell_attempt_root_path(slot: RunnerSlotIdentity) -> String {
@@ -42,11 +42,11 @@ fn fabric_cell_attempt_root_path(slot: RunnerSlotIdentity) -> String {
 data fabric_cell_slice_name_lead: String = "fabric-cell-"
 
 fn fabric_cell_slice_name_prefix(host: HostIdentity) -> String {
-  join([fabric_cell_slice_name_lead, runner_slot_instance_name_prefix(host: host)], "")
+  join([fabric_cell_slice_name_lead, local_slot_key_prefix(host: host)], "")
 }
 
 fn fabric_cell_slice_name(slot: RunnerSlotIdentity) -> String {
-  join([fabric_cell_slice_name_lead, runner_slot_instance_name(slot: slot), ".slice"], "")
+  join([fabric_cell_slice_name_lead, runner_slot_storage_key(slot: slot), ".slice"], "")
 }
 
 type FabricCellResourceAddress
@@ -99,7 +99,7 @@ fn fabric_cell_member_key(member: FabricCellMember) -> String {
   join([
     member.slot.host as String,
     "|",
-    runner_slot_instance_name(slot: member.slot),
+    runner_slot_storage_key(slot: member.slot),
     "|",
     fabric_cell_resource_address_wire(address: member.address),
   ], "")
@@ -291,7 +291,7 @@ type FabricCellAddressRef {
 
 fn fabric_cell_address_ref_wire(ref: FabricCellAddressRef) -> String {
   join([
-    runner_slot_instance_name(slot: ref.slot),
+    runner_slot_storage_key(slot: ref.slot),
     "|",
     fabric_cell_resource_address_wire(address: ref.address),
   ], "")
@@ -613,11 +613,11 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
     ExpectedAddressBlocked { disposition: d } =>
       join(["blocked|", fabric_cell_disposition_subject_identity(d: d)], "")
     UnexpectedCellEvidence { evidence: e } =>
-      join(["unexpected-cell|", runner_slot_instance_name(slot: e.slot)], "")
+      join(["unexpected-cell|", runner_slot_storage_key(slot: e.slot)], "")
     ReadbackHostMismatch { mismatch: m } =>
       join([
         "host-mismatched-readback|", m.enclosing_host as String,
-        "|", runner_slot_instance_name(slot: m.supplied_slot),
+        "|", runner_slot_storage_key(slot: m.supplied_slot),
       ], "")
     ForeignArtifactObserved { host: h, observed_name: n, location: l } =>
       join(["foreign-artifact|", h as String, "|", l, "|", n], "")
@@ -625,18 +625,18 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
       join(["discovery-unavailable|", h as String], "")
     SuppliedProbeUnconsumed { host: h, slot: sl, address: a } =>
       join([
-        "unconsumed-probe|", h as String, "|", runner_slot_instance_name(slot: sl),
+        "unconsumed-probe|", h as String, "|", runner_slot_storage_key(slot: sl),
         "|", fabric_cell_resource_address_wire(address: a),
       ], "")
     SuppliedNamespaceUnconsumed { host: h, slot: sl } =>
-      join(["unconsumed-namespace|", h as String, "|", runner_slot_instance_name(slot: sl)], "")
+      join(["unconsumed-namespace|", h as String, "|", runner_slot_storage_key(slot: sl)], "")
     ExpectedRosterHostMismatch { enclosing_host: h, expected_slot: sl } =>
-      join(["expected-roster-host-mismatch|", h as String, "|", runner_slot_instance_name(slot: sl)], "")
+      join(["expected-roster-host-mismatch|", h as String, "|", runner_slot_storage_key(slot: sl)], "")
     ObserverUnavailable { host: h } => join(["observer-unavailable|", h as String], "")
     UnexpectedCommittedSlotArtifact { host: h, slot: sl, location: l } =>
       join([
         "unexpected-committed-slot-artifact|", h as String,
-        "|", l, "|", runner_slot_instance_name(slot: sl),
+        "|", l, "|", runner_slot_storage_key(slot: sl),
       ], "")
     CrossHostNamedArtifactObserved {
       observed_on: oh
@@ -646,7 +646,7 @@ fn fabric_cell_observation_refusal_identity(refusal: FabricCellObservationRefusa
     } =>
       join([
         "cross-host-named-artifact|", oh as String, "|", l, "|", n,
-        "|", runner_slot_instance_name(slot: ms),
+        "|", runner_slot_storage_key(slot: ms),
       ], "")
   }
 }
@@ -663,7 +663,7 @@ fn fabric_cell_disposition_subject_identity(d: FabricCellAddressDisposition) -> 
 
 fn fabric_cell_address_ref_identity(ref: FabricCellAddressRef) -> String {
   join([
-    runner_slot_instance_name(slot: ref.slot),
+    runner_slot_storage_key(slot: ref.slot),
     "|", fabric_cell_resource_address_wire(address: ref.address),
   ], "")
 }

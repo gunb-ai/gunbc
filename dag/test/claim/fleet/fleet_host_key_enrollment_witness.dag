@@ -1,14 +1,17 @@
 module test.claim.fleet.fleet_host_key_enrollment_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticLanEndpointFixtureWithoutTopology, SyntheticSrv5, SyntheticSrv9t, SyntheticSrv9u, SyntheticSrv9v }
 import std.types { Bool, String, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname }
+import extdeps.dns.domain_name { DnsLabel }
 import extdeps.network.endpoint { socket_address, host_by_ipv4 }
 import extdeps.network.ipv4 { ipv4_address }
 import extdeps.network.mac { mac_address }
 import gunbc.fleet.fleet_intent_network { host_lan_address }
 import gunbc.fleet.fleet_host_key_enrollment {
   KnownHostKeyRow,
+  named_host_key_row, EnrolledNameRoute, EnrolledLanName, EnrolledTailnetName,
   ScannedFirstContact,
   ProvisionedInstall,
   host_key_provenance_label,
@@ -50,7 +53,7 @@ test fn witness_unenrolled_host_yields_no_expectation_and_line_shape_is_exact() 
       Absent => true
     }
     && known_hosts_line(k: KnownHostKeyRow {
-      host: "srv5" as HostIdentity,
+      host: fixture_handle(key: SyntheticSrv5),
       address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222)), port: 22),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFAKEFAKEFAKE",
@@ -61,7 +64,7 @@ test fn witness_unenrolled_host_yields_no_expectation_and_line_shape_is_exact() 
 
 test fn witness_a_row_on_a_non_standard_port_writes_the_bracketed_host_field() -> Bool {
   known_hosts_line(k: KnownHostKeyRow {
-    host: "srv5" as HostIdentity,
+    host: fixture_handle(key: SyntheticSrv5),
     address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222)), port: 15648),
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFAKEFAKEFAKE",
@@ -102,7 +105,7 @@ test fn witness_enrolled_expectation_moves_wire_from_unenrolled_to_mismatch() ->
 
 test fn witness_the_same_public_half_enrolled_twice_refuses_the_catalog() -> Bool {
   let shared = KnownHostKeyRow {
-    host: "srv9t" as HostIdentity,
+    host: fixture_handle(key: SyntheticSrv9t),
     address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 91)), port: 22),
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -110,7 +113,7 @@ test fn witness_the_same_public_half_enrolled_twice_refuses_the_catalog() -> Boo
     provenance: ProvisionedInstall { install_client_mac: mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 11), install_attempt: "attempt-9t-1", authority: "fixture: console capture plus receipt" },
   }
   let same_key_other_host = KnownHostKeyRow {
-    host: "srv9u" as HostIdentity,
+    host: fixture_handle(key: SyntheticSrv9u),
     address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 92)), port: 22),
     key_type: "ssh-ed25519",
     public_key_base64: shared.public_key_base64,
@@ -126,7 +129,7 @@ test fn witness_the_same_public_half_enrolled_twice_refuses_the_catalog() -> Boo
     provenance: ProvisionedInstall { install_client_mac: mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 11), install_attempt: "attempt-9t-2", authority: "fixture: console capture plus receipt" },
   }
   let distinct = KnownHostKeyRow {
-    host: "srv9v" as HostIdentity,
+    host: fixture_handle(key: SyntheticSrv9v),
     address: socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 93)), port: 22),
     key_type: "ssh-ed25519",
     public_key_base64: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
@@ -148,7 +151,7 @@ test fn witness_the_provisioned_arm_renders_its_label() -> Bool {
 
 test fn every_lan_endpoint_key_derives_its_row() -> Bool {
   let unaddressed = LanEndpointHostKey {
-    host: "lan-endpoint-fixture-without-topology" as HostIdentity,
+    host: fixture_handle(key: SyntheticLanEndpointFixtureWithoutTopology),
     key_type: "ssh-ed25519",
     public_key_base64: "fixture",
     sha256_fingerprint: "SHA256:fixture",
@@ -178,4 +181,32 @@ test fn dan_resolves_through_its_anchor_row_at_its_tailnet_name() -> Bool {
       (ssh_target_wire(target: t) as String) == "dan.tailecbe08.ts.net" && (t.principal as String) == "ubuntu"
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
+}
+
+fn named_key_fixture(label: DnsLabel, route: EnrolledNameRoute) -> KnownHostKeyRow {
+  named_host_key_row(
+    machine: HostnameAllocation {
+      fleet_slot: "fixture-stable-handle",
+      name: LegacyHostname { label: label },
+      next_name: none,
+    },
+    route: route,
+    key_type: "ssh-ed25519",
+    public_key_base64: "fixture-public-half",
+    sha256_fingerprint: "fixture-fingerprint",
+    provenance: ScannedFirstContact { scanned_from: "fixture" },
+  )
+}
+
+test fn a_rename_moves_both_ssh_addresses_without_rebinding_the_key() -> Bool {
+  let lan = named_key_fixture(label: "fixture-new", route: EnrolledLanName)
+  let tailnet = named_key_fixture(label: "fixture-new", route: EnrolledTailnetName)
+  let prior = named_key_fixture(label: "fixture-old", route: EnrolledTailnetName)
+  known_host_row_field(k: lan) == "fixture-new"
+    && starts_with(s: known_host_row_field(k: tailnet), prefix: "fixture-new.")
+    && starts_with(s: known_host_row_field(k: prior), prefix: "fixture-old.")
+    && prior.host == tailnet.host && lan.host == prior.host
+    && (prior.host as String) == "fixture-stable-handle"
+    && prior.public_key_base64 == tailnet.public_key_base64
+    && prior.sha256_fingerprint == lan.sha256_fingerprint
 }

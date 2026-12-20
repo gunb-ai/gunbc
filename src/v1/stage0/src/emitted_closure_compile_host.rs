@@ -73,6 +73,7 @@ use super::{
     string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
 };
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
+use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
 const REQUIRED_EMIT_COMPILE_ENTRIES_DATA_NAME: &str = "required_emit_compile_entries";
 const PROBE_ROOT_DIR_NAME: &str = "gunbc-emit-compile";
@@ -127,9 +128,10 @@ pub fn required_emit_compile_entries() -> Vec<String> {
 
 /// What cargo did, at the grain the phase can act on.
 ///
-/// The three arms `PartitionCompileOutcome` already separates, for the reason recorded there: a
-/// process killed without an exit status reports an empty diagnostic population, which reads as
-/// a clean build unless the disposition says otherwise.
+/// The three arms separate a toolchain never invoked, one launched and killed without an exit
+/// status, and one that reported its own: a process killed without an exit status reports an
+/// empty diagnostic population, which reads as a clean build unless the disposition says
+/// otherwise.
 #[derive(Debug, Clone)]
 pub enum CargoVerdict {
     /// The toolchain was never invoked.
@@ -1177,7 +1179,7 @@ fn probe_cargo_fetch_command(
 ) -> std::process::Command {
     let mut fetch = std::process::Command::new(build.get_program());
     fetch
-        .args(["fetch", "--color", "never", "--manifest-path"])
+        .args(["fetch", "--color", "never", "--locked", "--manifest-path"])
         .arg(crate_dir.join("Cargo.toml"))
         .current_dir(crate_dir);
     for (key, value) in build.get_envs() {
@@ -1535,20 +1537,12 @@ pub(crate) fn closure_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
     Ok(modules)
 }
 
-/// The subset of the crate's `lib.rs` declarations compiled into the seed BINARY: a `mod` item
-/// whose attribute run carries `#[cfg(test)]` is never in it, so reporting it as seed membership
-/// makes the regen model refuse its generated mirror (`NonSeedGeneratedOutput` over
-/// `SeedEmbedded`). Top-level only: the seed partition rows own the nested files.
-pub(crate) fn binary_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
-    let content = std::fs::read_to_string(lib_rs).map_err(|e| e.to_string())?;
-    Ok(declared_modules(&content, false))
-}
-
 struct ModDecl {
     name: String,
     path: Option<String>,
 }
 
+#[cfg(test)]
 fn declared_modules(content: &str, include_test_only: bool) -> Vec<String> {
     declared_mod_decls(content, include_test_only)
         .into_iter()
@@ -1851,15 +1845,20 @@ pub(crate) fn build_with_discriminating_red(
     }
 }
 
+fn module_line_emit_filename(text: &str) -> Option<String> {
+    text.lines()
+        .find(|line| line.starts_with("module "))
+        .map(|line| {
+            rust_module_emit_filename(line.trim_start_matches("module ").trim().to_string())
+        })
+}
+
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
 pub(crate) fn entry_rust_module(entry: &str, workspace: &Path) -> Result<String, String> {
     let path = workspace.join(entry);
     let content = std::fs::read_to_string(&path)
         .map_err(|e| format!("reading the entry {}: {e}", path.display()))?;
-    content
-        .lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| line.trim_start_matches("module ").trim().replace('.', "_"))
+    module_line_emit_filename(&content)
         .ok_or_else(|| format!("the entry {entry} declares no module line"))
 }
 
@@ -2109,10 +2108,7 @@ pub(crate) fn fixture_closure_summary(outcome: &FixtureClosureOutcome) -> String
 /// fixture's real diagnostics sat in the same stderr.
 #[cfg(test)]
 fn fixture_rust_module(source: &str) -> Result<String, String> {
-    source
-        .lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| line.trim_start_matches("module ").trim().replace('.', "_"))
+    module_line_emit_filename(source)
         .ok_or_else(|| "the fixture source declares no module line".to_string())
 }
 
@@ -3039,6 +3035,7 @@ fn probe_cargo_build_flags() -> Vec<String> {
         // The fetch is its own spawn (`probe_cargo_fetch_command`); the build may not touch the
         // network, so no transport outcome can reach the build's verdict.
         "--offline".to_string(),
+        "--locked".to_string(),
         // The structured stream is what `read_cargo_json` joins on: warnings are counted per
         // package from `compiler-message` records, never by scanning text.
         "--message-format".to_string(),
@@ -3444,6 +3441,7 @@ mod tests {
             "rustc",
         );
         assert!(invocation.argv.iter().any(|a| a == "--offline"));
+        assert!(invocation.argv.iter().any(|a| a == "--locked"));
         assert!(invocation
             .argv
             .windows(2)
@@ -3455,6 +3453,18 @@ mod tests {
                 .next()
                 .map(|a| a.to_string_lossy().to_string()),
             Some("fetch".to_string())
+        );
+        let fetch_args: Vec<String> = fetch
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(
+            fetch_args.iter().any(|a| a == "--locked"),
+            "the fetch must pull exactly the projected pins, not re-resolve: {fetch_args:?}"
+        );
+        assert!(
+            !fetch_args.iter().any(|a| a == "--offline"),
+            "the fetch may use the network to reach exactly the pinned versions; it is not --offline: {fetch_args:?}"
         );
         assert_eq!(
             env_of(&fetch, RUSTC_ENV),
