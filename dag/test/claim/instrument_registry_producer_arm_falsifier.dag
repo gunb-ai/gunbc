@@ -40,8 +40,8 @@ fn arm_row_agrees(producer: TargetProducer) -> Bool {
 }
 
 fn bound_producer_arm_names() -> List<String> {
-  instrument_bindings().map(binding => binding.producer)
-    |> distinct_by_key(target_producer_arm_host_arm)
+  let bound = instrument_bindings().map(binding => binding.producer)
+  distinct_by_key(xs: bound, key: target_producer_arm_host_arm)
     .map(p => target_producer_arm_host_arm(producer: p))
 }
 
@@ -62,19 +62,19 @@ test fn the_roster_names_exactly_the_producers_the_bindings_bind() -> Bool {
   count(roster_arm_names()) == count(bound_producer_arm_names())
     && all(bound_producer_arm_names(), name =>
       any(roster_arm_names(), other => other == name))
-    && first_duplicate_by_key(roster_arm_names(), name => name) == Absent
+    && first_duplicate_by_key(xs: roster_arm_names(), key: name => name) == Absent
 }
 
 test fn the_roster_carries_each_declaration_rank_exactly_once() -> Bool {
   let roster = target_producer_host_roster()
   let ranks = roster.map(p => int_to_decimal_string(target_producer_host_arms(producer: p).position))
   count(roster) > 0
-    && first_duplicate_by_key(roster, p => int_to_decimal_string(target_producer_host_arms(producer: p).position)) == Absent
+    && first_duplicate_by_key(xs: roster, key: p => int_to_decimal_string(target_producer_host_arms(producer: p).position)) == Absent
     && all(roster, p => {
       let rank = target_producer_host_arms(producer: p).position
       1 <= rank && rank <= count(roster)
     })
-    && count(distinct_by_key(ranks, r => r)) == count(roster)
+    && count(distinct_by_key(xs: ranks, key: r => r)) == count(roster)
 }
 
 fn universe_body_names_only_the_model_segments() -> Bool {
