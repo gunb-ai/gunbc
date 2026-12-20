@@ -31,6 +31,12 @@ import std.primitive_identity {
   PrimitiveRealization,
   EmitRust,
   MeasurementOnly,
+  PrimitiveIdentity,
+  PrimitiveIdentityJoinVerdict,
+  PrimitiveSurfaceAuthority,
+  PrimitiveSurfaceRow,
+  primitive_d0_declared_surface_authorities,
+  primitive_identity_join_verdict,
   surface_row,
 }
 import gunbc.primitive_egress.d0_census {
@@ -41,7 +47,7 @@ import gunbc.primitive_egress.d0_census {
   primitive_d0_interpreter_rows_are_from_authority,
   primitive_d0_interpreter_census_matches_roster,
   primitive_d0_interpreter_surface_row_count,
-  primitive_d0_map_keys_five_surface_join_holds,
+  primitive_d0_map_keys_identity_join,
   primitive_d0_open_denominator_receipt_holds,
   primitive_d0_surface_census,
   primitive_d0_surface_census_derived_row_count,
@@ -53,7 +59,10 @@ import gunbc.v1.v1_interpreter_primitive_surface {
   v1_interpreter_row_count,
 }
 import std.primitives { builtin_registry_surface_names }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, String }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn w_open_denominator_counted_receipt() -> Bool {
   primitive_d0_open_denominator_receipt_holds()
@@ -84,9 +93,225 @@ test fn w_derived_rows_marked_derived_from_authority() -> Bool {
   primitive_d0_derived_rows_are_from_authority()
 }
 
-test fn w_map_keys_joins_all_five_surfaces() -> Bool {
-  primitive_d0_map_keys_five_surface_join_holds()
+fn planted_join_row(
+  authority: PrimitiveSurfaceAuthority,
+  authored_symbol: String,
+  identity: PrimitiveIdentity?
+) -> PrimitiveSurfaceRow {
+  surface_row(
+    authority: authority,
+    authored_symbol: authored_symbol,
+    authority_ref: decl_ref(
+      module_path: "test.claim.primitive_identity_join_witness",
+      decl_name: "planted_join_row",
+    ),
+    primitive: identity,
+    provenance: MeasurementOnly,
+  )
 }
+
+fn planted_join_rows_for(
+  authored_symbol: String,
+  identity: PrimitiveIdentity
+) -> List<PrimitiveSurfaceRow> {
+  [
+    planted_join_row(authority: BuiltinRegistry, authored_symbol: authored_symbol, identity: Present { value: identity }),
+    planted_join_row(authority: PrimitiveContractRow, authored_symbol: authored_symbol, identity: Present { value: identity }),
+    planted_join_row(authority: AlgebraTemplate, authored_symbol: authored_symbol, identity: Present { value: identity }),
+    planted_join_row(authority: InterpreterDispatch, authored_symbol: authored_symbol, identity: Present { value: identity }),
+    planted_join_row(authority: EmitHandler, authored_symbol: authored_symbol, identity: Present { value: identity }),
+  ]
+}
+
+fn planted_rows_without(
+  rows: List<PrimitiveSurfaceRow>,
+  authority: PrimitiveSurfaceAuthority
+) -> List<PrimitiveSurfaceRow> {
+  rows |> filter(fn(row) { row.authority != authority })
+}
+
+test fn w_map_keys_joins_all_five_surfaces() -> Bool {
+  match primitive_d0_map_keys_identity_join() {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol, identity, surface_count } =>
+      (authored_symbol as String) == "map_keys"
+        && primitive_identity_eq(left: identity, right: primitive_map_keys)
+        && surface_count == count(primitive_d0_declared_surface_authorities)
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_planted_join_bearing_one_identity_on_every_surface_holds() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol, identity, surface_count } =>
+      (authored_symbol as String) == "map_keys"
+        && primitive_identity_eq(left: identity, right: primitive_map_keys)
+        && surface_count == count(primitive_d0_declared_surface_authorities)
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_planted_surface_missing_from_the_declared_surfaces_refuses() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: planted_rows_without(
+      rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+      authority: EmitHandler,
+    ),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsMissingFromDeclaredSurface { authority, authored_symbol } =>
+      authority == EmitHandler && (authored_symbol as String) == "map_keys"
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_planted_one_surface_joining_two_identities_refuses() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: concat(
+      planted_rows_without(
+        rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+        authority: BuiltinRegistry,
+      ),
+      [
+        planted_join_row(
+          authority: BuiltinRegistry,
+          authored_symbol: "map_keys",
+          identity: Present { value: primitive_map_keys },
+        ),
+        planted_join_row(
+          authority: BuiltinRegistry,
+          authored_symbol: "map_keys",
+          identity: Present { value: primitive_map_values },
+        ),
+      ],
+    ),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority, authored_symbol, first, second } =>
+      authority == BuiltinRegistry
+        && (authored_symbol as String) == "map_keys"
+        && primitive_identity_eq(left: first, right: primitive_map_keys)
+        && primitive_identity_eq(left: second, right: primitive_map_values)
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_planted_surfaces_joining_different_identities_refuse() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: concat(
+      planted_rows_without(
+        rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+        authority: InterpreterDispatch,
+      ),
+      [
+        planted_join_row(
+          authority: InterpreterDispatch,
+          authored_symbol: "map_keys",
+          identity: Present { value: primitive_map_values },
+        ),
+      ],
+    ),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol, first, second } =>
+      (authored_symbol as String) == "map_keys"
+        && primitive_identity_eq(left: first, right: primitive_map_keys)
+        && primitive_identity_eq(left: second, right: primitive_map_values)
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_planted_surface_carried_without_an_identity_refuses() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: concat(
+      planted_rows_without(
+        rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+        authority: AlgebraTemplate,
+      ),
+      [planted_join_row(authority: AlgebraTemplate, authored_symbol: "map_keys", identity: Absent)],
+    ),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsSurfaceWithNoIdentity { authority, authored_symbol } =>
+      authority == AlgebraTemplate && (authored_symbol as String) == "map_keys"
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_planted_join_reached_by_canonical_name_alone_refuses() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: planted_join_rows_for(
+      authored_symbol: "sorted_map_keys",
+      identity: primitive_sorted_map_keys,
+    ),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "sorted_map_keys",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority, authored_symbol } =>
+      authority == PrimitiveContractRow && (authored_symbol as String) == "sorted_map_keys"
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
+test fn w_red_authored_symbol_carried_by_no_surface_at_all_refuses() -> Bool {
+  match primitive_identity_join_verdict(
+    rows: planted_join_rows_for(authored_symbol: "map_keys", identity: primitive_map_keys),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "keys_of_map",
+  ) {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol: _, identity: _, surface_count: _ } => false
+    JoinsNoIdentityOnAnySurface { authored_symbol } =>
+      (authored_symbol as String) == "keys_of_map"
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
+}
+
 
 test fn w_fold_list_spelling_fork_named_finding() -> Bool {
   primitive_d0_fold_list_spelling_fork_holds()
