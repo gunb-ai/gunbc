@@ -341,37 +341,41 @@ fn verify_enrollment_outcome(ph: String) -> String
 
 fn scan_host_key_lines(host: String) -> String {
   let endpoint = fleet_probe_endpoint_for(host: host)
-  match run_shell_command_capture(
-    command: ssh_keyscan_command(host: endpoint, key_type: "ed25519", timeout_seconds: 5),
-    transport: LocalExec,
-  ) {
-    ProcessOutputPresent { text: key_text } => {
-      let key_file = join(["target/fleet-host-key-scan-", host, ".pub"], "")
-      let w = Filesystem.Write(path: key_file, content: key_text)
-      let fingerprint_text = if w.success {
-        process_outcome_receipt_text(
-          outcome: run_shell_command_capture(
-            command: ssh_keygen_fingerprint_command(key_file: key_file),
-            transport: LocalExec,
+  if endpoint == "" {
+    concat("probe refused for ", host, ": no live endpoint\n")
+  } else {
+    match run_shell_command_capture(
+      command: ssh_keyscan_command(host: endpoint, key_type: "ed25519", timeout_seconds: 5),
+      transport: LocalExec,
+    ) {
+      ProcessOutputPresent { text: key_text } => {
+        let key_file = join(["target/fleet-host-key-scan-", host, ".pub"], "")
+        let w = Filesystem.Write(path: key_file, content: key_text)
+        let fingerprint_text = if w.success {
+          process_outcome_receipt_text(
+            outcome: run_shell_command_capture(
+              command: ssh_keygen_fingerprint_command(key_file: key_file),
+              transport: LocalExec,
+            )
           )
-        )
-      } else {
-        join(["(not computed: staging write refused: ", w.error, ")"], "")
+        } else {
+          join(["(not computed: staging write refused: ", w.error, ")"], "")
+        }
+        join([
+          "scan host=", host, " endpoint=", endpoint, " outcome=observed\n",
+          "key ", trim(s: key_text), "\n",
+          "fingerprint ", fingerprint_text, "\n",
+        ], "")
       }
-      join([
-        "scan host=", host, " endpoint=", endpoint, " outcome=observed\n",
-        "key ", trim(s: key_text), "\n",
-        "fingerprint ", fingerprint_text, "\n",
-      ], "")
+      ProcessOutputAbsent =>
+        join([
+          "scan host=", host, " endpoint=", endpoint, " outcome=no-key-offered cause=scan admitted but returned no key\n",
+        ], "")
+      ProcessRefused { exit_code: _, stderr: e } =>
+        join([
+          "scan host=", host, " endpoint=", endpoint, " outcome=refused cause=", trim(s: e), "\n",
+        ], "")
     }
-    ProcessOutputAbsent =>
-      join([
-        "scan host=", host, " endpoint=", endpoint, " outcome=no-key-offered cause=scan admitted but returned no key\n",
-      ], "")
-    ProcessRefused { exit_code: _, stderr: e } =>
-      join([
-        "scan host=", host, " endpoint=", endpoint, " outcome=refused cause=", trim(s: e), "\n",
-      ], "")
   }
 }
 

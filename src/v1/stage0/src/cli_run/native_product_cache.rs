@@ -315,7 +315,7 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
             manifest: Box::new(manifest),
         },
         // A read never mutates the store: a refused entry is reported and rebuilt around, and
-        // only a protected writer (`writer_standing`) may remove or replace shared entries.
+        // only a protected writer may remove or replace shared entries.
         Err(cause) => Lookup::Refused { cause },
     }
 }
@@ -435,14 +435,6 @@ pub(super) fn record_outcome(
     }
 }
 
-/// Publication standing: only the merge queue's composed-revision run may publish. Pull-request
-/// code can set any variable inside its own job, so this names the protected event and does not
-/// claim to stop hostile PR code on a shared filesystem; that boundary is the credential
-/// asymmetry of the shared R2 store (`gunbc.native_product_shared_store`).
-pub(super) fn writer_standing() -> bool {
-    event_may_publish(std::env::var("GITHUB_EVENT_NAME").ok().as_deref())
-}
-
 fn event_may_publish(event: Option<&str>) -> bool {
     event == Some("merge_group")
 }
@@ -518,9 +510,61 @@ pub(super) fn serve_identity_verification(
     Ok(())
 }
 
+/// The served workspace must be the producer's: the closure identity re-derived from the workspace
+/// this run writes must equal the one the manifest records beside the verified binary hash. A serve
+/// whose closure differs is a refusal, never an admission with a foreign workspace.
+pub(super) fn serve_workspace_verification(
+    manifest: &Manifest,
+    served_closure_identity: &str,
+) -> Result<(), String> {
+    if served_closure_identity != manifest.closure_identity {
+        return Err(format!(
+            "cause=ClosureIdentityDiffers — the served workspace is `{served_closure_identity}`, \
+             the product was built from `{}`",
+            manifest.closure_identity
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn serve_manifest(closure: &str) -> Manifest {
+        Manifest {
+            key: "k".to_string(),
+            binary_sha256: "b".to_string(),
+            closure_identity: closure.to_string(),
+            cargo_argv: vec![],
+            rustflags: String::new(),
+            compiler_path: "rustc".to_string(),
+            rustc_identity: "rustc".to_string(),
+            seed_sha256: "s".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        }
+    }
+
+    #[test]
+    fn the_serve_verification_refuses_a_workspace_closure_that_is_not_the_recorded_one() {
+        let manifest = serve_manifest("closure-recorded");
+        let refusal = serve_workspace_verification(&manifest, "closure-forged")
+            .expect_err("a served workspace whose closure differs from the manifest is refused");
+        assert!(
+            refusal.contains("cause=ClosureIdentityDiffers"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn the_serve_verification_admits_the_recorded_workspace_closure() {
+        let manifest = serve_manifest("closure-recorded");
+        serve_workspace_verification(&manifest, "closure-recorded")
+            .expect("matching closure admits");
+    }
 
     fn key(digest: &str) -> ProductKey {
         ProductKey {

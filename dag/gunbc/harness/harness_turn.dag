@@ -22,7 +22,10 @@ import gunbc.harness.harness_hosted_route {
 import extdeps.openrouter.openrouter {
   openrouter_decode_rate_limited, openrouter_rate_limit_wire,
 }
-import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status }
+import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status, http_header_dump_retry_after }
+import extdeps.ietf.http_semantics { RetryAfterSeconds }
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
+import std.nat { nat_range_inclusive }
 import gunbc.harness.harness_session_recovery {
   UnexplainedEngineRefusal, SessionValidation, harness_unexplained_refusal, session_messages_validation,
   session_event_recovery_needed, session_cause_text,
@@ -1070,7 +1073,8 @@ fn harness_send_round(
   header_file: NonEmptyStr?,
   wire_request_detail: String?,
 ) -> HarnessPostedRound {
-    let posted = harness_post_json(config: config, header_file: header_file)
+    let waited = harness_post_json_waiting_while_busy(config: config, header_file: header_file)
+    let posted = waited.posted
     let wire_response_path = harness_wire_log_path(config: config, round: round, kind: ".response.json")
     let wire_response = Filesystem.Write(path: wire_response_path, content: posted.body)
     let kept = Filesystem.Write(
@@ -1102,6 +1106,7 @@ fn harness_send_round(
         read: HarnessResponseUnreadable {
           cause: join([
             "the backend refused the request or the transport failed; ",
+            harness_busy_wait_text(waited: waited),
             match posted.fault { Present { value: f } => operator_round_fault_text(fault: f)  Absent => "" },
             harness_refusal_body_text(config: config, body: posted.body),
           ], ""),
@@ -1140,6 +1145,54 @@ fn harness_send_round(
       }
     }
     }
+}
+
+data harness_busy_wait_window: Second = second(count: 900)
+
+type HarnessBusyWait {
+  posted: HarnessPostOutcome
+  waited: Int
+  posts: Int
+  stopped: String?
+}
+
+fn harness_busy_retry_after(access: HarnessBackendAccess, posted: HarnessPostOutcome) -> Int? {
+  match harness_request_pending_cause(access: access, posted: posted) {
+    Present { value: PendingUpstreamBusy } => match posted.headers {
+      Present { value: dump } => match http_header_dump_retry_after(dump: dump) {
+        RetryAfterSeconds { seconds: s } => Present { value: if (second_count(s: s) as Int) < 1 { 1 } else { second_count(s: s) as Int } }
+        _ => none
+      }
+      Absent => none
+    }
+    _ => none
+  }
+}
+
+fn harness_post_json_waiting_while_busy(config: HarnessTurnConfig, header_file: NonEmptyStr?) -> HarnessBusyWait {
+  let window = second_count(s: harness_busy_wait_window) as Int
+  fold(nat_range_inclusive(lo: 1, hi: second_count(s: harness_busy_wait_window)), init: HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: 0, posts: 1, stopped: none }, f: (acc, _) =>
+    match acc.stopped {
+      Present { value: _ } => acc
+      Absent => match harness_busy_retry_after(access: config.backend_access, posted: acc.posted) {
+        Absent => acc
+        Present { value: ra } =>
+          if acc.waited + ra > window {
+            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the wait window ended" } }
+          } else if !sleep_delay_seconds_second_carrier_projection(duration: second(count: ra)) {
+            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the retry delay did not elapse (sleep failed)" } }
+          } else {
+            HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: acc.waited + ra, posts: acc.posts + 1, stopped: none }
+          }
+      }
+    })
+}
+
+fn harness_busy_wait_text(waited: HarnessBusyWait) -> String {
+  if waited.posts < 2 { "" } else {
+    join(["the request was posted ", to_string(value: waited.posts), " times over ", to_string(value: waited.waited), " s, obeying each busy answer's Retry-After",
+      match waited.stopped { Present { value: why } => join([", until ", why], "") Absent => "" }, "; "], "")
+  }
 }
 
 fn harness_post_drew_no_response(posted: HarnessPostOutcome) -> Bool {

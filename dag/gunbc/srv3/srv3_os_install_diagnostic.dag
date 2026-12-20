@@ -1,5 +1,6 @@
 module gunbc.srv3.srv3_os_install_diagnostic
 
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_srv3 }
 import std.types { NonEmptyStr, Bool, Int, String, Milliseconds, List }
 import std.measure { ByteSize, byte_size, Millisecond }
 import std.disposition { Disposition, Terminal }
@@ -139,7 +140,7 @@ fn srv3_os_install_attempt_intent_for(image: UbuntuSeededInstallMediaBuilt, iso_
     bmc_endpoint: asrock_srv3_live_bmc_host,
     iso_path: iso_path,
     iso_sha256: image.output_digest,
-    expected_hostname: "srv3" as NonEmptyStr,
+    expected_hostname: allocated_canonical_hostname(allocation: fleet_machine_srv3) as NonEmptyStr,
     boot_source: BootTargetCd,
     boot_override: BootOverrideOnce,
     serve_port: srv3_nbd_proxy_local_port,

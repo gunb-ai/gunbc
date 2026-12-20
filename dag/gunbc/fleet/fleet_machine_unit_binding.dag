@@ -313,10 +313,6 @@ fn machine_unit_standing_in(admission: MachineUnitAdmission, machine: HostIdenti
   map_get(admission.standing_by_machine, machine as String)
 }
 
-fn machine_unit_standing(machine: HostIdentity) -> UnitKeyStanding? {
-  machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: machine)
-}
-
 fn bound_unit_keys_except_in(admission: MachineUnitAdmission, machine: HostIdentity) -> List<UnitKey> {
   let own_binds = match map_get(admission.standing_by_machine, machine as String) {
     Present { value: u } => match u {
@@ -335,10 +331,6 @@ fn bound_unit_keys_except_in(admission: MachineUnitAdmission, machine: HostIdent
       }
     }
   )
-}
-
-fn fleet_bound_unit_keys_except(machine: HostIdentity) -> List<UnitKey> {
-  bound_unit_keys_except_in(admission: fleet_machine_unit_admission, machine: machine)
 }
 
 fn machine_unit_admission_refusals(standings: List<MachineUnitStanding>) -> List<MachineUnitStanding> {

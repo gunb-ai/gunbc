@@ -1,8 +1,8 @@
 module test.claim.codex_provider_runtime_receipt_witness
+import test.fixture.machine_identity { fixture_handle, SyntheticUnknownHost }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { FilePath, NonEmptyStr }
-import product.host_identity { HostIdentity }
 import gunbc.codex_provider_runtime_receipt {
   derive_codex_provider_runtime_receipt,
   codex_provider_runtime_receipt_converges_three_roots,
@@ -52,7 +52,7 @@ test fn witness_runtime_receipt_refuses_unknown_host() -> Bool {
     Absent => true
     Present { value: executable } =>
       derive_codex_provider_runtime_receipt(
-        host: "unknown-host" as HostIdentity,
+        host: fixture_handle(key: SyntheticUnknownHost),
         bundled_executable: executable,
         bundle_receipt_identity_hex: "abc123" as NonEmptyStr,
       ) == none
