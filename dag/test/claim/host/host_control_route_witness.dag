@@ -140,7 +140,7 @@ fn owned_intent(provisioning: OwnedProvisioning) -> HostEnrollmentIntent {
   HostEnrollmentIntent {
     host: operator_host_mtcollins1,
     participation: ci_runner_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning, unit: Absent },
+    backing: OwnedMachine { provisioning: provisioning },
     apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
 }
@@ -153,7 +153,7 @@ test fn a_virtual_media_install_over_a_bmc_is_enrolled_and_on_the_runner_roster(
 
 test fn every_enrolled_owned_board_carries_a_pairing_a_route_can_run() -> Bool {
   !any(fleet_enrollments, e => match e.backing {
-    OwnedMachine { provisioning: p, unit: _ } => match owned_provisioning_control(provisioning: p) {
+    OwnedMachine { provisioning: p } => match owned_provisioning_control(provisioning: p) {
       Bmc => false
       NoOutOfBand => match owned_provisioning_delivery(provisioning: p) {
         InstalledViaVirtualMedia => true

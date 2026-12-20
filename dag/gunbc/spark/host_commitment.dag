@@ -42,7 +42,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import gunbc.spark.fabric_reach { ExecutorReachKnown, ExecutorReachUnknown, observe_executor_reach }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.spark.serving_arm_placement { ServingArmHostClaim, spark_serving_arm_host_claims }
-import gunbc.spark.dgx_procurement { dgx_spark_reserved_identities }
+import gunbc.spark.dgx_procurement { dgx_spark_reserved_identities, dgx_spark_host_disposed }
 import gunbc.spark.serving_subject {
   ServingSubject, PairServingUnitOn, PlacedServingArm, serving_subject_eq, serving_subject_wire,
   ServingRulingCitation, SparkServingReservation, spark_serving_reservations,
@@ -268,7 +268,7 @@ fn spark_admissibility_to(standings: List<SparkHostStanding>, subject: ServingSu
 
 fn spark_admissible_hosts_of(admissibility: List<SparkHostAdmissibility>) -> List<HostIdentity> {
   flat_map(admissibility, a => match a {
-    SparkHostAdmissibleTo { host: h, subject: _ } => [h]
+    SparkHostAdmissibleTo { host: h, subject: _ } => if dgx_spark_host_disposed(host: h) { [] } else { [h] }
     SparkHostHeldAgainst { host: _, subject: _, unheld: _ } => []
   })
 }
@@ -402,7 +402,7 @@ fn spark_serving_admissible_hosts(subject: ServingSubject) -> List<HostIdentity>
 }
 
 fn admit_host_held_by_subject_among(raw: HostIdentity, subject: ServingSubject, held: List<HostIdentity>) -> String? {
-  if any(held, h => host_identity_eq(a: h, b: raw)) { none } else {
+  if !dgx_spark_host_disposed(host: raw) && any(held, h => host_identity_eq(a: h, b: raw)) { none } else {
     Present { value: join([raw as String, " is not held by ", serving_subject_wire(s: subject) as String, "; this effect runs only on hosts that subject holds, which are: ", join(map(held, h => h as String), ", ")], "") }
   }
 }
@@ -480,30 +480,42 @@ fn spark_authority_held_causes_in(standings: List<SparkHostStanding>, host: Host
   }
 }
 
-fn admit_unplaced_host_among(raw: String, purpose: NonEmptyStr, unplaced: List<HostIdentity>, held_causes: fn(HostIdentity) -> String) -> SparkHostAdmission {
-  let host = raw as HostIdentity
+fn admit_unplaced_host_among(raw: String, purpose: NonEmptyStr, unplaced: List<HostIdentity>, held_causes: fn(String) -> String) -> SparkHostAdmission {
+  let eligible = filter(unplaced, h => !dgx_spark_host_disposed(host: h))
+  let matches = filter(eligible, h => (h as String) == raw)
   if raw == "" {
     SparkHostRefused { cause: join(["no host was named for ", purpose as String, "; this entry takes one and does not pick"], "") as NonEmptyStr }
-  } else if !any(unplaced, h => host_identity_eq(a: h, b: host)) {
-    SparkHostRefused {
-      cause: join([
-        raw, " is not admissible for ", purpose as String, ", because ",
-        held_causes(host),
-        ". Unplaced as of this read: ",
-        join(map(unplaced, h => h as String), ", "),
-        ". This is an eligibility read and not a held claim",
-      ], "") as NonEmptyStr,
-    }
+  } else if count(matches) > 1 {
+    SparkHostRefused { cause: "ambiguous unplaced host" as NonEmptyStr }
   } else {
-    SparkHostAdmitted { host: host, claim: none }
+    match matches.first() {
+      Present { value: host } => SparkHostAdmitted { host: host, claim: none }
+      Absent => SparkHostRefused {
+        cause: join([
+          raw, " is not admissible for ", purpose as String, ", because ",
+          held_causes(raw),
+          ". Unplaced as of this read: ",
+          join(map(eligible, h => h as String), ", "),
+          ". This is an eligibility read and not a held claim",
+        ], "") as NonEmptyStr,
+      }
+    }
   }
 }
 
 fn admit_unplaced_host_in(raw: String, purpose: NonEmptyStr, standings: List<SparkHostStanding>) -> SparkHostAdmission {
-  admit_unplaced_host_among(raw: raw, purpose: purpose, unplaced: spark_unplaced_hosts_of(standings: standings), held_causes: fn(h) { spark_authority_held_causes_in(standings: standings, host: h) as String })
+  admit_unplaced_host_among(
+    raw: raw, purpose: purpose, unplaced: spark_unplaced_hosts_of(standings: standings),
+    held_causes: name => match filter(standings, s => match s {
+      SparkHostUncommitted { host: h } => (h as String) == name
+      SparkHostCommitted { host: h, commitments: _ } => (h as String) == name
+    }).first() {
+      Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it"
+      Present { value: SparkHostUncommitted { host: _ } } => "the unit is excluded from the active roster"
+      Present { value: SparkHostCommitted { host: h, commitments: _ } } => spark_authority_held_causes_in(standings: standings, host: h) as String
+    },
+  )
 }
-
-
 
 fn admit_unplaced_host_over(raw: String, purpose: NonEmptyStr, term: Second, residue: HostEffectResidueSpec, store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs) -> SparkHostAdmission {
   admit_unplaced_host_over_roster(raw: raw, purpose: purpose, term: term, residue: residue, store: store, executor: executor, at: at, units: dgx_spark_reserved_identities(), arm_claims: spark_serving_arm_host_claims)
@@ -706,10 +718,5 @@ fn host_effect_recover_over(host: HostIdentity, claim: EventId, standing: Claima
 }
 
 fn admit_unplaced_host(raw: String, purpose: NonEmptyStr) -> SparkHostAdmission {
-  admit_unplaced_host_among(
-    raw: raw,
-    purpose: purpose,
-    unplaced: spark_unplaced_hosts,
-    held_causes: h => spark_authority_held_causes_wire(host: h) as String,
-  )
+  admit_unplaced_host_in(raw: raw, purpose: purpose, standings: spark_host_standings)
 }
