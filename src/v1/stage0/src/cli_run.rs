@@ -97,6 +97,7 @@ mod materialization_shadow;
 mod native_lane_runner;
 mod native_product_cache;
 pub mod reach_base_standings;
+mod remote_client_slots;
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
@@ -114,9 +115,9 @@ pub use native_lane_runner::{
     emitted_build_not_clean_cause, run_native_claim_program, run_native_serve_program,
     run_required_v2_native, run_self_host, run_self_host_frontier, run_v2_native_cli,
     run_v2_native_cli_emit, run_v2_native_frontier, NativeClaimProgramAttempt,
-    NativeClaimProgramRun, NativeFrontierRun, NativeMemberTermination, NativeRouteOutcome,
-    NativeServeContention, NativeServeLaunches, NativeServePhases, NativeServeProgramRun,
-    PreparationCause, PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
+    NativeClaimProgramRun, NativeFrontierRun, NativeRouteOutcome, NativeServeContention,
+    NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
+    PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
 pub(crate) use required_floor_runner::*;
 mod entry_resolve;
@@ -12118,37 +12119,25 @@ pub fn render_witness_claim_result_text_mirror(
     wall_nanos: u128,
     verdict: CiWitnessVerdict,
 ) -> String {
-    let label = witness_bazel_target_label(subject, function);
-    let padded = if label.len() >= WITNESS_CLAIM_COLUMN_WIDTH {
-        label
-    } else {
-        format!(
-            "{}{}",
-            label,
-            " ".repeat(WITNESS_CLAIM_COLUMN_WIDTH - label.len())
-        )
-    };
-    let token = verdict.token();
-    // Mirror of `ci_witness_cause_field`: trailing and key-tagged, so a reader pairs identity
-    // with cause by KEY and never by column offset. Empty for every arm that has no cause,
-    // which keeps every existing line byte-identical.
-    let cause = match verdict {
-        CiWitnessVerdict::RuntimeError(cause) => format!(" cause={}", cause.token()),
-        CiWitnessVerdict::Passed
-        | CiWitnessVerdict::Failed
-        | CiWitnessVerdict::NotBool
-        | CiWitnessVerdict::BudgetRefused
-        | CiWitnessVerdict::HostToolUnresolved
-        | CiWitnessVerdict::KnownRed
-        | CiWitnessVerdict::PassedOverBudget
-        | CiWitnessVerdict::RouteGap
-        | CiWitnessVerdict::Panicked
-        | CiWitnessVerdict::NotAttempted => String::new(),
-    };
-    format!(
-        "{padded}{token} in {}{cause}",
+    use std::fmt::Write;
+    let mut line = witness_bazel_target_label(subject, function);
+    // The wire column counts bytes, including for non-ASCII labels.
+    line.extend(std::iter::repeat_n(
+        ' ',
+        WITNESS_CLAIM_COLUMN_WIDTH.saturating_sub(line.len()),
+    ));
+    write!(
+        line,
+        "{} in {}",
+        verdict.token(),
         crate::v1_rt::obs_human_elapsed(wall_nanos)
     )
+    .expect("writing to a String");
+    if let CiWitnessVerdict::RuntimeError(cause) = verdict {
+        line.push_str(" cause=");
+        line.push_str(cause.token());
+    }
+    line
 }
 
 /// Mirror of `gunbc.observation_ci_render` `ci_witness_runtime_error_detail_text`: the line that
@@ -14054,6 +14043,25 @@ impl<'a> EntrySession<'a> {
         }
     }
 
+    fn program_scope(
+        &self,
+        root: &Path,
+        workspace: &Path,
+        entry: &str,
+        functions: &[String],
+    ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        resolved_program_store::program_scope(
+            crate::closure_identity::carried_compiler_identity(),
+            root,
+            workspace,
+            self.source_roots,
+            &self.admission_identity(),
+            entry,
+            functions,
+        )
+        .map_err(LoadEntryRefusal::Store)
+    }
+
     fn acquisition(&self) -> Result<&DemandAcquisition, EntryResolveRefusal> {
         if let Some(acquisition) = self.held {
             return Ok(acquisition);
@@ -14139,18 +14147,10 @@ pub(crate) fn load_program(
     // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
     // load each other's programs.
     let store_slot = match resolved_program_store_root {
-        Some(root) => match resolved_program_store::program_scope(
-            crate::closure_identity::carried_compiler_identity(),
+        Some(root) => Some((
             root,
-            &workspace_root,
-            session.source_roots,
-            &session.admission_identity(),
-            entry.spelling(),
-            functions,
-        ) {
-            Ok(scope) => Some((root, scope)),
-            Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
-        },
+            session.program_scope(root, &workspace_root, entry.spelling(), functions)?,
+        )),
         None => None,
     };
     if let Some((root, scope)) = store_slot.as_ref() {
@@ -14761,6 +14761,9 @@ pub fn run_bootstrap_dag_operation_from_running_binary(
     )
 }
 
+/// The bootstrap operation whose launch takes a local client slot first (`remote_client_slots`).
+const REMOTE_BUILD_CLIENT_MODULE: &str = "gunbc.compute.remote_build_client";
+
 /// Where a bootstrap operation's program is resolved from: the realization of
 /// gunbc.cli_dispatch_surface `CliBootstrapSourceOrigin`, selected by the emitted dispatch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14790,6 +14793,21 @@ fn run_bootstrap_dag_operation_from(
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);
     }
+    // LOCAL ADMISSION BEFORE THE LOAD. The remote client resolves and evaluates its own program
+    // here (~2.5-3 GB) and then holds it for the whole capacity wait; unbounded, waiting clients
+    // filled srv2 (2026-12-20). A client first takes a per-worktree and a per-host flock slot and
+    // waits for one cheaply; the slots are released by the kernel when this process ends.
+    let _remote_client_slots = if declaration_module == REMOTE_BUILD_CLIENT_MODULE {
+        match remote_client_slots::admit_remote_client("gunbc remote") {
+            Ok(slots) => slots,
+            Err(why) => {
+                eprintln!("gunbc remote: REFUSED: {why}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
     let receipt_path = match bootstrap_invocation_receipt_path(receipt_root) {
         Ok(path) => path,
         Err(error) => {
@@ -25092,45 +25110,6 @@ pub fn evaluation_frame(
 /// the policy constants is not privileged with a wider namespace than the claims they bound.
 const REQUIRED_FLOOR_POLICY_MODULE: &str = "v2.workflow.required_floor";
 
-/// Modules the required floor's own runner evaluates BY NAME, outside any gate roster: the
-/// policy module (its rosters, via `floor_decode_module_prefix_roster`), the discovery authority
-/// (`discover_floor_rows_for_source` / `floor_discovery_finalize_source_outcomes`, qualified —
-/// the floor's roster IS that fold's answer), the output policy (`resolve_channel_policy` /
-/// `resolve_shell_trace_stream_policy`, bare, from `install_output_policy_in`), and the
-/// pure-producer policy module retained in the prepared subject, and the opaque-host-call surface
-/// (`opaque_host_call_surface`, via `floor_required_opaque_host_call_surface`, which arms the
-/// per-claim preemption-reachability recorder). Every one is a closure seed of the
-/// gate-bounded prepared subject; a new by-name evaluation adds its module here or refuses at
-/// its own call site. `v2.workflow.floor_naming_hygiene` is reached through the producer's
-/// import closure rather than asked directly: the barren-sidecar question the runner used to
-/// put to it is one arm of the producer's per-file fold.
-const REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES: [&str; 7] = [
-    REQUIRED_FLOOR_POLICY_MODULE,
-    "v2.workflow.floor_discovery_producer",
-    "gunbc.output_policy",
-    "v2.workflow.floor_pure_producer_share",
-    // The grounded opaque-host-call surface (`opaque_host_call_surface`, qualified, from
-    // `floor_required_opaque_host_call_surface`). Enrolled here rather than read out of the
-    // policy module's frame because this list IS the declaration that a module is evaluated by
-    // name, and the alternative -- asking a `gunbc.*` module through a frame scoped for
-    // `v2.workflow.*` -- is what this comment's own rule refuses.
-    "gunbc.v1.v1_interpreter_opaque_host_call",
-    // The enrolment margin budget (`floor_enrolment_margin_budget_ms_count`) and typed
-    // cost-debt identities (`enrolment_typed_cost_debt_identities`), qualified, from
-    // `floor_enrolment_margin_budget_ms` / `floor_enrolment_typed_cost_debt_identities`.
-    // in the policy module's own frame, because `v2.workflow.floor_enrolment_margin` IMPORTS
-    // `v2.workflow.required_floor` for the ceiling it derives its margin from, and asking the
-    // policy module for it would require the import to run the other way -- a cycle, which
-    // gunbc.design_argument::closed_grounded_substrate makes the import graph's one structural prohibition.
-    "v2.workflow.floor_enrolment_margin",
-    // The terminal ledger's wire grammar (`render_terminal_ledger`, via `publish_terminal_ledger`).
-    // Enrolled so the ledger renders in a frame of the ONE prepared subject rather than through a
-    // second strict typecheck of its closure beside it: the closure is the floor's own authorities,
-    // already prepared, and a fresh resolve at publication duplicated that production while the
-    // subject was still resident (a std-root edit widened it past the leaf, gunbc#12846).
-    "v2.workflow.floor_terminal_ledger_wire",
-];
-
 /// The non-verdict admission, as a PURE FUNCTION OF TWO IDENTITY SETS.
 ///
 /// It is written this way so it can be exercised without a floor run, a fixture, or a witness
@@ -25356,12 +25335,11 @@ pub use required_regen_host::{run_emit_generated, run_normalize_rust};
 
 /// The derived stage0 partition's crate boundary files, produced from the authority.
 ///
-/// Re-exported here rather than reached directly so every required phase addresses the
-/// producer through one surface, the way the regen path does.
+/// Re-exported here rather than reached directly so the `gunbc stage0 emit-partition-crates`
+/// operation addresses the producer through one surface, the way the regen path does.
 pub use partition_crate_boundary_host::{
-    compile_partition_crates, partition_package_names, run_partition_crate_boundary,
-    BoundaryFileDisposition, PartitionCompileOutcome, PartitionCrateBoundaryOutcome,
-    RenderedBoundaryFile, PARTITION_CRATE_PRODUCING_COMMAND,
+    run_partition_crate_boundary, BoundaryFileDisposition, PartitionCrateBoundaryOutcome,
+    RenderedBoundaryFile,
 };
 
 /// The emitted-closure compile phase: one entry's closure emitted, written as a crate, and

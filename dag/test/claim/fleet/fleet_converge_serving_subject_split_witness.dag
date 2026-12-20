@@ -1,4 +1,5 @@
 module test.claim.fleet.fleet_converge_serving_subject_split_witness
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvNotInTheRegistry }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14 }
 
 import gunbc.hostname_allocation { fleet_machine_registry, allocated_canonical_hostname }
@@ -57,7 +58,6 @@ import gunbc.fleet.fleet_converge_workflow {
   ExecutorDomain,
   fleet_converge_mode_facts, fleet_converge_subject_rule_expression, fleet_converge_workflow_mode_wire, fleet_converge_workflow_modes }
 import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, SshTargetResolved, SshTargetRefused }
-import product.host_identity { HostIdentity }
 import extdeps.github.actions { Step, RunStep, UsesStep }
 
 test fn the_split_gate_covers_exactly_the_subject_roster() -> Bool {
@@ -188,7 +188,7 @@ test fn a_serving_dispatch_that_names_no_machine_refuses() -> Bool {
 }
 
 test fn a_serving_subject_that_resolves_to_no_endpoint_refuses() -> Bool {
-  match anchored_ssh_target(host: "srv-not-in-the-registry" as HostIdentity, principal: executor_bootstrap_principal.login) {
+  match anchored_ssh_target(host: fixture_handle(key: SyntheticSrvNotInTheRegistry), principal: executor_bootstrap_principal.login) {
     SshTargetRefused { endpoint: _, refusal: why } => string_contains(s: ssh_target_refusal_text(endpoint: "srv-not-in-the-registry", refusal: why), pattern: "anchor row")
     _ => false
   }

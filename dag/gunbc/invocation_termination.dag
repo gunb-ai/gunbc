@@ -1,0 +1,42 @@
+module gunbc.invocation_termination
+
+import std.types { String }
+import std.integer { Int }
+import std.optional { Present, Absent }
+
+type InvocationTermination
+  = InvocationObservationHeld
+  | InvocationObservationDidNotHold
+  | InvocationSubjectUnreached
+  | InvocationRefused
+
+fn invocation_exit_status(t: InvocationTermination) -> Int {
+  match t {
+    InvocationObservationHeld => 0
+    InvocationObservationDidNotHold => 1
+    InvocationSubjectUnreached => 2
+    InvocationRefused => 2
+  }
+}
+
+data invocation_termination_word_held: String = "held"
+data invocation_termination_word_did_not_hold: String = "did_not_hold"
+data invocation_termination_word_subject_unreached: String = "subject_unreached"
+data invocation_termination_word_refused: String = "refused"
+
+fn invocation_termination_word(t: InvocationTermination) -> String {
+  match t {
+    InvocationObservationHeld => invocation_termination_word_held
+    InvocationObservationDidNotHold => invocation_termination_word_did_not_hold
+    InvocationSubjectUnreached => invocation_termination_word_subject_unreached
+    InvocationRefused => invocation_termination_word_refused
+  }
+}
+
+fn invocation_termination_of_word(word: String) -> InvocationTermination? {
+  if word == invocation_termination_word_held { Present { value: InvocationObservationHeld } }
+  else if word == invocation_termination_word_did_not_hold { Present { value: InvocationObservationDidNotHold } }
+  else if word == invocation_termination_word_subject_unreached { Present { value: InvocationSubjectUnreached } }
+  else if word == invocation_termination_word_refused { Present { value: InvocationRefused } }
+  else { none }
+}

@@ -35,6 +35,7 @@ import gunbc.target_invocation {
   claim_route_verdict_word_held,
   claim_route_verdict_word_unobserved
 }
+import std.list { distinct_by_key }
 import std.types { List, NonEmptyStr, String }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { InstrumentRegistryGeneratedRsArtifact }
@@ -110,30 +111,23 @@ type TargetProducerHostArms {
   doc: String
   fields: List<TargetProducerHostField>
   row_refusal: String?
+  position: Int
 }
 
 fn host_field(name: String, rust_type: String, value: String) -> TargetProducerHostField {
   TargetProducerHostField { name: name, rust_type: rust_type, value: value }
 }
 
-fn realized_host_arms(arm: String, doc: String, fields: List<TargetProducerHostField>) -> TargetProducerHostArms {
-  TargetProducerHostArms { arm: Present { value: arm }, doc: doc, fields: fields, row_refusal: none }
+fn realized_host_arms(arm: String, doc: String, fields: List<TargetProducerHostField>, position: Int) -> TargetProducerHostArms {
+  TargetProducerHostArms { arm: Present { value: arm }, doc: doc, fields: fields, position: position, row_refusal: none }
 }
 
-fn unrealized_host_arms(doc: String) -> TargetProducerHostArms {
-  TargetProducerHostArms {
-    arm: none,
-    doc: doc,
-    fields: [],
-    row_refusal: Present { value: instrument_arm_unrenderable_sentinel },
-  }
-}
 
-fn host_row_refused_arms(arm: String, doc: String, fields: List<TargetProducerHostField>) -> TargetProducerHostArms {
+fn host_row_refused_arms(arm: String, doc: String, fields: List<TargetProducerHostField>, position: Int) -> TargetProducerHostArms {
   TargetProducerHostArms {
     arm: Present { value: arm },
     doc: doc,
-    fields: fields,
+    fields: fields, position: position,
     row_refusal: Present { value: instrument_target_unrenderable_sentinel },
   }
 }
@@ -146,84 +140,91 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
   match producer {
     SelfHostProducer =>
       realized_host_arms(
+        position: 1,
         arm: "SelfHost",
         doc: "`gunbc.target_binding` `SelfHostProducer`: the seed compiles and runs its own corpus.",
         fields: [],
       )
     HeadsReadingDifferentialProducer =>
       realized_host_arms(
+        position: 2,
         arm: "HeadsReadingDifferential",
         doc: "`gunbc.target_binding` `HeadsReadingDifferentialProducer`: the reading-vs-heads differential over its own measured corpus.",
         fields: [],
       )
     V2NativeCliProducer =>
       realized_host_arms(
+        position: 3,
         arm: "V2NativeCli",
         doc: "`gunbc.target_binding` `V2NativeCliProducer`: the v2 native CLI's own standing.",
         fields: [],
       )
     V2NativeFrontierProducer =>
       realized_host_arms(
+        position: 4,
         arm: "V2NativeFrontier",
         doc: "`gunbc.target_binding` `V2NativeFrontierProducer`: the v2 native frontier walk.",
         fields: [],
       )
     EmittedCrateWorkspaceProducer =>
       realized_host_arms(
+        position: 5,
         arm: "EmittedCrateWorkspace",
         doc: "`gunbc.target_binding` `EmittedCrateWorkspaceProducer`: the emitted crate workspace builds and runs.",
         fields: [],
       )
     TypedGraphExclusiveBytesProducer =>
       realized_host_arms(
+        position: 6,
         arm: "TypedGraphExclusiveBytes",
         doc: "`gunbc.target_binding` `TypedGraphExclusiveBytesProducer`: the typed-graph exclusive-bytes instrument.",
         fields: [],
       )
-    TypedGraphExclusiveBytesFloorSubjectProducer =>
-      realized_host_arms(
-        arm: "TypedGraphExclusiveBytesFloorSubject",
-        doc: "`gunbc.target_binding` `TypedGraphExclusiveBytesFloorSubjectProducer`: the same instrument as the floor reads it.",
-        fields: [],
-      )
     SelfHostBehavioralEquivalenceProducer =>
       realized_host_arms(
+        position: 7,
         arm: "SelfHostBehavioralEquivalence",
         doc: "`gunbc.target_binding` `SelfHostBehavioralEquivalenceProducer`: emitted-versus-interpreted behavioural equivalence.",
         fields: [],
       )
     SelfHostFrontierProducer =>
       realized_host_arms(
+        position: 8,
         arm: "SelfHostFrontier",
         doc: "`gunbc.target_binding` `SelfHostFrontierProducer`: the self-host frontier walk.",
         fields: [],
       )
     CardinalityRealizationProducer =>
       realized_host_arms(
+        position: 9,
         arm: "CardinalityRealization",
         doc: "`gunbc.target_binding` `CardinalityRealizationProducer`: the cardinality realization sweep.",
         fields: [],
       )
     NativeClaimProgramProducer { entry: e, deadline: _ } =>
       realized_host_arms(
+        position: 10,
         arm: "NativeClaimProgram",
         doc: "`gunbc.target_binding` `NativeClaimProgramProducer { entry, deadline }`: the entry is carried so a second program of the same shape is a registry row, never another variant. The Millisecond deadline is read from `gunbc.instrument_targets` `native_claim_child_deadline_count` at spawn.",
         fields: [ host_static_str_field(name: "entry", value: e) ],
       )
     NativeServeProgramProducer { entry: e, probe: _ } =>
       realized_host_arms(
+        position: 11,
         arm: "NativeServeProgram",
         doc: "`gunbc.target_binding` `NativeServeProgramProducer { entry, probe }`: generic over its entry on the same rule; the probe travels in the binding row, never in a branch here.",
         fields: [ host_static_str_field(name: "entry", value: e) ],
       )
     InterpretedServeProgramProducer { entry: e, probe: _ } =>
       realized_host_arms(
+        position: 12,
         arm: "InterpretedServeProgram",
         doc: "`gunbc.target_binding` `InterpretedServeProgramProducer { entry, probe }`: the interpreted realization of a served program -- `gunbc run` of the entry's own admit function, serving over the stored resolved program (gunbc.interpreted_serve_parity_probe_plan). The reader module and the boot budget come from the binding row, never from a branch here.",
         fields: [ host_static_str_field(name: "entry", value: e) ],
       )
     InterpretedServeParityWitnessProducer { entry: e, fixture: f } =>
       realized_host_arms(
+        position: 13,
         arm: "InterpretedServeParityWitness",
         doc: "`gunbc.target_binding` `InterpretedServeParityWitnessProducer { entry, fixture }`: canned bytes of the two boots fed through the SAME reader judgment, so the instrument's answer is shown to DISCRIMINATE. No door is spawned; the stem's canned arms and the verdict that disagreement must earn live in `test.claim.serving.demand_serve_program_image_parity_wet_witness`.",
         fields: [
@@ -234,6 +235,7 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
     CliWireProgramProducer { target: t } =>
       if t.declaration.field != WholeDeclaration {
         host_row_refused_arms(
+        position: 14,
           arm: "CliWireProgram",
           doc: "`gunbc.target_binding` `CliWireProgramProducer { target }`: wet interpreter eval of a CliWireResponse fold, generic over entry and function so a second such instrument is a registry row.",
           fields: [
@@ -244,6 +246,7 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
       } else {
         match gunbc_run_step_target_entry_path(target: t) {
           Absent => host_row_refused_arms(
+        position: 14,
             arm: "CliWireProgram",
             doc: "`gunbc.target_binding` `CliWireProgramProducer { target }`: wet interpreter eval of a CliWireResponse fold, generic over entry and function so a second such instrument is a registry row.",
             fields: [
@@ -252,6 +255,7 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
             ],
           )
           Present { value: e } => realized_host_arms(
+        position: 14,
             arm: "CliWireProgram",
             doc: "`gunbc.target_binding` `CliWireProgramProducer { target }`: wet interpreter eval of a CliWireResponse fold, generic over entry and function so a second such instrument is a registry row.",
             fields: [
@@ -261,38 +265,22 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
           )
         }
       }
-    RequiredFloorProducer =>
-      unrealized_host_arms(
-        doc: "`gunbc.target_binding` `RequiredFloorProducer` has no host arm: the required floor runs through the floor's own runner, and this seam refuses a binding row that names it.",
-      )
-    BazelProducer =>
-      unrealized_host_arms(
-        doc: "`gunbc.target_binding` `BazelProducer` has no host arm: this seam consults no Blaze, by design.",
-      )
   }
 }
 
-fn target_producer_host_probes() -> List<TargetProducer> {
-  [
-    SelfHostProducer,
-    RequiredFloorProducer,
-    BazelProducer,
-    HeadsReadingDifferentialProducer,
-    V2NativeCliProducer,
-    V2NativeFrontierProducer,
-    EmittedCrateWorkspaceProducer,
-    TypedGraphExclusiveBytesProducer,
-    TypedGraphExclusiveBytesFloorSubjectProducer,
-    SelfHostBehavioralEquivalenceProducer,
-    SelfHostFrontierProducer,
-    CardinalityRealizationProducer,
-    NativeClaimProgramProducer { entry: "probe", deadline: millisecond(count: 0) },
-    NativeServeProgramProducer { entry: "probe", probe: NativeServeProbe { reader: "probe", phases: [] } },
-    InterpretedServeProgramProducer { entry: "probe", probe: InterpretedServeProbe { reader: "probe", admit_deadline: millisecond(count: 0) } },
-    InterpretedServeParityWitnessProducer { entry: "probe", fixture: "probe" },
-    CliWireProgramProducer { target: GunbcRunStepTarget { declaration: decl_ref(module_path: "probe", decl_name: "probe") } },
-  ]
+fn target_producer_arm_host_arm(producer: TargetProducer) -> String {
+  match target_producer_host_arms(producer: producer).arm {
+    Present { value: name } => name
+    Absent => ""
+  }
 }
+
+fn target_producer_host_roster() -> List<TargetProducer> {
+  let bound = instrument_bindings().map(binding => binding.producer)
+  distinct_by_key(xs: bound, key: target_producer_arm_host_arm)
+    |> sort_by(p => target_producer_host_arms(producer: p).position)
+}
+
 
 fn target_producer_doc_rust(doc: String) -> String {
   split(s: doc, delimiter: "\n")
@@ -349,7 +337,7 @@ fn target_producer_host_enum_rust() -> String {
         ),
       ),
     ),
-    concat(target_producer_host_probes().map(p => target_producer_host_declaration_rust(producer: p)).join(""), "}\n\n"),
+    concat(target_producer_host_roster().map(p => target_producer_host_declaration_rust(producer: p)).join(""), "}\n\n"),
   )
 }
 
@@ -413,9 +401,6 @@ fn claim_route_verdict_host_arm(verdict: ClaimRouteVerdict) -> String {
   }
 }
 
-fn claim_route_verdict_probes() -> List<ClaimRouteVerdict> {
-  [ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ]
-}
 
 fn claim_route_verdict_enum_rust() -> String {
   concat(
@@ -425,7 +410,7 @@ fn claim_route_verdict_enum_rust() -> String {
       "// model's own reader maps it to the line's word, so the arm set is one answer, not a mirror.\n",
       "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum ClaimRouteVerdict \{\n",
       concat(
-        claim_route_verdict_probes()
+        [ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ]
           .map(v => concat("    ", concat(claim_route_verdict_host_arm(verdict: v), ",\n")))
           .join(""),
         "}\n\n",

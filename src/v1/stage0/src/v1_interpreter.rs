@@ -20620,24 +20620,32 @@ fn dispatch_shell(
     }
 
     let stdout_policy = bounded_shell_host_drain::default_shell_stdout_capture_policy();
-    let stderr_complete_limit = match param_env.lookup(ctx.sym("stderr_capture")) {
+    let (stderr_policy, stderr_complete_limit) = match param_env.lookup(ctx.sym("stderr_capture")) {
         Some(Value::Variant {
             variant_name,
             fields: _,
             ..
         }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            Some(budget.ok_or_else(|| InterpError::TypeError {
+            let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
                 ),
-            })? as usize)
+            })? as usize;
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes },
+                Some(max_bytes),
+            )
         }
         Some(Value::Variant {
-            variant_name,
+            variant_name: name,
             fields,
             ..
-        }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
+        })
+        | Some(Value::Record {
+            type_name: name,
+            fields,
+        }) if ctx.resolve(*name).as_str() == "BoundedTail" => {
             let bytes = fields
                 .iter()
                 .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
@@ -20662,101 +20670,22 @@ fn dispatch_shell(
                         .to_string(),
                 });
             }
-            None
-        }
-        Some(Value::Record { type_name, fields })
-            if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-        {
-            let bytes = fields
-                .iter()
-                .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                .and_then(|(_, value)| match value {
-                    Value::Record { fields: mfields, .. } => {
-                        mfields.iter().find(|(mname, _)| ctx.resolve(*mname).as_str() == "count").and_then(
-                            |(_, mv)| match mv {
-                                Value::Int(n) => Some(*n),
-                                _ => None,
-                            },
-                        )
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)"
-                        .to_string(),
-                })?;
-            if bytes < 0 {
-                return Err(InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative"
-                        .to_string(),
-                });
-            }
-            None
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
+                    max_tail_bytes: bytes as usize,
+                },
+                None,
+            )
         }
         Some(other) => {
             return Err(InterpError::TypeError {
                 msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
             })
         }
-        None => None,
-    };
-    let stderr_policy = match stderr_complete_limit {
-        Some(max_bytes) => {
-            bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes }
-        }
-        None => match param_env.lookup(ctx.sym("stderr_capture")) {
-            Some(Value::Variant {
-                variant_name,
-                fields,
-                ..
-            }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            Some(Value::Record { type_name, fields })
-                if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-            {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            _ => bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-        },
+        None => (
+            bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
+        ),
     };
 
     // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
@@ -22228,6 +22157,41 @@ struct FileResult {
     content: String,
 }
 
+impl FileResult {
+    // Only successful writes report bytes. Keep the host error kind for callers
+    // distinguishing an existing path from a permission or cross-device error.
+    fn mutation(path: String, bytes: i64, result: std::io::Result<()>) -> Self {
+        let (success, byte_count, error, error_kind) = match result {
+            Ok(()) => (true, bytes, String::new(), String::new()),
+            Err(e) => (false, 0, e.to_string(), io_error_kind_name(&e)),
+        };
+        Self {
+            success,
+            byte_count,
+            path,
+            error,
+            error_kind,
+            content: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
+    let written = FileResult::mutation("p".into(), 12, Ok(()));
+    assert!(written.success && written.error_kind.is_empty() && written.error.is_empty());
+    assert_eq!(written.byte_count, 12);
+    let exists = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "taken");
+    let failed = FileResult::mutation("p".into(), 12, Err(exists));
+    assert!(!failed.success);
+    assert_eq!(failed.byte_count, 0);
+    assert_eq!(
+        (failed.error_kind.as_str(), failed.error.as_str()),
+        ("already_exists", "taken")
+    );
+}
+
 /// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
 /// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
 /// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
@@ -22336,24 +22300,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match std::fs::remove_file(&path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = std::fs::remove_file(&path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "list" => {
                 trace_emit(
@@ -22420,24 +22368,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_owner_only(&path, content.as_bytes()) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_owner_only(&path, content.as_bytes());
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             "link_create_new" => {
                 let source = match param_env.lookup(ctx.sym("source")) {
@@ -22464,24 +22396,8 @@ fn dispatch_file(
                 // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
                 // target answers already_exists and a source on another filesystem answers
                 // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
-                return match link_file_create_new(&source, &path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = link_file_create_new(&source, &path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "write_create_new" => {
                 let content = match param_env.lookup(ctx.sym("content")) {
@@ -22505,28 +22421,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), None) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    // The refusal carries the host's message verbatim in `error` and the host
-                    // error's KIND in `error_kind`, so "already existed" is classified by the host's
-                    // own io::ErrorKind -- never by matching the error TEXT, which would be a
-                    // heuristic standing in for an observation.
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), None);
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
             // difference is that the staged inode is given the caller's declared permission bits
@@ -22567,24 +22463,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), Some(mode)) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             other => {
                 return Err(InterpError::TypeError {
@@ -22623,24 +22503,8 @@ fn dispatch_file(
                 shell_obs_emoji(),
             ),
         );
-        match std::fs::write(&path, content.as_bytes()) {
-            Ok(()) => Ok(FileResult {
-                success: true,
-                byte_count,
-                path,
-                error: String::new(),
-                error_kind: String::new(),
-                content: String::new(),
-            }),
-            Err(e) => Ok(FileResult {
-                success: false,
-                byte_count: 0,
-                path,
-                error: format!("{}", e),
-                error_kind: io_error_kind_name(&e),
-                content: String::new(),
-            }),
-        }
+        let result = std::fs::write(&path, content.as_bytes());
+        Ok(FileResult::mutation(path, byte_count, result))
     } else {
         trace_emit(
             OutputChannel::Instrumentation,
