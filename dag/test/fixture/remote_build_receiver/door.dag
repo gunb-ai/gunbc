@@ -4,7 +4,7 @@ import std.types { String, Int, NonEmptyStr }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import gunbc.cli_wire { CliWireResponse }
 import gunbc.compute.remote_build_wire { remote_build_serve_hand_off }
-import gunbc.compute.remote_build_serve_front_door { remote_build_front_door_read_payload }
+import gunbc.compute.remote_build_serve_front_door { remote_build_front_door_read_payload, DoorLaunchReady }
 
 fn receive(command: String, repo: String, program: String, host: String, budget_seconds: Int = 60) -> CliWireResponse {
   let child = remote_build_serve_hand_off(serve_binary: program as NonEmptyStr, repo_root: repo as NonEmptyStr,
@@ -13,5 +13,5 @@ fn receive(command: String, repo: String, program: String, host: String, budget_
     ClockUnixMillisObserved { millis } => (epoch_secs_of_millis(millis: millis) as Int) + budget_seconds
     ClockUnixMillisRefused { detail: _ } => 0
   }
-  remote_build_front_door_read_payload(hand_off: child, command: command, deadline_epoch_s: deadline)
+  remote_build_front_door_read_payload(hand_off: child, command: command, deadline_epoch_s: deadline, launch: h => DoorLaunchReady { hand_off: h })
 }

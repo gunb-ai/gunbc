@@ -97,23 +97,6 @@ fn begin() -> Result<(), ExitCode> {
     Ok(())
 }
 
-fn resolve_roots(roots: Vec<String>) -> Result<Vec<String>, ExitCode> {
-    let roots = if roots.is_empty() {
-        crate::cli_run::witness_layer_roots()
-    } else {
-        roots
-    };
-    roots
-        .into_iter()
-        .map(|root| {
-            crate::cli_run::resolve_cli_path_arg("gunbc", "--source-root", &root).map_err(|error| {
-                eprintln!("{error}");
-                ExitCode::from(2)
-            })
-        })
-        .collect()
-}
-
 pub struct Stage0Request {
     pub operation_and_paths: Vec<String>,
     pub source_roots: Vec<String>,
@@ -145,6 +128,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         && !matches!(
             op,
             "verify-build-artifacts"
+                | "verify-compiler"
                 | "prepare-programs"
                 | "emit-generated"
                 | "normalize-rust"
@@ -194,6 +178,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             });
         }
         "verify-build-artifacts" => return verify_build_artifacts(paths),
+        "verify-compiler" => return verify_compiler(paths, &request.source_roots),
         // Preserve the source-root spelling and order of the subsequent run.
         "prepare-programs" => return prepare_programs(&request.source_roots, paths),
         // THE SEED'S EMISSION ENTRY AND NORMALIZER for the .dag fixed-point check
@@ -237,13 +222,39 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         "emit-partition-crates" => return partition_boundary(request.wet),
         _ => {}
     }
-    let roots = resolve_roots(request.source_roots)?;
-    match op {
-        "required-emit-compile" => emit_compile(&roots),
-        "v2-native-route" => native_route(&roots),
-        "required-v2-emission" => v2_emission(&roots),
-        _ => usage(&format!("unknown stage0 operation {op}")),
+    usage(&format!("unknown stage0 operation {op}"))
+}
+
+/// Check an already authenticated executable against both inputs of the compiler
+/// identity. The deployment authority checks its digest before invoking it and
+/// separately binds the admitted source revision in the release receipt.
+fn verify_compiler(paths: &[String], roots: &[String]) -> Status {
+    use super::build_slice_identity::{build_slice_identity, observe_rustc};
+    use crate::closure_identity::{carried_compiler_identity, compiler_identity_from_sources};
+    use std::path::Path;
+
+    let [checkout, rustc] = paths else {
+        return usage("verify-compiler requires CHECKOUT RUSTC");
+    };
+    let checkout = Path::new(checkout);
+    if !roots.is_empty() || !checkout.is_absolute() || !Path::new(rustc).is_absolute() {
+        return usage("verify-compiler takes only absolute CHECKOUT and RUSTC paths");
     }
+    let refused = |cause: String| {
+        eprintln!("verify-compiler: {cause}");
+        ExitCode::FAILURE
+    };
+    let slice = build_slice_identity(checkout).map_err(refused)?;
+    let toolchain = observe_rustc(rustc, Some(checkout)).map_err(refused)?;
+    let expected = compiler_identity_from_sources(&slice, &toolchain);
+    if expected != carried_compiler_identity() {
+        return Err(refused(format!(
+            "checkout and toolchain require {expected}, carried {}",
+            carried_compiler_identity()
+        )));
+    }
+    println!("{expected}");
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Prepare single-function runs in one acquisition session. No entry is evaluated,
@@ -252,7 +263,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
 /// read back every program *after* all writes, including any budget evictions.
 fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
     use super::resolved_program_store::{lookup, Lookup};
-    use super::{EntrySession, LoadEntryRefusal, ProgramEntry};
+    use super::{EntrySession, LoadEntryRefusal, LoadRoute, ProgramEntry};
     if roots.is_empty()
         || paths.is_empty()
         || !paths.len().is_multiple_of(2)
@@ -283,9 +294,26 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         return usage("prepare-programs requires a provisioned store beside this executable");
     };
     let session = EntrySession::per_entry(roots);
+    let check_function = |pair: &[String], graph: &_, source_indices| {
+        let ctx = super::make_eval_context(
+            graph,
+            source_indices,
+            super::execution_mode_for(None, false, true),
+        );
+        if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
+            eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
+            return Err(ExitCode::FAILURE);
+        }
+        Ok(())
+    };
+    // A hit is already a verified readback. Only a subsequent resolve can write
+    // and evict it. Retain keys, never multiple live graphs, and recheck the
+    // entire prefix through the last possible write (including failed commits).
+    let mut keys = Vec::with_capacity(paths.len() / 2);
+    let mut recheck = 0;
     for pair in paths.chunks_exact(2) {
         eprintln!("prepare-programs: loading {} {}", pair[0], pair[1]);
-        super::load_program(
+        let loaded = super::load_program(
             &session,
             ProgramEntry::Path(&pair[0]),
             &pair[1..],
@@ -293,23 +321,26 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
             &workspace,
         )
         .map_err(refused)?;
+        match loaded.route {
+            LoadRoute::Stored { key, .. } => {
+                check_function(pair, &loaded.graph, loaded.source_indices)?;
+                keys.push(key);
+            }
+            LoadRoute::Resolved { .. } => {
+                keys.push(String::new());
+                recheck = keys.len();
+            }
+        }
     }
-    for pair in paths.chunks_exact(2) {
+    eprintln!("prepare-programs: readbacks after writes={recheck}");
+    for (pair, slot) in paths.chunks_exact(2).zip(&mut keys).take(recheck) {
         let scope = session
             .program_scope(&root, &workspace, &pair[0], &pair[1..])
             .map_err(refused)?;
         match lookup(&root, &workspace, &scope) {
             Lookup::Hit { record, key, .. } => {
-                let ctx = super::make_eval_context(
-                    &record.graph,
-                    record.source_indices,
-                    super::execution_mode_for(None, false, true),
-                );
-                if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
-                    eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
-                    return Err(ExitCode::FAILURE);
-                }
-                eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
+                check_function(pair, &record.graph, record.source_indices)?;
+                *slot = key;
             }
             Lookup::Miss => {
                 return usage(&format!(
@@ -324,6 +355,9 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
                 return Err(refused(LoadEntryRefusal::WrongAccount(mismatch)))
             }
         }
+    }
+    for (pair, key) in paths.chunks_exact(2).zip(keys) {
+        eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -388,130 +422,6 @@ fn partition_boundary(emit_partition_crates_write: bool) -> Status {
             } else {
                 Err(ExitCode::from(1))
             }
-        }
-    }
-}
-
-fn emit_compile(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    let probe_root = match crate::cli_run::local_emit_compile_probe_root() {
-        Ok(root) => root,
-        Err(e) => {
-            eprintln!("required-emit-compile: probe root not created: {e}");
-            return Err(ExitCode::from(1));
-        }
-    };
-    match crate::cli_run::run_required_emit_compile(roots, &probe_root) {
-        Ok(outcomes) => {
-            let mut not_passed = 0usize;
-            for outcome in &outcomes {
-                eprintln!(
-                    "required-emit-compile: {}",
-                    crate::cli_run::emit_compile_outcome_summary(outcome)
-                );
-                if !crate::cli_run::emit_compile_outcome_passed(outcome) {
-                    not_passed += 1;
-                    if let crate::cli_run::EmitCompileOutcome::Measured { baseline, .. } = outcome {
-                        for line in crate::cli_run::cargo_verdict_stderr_tail(baseline).lines() {
-                            eprintln!("required-emit-compile: cargo| {line}");
-                        }
-                    }
-                }
-            }
-            let (report, retention_error) = crate::cli_run::emit_compile_report(
-                &outcomes,
-                roots,
-                &probe_root,
-                "required-emit-compile:",
-            );
-            for line in report {
-                eprintln!("{line}");
-            }
-            // The report printed this root and the retention file inside it, so it is kept
-            // for the reader rather than removed with the value.
-            let _ = probe_root.retain();
-            if not_passed == 0 && retention_error.is_none() {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        Err(e) => {
-            eprintln!("required-emit-compile: roster refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn native_route(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    eprintln!(
-            "v2-native-route: emitted-native compiler executes the derived native-lane universe (operator-invoked; not a required lane)"
-        );
-    // THE LANE ADJUDICATES ITS WHOLE UNIVERSE, so it passes no pattern: the emitted binary
-    // adjudicates by `gunbc.native_route_universe` `native_route_default_pattern`, read inside
-    // the compiler where it is declared, and this caller holds no spelling of it. A narrower
-    // pattern reaches the same runner through `gunbc test <operand>`.
-    match crate::cli_run::run_required_v2_native(roots, None) {
-        crate::cli_run::NativeRouteOutcome::LaneQualificationHeld { .. } => Ok(ExitCode::SUCCESS),
-        crate::cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, .. } => {
-            eprintln!("v2-native-route: refused: LaneQualificationRefused — {summary}");
-            Err(ExitCode::from(1))
-        }
-        crate::cli_run::NativeRouteOutcome::Unreached { cause } => {
-            eprintln!("v2-native-route: refused: {cause}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn v2_emission(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    match crate::cli_run::run_required_v2_emission(roots) {
-        Ok(runs) => {
-            let mut not_completed = 0usize;
-            for run in &runs {
-                // ONE SELF-DESCRIBING LINE. The disposition is ON the line, so a run
-                // that never reached the compiler cannot be read as a clean emission
-                // of nothing by anything that reads one line at a time.
-                eprintln!("{}", run.measurement_line("required-v2-emission"));
-                match &run.disposition {
-                    crate::cli_run::CompileDisposition::Completed { .. } => {}
-                    crate::cli_run::CompileDisposition::Refused { phase, cause } => {
-                        not_completed += 1;
-                        eprintln!(
-                            "required-v2-emission: EmissionRefused {} phase={phase} cause={cause}",
-                            run.subject.receipt()
-                        );
-                    }
-                    crate::cli_run::CompileDisposition::NotExecuted {
-                        earlier_phase,
-                        cause,
-                    } => {
-                        not_completed += 1;
-                        eprintln!(
-                                "required-v2-emission: EmissionNotExecuted {} earlier_phase={earlier_phase} cause={cause}",
-                                run.subject.receipt()
-                            );
-                    }
-                }
-            }
-            eprintln!(
-                "required-v2-emission: entries={} not_completed={}",
-                runs.len(),
-                not_completed
-            );
-            if not_completed == 0 {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        // The roster itself being unreadable is reported as itself: no entry ran, so
-        // there is no per-entry disposition to render.
-        Err(e) => {
-            eprintln!("required-v2-emission: EmissionNotExecuted earlier_phase=roster cause={e}");
-            Err(ExitCode::from(1))
         }
     }
 }

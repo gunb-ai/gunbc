@@ -53,7 +53,7 @@ import gunbc.host.host_effect {
   host_effect_drive, host_effect_identity_evidence, host_effect_read_evidence,
 }
 import extdeps.tools.gnu_coreutils {
-  coreutils_install_directory_owned_argv,
+  coreutils_install_directory_owned_argv, mkdir_create_only_command,
   coreutils_install_file_owned_argv,
   cp_copy_as_link_argv,
   coreutils_rm_force_argv,
@@ -108,7 +108,7 @@ import gunbc.managed_directory { managed_directory_admit, ManagedDirectoryAdmitt
 import gunbc.auth.approval_broker_state_directories { approval_broker_state_directories, broker_state_directory_install_argv }
 import gunbc.fleet.fleet_posix_accounts { GroundedPosixPrincipal, grounded_posix_principal_name, fleet_rm_binary_path, fleet_posix_nologin_shell_path }
 import gunbc.live_deploy.spec {
-  deployment_owns_the_host_approval_broker,
+  deployment_owns_the_host_approval_broker, srv1_lab_deployment_names, deployment_attempt_unit_drain_service_unit_name,
   gunbc_approval_broker_unit_name,
   gunbc_approval_broker_unit_path,
   gunbc_approval_broker_slice_unit_path,
@@ -296,13 +296,14 @@ import gunbc.live_deploy.provisioned_host_fact {
 import gunbc.deployment_risk { DeploymentRiskClass, ProdRisk }
 import gunbc.live_deploy.apply_warrant { RouteApproval }
 import gunbc.live_deploy.provisioned_host_fact { HostFileHolds, HostDirectoryHolds, HostPathAbsentHolds, HostOwnedDirectoryHolds, HostMemberObservedUnconverged, HostProvisionConsequence }
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown, dashboard_instance_risk_class }
+import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_locus }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown, dashboard_instance_risk_class }
 import extdeps.filesystem.filesystem_io { filesystem_read_outcome }
 import gunbc.systemctl_show_read { systemctl_show_load_state_read, SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused }
 import extdeps.systemd { systemd_unit_load_state_not_found_wire }
 import extdeps.systemd.systemctl {
   systemctl_disable_now_argv,
-  systemctl_list_all_service_units_command,
+  systemctl_list_all_service_units_command, systemctl_list_busy_service_units_command,
   systemctl_list_all_service_units_argv,
   systemctl_daemon_reload_command,
   systemctl_start_command,
@@ -6944,10 +6945,44 @@ fn dark_helper_verify_at(locus: HelperLocus, tree: ReleaseLocus, transport: Host
   )
 }
 
+type WorkerHelperRetention
+  = WorkerHelperRetained
+  | WorkerHelperReclaimable
+
+fn worker_helper_users_command() -> ArgvCommand {
+  let names = srv1_lab_deployment_names(instance: srv1_lab_dashboard_instance())
+  systemctl_list_busy_service_units_command(patterns: [
+    "gunbc-attempt-*.service", deployment_attempt_unit_drain_service_unit_name(names: names) as String,
+  ])
+}
+
+fn worker_helper_retention_of(users: RunArgvTransportOutcome) -> WorkerHelperRetention {
+  match users {
+    RunArgvTransportRefused { reason: _ } => WorkerHelperRetained
+    RunArgvTransportObserved { observed } =>
+      if observed.success && trim(s: observed.stdout) == "" { WorkerHelperReclaimable } else { WorkerHelperRetained }
+  }
+}
+
+fn worker_helper_retention(locus: HelperLocus, transport: HostEffectTransport) -> WorkerHelperRetention {
+  if locus.base == attempt_system_unit_launcher_locus(instance: srv1_lab_dashboard_instance()).base {
+    worker_helper_retention_of(users: run_argv_over_host_effect_transport(command: worker_helper_users_command(), transport: transport))
+  } else {
+    WorkerHelperReclaimable
+  }
+}
+
+fn dark_helper_prepare_command(directory: String, retention: WorkerHelperRetention) -> ArgvCommand {
+  sudo_elevate_command(command: match retention {
+    WorkerHelperRetained => argv_words(command: mkdir_create_only_command(path: directory))
+    WorkerHelperReclaimable => coreutils_rm_force_recursive_argv(path: directory)
+  })
+}
+
 fn dark_helper_snapshot_at(locus: HelperLocus, tree: ReleaseLocus, source_root: String, transport: HostEffectTransport) -> DarkState {
   match dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
     step: DarkStepSnapshot,
-    command: sudo_elevate_command(command: coreutils_rm_force_recursive_argv(path: tree.locus)),
+    command: dark_helper_prepare_command(directory: tree.locus, retention: worker_helper_retention(locus: locus, transport: transport)),
   }) {
     DarkFailed { step: s, reason: r } => DarkFailed { step: s, reason: r }
     DarkOk =>
@@ -6967,15 +7002,22 @@ fn dark_helper_snapshot_at(locus: HelperLocus, tree: ReleaseLocus, source_root: 
   }
 }
 
-fn dark_helper_retire_at(locus: HelperLocus, revision: ReleaseRevisionBinding, transport: HostEffectTransport) -> DarkState {
-  dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
-    step: DarkStepRetire,
-    command: find_other_children_exec_command(
+fn dark_helper_retire_command(locus: HelperLocus, revision: ReleaseRevisionBinding, retention: WorkerHelperRetention) -> Optional<ArgvCommand> {
+  match retention {
+    WorkerHelperRetained => Absent
+    WorkerHelperReclaimable => Present { value: find_other_children_exec_command(
       root: locus.base,
       keep_name: release_revision_execstart_text(binding: revision),
       exec_argv: sudo_elevate_argv(command: [fleet_rm_binary_path as String, coreutils_rm_force_recursive_flags as String, "--"]),
-    ),
-  })
+    ) }
+  }
+}
+
+fn dark_helper_retire_at(locus: HelperLocus, revision: ReleaseRevisionBinding, transport: HostEffectTransport) -> DarkState {
+  match dark_helper_retire_command(locus: locus, revision: revision, retention: worker_helper_retention(locus: locus, transport: transport)) {
+    Absent => DarkOk
+    Present { value: command } => dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv { step: DarkStepRetire, command: command })
+  }
 }
 
 fn dark_sidecar_legs(spec: DeploymentSpec, revision: ReleaseRevisionBinding, digest: String) -> List<DarkLeg> {

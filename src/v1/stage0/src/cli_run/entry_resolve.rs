@@ -58,7 +58,9 @@ use crate::v1_std_core::{
 use im::HashMap;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -155,6 +157,7 @@ fn try_build_module_path_index_uncached(
     }
 }
 
+#[cfg(test)]
 pub fn build_module_path_index_from_witness_roots() -> HashMap<String, String> {
     build_module_path_index(&default_source_roots())
 }
@@ -167,10 +170,12 @@ pub(crate) fn refuse_module_index_build(refusal: &str) -> ! {
     std::process::exit(1)
 }
 
+#[cfg(test)]
 fn file_key_in_workspace(workspace: &Path, rel: &str) -> String {
     normalize_repo_path(&module_index_path_key(&workspace.join(rel)))
 }
 
+#[cfg(test)]
 /// The Class B gate skip-set: seed entries plus every module the one closure
 /// authority (`extend_sources_to_both_closure_fixpoint`) reaches from them —
 /// import edges, qualified references, and bare references, to a joint fixpoint.
@@ -874,6 +879,7 @@ pub(crate) fn load_sources_for_entry_with_pool(
     Ok(sources)
 }
 
+#[cfg(test)]
 pub(crate) fn load_sources_for_entry_with_index(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -1186,6 +1192,7 @@ fn release_per_entry_graphs_on_live_pool_thread() {
     });
 }
 
+#[cfg(test)]
 /// AT MOST ONE RESIDENT POOL PER SLOT, the positive control of the build-site refusal in
 /// `try_process_shared_index_for_pool`. That refusal makes a second pool unbuildable through the
 /// memo; this reads the memo back at the end of the floor and of a regen round, so a route that
@@ -1327,6 +1334,7 @@ pub fn try_process_shared_index_for_pool(
     Ok(idx)
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_required_lane_graph(
     source_roots: &[String],
     entry_file: &str,
@@ -1534,18 +1542,20 @@ pub(crate) fn typed_module_content_key(
 /// An override takes precedence. An external executor gets the floor and an
 /// unreadable budget refuses. A declared-only or Darwin budget is degraded.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
-    if let Ok(raw) = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES") {
-        if let Ok(n) = raw.trim().parse::<usize>() {
-            if n > 0 {
-                return Ok((
-                    n.min(TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL),
-                    "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".to_string(),
-                    false,
-                ));
-            }
-            // Zero override is invalid — fall through to derived cap.
-        }
-        // Malformed override — fall through to derived cap (fail-closed).
+    use crate::gunbc_host_memory_policy as policy;
+
+    let requested = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .unwrap_or_default();
+    // Values above the signed DAG range are already above the entry ceiling.
+    let cap = policy::typed_cache_override(i64::try_from(requested).unwrap_or(i64::MAX));
+    if cap > 0 {
+        return Ok((
+            cap as usize,
+            "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".into(),
+            false,
+        ));
     }
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
@@ -1555,16 +1565,8 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             eprintln!(
                 "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
-            // WRAP STANDING, NOT AN ENV SUBSTITUTE FOR A CGROUP READ. The earlier comment
-            // said a BuildBuddy environment declaration cannot replace a missing observation.
-            // That still holds for bytes: this arm carries no number. What changed is that
-            // wrap already classified the process as ExternallyBoundedExecutor
-            // (`gunbc.compute.unit_bounds`); HostBudget records that standing instead of
-            // panicking HostBudgetUnreadable. CapEntriesExternallyBounded is the floor until
-            // the executor exposes a readable memory.max (`typed_module_cache_externally_bounded_dissolves_on`).
-            // SEED MIRROR of `gunbc.typed_module_cache_capacity` `CapEntriesExternallyBounded`
-            // (not `CapEntries`: that arm is a derived bound from observed/declared bytes).
-            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, source_label, false));
+            // External containment supplies no byte reading. Use the policy floor.
+            return Ok((policy::typed_cache_floor() as usize, source_label, false));
         }
         crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
             return Err(format!(
@@ -1587,11 +1589,8 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             requested_bytes, ..
         } => (*requested_bytes, true),
     };
-    let cap = ((budget_bytes / TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE) as usize).clamp(
-        TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR,
-        TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL,
-    );
-    Ok((cap, source_label, degraded))
+    let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
+    Ok((cap as usize, source_label, degraded))
 }
 
 /// The typed-cache cap for `index`, sampled exactly ONCE for this index's
@@ -1754,80 +1753,6 @@ pub(crate) fn resolve_stage_slot_snapshot() -> ResolveStageNanos {
     RESOLVE_STAGE_SLOT.with(|s| s.get())
 }
 
-/// Per-entry stage rows for this thread.
-pub fn resolve_stage_rows_by_entry() -> HashMap<String, ResolveStageNanos> {
-    RESOLVE_STAGE_BY_ENTRY.with(|m| m.borrow().clone())
-}
-
-/// Cumulative span account for this thread.
-pub fn resolve_span_account() -> ResolveSpanAccount {
-    RESOLVE_SPAN_ACCOUNT.with(|s| s.get())
-}
-
-/// Per-entry span rows for this thread, descending by summed nanos.
-pub fn resolve_span_rows_by_entry() -> Vec<(String, u64, u128, ResolveStageNanos)> {
-    let stages = resolve_stage_rows_by_entry();
-    let mut rows: Vec<(String, u64, u128, ResolveStageNanos)> = RESOLVE_SPAN_BY_ENTRY.with(|m| {
-        m.borrow()
-            .iter()
-            .map(|(k, (n, ns))| {
-                (
-                    k.clone(),
-                    *n,
-                    *ns,
-                    stages.get(k).copied().unwrap_or_default(),
-                )
-            })
-            .collect()
-    });
-    rows.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    rows
-}
-
-pub(crate) fn resolve_span_enter() -> u32 {
-    RESOLVE_SPAN_ACCOUNT.with(|s| {
-        let mut v = s.get();
-        v.depth += 1;
-        if v.depth > 1 {
-            v.nested_spans += 1;
-        }
-        s.set(v);
-        v.depth
-    })
-}
-
-pub(crate) fn resolve_span_exit(depth: u32, entry_file: &str, elapsed_nanos: u128) {
-    RESOLVE_SPAN_ACCOUNT.with(|s| {
-        let mut v = s.get();
-        v.depth = v.depth.saturating_sub(1);
-        // Only top-level spans are summed: a nested span's time is already inside its
-        // parent's, so adding it would be the double-count this account exists to expose.
-        if depth == 1 {
-            v.span_nanos += elapsed_nanos;
-            v.spans += 1;
-        }
-        s.set(v);
-    });
-    if depth == 1 {
-        let key = workspace_relative_entry_path(entry_file);
-        RESOLVE_SPAN_BY_ENTRY.with(|m| {
-            let mut map = m.borrow_mut();
-            let slot = map.entry(key.clone()).or_insert((0, 0));
-            slot.0 += 1;
-            slot.1 += elapsed_nanos;
-        });
-        // The slot was reset at span entry and nothing has reset it since, so it holds
-        // exactly this entry's rows.
-        let this_entry = resolve_stage_slot_snapshot();
-        RESOLVE_STAGE_BY_ENTRY.with(|m| {
-            m.borrow_mut()
-                .entry(key.clone())
-                .or_default()
-                .accumulate(&this_entry);
-        });
-    }
-}
-
 pub(crate) fn resolve_entry_with_parse_cache(
     index: &MultiEntryIndex,
     entry_file: &str,
@@ -1842,23 +1767,6 @@ pub(crate) fn resolve_entry_with_parse_cache(
 }
 
 pub(crate) fn resolve_entry_with_parse_cache_typed(
-    index: &MultiEntryIndex,
-    entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    ResolveFailure,
-> {
-    let depth = resolve_span_enter();
-    let span_started = std::time::Instant::now();
-    let out = resolve_entry_with_parse_cache_inner(index, entry_file);
-    resolve_span_exit(depth, entry_file, span_started.elapsed().as_nanos());
-    out
-}
-
-pub(crate) fn resolve_entry_with_parse_cache_inner(
     index: &MultiEntryIndex,
     entry_file: &str,
 ) -> Result<
@@ -2311,6 +2219,7 @@ pub(super) fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_comp
     }
 }
 
+#[cfg(test)]
 pub fn required_lane_judged_module_identities() -> Vec<String> {
     required_lane_judged_module_identities_store()
         .lock()
@@ -2405,6 +2314,7 @@ pub(crate) fn resolve_entry_file_under_roots(
     ))
 }
 
+#[cfg(test)]
 pub(crate) fn import_closure_repo_paths_for_entry(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
@@ -2500,6 +2410,7 @@ pub(crate) fn import_facts_for_file(
         .collect()
 }
 
+#[cfg(test)]
 pub fn import_resolution_facts(
     pool_roots: &[String],
     importer_roots: &[String],
@@ -2546,6 +2457,7 @@ pub fn reference_edges_as_import_facts(
         .collect()
 }
 
+#[cfg(test)]
 /// Parse a `.dag` module's source text through the real front-end. Returns the module node, or
 /// `None` on a parse error (the whole-tree compile reports such errors loudly; the module graph
 /// simply omits its edges, and the corpus stays green because a syntax-broken file never resolves).
