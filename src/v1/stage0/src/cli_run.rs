@@ -13675,8 +13675,8 @@ fn run_bootstrap_dag_operation_from(
             )
         }
     };
-    let ctx = match loaded {
-        Ok((_graph, ctx, _subject)) => ctx,
+    let (graph, ctx) = match loaded {
+        Ok((graph, ctx, _subject)) => (graph, ctx),
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
@@ -13686,34 +13686,48 @@ fn run_bootstrap_dag_operation_from(
             std::process::exit(cause.exit_status());
         }
     };
+    let exit_without_teardown = |status: i32| -> ! {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+        unsafe { libc::_exit(status) }
+    };
     let terminal = match run_named_function(&ctx, &qualified_declaration, &public_operands) {
         Ok(value) => classify_exit(&value, &ctx),
         Err(NamedFunctionRefusal::FunctionAbsent) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
             eprintln!(
                 "REFUSED: bound bootstrap declaration `{qualified_declaration}` \
                  is absent from `{entry_path}`"
             );
-            std::process::exit(1);
+            exit_without_teardown(1);
         }
         Err(NamedFunctionRefusal::ArgumentRefused(cause)) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
             eprintln!(
                 "REFUSED: bootstrap operation `{qualified_declaration}` refused its modeled \
                  bindings: {cause}"
             );
-            std::process::exit(2);
+            exit_without_teardown(2);
         }
         Err(NamedFunctionRefusal::EvaluationFailed(error)) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
             eprintln!(
                 "REFUSED: bootstrap operation `{qualified_declaration}` evaluation failed: {error:?}"
             );
-            std::process::exit(1);
+            exit_without_teardown(1);
         }
     };
+    std::mem::forget(ctx);
+    std::mem::forget(graph);
     let receipt = match std::fs::read_to_string(&receipt_path) {
         Ok(receipt) => receipt,
         Err(error) => {
             eprintln!("REFUSED: bootstrap operation receipt `{receipt_path}` unreadable: {error}");
-            std::process::exit(1);
+            exit_without_teardown(1);
         }
     };
     print!("{receipt}");
@@ -13727,7 +13741,7 @@ fn run_bootstrap_dag_operation_from(
                  declaration={declaration_module}.{declaration_name} \
                  class=BootstrapSuccessorOperation terminal=ExitSuccess"
             );
-            std::process::exit(0);
+            exit_without_teardown(0);
         }
         ExitClass::Failure { code, reason } => {
             let status = if code == 0 { 1 } else { code };
@@ -13739,14 +13753,14 @@ fn run_bootstrap_dag_operation_from(
                     .map(|text| format!(" reason={text}"))
                     .unwrap_or_default()
             );
-            std::process::exit(status);
+            exit_without_teardown(status);
         }
         ExitClass::NotProcessExit { type_name } => {
             eprintln!(
                 "REFUSED: bootstrap declaration `{declaration_module}.{declaration_name}` \
                  returned `{type_name}`, not ProcessExit"
             );
-            std::process::exit(2);
+            exit_without_teardown(2);
         }
     }
 }

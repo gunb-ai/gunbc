@@ -70,13 +70,19 @@ type Status = Result<ExitCode, ExitCode>;
 pub fn finish(result: Status) -> ! {
     let code = result.unwrap_or_else(|code| code);
     crate::cli_run::release_process_caches_at_exit();
-    std::process::exit(if code == ExitCode::SUCCESS {
+    let status = if code == ExitCode::SUCCESS {
         0
     } else if code == ExitCode::from(2) {
         2
     } else {
         1
-    })
+    };
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    unsafe { libc::_exit(status) }
 }
 
 fn usage(message: &str) -> Status {
