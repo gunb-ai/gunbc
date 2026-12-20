@@ -63,14 +63,19 @@ import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeEx
 import std.materialization_provider { ArtifactRequest }
 import std.judgment_contract { ArtifactOutputId }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
-import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
+import extdeps.realization.materialization_store_local {
+  local_store_commit, local_store_lookup_parts, LocalStoreOpened, LocalStorePartsLookup, LocalStoreUnavailable, LocalStoreStagedPart
+}
+import std.fabric_blob {
+  FabricBlobRead, FabricBlobReadRefused, fabric_blob_fault_text, fabric_blob_reading_digest,
+  fabric_blob_reading_path, read_staged_fabric_blob
+}
 import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileCompilerStanding, CompilerObserved, CompilerUnobserved,
   RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
   RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
   restricted_compile_serve_binary_reuse, restricted_compile_serve_binary_address_text,
-  restricted_compile_compiler_observation_read, restricted_compile_standing_of_read,
-  restricted_compile_compiler_observation_paths
+  restricted_compile_compiler_standing_of_subject
 }
 import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_units {
@@ -79,7 +84,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
+  restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under, restricted_compile_bundle_rustc,
 }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
@@ -269,7 +274,7 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
 
 fn restricted_compile_setup_plan_on_host(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
   let instance = remote_build_serving_instance(host: host)
-  let standing = restricted_compile_standing_of_read(read: restricted_compile_compiler_observation_read(workdir: instance.repo_root as String, paths: restricted_compile_compiler_observation_paths(repo_root: instance.repo_root as String, bundle: bundle)))
+  let standing = restricted_compile_compiler_standing_of_subject(serve_binary: instance.serve_binary as String, subject_root: instance.repo_root as String, toolchain: restricted_compile_bundle_rustc(bundle: bundle))
   let reuse = match standing {
     CompilerObserved { observation } =>
       match compute_store(instance: instance) {
@@ -319,22 +324,25 @@ fn rcs_serve_binary_directories(account: PosixUser, build: RestrictedCompileServ
   }
 }
 
-fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild, store: ComputeStore?) -> List<RestrictedCompileSetupStep> {
+fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild, store: ComputeStore) -> List<RestrictedCompileSetupStep> {
   match build {
     ServeBinaryBuildPlanned { scratch: _, command, built, commit } => concat(concat([
       SetupServeBinaryBuild { account: account.name, bundle: bundle.version, workdir: instance.repo_root as String, command: command, built: built },
-    ], match store {
-      Absent => []
-      Present { value: store_present } => [SetupServeBinaryCommit {
+      SetupServeBinaryCommit {
         address_text: restricted_compile_serve_binary_address_text(addressed: commit.addressed),
-        store: store_present,
+        store: store,
         request: commit.addressed.request,
         executable_output_id: commit.executable_output_id,
         diagnostics_output_id: commit.diagnostics_output_id,
         built: built,
-      }]
-    }), [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheBuild { path: built } }])
-    ServeBinaryReusedFromStore { install } => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheStore { address_text: install.address_text, executable: install.executable } }]
+      },
+    ]), [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheBuild { path: built } }])
+    ServeBinaryReusedFromStore { install } => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheStore {
+      address_text: install.address_text,
+      digest_text: install.digest_text,
+      store: store,
+      request: install.request.request,
+    } }]
     _ => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromApplyArgument }]
   }
 }
@@ -367,7 +375,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
                               let files = concat(concat(concat([SetupBundleInstalled { manifest: restricted_compile_bundle_manifest(bundle: bundle) }], rcs_unit_files(units: units, mode: root_file)), [
                                 SetupFile { path: gunbc_user_work_slice_unit_path() as String, owner: restricted_compile_root_owner, mode: root_file, content: serialize_systemd_unit_file(file: slice_file) },
                                 SetupFile { path: concat(account.home, "/.ssh/authorized_keys"), owner: owner, mode: keys_mode, content: concat(keys_text, "\n") },
-                              ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build, store: compute_store(instance: instance)))
+                              ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build, store: store))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
                                 SetupLinger { account: account.user.name },
@@ -420,6 +428,7 @@ fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBu
 type RestrictedCompileStepOutcome
   = SetupStepHeld { detail: String }
   | SetupStepFailed { detail: String }
+  | SetupStepBuildRan { detail: String, output: String }
 
 fn rcs_run(argv: List<String>) -> ComputeExec {
   compute_exec(program: env_absolute_program().invocation as String, workdir: "/", args: argv)
@@ -493,6 +502,7 @@ fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode,
   } else {
     match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: staged, dest: path)), held: "installed") {
       SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+      SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the staged file install ran no build" }
       SetupStepHeld { detail: _ } => {
         let back = Filesystem.Read(path: path)
         if back.success && back.content == content { SetupStepHeld { detail: "installed and read back" } }
@@ -515,6 +525,7 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
     Present { value: want } =>
       match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: source, dest: install_path)), held: "installed") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the serve binary install ran no build" }
         SetupStepHeld { detail: _ } =>
           match rcs_sha256(path: install_path) {
             Absent => SetupStepFailed { detail: "the installed serve binary could not be digested" }
@@ -527,6 +538,7 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
                   ComputeExecOk { stdout: revision, stderr: _ } =>
                     match rcs_file(stage: stage, path: concat(install_path, ".identity"), owner: owner, mode: mode, content: serve_identity_document(revision: trim(s: revision), sha256: got)) {
                       SetupStepFailed { detail } => SetupStepFailed { detail: concat("identity file: ", detail) }
+                      SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the identity file install ran no build" }
                       SetupStepHeld { detail: _ } => SetupStepHeld { detail: join(["installed sha256 ", got, " at revision ", trim(s: revision)], "") }
                     }
                 }
@@ -575,12 +587,15 @@ fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> S
 fn rcs_user_manager(uid: Int, slice_memory_max: ByteSize) -> RestrictedCompileStepOutcome {
   match rcs_ran(what: "start the user manager", e: rcs_run(argv: systemctl_start_argv(unit: systemd_user_manager_unit(uid: uid))), held: "") {
     SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+    SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the user manager ran no build" }
     SetupStepHeld { detail: _ } =>
       match rcs_ran(what: "user daemon-reload", e: rcs_run(argv: systemctl_user_daemon_reload_argv(uid: uid)), held: "") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the user daemon-reload ran no build" }
         SetupStepHeld { detail: _ } =>
           match rcs_ran(what: "start the user-work slice", e: rcs_run(argv: systemctl_user_start_for_uid_argv(unit: user_work_slice_unit_name, uid: uid)), held: "") {
             SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+            SetupStepBuildRan { detail: _, output: _ } => SetupStepFailed { detail: "the user-work slice start ran no build" }
             SetupStepHeld { detail: _ } => {
               let f = restricted_compile_slice_memory_finding(expected: slice_memory_max, read: restricted_compile_slice_memory_max(uid: uid))
               if f.holds { SetupStepHeld { detail: concat("user manager running, reloaded, user-work slice started; ", f.detail) } } else { SetupStepFailed { detail: f.detail } }
@@ -616,12 +631,13 @@ fn rcs_resolved_programs(account: PosixUser, home: String, workdir: String, runs
   fold(runs, init: SetupStepHeld { detail: "" }, f: (acc, words) =>
     match acc {
       SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+      SetupStepBuildRan { detail, output } => SetupStepBuildRan { detail: detail, output: output }
       SetupStepHeld { detail: _ } => rcs_resolved_program_run(account: account, home: home, workdir: workdir, words: words)
     }
   )
 }
 
-fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCompileSetupStep) -> RestrictedCompileStepOutcome {
+fn rcs_apply_step(stage: String, serve_binary_source: String, diagnostics: String?, step: RestrictedCompileSetupStep) -> RestrictedCompileStepOutcome {
   match step {
     SetupGroup { name, gid } => rcs_group(name: name, gid: gid)
     SetupAccount { user, shell, home } => rcs_account(user: user, shell: shell, home: home)
@@ -631,47 +647,64 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
       if Filesystem.Read(path: manifest).success { SetupStepHeld { detail: "the manifest is readable" } } else { SetupStepFailed { detail: "the approved bundle's manifest is not readable; install the bundle first" } }
     SetupFile { path, owner, mode, content } => rcs_file(stage: stage, path: path, owner: owner, mode: mode, content: content)
     SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command, built } =>
-      match rcs_ran(what: "the serve binary build", e: rcs_run(argv: command), held: "") {
-        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-        SetupStepHeld { detail: _ } =>
+      match rcs_run(argv: command) {
+        ComputeExecFailed { exit_code, stdout: _, stderr } =>
+          SetupStepFailed { detail: join(["the serve binary build exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+        ComputeExecOk { stdout, stderr } =>
           match rcs_sha256(path: built) {
             Absent => SetupStepFailed { detail: concat("the build exited 0 but left no binary to digest at ", built) }
-            Present { value: d } => SetupStepHeld { detail: concat("built sha256 ", d) }
+            Present { value: d } => SetupStepBuildRan { detail: concat("built sha256 ", d), output: join([stdout, stderr], "\n") }
           }
       }
     SetupServeBinary { install_path, owner, mode, repo_root, source } =>
       match source {
-        ServeBinaryFromTheStore { address_text: _, executable } => {
-          let fetched = concat(stage, "/serve-binary-from-store")
-          match rcs_file(stage: stage, path: fetched, owner: restricted_compile_root_owner, mode: mode, content: executable) {
-            SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-            SetupStepHeld { detail: _ } => rcs_serve_binary(stage: stage, source: fetched, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+        ServeBinaryFromTheStore { address_text: _, digest_text, store, request } =>
+          match compute_store_open(store: store) {
+            ComputeStoreOpenRefused { detail } => SetupStepFailed { detail: concat("the private result store refused opening: ", detail) }
+            ComputeStoreOpened { opening } =>
+              match opening {
+                LocalStoreUnavailable { root_path, cause } => SetupStepFailed { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                LocalStoreOpened { capability, durability: _ } =>
+                  match local_store_lookup_parts(capability: capability, req: request) {
+                    LocalStorePartsLookup { lookup: StoreLookupHit { artifact: _, payloads: _, blobs: _, receipt: _, evaluation_identity: _ }, parts } =>
+                      match first(parts) {
+                        Absent => SetupStepFailed { detail: "the stored compiler object carries no byte part to install" }
+                        Present { value: stored } =>
+                          if (fabric_blob_reading_digest(reading: stored).hex as String) != digest_text {
+                            SetupStepFailed { detail: "the stored compiler byte part does not hold the bytes its address names" }
+                          } else {
+                            rcs_serve_binary(stage: stage, source: fabric_blob_reading_path(reading: stored) as String, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+                          }
+                      }
+                    _ => SetupStepFailed { detail: "the private result store holds no stored compiler object at its address" }
+                  }
+              }
           }
-        }
-        _ => rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path  ServeBinaryFromTheStore { address_text: _, executable: _ } => serve_binary_source }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+        _ => rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path  ServeBinaryFromTheStore { address_text: _, digest_text: _, store: _, request: _ } => serve_binary_source }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
       }
-    SetupServeBinaryCommit { address_text, store, request, executable_output_id, diagnostics_output_id, built } => {
-      let built_read = Filesystem.Read(path: built)
-      if !built_read.success {
-        SetupStepFailed { detail: concat("the built serve binary could not be read for committing: ", built) }
-      } else {
-        match compute_store_open(store: store) {
-          ComputeStoreOpenRefused { detail } => SetupStepFailed { detail: concat("the private result store refused opening: ", detail) }
-          ComputeStoreOpened { opening } =>
-            match opening {
-              LocalStoreUnavailable { root_path, cause } => SetupStepFailed { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
-              LocalStoreOpened { capability, durability: _ } =>
-                match local_store_commit(capability: capability, req: request, payloads: [
-                  ArtifactPayload { id: executable_output_id, content: built_read.content },
-                  ArtifactPayload { id: diagnostics_output_id, content: "" },
-                ], parts: []).commit {
-                  StoreCommitSettled { receipt: _ } => SetupStepHeld { detail: concat("committed built serve binary at store address ", address_text) }
-                  StoreCommitRefused { key: _, refusal } => SetupStepFailed { detail: concat("the store refused the built binary: ", compute_store_commit_refusal_detail(r: refusal)) }
-                }
-            }
-        }
+    SetupServeBinaryCommit { address_text, store, request, executable_output_id, diagnostics_output_id, built } =>
+      match diagnostics {
+        Absent => SetupStepFailed { detail: "the commit ran before any build recorded the build's output" }
+        Present { value: diagnostics_text } =>
+          match read_staged_fabric_blob(path: built as NonEmptyStr) {
+            FabricBlobReadRefused { fault } => SetupStepFailed { detail: concat("the built serve binary could not be observed for committing: ", fabric_blob_fault_text(fault: fault)) }
+            FabricBlobRead { reading } =>
+              match compute_store_open(store: store) {
+                ComputeStoreOpenRefused { detail } => SetupStepFailed { detail: concat("the private result store refused opening: ", detail) }
+                ComputeStoreOpened { opening } =>
+                  match opening {
+                    LocalStoreUnavailable { root_path, cause } => SetupStepFailed { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                    LocalStoreOpened { capability, durability: _ } =>
+                      match local_store_commit(capability: capability, req: request, payloads: [
+                        ArtifactPayload { id: diagnostics_output_id, content: diagnostics_text },
+                      ], parts: [LocalStoreStagedPart { id: executable_output_id, staged: fabric_blob_reading_path(reading: reading) }]).commit {
+                        StoreCommitSettled { receipt: _ } => SetupStepHeld { detail: concat("committed built serve binary at store address ", address_text) }
+                        StoreCommitRefused { key: _, refusal } => SetupStepFailed { detail: concat("the store refused the built binary: ", compute_store_commit_refusal_detail(r: refusal)) }
+                      }
+                  }
+              }
+          }
       }
-    }
     SetupApprovedFile { path, copy, mode } =>
       match rcs_approved_content(stage: stage, copy: copy) {
         Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
@@ -687,16 +720,18 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
 type RestrictedCompileApplyFold {
   lines: List<String>
   failed: Bool
+  build_output: String?
 }
 
 fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, steps: List<RestrictedCompileSetupStep>) -> RestrictedCompileApplyFold {
-  fold(steps, init: RestrictedCompileApplyFold { lines: [], failed: false }, f: (acc, st) =>
+  fold(steps, init: RestrictedCompileApplyFold { lines: [], failed: false, build_output: none }, f: (acc, st) =>
     if acc.failed {
-      RestrictedCompileApplyFold { lines: append(acc.lines, items: [concat("skip ", restricted_compile_setup_step_line(step: st))]), failed: true }
+      RestrictedCompileApplyFold { lines: append(acc.lines, items: [concat("skip ", restricted_compile_setup_step_line(step: st))]), failed: true, build_output: acc.build_output }
     } else {
-      match rcs_apply_step(stage: stage, serve_binary_source: serve_binary_source, step: st) {
-        SetupStepHeld { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["ok   ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: false }
-        SetupStepFailed { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["FAIL ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: true }
+      match rcs_apply_step(stage: stage, serve_binary_source: serve_binary_source, diagnostics: acc.build_output, step: st) {
+        SetupStepHeld { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["ok   ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: false, build_output: acc.build_output }
+        SetupStepFailed { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["FAIL ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: true, build_output: acc.build_output }
+        SetupStepBuildRan { detail, output } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["ok   ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: false, build_output: Present { value: output } }
       }
     }
   )
@@ -704,7 +739,7 @@ fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, st
 
 fn restricted_compile_apply_serve_binary_refusal(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
   let named = any(steps, st => match st {
-    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false  ServeBinaryFromTheStore { address_text: _, executable: _ } => false }
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false  ServeBinaryFromTheStore { address_text: _, digest_text: _, store: _, request: _ } => false }
     _ => false
   })
   if named {

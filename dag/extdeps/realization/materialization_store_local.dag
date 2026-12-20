@@ -347,6 +347,7 @@ type LocalStoreUnavailableCause
   | LocalStoreMarkerUnrecognized { marker_path: String }
   | LocalStoreMarkerMalformed { marker_path: String, detail: String }
   | LocalStoreCatalogMismatch { marker_path: String, offered: String }
+  | LocalStoreCatalogExtensionRefused { marker_path: String, difference: String }
   | LocalStoreCatalogInadmissible { detail: String }
   | LocalStoreMarkerUnavailable { fault: StoreFault }
   | LocalStoreSweepIncomplete { sweep: LocalStoreSweep }
@@ -424,6 +425,43 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
       }
   }
 }
+
+type LocalStoreCatalogExtension
+  = CatalogExtensionAdmitted { added: List<ArtifactKindId> }
+  | CatalogExtensionRefused { difference: String }
+
+fn local_store_catalog_extension(existing: List<LocalStoreFamilyBudget>, offered: List<LocalStoreFamilyBudget>) -> LocalStoreCatalogExtension {
+  if count(existing) == 0 {
+    CatalogExtensionRefused { difference: "the stored catalog is empty, so no family may be added to it" }
+  } else {
+    let existing_rows = existing |> map(b => store_marker_family_row(b: b))
+    let offered_rows = offered |> map(b => store_marker_family_row(b: b))
+    let missing = existing_rows |> filter(r => count(offered_rows |> filter(x => x == r)) == 0)
+    if count(missing) > 0 {
+      match first(missing) {
+        Present { value: r } => CatalogExtensionRefused { difference: join(["the stored catalog row ", r, " is not offered unchanged"], "") }
+        none => CatalogExtensionRefused { difference: "the stored catalog is not offered unchanged" }
+      }
+    } else {
+      let added_rows = offered_rows |> filter(r => count(existing_rows |> filter(x => x == r)) == 0)
+      if count(added_rows) == 0 {
+        CatalogExtensionRefused { difference: "the offered catalog adds no family; changing a stored row is not an extension" }
+      } else {
+        CatalogExtensionAdmitted { added: offered |> filter(b => count(existing_rows |> filter(x => x == store_marker_family_row(b: b))) == 0) |> map(b => b.family) }
+      }
+    }
+  }
+}
+
+fn local_store_marker_instance_label(content: String) -> String? {
+  let lines = content.split(delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "instance "))
+  match first(lines) {
+    Present { value: l } =>
+      if string_length(s: l) > 9 { Present { value: unicode_scalar_fold(xs: skip(unicode_scalar_unfold(s: l), 9)) } } else { Absent }
+    none => none
+  }
+}
+
 
 fn local_store_open_swept(pre: LocalStorePreOpen, durability: MaterializationStoreDurability, sweep: LocalStoreSweep) -> LocalStoreOpening
   admit_callers: [
@@ -505,11 +543,56 @@ fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmp
         StoreObjectPublishRefused { fault: f } =>
           LocalStoreInitializationRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: f } }
         StoreObjectPublished => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
-        StoreObjectOccupied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+        StoreObjectOccupied =>
+          match local_store_marker_extension_read(root: root, instance_label: instance_label, budgets: budgets) {
+            MarkerExtensionNotNeeded => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+            MarkerExtensionRefused { cause } => LocalStoreInitializationRefused { root_path: root_path, cause: cause }
+            MarkerExtensionApplied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+          }
       }
       }
   }
 }
+
+type LocalStoreMarkerExtension
+  = MarkerExtensionNotNeeded
+  | MarkerExtensionRefused { cause: LocalStoreUnavailableCause }
+  | MarkerExtensionApplied
+
+fn local_store_marker_extension_read(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtension {
+  let root_path = materialization_store_root_path(root: root)
+  let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
+  match local_store_read(root: root, name: materialization_store_marker_name) {
+    FilesystemExactPathRead { path: _, content: c } =>
+      match store_marker_decode(root: root, content: c) {
+        StoreMarkerDecoded { catalog: decoded } =>
+          if store_marker_catalog_field(budgets: decoded) == store_marker_catalog_field(budgets: budgets) {
+            MarkerExtensionNotNeeded
+          } else {
+            match local_store_catalog_extension(existing: decoded, offered: budgets) {
+              CatalogExtensionAdmitted { added: _ } =>
+                match local_store_marker_instance_label(content: c) {
+                  Present { value: stored_label } =>
+                    if !store_marker_label_admissible(instance_label: stored_label as NonEmptyStr) {
+                      MarkerExtensionRefused { cause: LocalStoreCatalogInadmissible { detail: "the stored marker's instance label is not one line" } }
+                    } else {
+                      let w = Filesystem.Write(path: marker_path, content: store_marker_content(root: root, instance_label: stored_label as NonEmptyStr, budgets: budgets))
+                      if w.success { MarkerExtensionApplied } else {
+                        MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: join([marker_path, ": ", w.error], "") } } }
+                      }
+                    }
+                  none => MarkerExtensionRefused { cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: "the stored marker names no instance label" } }
+                }
+              CatalogExtensionRefused { difference: d } =>
+                MarkerExtensionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
+            }
+          }
+        _ => MarkerExtensionNotNeeded
+      }
+    _ => MarkerExtensionNotNeeded
+  }
+}
+
 
 type LocalStoreFamilyBudget {
   family: ArtifactKindId
@@ -1876,10 +1959,67 @@ fn local_store_lookup_parts_addressed(capability: LocalStoreCapability, addresse
   local_store_lookup_parts_bound(binding: capability.binding, addressed: addressed)
 }
 
+type LocalStoreProbe
+  = LocalStoreUnprovisioned { marker_path: String }
+  | LocalStoreProbeUnavailable { root_path: String, cause: LocalStoreUnavailableCause }
+  | LocalStoreProbed { binding: LocalStoreBinding, lookup: StoreLookup, parts: List<FabricBlobReading> }
+
+fn local_store_probe(root: MaterializationStoreRoot, budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LocalStoreProbe {
+  let root_path = materialization_store_root_path(root: root)
+  match materialization_store_admissible(root: root, verb: Read) {
+    Deny { refusal: _ } =>
+      LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreGrantRefused { verb: Read, target: absolute_path_position(path: root_path), frame: materialization_store_frame } }
+    Permit => {
+      let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
+      match local_store_read(root: root, name: materialization_store_marker_name) {
+        FilesystemExactPathAbsent { path: _ } => LocalStoreUnprovisioned { marker_path: marker_path }
+        FilesystemExactPathUnreadable { path: _, kind: k, error: e } =>
+          LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: filesystem_fault(kind: k, error: e) } }
+        FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
+          LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: concat(o, ": ", e) } } }
+        FilesystemExactPathRead { path: _, content: c } =>
+          match store_marker_decode(root: root, content: c) {
+            StoreMarkerForeign => LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnrecognized { marker_path: marker_path } }
+            StoreMarkerMalformed { detail: d } => LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: d } }
+            StoreMarkerDecoded { catalog: decoded } =>
+              if store_marker_catalog_field(budgets: decoded) != store_marker_catalog_field(budgets: budgets) {
+                match local_store_catalog_extension(existing: decoded, offered: budgets) {
+                  CatalogExtensionAdmitted { added: _ } => local_store_probe_bound(root: root, binding_budgets: decoded, req: req)
+                  CatalogExtensionRefused { difference: d } =>
+                    LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
+                }
+              } else {
+                local_store_probe_bound(root: root, binding_budgets: decoded, req: req)
+              }
+          }
+      }
+    }
+  }
+}
+
+fn local_store_probe_bound(root: MaterializationStoreRoot, binding_budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LocalStoreProbe {
+  match addressed_request(req: req) {
+    RequestAddressRefused { components: f, scope: sc } =>
+      LocalStoreProbed { binding: LocalStoreBinding { root: root, store: local_store_descriptor_of_marker(marker_content: ""), budgets: binding_budgets }, lookup: StoreLookupRefused { key: request_key(req: req), refusal: StoreLookupAddressRefused { components: f, scope: sc } }, parts: [] }
+    RequestAddressed { addressed: a } => {
+      let marker = local_store_read(root: root, name: materialization_store_marker_name)
+      match marker {
+        FilesystemExactPathRead { path: _, content: c } => {
+          let binding = LocalStoreBinding { root: root, store: local_store_descriptor_of_marker(marker_content: c), budgets: binding_budgets }
+          let pl = local_store_lookup_parts_bound(binding: binding, addressed: a)
+          LocalStoreProbed { binding: binding, lookup: pl.lookup, parts: pl.parts }
+        }
+        _ => LocalStoreUnprovisioned { marker_path: store_path(root_path: materialization_store_root_path(root: root), name: materialization_store_marker_name) }
+      }
+    }
+  }
+}
+
 fn local_store_lookup_parts_bound(binding: LocalStoreBinding, addressed: AddressedRequest) -> LocalStorePartsLookup
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_addressed"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_bound"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_probe_bound"),
   ]
 {
   let root = binding.root

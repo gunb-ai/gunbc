@@ -6,10 +6,12 @@ import std.judgment_contract { identity_structural_component, identity_digest_co
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.types { Bool, Int, List, String, NonEmptyStr }
+import std.algebra { string_contains }
 import std.content_hash { ContentHash, Fnv1a64Structural, content_hash_atom, sha256_hex_digest, as_content_hash_cryptographic, as_content_hash_structural }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   UniverseArtifactRequest, NativeModuleVerdictBundleRequest, NativeModuleVerdictBundleSubject,
+  native_compiler_artifact_kind,
   RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
   request_key, request_kind, evaluation_store_address, evaluation_store_admitted_address,
   evaluation_store_address_preimage, evaluation_store_address_digest, request_judgment_contract,
@@ -50,6 +52,7 @@ import extdeps.realization.materialization_store_local {
   LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete, LocalStoreUnavailableCause,
   local_store_index_window, local_store_digits_int,
   LocalStoreRecordDeleteAttempt, LocalStoreRecordGone, LocalStoreRecordFileRefused, LocalStoreRecordPartsRefused, LocalStoreRecordPartsUnlisted, LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, local_store_part_name,
+  LocalStoreCatalogExtensionRefused,
 }
 import gunbc.process_hold_identity { self_process_identity, SelfIdentified, SelfUnidentified, process_hold_text }
 import gunbc.build_cache.build_cache_instance { ProcessIdentity }
@@ -1080,6 +1083,7 @@ fn opening_refused_for_catalog(o: LocalStoreOpening) -> Bool {
       LocalStoreMarkerUnrecognized { marker_path: _ } => false
       LocalStoreMarkerUnavailable { fault: _ } => false
       LocalStoreMarkerMalformed { marker_path: _, detail: _ } => false
+      LocalStoreCatalogExtensionRefused { marker_path: _, difference: _ } => false
       LocalStoreSweepIncomplete { sweep: _ } => false
     }
   }
@@ -1360,4 +1364,49 @@ test fn n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution
   let removed_s = shell.Remove.RecursiveForce(path: session_root_path)
   let removed_b = shell.Remove.RecursiveForce(path: bracket_root_path)
   session_ok && bracket_ok && removed_s.success && removed_b.success
+}
+
+test fn existing_objects_survive_an_additive_catalog_extension_by_real_execution() -> Bool {
+  let root_path = fresh_root_path()
+  let root = WitnessScratchRoot { root: root_path }
+  let extended_budgets = append(witness_family_budgets, items: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_compiler_artifact_kind, budget: byte_size(count: 1073741824) }])
+  let widened_budgets = [
+    LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_module_verdict_bundle_artifact_kind, budget: byte_size(count: 8192) },
+    LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: byte_size(count: 4096) },
+    LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_compiler_artifact_kind, budget: byte_size(count: 1073741824) },
+  ]
+  let verdict = match opened(root: root) {
+    Absent => false
+    Present { value: store } => {
+      let committed = commit_tag(c: local_store_commit(capability: store, req: bundle_req(module: "a"), payloads: verdicts(text: "a.t1 pass\na.t2 fail"), parts: []).commit)
+      let reopened = match local_store_initialize(root: root, instance_label: "wet-witness", budgets: extended_budgets) {
+        LocalStoreInitialized { opening: o } => match o {
+          LocalStoreOpened { capability: c, durability: _ } => Present { value: c }
+          LocalStoreUnavailable { root_path: _, cause: _ } => none
+        }
+        LocalStoreInitializationRefused { root_path: _, cause: _ } => none
+      }
+      let still_there = match reopened {
+        Absent => false
+        Present { value: store2 } => {
+          let read = local_store_lookup(capability: store2, req: bundle_req(module: "a"))
+          let bytes_ok = match store_lookup_payload(l: read, id: output_module_test_verdicts) {
+            Present { value: v } => v == "a.t1 pass\na.t2 fail"
+            Absent => false
+          }
+          store_lookup_is_hit(l: read) && bytes_ok
+        }
+      }
+      let refused_widen = match local_store_open(root: root, budgets: widened_budgets) {
+        LocalStoreOpened { capability: _, durability: _ } => false
+        LocalStoreUnavailable { root_path: _, cause: c } => match c {
+          LocalStoreCatalogExtensionRefused { marker_path: _, difference: d } => string_contains(s: d, pattern: "not offered unchanged")
+          _ => false
+        }
+      }
+      committed == "committed" && still_there && refused_widen
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  verdict && removed.success
 }

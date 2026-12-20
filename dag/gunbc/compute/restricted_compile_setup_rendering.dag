@@ -64,14 +64,6 @@ import std.materialization_provider { ArtifactRequest }
 import std.judgment_contract { ArtifactOutputId }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
-import gunbc.compute.restricted_compile_compiler_identity {
-  RestrictedCompileCompilerStanding, CompilerObserved, CompilerUnobserved,
-  RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
-  RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
-  restricted_compile_serve_binary_reuse, restricted_compile_serve_binary_address_text,
-  restricted_compile_compiler_observation_read, restricted_compile_standing_of_read,
-  restricted_compile_compiler_observation_paths
-}
 import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
@@ -161,7 +153,7 @@ fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServ
 type RestrictedCompileServeBinarySource
   = ServeBinaryFromApplyArgument
   | ServeBinaryFromTheBuild { path: String }
-  | ServeBinaryFromTheStore { address_text: String, executable: String }
+  | ServeBinaryFromTheStore { address_text: String, digest_text: String, store: ComputeStore, request: ArtifactRequest }
 
 fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDashboardInstance, times: RemoteBuildRenderedTimes) -> List<List<String>> {
   let hand_off = remote_build_serve_hand_off(
@@ -190,7 +182,7 @@ fn rcs_serve_binary_source_text(source: RestrictedCompileServeBinarySource) -> S
   match source {
     ServeBinaryFromApplyArgument => "the apply's serve_binary argument"
     ServeBinaryFromTheBuild { path } => concat("the build's output ", path)
-    ServeBinaryFromTheStore { address_text, executable: _ } => concat("the private result store at address ", address_text)
+    ServeBinaryFromTheStore { address_text, digest_text, store: _, request: _ } => join(["the private result store at address ", address_text, " holding the byte part ", digest_text], "")
   }
 }
 

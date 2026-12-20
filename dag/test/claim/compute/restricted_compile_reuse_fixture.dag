@@ -5,43 +5,34 @@ import std.optional { Present, Absent }
 import std.content_hash { ContentHash, Sha256Digest, content_hash_of_value, serialize_content_hash }
 import std.measure { byte_size }
 import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
-import std.judgment_contract { ArtifactOutputId, output_native_compiler_executable, output_native_compiler_build_diagnostics }
 import std.materialization_provider {
   ArtifactRequest, NativeCompilerArtifactRequest, AddressedRequest,
   RequestAddressed, RequestAddressRefused, addressed_request, evaluation_store_address_digest,
   native_compiler_artifact_kind
 }
-import std.materialization_object {
-  ArtifactPayload, OpenedMaterializationStore, StoreCommitPreparation,
-  StoreCommitPrepared, StoreCommitNotPrepared, store_commit_prepare
-}
 import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, materialization_store_local_id }
 import extdeps.toolchain.types { TargetTriple, X86_64, UnknownVendor, Linux, Gnu }
 import gunbc.compute.restricted_compile_units { RestrictedCompileBundle }
+import gunbc.compute.restricted_compile_compiler_identity {
+  RestrictedCompileCompilerObservation, restricted_compile_compiler_observation_of
+}
 import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 
-data w_exe_content: String = "l2b-elf-fixture"
+data w_exe_digest_hex: String = "6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6"
 
-data w_diag_content: String = ""
+data w_part_path: String = "/fixture/store/parts/serve-binary.part"
 
 data w_store_instance_label: NonEmptyStr = "l2b-reuse-witness"
 
-fn w_observation_shape(manifest: String, roster: String, toolchain: String) -> RestrictedCompileCompilerObservationShape {
-  RestrictedCompileCompilerObservationShape { manifest: manifest, roster: roster, toolchain: toolchain }
+fn w_identity_hex(tag: String) -> String {
+  sha256_digest_text(text: concat("subject-", tag)).hex as String
 }
 
-fn w_observation_text(tag: String) -> RestrictedCompileCompilerObservationShape {
-  RestrictedCompileCompilerObservationShape {
-    manifest: concat("manifest-", tag),
-    roster: concat("roster-", tag),
-    toolchain: concat("rustc-", tag),
-  }
-}
-
-type RestrictedCompileCompilerObservationShape sole_constructor {
-  manifest: String
-  roster: String
-  toolchain: String
+fn w_observation(tag: String) -> RestrictedCompileCompilerObservation {
+  restricted_compile_compiler_observation_of(
+    subject_identity_text: w_identity_hex(tag: tag),
+    toolchain_identity_text: concat("rustc-", tag),
+  )
 }
 
 fn w_bundle(tag: String) -> RestrictedCompileBundle {
@@ -65,27 +56,6 @@ fn w_generation() -> PreMaterializationIdentity {
 
 fn w_request(generation: PreMaterializationIdentity) -> ArtifactRequest {
   NativeCompilerArtifactRequest { generation: generation }
-}
-
-fn w_payloads() -> List<ArtifactPayload> {
-  [
-    ArtifactPayload { id: output_native_compiler_executable, content: w_exe_content },
-    ArtifactPayload { id: output_native_compiler_build_diagnostics, content: w_diag_content },
-  ]
-}
-
-fn w_object(req: ArtifactRequest) -> String {
-  match store_commit_prepare(req: req, payloads: w_payloads(), blobs: []) {
-    StoreCommitPrepared { key: _, object_name: _, object: o, offered_digest: _, offered_result: _ } => o
-    StoreCommitNotPrepared { commit: _ } => ""
-  }
-}
-
-fn w_store() -> OpenedMaterializationStore {
-  OpenedMaterializationStore {
-    provider: materialization_store_local_id,
-    instance: content_hash_of_value(value: w_store_instance_label),
-  }
 }
 
 fn w_address_text(req: ArtifactRequest) -> String {

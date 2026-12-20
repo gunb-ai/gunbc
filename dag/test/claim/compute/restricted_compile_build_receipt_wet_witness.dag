@@ -23,6 +23,7 @@ import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunSet,
   restricted_compile_build,
 }
+import gunbc.compute.restricted_compile_compiler_identity { ServeBuildFromTheBuild }
 import gunbc.compute.restricted_compile_units {
   restricted_compile_limit_maximums,
   restricted_compile_tree_receipt_member,
@@ -181,6 +182,7 @@ test fn the_build_writes_the_minted_tree_receipt_into_the_request_tree() -> Bool
         ordinal: 0,
         before: Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
+        serve_build: ServeBuildFromTheBuild,
       )
       let read = Filesystem.Read(path: rc_receipt_path(src: src))
       let removed = shell.Remove.RecursiveForce(path: scratch as FilePath)
@@ -223,6 +225,7 @@ test fn the_mint_refusal_returns_the_run_unprepared_without_writing_a_receipt() 
         ordinal: 0,
         before: Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
+        serve_build: ServeBuildFromTheBuild,
       )
       let read = Filesystem.Read(path: rc_receipt_path(src: src))
       let absent = match filesystem_exact_read(

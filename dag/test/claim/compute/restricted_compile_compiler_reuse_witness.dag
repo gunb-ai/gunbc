@@ -5,10 +5,10 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import std.measure { byte_size }
 import std.content_hash { Sha256Digest }
-import std.materialization_provider { ArtifactRequest }
+import std.materialization_provider { ArtifactRequest, request_key }
 import std.materialization_object {
-  StoreObjectRead, StoreObjectPresent, StoreObjectAbsent, StoreObjectUnavailable,
-  StoreFault, StoreFaultUnreachable
+  StoreLookup, StoreLookupMiss, StoreLookupRefused,
+  StoreLookupObjectUnavailable, StoreLookupObjectMalformed, StoreFault, StoreFaultUnreachable
 }
 import std.judgment_contract { output_native_compiler_executable, output_native_compiler_build_diagnostics }
 import v2.compiler.self_host.generation { PreMaterializationIdentity }
@@ -16,12 +16,12 @@ import extdeps.toolchain.types { TargetTriple, X86_64, UnknownVendor, Linux, Gnu
 import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
 import gunbc.compute.remote_build_hosts { remote_build_serving_account }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.work_provider_local { compute_store }
+import gunbc.compute.work_provider_local { compute_store, ComputeExec, ComputeExecOk, ComputeExecFailed }
 import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
 import gunbc.compute.restricted_compile_units { RestrictedCompileBundle, restricted_compile_limit_maximums }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_setup_plan_of, restricted_compile_serve_binary_build_for,
-  RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned,
+  RestrictedCompileServeBinaryBuild, ServeBinaryBuildPlanned,
   ServeBinaryBuildRefused, ServeBinaryReusedFromStore
 }
 import gunbc.compute.restricted_compile_setup_rendering {
@@ -30,39 +30,32 @@ import gunbc.compute.restricted_compile_setup_rendering {
   ServeBinaryFromTheBuild, ServeBinaryFromTheStore
 }
 import gunbc.compute.restricted_compile_compiler_identity {
-  RestrictedCompileCompilerObservation, RestrictedCompileCompilerObservationRead, ReadRefused,
+  RestrictedCompileCompilerObservation, RestrictedCompileCompilerObservationRead, Read, ReadRefused,
   RestrictedCompileCompilerFold, Folded, FoldRefused,
-  RestrictedCompileCompilerStanding, CompilerObserved,
+  RestrictedCompileCompilerStanding, CompilerObserved, CompilerUnobserved,
   RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
   RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
-  restricted_compile_standing_of_read,
-  restricted_compile_compiler_generation, restricted_compile_serve_binary_reuse_decide,
-  restricted_compile_compiler_observation_of,
+  RestrictedCompileReuseLookup, ReuseLookupHit, ReuseLookupMiss, ReuseLookupRefused,
+  restricted_compile_standing_of_read, restricted_compile_compiler_identity_of_output,
+  restricted_compile_reuse_lookup_of,
+  restricted_compile_compiler_generation, restricted_compile_serve_binary_reuse_of_lookup,
   restricted_compile_serve_binary_address_text, restricted_compile_serve_binary_commit_plan_of,
   restricted_compile_serve_binary_install_of
 }
 import test.claim.compute.restricted_compile_reuse_fixture {
-  w_exe_content, w_generation, w_request, w_object, w_store, w_address_text, w_addressed,
-  w_bundle, RestrictedCompileCompilerObservationShape, w_observation_shape
+  w_exe_digest_hex, w_part_path, w_identity_hex, w_observation,
+  w_generation, w_request, w_address_text, w_addressed, w_bundle,
 }
 
-fn w_observation(shape: RestrictedCompileCompilerObservationShape) -> RestrictedCompileCompilerObservation {
-  restricted_compile_compiler_observation_of(
-    bundle_manifest_text: shape.manifest,
-    source_closure_roster_text: shape.roster,
-    toolchain_identity_text: shape.toolchain,
-  )
-}
-
-fn w_folded(bundle: RestrictedCompileBundle, shape: RestrictedCompileCompilerObservationShape) -> PreMaterializationIdentity? {
-  match restricted_compile_compiler_generation(bundle: bundle, observed: w_observation(shape)) {
+fn w_folded(bundle: RestrictedCompileBundle, observation: RestrictedCompileCompilerObservation) -> PreMaterializationIdentity? {
+  match restricted_compile_compiler_generation(bundle: bundle, observed: observation) {
     Folded { generation } => Present { value: generation }
     FoldRefused { reason: _ } => Absent
   }
 }
 
-fn w_fold_address_text(tag: String, shape: RestrictedCompileCompilerObservationShape) -> String {
-  match w_folded(bundle: w_bundle(tag: tag), shape: shape) {
+fn w_fold_address_text(tag: String, observation: RestrictedCompileCompilerObservation) -> String {
+  match w_folded(bundle: w_bundle(tag: tag), observation: observation) {
     Present { value: g } => w_address_text(req: w_request(generation: g))
     Absent => "fold-refused"
   }
@@ -92,75 +85,103 @@ fn w_is_reused(reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileSer
   }
 }
 
+fn w_hit_state() -> RestrictedCompileReuseLookup {
+  ReuseLookupHit { exe_path: w_part_path, exe_digest_hex: w_exe_digest_hex }
+}
+
+fn w_addressed_generation_request() -> ArtifactRequest {
+  w_request(generation: w_generation())
+}
+
+fn w_reuse_of(state: RestrictedCompileReuseLookup) -> RestrictedCompileServeBinaryReuse {
+  match w_addressed(req: w_addressed_generation_request()) {
+    Present { value: a } => restricted_compile_serve_binary_reuse_of_lookup(
+      addressed: a, state: state)
+    Absent => ReuseRefused { reason: "the fixture generation does not address a store object" }
+  }
+}
+
 test fn the_observed_hit_reuses_the_compilation_at_the_derived_address() -> Bool {
-  let req = w_request(generation: w_generation())
-  let object = w_object(req: req)
-  if object == "" {
-    false
-  } else {
-    let first = restricted_compile_serve_binary_reuse_decide(
-      store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: object })
-    let second = restricted_compile_serve_binary_reuse_decide(
-      store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: object })
-    match w_is_reused(reuse: first) {
-      Present { value: a } => match w_is_reused(reuse: second) {
-        Present { value: b2 } =>
-          a.executable == w_exe_content
-            && a.address_text == w_address_text(req: req)
-            && b2.address_text == a.address_text
-            && b2.executable == a.executable
-        Absent => false
-      }
+  let req = w_addressed_generation_request()
+  let first = w_reuse_of(state: w_hit_state())
+  let second = w_reuse_of(state: w_hit_state())
+  match w_is_reused(reuse: first) {
+    Present { value: a } => match w_is_reused(reuse: second) {
+      Present { value: b2 } =>
+        a.digest_text == w_exe_digest_hex
+          && a.address_text == w_address_text(req: req)
+          && b2.address_text == a.address_text
+          && b2.digest_text == a.digest_text
+      Absent => false
+    }
+    Absent => false
+  }
+}
+
+test fn a_hit_without_the_executable_byte_part_refuses() -> Bool {
+  match w_addressed(req: w_addressed_generation_request()) {
+    Absent => false
+    Present { value: a } =>
+      w_is_refused(
+        reuse: restricted_compile_serve_binary_reuse_of_lookup(
+          addressed: a, state: ReuseLookupHit { exe_path: "", exe_digest_hex: w_exe_digest_hex }),
+        part: "no byte part to install")
+        && w_is_refused(
+          reuse: restricted_compile_serve_binary_reuse_of_lookup(
+            addressed: a, state: ReuseLookupHit { exe_path: "parts/relative.part", exe_digest_hex: w_exe_digest_hex }),
+          part: "no byte part to install")
+        && w_is_refused(
+          reuse: restricted_compile_serve_binary_reuse_of_lookup(
+            addressed: a, state: ReuseLookupHit { exe_path: "/fixture/store/parts/serve-binary.part", exe_digest_hex: "" }),
+          part: "no byte part to install")
+  }
+}
+
+test fn an_absent_object_yields_a_commit_plan_naming_both_declared_outputs() -> Bool {
+  match w_addressed(req: w_addressed_generation_request()) {
+    Absent => false
+    Present { value: a } => match w_is_miss(reuse: restricted_compile_serve_binary_reuse_of_lookup(
+        addressed: a, state: ReuseLookupMiss, parts: [])) {
+      Present { value: p } =>
+        p.executable_output_id == output_native_compiler_executable
+          && p.diagnostics_output_id == output_native_compiler_build_diagnostics
+          && p.addressed.address == a.address
       Absent => false
     }
   }
 }
 
-test fn an_absent_object_yields_a_commit_plan_naming_both_declared_outputs() -> Bool {
-  let plan = w_is_miss(reuse: restricted_compile_serve_binary_reuse_decide(
-    store: w_store(), generation: w_generation(), read: StoreObjectAbsent))
-  match plan {
-    Present { value: p } =>
-      p.executable_output_id == output_native_compiler_executable
-        && p.diagnostics_output_id == output_native_compiler_build_diagnostics
-        && match w_addressed(req: w_request(generation: w_generation())) {
-             Present { value: a } => a.address == p.addressed.address
-             Absent => false
-           }
-    Absent => false
-  }
-}
-
 test fn an_unreachable_object_refuses_without_a_rebuild() -> Bool {
-  w_is_refused(
-    reuse: restricted_compile_serve_binary_reuse_decide(
-      store: w_store(),
-      generation: w_generation(),
-      read: StoreObjectUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: "fixture: store offline" } }),
-    part: "store offline")
+  let l: StoreLookup = StoreLookupRefused {
+    key: request_key(req: w_addressed_generation_request()),
+    refusal: StoreLookupObjectUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: "fixture: store offline" } }
+  }
+  w_is_refused(reuse: w_reuse_of(state: restricted_compile_reuse_lookup_of(l: l, parts: [])), part: "store offline")
 }
 
 test fn a_malformed_object_refuses_without_a_rebuild() -> Bool {
-  match restricted_compile_serve_binary_reuse_decide(
-    store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: "not a store object" }) {
-    ReuseRefused { reason } => reason != ""
-    ReuseMiss { plan: _ } => false
-    ReusedFromStore { install: _ } => false
+  let l: StoreLookup = StoreLookupRefused {
+    key: request_key(req: w_addressed_generation_request()),
+    refusal: StoreLookupObjectMalformed { cause: "fixture: byte part does not hold the bytes its record names" }
+  }
+  match restricted_compile_reuse_lookup_of(l: l, parts: []) {
+    ReuseLookupRefused { reason } => string_contains(s: reason, pattern: "malformed")
+    ReuseLookupHit { blobs: _ } => false
+    ReuseLookupMiss => false
   }
 }
 
 test fn every_observed_input_moves_the_derived_address() -> Bool {
-  let shape_a = w_observation_shape(manifest: "m", roster: "r", toolchain: "t")
-  let base_text = w_fold_address_text(tag: "a", shape: shape_a)
-  let manifest_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m1", roster: "r", toolchain: "t"))
-  let roster_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m", roster: "r2", toolchain: "t"))
-  let toolchain_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m", roster: "r", toolchain: "t3"))
-  let bundle_text = w_fold_address_text(tag: "c", shape: shape_a)
-  let texts = [manifest_text, roster_text, toolchain_text, bundle_text]
+  let shape_a = w_observation(tag: "a")
+  let base_text = w_fold_address_text(tag: "a", observation: shape_a)
+  let identity_text = w_fold_address_text(tag: "a", observation: w_observation(tag: "a1"))
+  let toolchain_text = w_fold_address_text(tag: "a", observation: restricted_compile_compiler_observation_of(
+    subject_identity_text: w_identity_hex(tag: "a"), toolchain_identity_text: "rustc-other"))
+  let bundle_text = w_fold_address_text(tag: "c", observation: shape_a)
+  let texts = [identity_text, toolchain_text, bundle_text]
   base_text != "fold-refused"
     && all(texts, t => t != "fold-refused" && t != base_text)
-    && manifest_text != roster_text && manifest_text != toolchain_text && manifest_text != bundle_text
-    && roster_text != toolchain_text && roster_text != bundle_text
+    && identity_text != toolchain_text && identity_text != bundle_text
     && toolchain_text != bundle_text
 }
 
@@ -173,6 +194,46 @@ test fn a_refused_observation_read_names_the_path_in_the_standing() -> Bool {
   }
 }
 
+test fn a_failing_identity_command_is_refused_naming_the_subject_path_exit_and_cause() -> Bool {
+  match restricted_compile_compiler_identity_of_output(
+    serve_binary: "/fixture/serve-binary/gunbc",
+    subject_root: "/fixture/submitted-tree",
+    toolchain_text: "rustc fixture",
+    output: ComputeExecFailed { exit_code: 2, stdout: "", stderr: "REFUSED: the subject tree could not be observed" }) {
+    ReadRefused { path, detail } =>
+      path == "/fixture/submitted-tree"
+        && string_contains(s: detail, pattern: "exited 2")
+        && string_contains(s: detail, pattern: "could not be observed")
+    Read { observation: _ } => false
+  }
+}
+
+test fn an_identity_line_that_is_not_lower_hex_is_refused() -> Bool {
+  match restricted_compile_compiler_identity_of_output(
+    serve_binary: "/fixture/serve-binary/gunbc",
+    subject_root: "/fixture/submitted-tree",
+    toolchain_text: "rustc fixture",
+    output: ComputeExecOk { stdout: "not-a-digest\n", stderr: "" }) {
+    ReadRefused { path, detail } =>
+      path == "/fixture/submitted-tree"
+        && string_contains(s: detail, pattern: "not a 64-digit lower-hex SHA-256")
+    Read { observation: _ } => false
+  }
+}
+
+test fn an_identity_line_read_back_is_the_observed_subject_identity() -> Bool {
+  match restricted_compile_compiler_identity_of_output(
+    serve_binary: "/fixture/serve-binary/gunbc",
+    subject_root: "/fixture/submitted-tree",
+    toolchain_text: "rustc fixture",
+    output: ComputeExecOk { stdout: concat(w_identity_hex(tag: "observed"), "\n"), stderr: "" }) {
+    Read { observation } =>
+      observation.subject_identity_text == w_identity_hex(tag: "observed")
+        && observation.toolchain_identity_text == "rustc fixture"
+    ReadRefused { path: _, detail: _ } => false
+  }
+}
+
 data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
   version: "fixture-x86",
   lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
@@ -180,17 +241,58 @@ data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
 }
 
 fn w_compiler_standing() -> RestrictedCompileCompilerStanding {
-  CompilerObserved {
-    observation: w_observation(w_observation_shape(
-      manifest: "manifest fixture", roster: "roster fixture", toolchain: "rustc fixture")),
-  }
+  CompilerObserved { observation: w_observation(tag: "fixture") }
 }
 
 fn w_build_reuse_miss() -> RestrictedCompileServeBinaryReuse {
-  match w_addressed(req: w_request(generation: w_generation())) {
+  match w_addressed(req: w_addressed_generation_request()) {
     Present { value: a } => ReuseMiss { plan: restricted_compile_serve_binary_commit_plan_of(addressed: a) }
     Absent => ReuseRefused { reason: "the fixture generation does not address a store object" }
   }
+}
+
+fn w_reuse_install() -> RestrictedCompileServeBinaryReuse {
+  match w_addressed(req: w_addressed_generation_request()) {
+    Present { value: a } => ReusedFromStore { install: restricted_compile_serve_binary_install_of(
+      address_text: restricted_compile_serve_binary_address_text(addressed: a),
+      digest_text: w_exe_digest_hex,
+      request: a,
+    ) }
+    Absent => ReuseRefused { reason: "the fixture generation does not address a store object" }
+  }
+}
+
+type WInstallRow sole_constructor {
+  source: String
+  address_text: String
+  digest_text: String
+}
+
+fn w_installs_from(steps: List<RestrictedCompileSetupStep>) -> List<WInstallRow> {
+  flat_map(steps, st => match st {
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
+      ServeBinaryFromApplyArgument => [WInstallRow { source: "apply-argument", address_text: "", digest_text: "" }]
+      ServeBinaryFromTheBuild { path } => [WInstallRow { source: concat("build:", path), address_text: "", digest_text: "" }]
+      ServeBinaryFromTheStore { address_text, digest_text, store: _, request: _ } => [WInstallRow { source: "store", address_text: address_text, digest_text: digest_text }]
+    }
+    _ => []
+  })
+}
+
+data w_reuse_exe_text: String = "ELF-fixture-serve-binary"
+
+type WCommitRow sole_constructor {
+  address_text: String
+  exe_id: String
+  diag_id: String
+}
+
+fn w_commit_rows(steps: List<RestrictedCompileSetupStep>) -> List<WCommitRow> {
+  flat_map(steps, st => match st {
+    SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built: _ } =>
+      [WCommitRow { address_text: address_text, exe_id: executable_output_id as String, diag_id: diagnostics_output_id as String }]
+    _ => []
+  })
 }
 
 fn w_build_with(reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryBuild {
@@ -233,39 +335,6 @@ fn w_step_tags(steps: List<RestrictedCompileSetupStep>) -> List<String> {
   })
 }
 
-fn w_installs_from(steps: List<RestrictedCompileSetupStep>, from_build: Bool) -> List<String> {
-  flat_map(steps, st => match st {
-    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
-      ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
-      ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
-      ServeBinaryFromTheStore { address_text: _, executable: _ } => if from_build { [] } else { [""] }
-    }
-    _ => []
-  })
-}
-
-data w_reuse_exe_text: String = "ELF-fixture-serve-binary"
-
-data w_reuse_address_text: String = "sha256-6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6"
-
-fn w_reuse_install() -> RestrictedCompileServeBinaryInstall {
-  restricted_compile_serve_binary_install_of(address_text: w_reuse_address_text, executable: w_reuse_exe_text)
-}
-
-type WCommitRow sole_constructor {
-  address_text: String
-  exe_id: String
-  diag_id: String
-}
-
-fn w_commit_rows(steps: List<RestrictedCompileSetupStep>) -> List<WCommitRow> {
-  flat_map(steps, st => match st {
-    SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built: _ } =>
-      [WCommitRow { address_text: address_text, exe_id: executable_output_id as String, diag_id: diagnostics_output_id as String }]
-    _ => []
-  })
-}
-
 type WOrder2 {
   at: Int
   commit_state: Int
@@ -289,33 +358,32 @@ fn w_commit_precedes_install(steps: List<RestrictedCompileSetupStep>) -> Bool {
 }
 
 test fn a_store_hit_installs_without_a_build_or_a_commit() -> Bool {
-  let build = w_build_with(reuse: ReusedFromStore { install: w_reuse_install() })
-  match build {
-    ServeBinaryReusedFromStore { install } =>
-      install.executable == w_reuse_exe_text
-        && install.address_text == w_reuse_address_text
-        && w_step_tags(steps: w_plan(build: build)) == ["install"]
-        && count(w_installs_from(steps: w_plan(build: build), from_build: false)) == 1
-        && all(w_installs_from(steps: w_plan(build: build), from_build: false), e => e == "")
-    _ => false
+  match w_reuse_install() {
+    ReuseRefused { reason: _ } => false
+    ReuseMiss { plan: _ } => false
+    ReusedFromStore { install } => {
+      let steps = w_plan(build: ServeBinaryReusedFromStore { install: install })
+      w_installs_from(steps: steps) == [WInstallRow { source: "store", address_text: install.address_text, digest_text: install.digest_text }]
+        && count(filter(w_step_tags(steps: steps), t => t == "build")) == 0
+        && count(filter(w_step_tags(steps: steps), t => t == "commit")) == 0
+        && count(filter(w_step_tags(steps: steps), t => t == "install")) == 1
+    }
   }
 }
 
 test fn an_absent_compilation_plans_the_build_and_its_commit_at_one_address() -> Bool {
-  let build = w_build_with(reuse: w_build_reuse_miss())
-  match build {
-    ServeBinaryBuildPlanned { scratch: _, command: _, built: _, commit } =>
-      commit.executable_output_id == output_native_compiler_executable
-        && commit.diagnostics_output_id == output_native_compiler_build_diagnostics
-        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "build")) == 1
-        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "commit")) == 1
-        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "install")) == 1
-        && w_commit_precedes_install(steps: w_plan(build: build))
-        && w_commit_rows(steps: w_plan(build: build)) == [WCommitRow {
-             address_text: restricted_compile_serve_binary_address_text(addressed: commit.addressed),
-             exe_id: output_native_compiler_executable as String,
-             diag_id: output_native_compiler_build_diagnostics as String,
-           }]
+  match w_build_with(reuse: w_build_reuse_miss()) {
+    ServeBinaryBuildPlanned { scratch: _, command: _, built, commit } =>
+      w_commit_rows(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit })) == [WCommitRow {
+        address_text: restricted_compile_serve_binary_address_text(addressed: commit.addressed),
+        exe_id: output_native_compiler_executable as String,
+        diag_id: output_native_compiler_build_diagnostics as String,
+      }]
+        && w_installs_from(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit })) == [WInstallRow { source: concat("build:", built), address_text: "", digest_text: "" }]
+        && count(filter(w_step_tags(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit })), t => t == "build")) == 1
+        && count(filter(w_step_tags(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit })), t => t == "commit")) == 1
+        && count(filter(w_step_tags(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit })), t => t == "install")) == 1
+        && w_commit_precedes_install(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit }))
     _ => false
   }
 }
@@ -329,7 +397,7 @@ test fn a_refused_reuse_refuses_the_build_naming_the_reason() -> Bool {
 
 test fn an_unobserved_compiler_refuses_before_the_store_is_asked() -> Bool {
   let unobserved = restricted_compile_standing_of_read(
-    read: ReadRefused { path: "/opt/gunbc-compile/bundle/rust/bin/rustc", detail: "exec failed" })
+    read: ReadRefused { path: "/fixture/serve-binary/gunbc", detail: "exec failed" })
   match restricted_compile_serve_binary_build_for(
     account: remote_build_serving_account(host: operator_host_e2d4b7).user,
     instance: remote_build_serving_instance(host: operator_host_e2d4b7),
@@ -341,8 +409,21 @@ test fn an_unobserved_compiler_refuses_before_the_store_is_asked() -> Bool {
     reuse: w_build_reuse_miss(),
   ) {
     ServeBinaryBuildRefused { reason } =>
-      string_contains(s: reason, pattern: "/opt/gunbc-compile/bundle/rust/bin/rustc")
+      string_contains(s: reason, pattern: "/fixture/serve-binary/gunbc")
         && !string_contains(s: reason, pattern: "no private result store")
+    _ => false
+  }
+}
+
+test fn the_fresh_host_plans_the_commit_before_the_store_exists() -> Bool {
+  match w_build_with(reuse: w_build_reuse_miss()) {
+    ServeBinaryBuildPlanned { scratch: _, command: _, built, commit } => {
+      let tags = w_step_tags(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit }))
+      count(filter(tags, t => t == "commit")) == 1
+        && count(filter(tags, t => t == "install")) == 1
+        && count(filter(tags, t => t == "build")) == 1
+        && w_commit_precedes_install(steps: w_plan(build: ServeBinaryBuildPlanned { scratch: "x", command: [], built: built, commit: commit }))
+    }
     _ => false
   }
 }

@@ -23,6 +23,13 @@ import extdeps.tools.tar { tar_create_from_list_fixed_metadata_command, tar_list
 import extdeps.systemd.systemctl { systemctl_version_command }
 import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
 import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
+import std.fabric_blob {
+  FabricBlobRead, FabricBlobReadRefused, fabric_blob_fault_text, fabric_blob_reading_digest, read_staged_fabric_blob
+}
+import gunbc.compute.restricted_compile_compiler_identity {
+  RestrictedCompileServeBuildSource, ServeBuildFromTheBuild, ServeBuildFromTheStore,
+  restricted_compile_serve_build_source
+}
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, canonical_preimage_sha256 }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import product.host_identity { HostIdentity }
@@ -80,7 +87,7 @@ import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, c
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
+  RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo, restricted_compile_built_gunbc_under,
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_transfer_seconds, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
@@ -864,8 +871,9 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
         ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
         ComputeStoreAbsent => {
           let run = RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request }
+          let serve_build = restricted_compile_serve_build_source(bundle: bundle, src: src, consult: instance.serve_binary as String, store: store)
           restricted_compile_seated(instance: instance, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: ordinal =>
-            restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store))
+            restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store, serve_build: serve_build))
         }
       }
     }
@@ -1101,7 +1109,7 @@ fn restricted_compile_environment_refused(identity: String, subject: WorkSubject
   }
 }
 
-fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore) -> RestrictedCompileBuilt {
+fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore, serve_build: RestrictedCompileServeBuildSource) -> RestrictedCompileBuilt {
   let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
   let members = restricted_compile_archive_members(paths: paths)
   let list_path = concat(scratch, "/members")
@@ -1109,7 +1117,11 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let answer = concat(scratch, "/answer")
   let env = env_absolute_program().invocation as String
   let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
-  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
+  let identity_items = match serve_build {
+    ServeBuildFromTheStore { executable: _, digest_text } => restricted_compile_identity_file_text(build_manifest_hex: digest_text as NonEmptyStr)
+    ServeBuildFromTheBuild => restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr)
+  }
+  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: identity_items)
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
   let receipt_mint = restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr)
@@ -1132,10 +1144,36 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
               ComputeExecOk { stdout: listing, stderr: _ } =>
                 match restricted_compile_archive_check(listing: listing, members: members) {
                   RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
-                  RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+                  RestrictedCompileArchiveMatches => match restricted_compile_serve_build_install(serve_build: serve_build, scratch: scratch) {
+            Absent => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+            Present { value: why } => restricted_compile_run_unprepared(run: run, detail: why)
+          }
                 }
             }
         }
+      }
+    }
+  }
+}
+
+fn restricted_compile_serve_build_install(serve_build: RestrictedCompileServeBuildSource, scratch: String) -> String? {
+  match serve_build {
+    ServeBuildFromTheBuild => none
+    ServeBuildFromTheStore { executable, digest_text } => {
+      let built = restricted_compile_built_gunbc_under(scratch: scratch)
+      match compute_exec(program: "/usr/bin/install", workdir: scratch, args: ["-D", "-m", "0755", executable, built]) {
+        ComputeExecFailed { exit_code, stdout: _, stderr } =>
+          Present { value: join(["the stored serve binary could not be installed for the build (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "") }
+        ComputeExecOk { stdout: _, stderr: _ } =>
+          match read_staged_fabric_blob(path: built as NonEmptyStr) {
+            FabricBlobReadRefused { fault } => Present { value: concat("the installed serve binary could not be digested: ", fabric_blob_fault_text(fault: fault)) }
+            FabricBlobRead { reading } =>
+              if (fabric_blob_reading_digest(reading: reading).hex as String) == digest_text {
+                none
+              } else {
+                Present { value: "the installed serve binary is not the bytes the store address names" }
+              }
+          }
       }
     }
   }
@@ -1484,7 +1522,7 @@ fn restricted_compile_claims_served_or_built(instance: HostDashboardInstance, wo
         let identity = restricted_claim_attempt_identity(identities: map(members, m => m.identity))
         let run = RestrictedClaimRunSet { subject: subject, toolchain: toolchain, identity: identity, members: members, attached: attached }
         restricted_compile_seated(instance: instance, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: ordinal =>
-          restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store))
+          restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store, serve_build: ServeBuildFromTheBuild))
       }
   }
 }

@@ -15,6 +15,7 @@ import std.measure { byte_size }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
+  native_compiler_artifact_kind,
   ParseModuleRequest,
   NativeModuleVerdictBundleSubject,
   RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
@@ -78,7 +79,8 @@ import extdeps.realization.materialization_store_local {
   store_marker_head, store_marker_catalog_field, store_marker_catalog_admissible,
   LocalStoreNotInitialized, LocalStoreMarkerUnrecognized, LocalStoreMarkerUnavailable,
   local_store_open_decide, store_marker_content, materialization_store_local_id, LocalStoreFamilyBudget,
-  store_read_observation,
+  store_read_observation, local_store_catalog_extension, LocalStoreCatalogExtension,
+  CatalogExtensionAdmitted, CatalogExtensionRefused,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.nat { nat_to_decimal_string }
@@ -503,6 +505,39 @@ test fn a_store_opens_only_on_its_own_marker() -> Bool {
     LocalStorePreOpened { pre: _, durability: _ } => false
   }
   opened && uninitialized && foreign && duplicate_offer
+}
+
+test fn an_additive_catalog_extension_is_admitted_naming_the_added_family() -> Bool {
+  let stored = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096)]
+  let offered = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096), budget_row(family: native_compiler_artifact_kind as String, bytes: 1073741824)]
+  match local_store_catalog_extension(existing: stored, offered: offered) {
+    CatalogExtensionAdmitted { added } =>
+      count(added) == 1 && match first(added) { Present { value: f } => (f as String) == (native_compiler_artifact_kind as String)  Absent => false }
+    CatalogExtensionRefused { difference: _ } => false
+  }
+}
+
+test fn a_changed_existing_budget_is_refused_naming_the_stored_row() -> Bool {
+  let stored = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096)]
+  let widened = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 8192), budget_row(family: native_compiler_artifact_kind as String, bytes: 1073741824)]
+  let dropped = [budget_row(family: "zeta", bytes: 7)]
+  match local_store_catalog_extension(existing: stored, offered: widened) {
+    CatalogExtensionRefused { difference: d } =>
+      string_contains(s: d, pattern: "not offered unchanged")
+        && (match local_store_catalog_extension(existing: stored, offered: dropped) {
+            CatalogExtensionRefused { difference: d2 } => string_contains(s: d2, pattern: "not offered unchanged")
+            CatalogExtensionAdmitted { added: _ } => false
+          })
+    CatalogExtensionAdmitted { added: _ } => false
+  }
+}
+
+test fn an_extension_that_adds_no_family_is_refused() -> Bool {
+  let stored = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096)]
+  match local_store_catalog_extension(existing: stored, offered: stored) {
+    CatalogExtensionRefused { difference: d } => string_contains(s: d, pattern: "adds no family")
+    CatalogExtensionAdmitted { added: _ } => false
+  }
 }
 
 fn budget_row(family: String, bytes: Int) -> LocalStoreFamilyBudget {

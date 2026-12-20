@@ -1,10 +1,9 @@
 module gunbc.compute.restricted_compile_compiler_identity
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_sort_by_key, string_total_order, trim }
-import std.host_text { string_split_on }
-import std.content_hash { Sha256Digest, serialize_content_hash }
+import std.types { String, List }
+import std.optional { Present, Absent }
+import std.content_hash { serialize_content_hash, sha256_hex_digest }
+import std.fabric_blob { FabricBlobReading, fabric_blob_reading_digest }
 import std.judgment_contract { ArtifactOutputId }
 import std.materialization_provider {
   ArtifactRequest, NativeCompilerArtifactRequest, AddressedRequest,
@@ -12,49 +11,34 @@ import std.materialization_provider {
   output_native_compiler_executable, output_native_compiler_build_diagnostics
 }
 import std.materialization_object {
-  ArtifactPayload, OpenedMaterializationStore, StoreObjectRead,
-  StoreLookup, StoreLookupHit, StoreLookupMiss, StoreLookupRefused, StoreLookupRefusal,
+  ArtifactBlobPart, StoreLookup, StoreLookupHit, StoreLookupMiss, StoreLookupRefused, StoreLookupRefusal,
   StoreLookupOutputContentRefused, StoreLookupObjectUnavailable, StoreLookupObjectMalformed,
   StoreLookupManifestUninterpretable, StoreLookupPayloadMissing, StoreLookupPayloadUndeclared,
   StoreLookupPayloadRepeated, StoreLookupContractRefused, StoreLookupEvaluationPreimageMismatch,
-  StoreLookupAddressRefused, StoreFault, store_lookup_decide, payload_for
+  StoreLookupAddressRefused
 }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { argv_words }
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
-import extdeps.rust.target_triple { render_rust_target_triple }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, restricted_compile_bundle_cargo_config, restricted_compile_bundle_manifest,
-  restricted_compile_bundle_rustc, restricted_compile_serve_binary_package, restricted_compile_serve_binary_bin
+  RestrictedCompileBundle, restricted_compile_bundle_cargo_config,
+  restricted_compile_serve_binary_package, restricted_compile_serve_binary_bin, restricted_compile_bundle_rustc
 }
 import gunbc.compute.work_provider_local {
   ComputeStore, ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
-  compute_store_open, ComputeStoreOpen, ComputeStoreOpenRefused, ComputeStoreOpened,
   compute_store_unavailable_detail
 }
 import extdeps.realization.materialization_store_local {
-  LocalStoreCapability, LocalStoreOpened, LocalStoreUnavailable, local_store_lookup_addressed
+  LocalStoreUnprovisioned, LocalStoreProbeUnavailable, LocalStoreProbed, local_store_probe
 }
+import extdeps.exec.command { argv_words }
+import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
+import extdeps.rust.target_triple { render_rust_target_triple }
+import std.algebra { trim }
 import v2.compiler.compile { required_compile_lens_roster, required_lens_roster_digest_text }
 import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
 import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 
-data restricted_compile_find_program: NonEmptyStr = "/usr/bin/find"
-
-data restricted_compile_sha256sum_program: NonEmptyStr = "/usr/bin/sha256sum"
-
-data restricted_compile_compiler_source_directory: NonEmptyStr = "src/v1"
-
 type RestrictedCompileCompilerObservation sole_constructor {
-  bundle_manifest_text: String
-  source_closure_roster_text: String
+  subject_identity_text: String
   toolchain_identity_text: String
-}
-
-type RestrictedCompileCompilerObservationPaths sole_constructor {
-  manifest_path: String
-  roster_dir: String
-  rustc_path: String
 }
 
 type RestrictedCompileCompilerObservationRead
@@ -69,66 +53,53 @@ type RestrictedCompileCompilerFold
   = Folded { generation: PreMaterializationIdentity }
   | FoldRefused { reason: String }
 
-fn restricted_compile_sorted_lines_text(text: String) -> String {
-  let kept = string_split_on(s: text, delimiter: "\n") |> filter(l => trim(s: l) != "") |> map(l => trim(s: l))
-  join(list_sort_by_key(xs: kept, key: fn(l) { l }, order: string_total_order()), "\n")
+fn restricted_compile_compiler_identity_call(serve_binary: String, subject_root: String, toolchain: String) -> List<String> {
+  concat([serve_binary], ["compiler-identity", subject_root, toolchain])
 }
 
-fn restricted_compile_compiler_observation_paths(repo_root: String, bundle: RestrictedCompileBundle) -> RestrictedCompileCompilerObservationPaths {
-  RestrictedCompileCompilerObservationPaths {
-    manifest_path: restricted_compile_bundle_manifest(bundle: bundle),
-    roster_dir: join([repo_root, "/", restricted_compile_compiler_source_directory as String], ""),
-    rustc_path: restricted_compile_bundle_rustc(bundle: bundle),
-  }
-}
-
-fn restricted_compile_compiler_observation_read(
-  workdir: String,
-  paths: RestrictedCompileCompilerObservationPaths
+fn restricted_compile_compiler_identity_of_output(
+  serve_binary: String,
+  subject_root: String,
+  toolchain_text: String,
+  output: ComputeExec
 ) -> RestrictedCompileCompilerObservationRead {
-  let manifest_path = paths.manifest_path
-  let manifest = Filesystem.Read(path: manifest_path)
-  let roster_path = paths.roster_dir
-  let roster = compute_exec(
-    program: restricted_compile_find_program as String,
-    workdir: workdir,
-    args: [roster_path, "-type", "f", "-name", "*.dag", "-exec", restricted_compile_sha256sum_program as String, "{}", ";"]
-  )
-  let rustc_path = paths.rustc_path
-  let toolchain = compute_exec(program: rustc_path, workdir: workdir, args: ["-vV"])
-  if !manifest.success {
-    ReadRefused { path: manifest_path, detail: "the approved bundle's manifest.sha256 could not be read" }
-  } else {
-    match roster {
-      ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
-        ReadRefused { path: roster_path, detail: concat("the src/v1 roster command exited ", to_string(value: exit_code)) }
-      ComputeExecOk { stdout, stderr: _ } => {
-        let roster_text = restricted_compile_sorted_lines_text(text: stdout)
-        if roster_text == "" {
-          ReadRefused { path: roster_path, detail: "the src/v1 roster named no file" }
-        } else {
-          match toolchain {
-            ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
-              ReadRefused { path: rustc_path, detail: concat("the bundle rustc identity command exited ", to_string(value: exit_code)) }
-            ComputeExecOk { stdout, stderr: _ } => {
-              let toolchain_text = trim(s: stdout)
-              if toolchain_text == "" {
-                ReadRefused { path: rustc_path, detail: "the bundle rustc printed no identity" }
-              } else {
-                Read {
-                  observation: RestrictedCompileCompilerObservation {
-                    bundle_manifest_text: manifest.content,
-                    source_closure_roster_text: roster_text,
-                    toolchain_identity_text: toolchain_text
-                  }
-                }
+  match output {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      ReadRefused {
+        path: subject_root,
+        detail: join(["the compiler identity command ", serve_binary, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "")
+      }
+    ComputeExecOk { stdout, stderr: _ } =>
+      match first(stdout.split(delimiter: "\n")) {
+        Absent => ReadRefused { path: subject_root, detail: join(["the compiler identity command ", serve_binary, " printed no identity line"], "") }
+        Present { value: line } =>
+          match sha256_hex_digest(hex: trim(s: line)) {
+            Absent => ReadRefused {
+              path: subject_root,
+              detail: join(["the compiler identity command ", serve_binary, " printed a first field that is not a 64-digit lower-hex SHA-256: ", trim(s: line)], "")
+            }
+            Present { value: digest } => Read {
+              observation: RestrictedCompileCompilerObservation {
+                subject_identity_text: digest.hex as String,
+                toolchain_identity_text: toolchain_text
               }
             }
           }
-        }
       }
-    }
   }
+}
+
+fn restricted_compile_compiler_standing_of_subject(serve_binary: String, subject_root: String, toolchain: String) -> RestrictedCompileCompilerStanding {
+  restricted_compile_standing_of_read(read: restricted_compile_compiler_identity_of_output(
+    serve_binary: serve_binary,
+    subject_root: subject_root,
+    toolchain_text: toolchain,
+    output: compute_exec(
+      program: serve_binary,
+      workdir: subject_root,
+      args: ["compiler-identity", subject_root, toolchain]
+    )
+  ))
 }
 
 fn restricted_compile_standing_of_read(read: RestrictedCompileCompilerObservationRead) -> RestrictedCompileCompilerStanding {
@@ -159,8 +130,8 @@ fn restricted_compile_compiler_generation(
     Absent => FoldRefused { reason: "the approved bundle's triple names no Rust target, so the compiler generation cannot be folded" }
     Present { value: target } => Folded {
       generation: PreMaterializationIdentity {
-        producer_compiler: sha256_digest_text(text: observed.bundle_manifest_text),
-        source_closure: sha256_digest_text(text: observed.source_closure_roster_text),
+        producer_compiler: sha256_digest_text(text: observed.subject_identity_text),
+        source_closure: sha256_digest_text(text: join([observed.subject_identity_text, "|", observed.toolchain_identity_text], "")),
         target_model: sha256_digest_text(text: target as String),
         toolchain: sha256_digest_text(text: observed.toolchain_identity_text),
         build_configuration: sha256_digest_text(text: restricted_compile_serve_binary_build_configuration_text(bundle: bundle)),
@@ -185,7 +156,8 @@ type RestrictedCompileServeBinaryCommitPlan sole_constructor {
 
 type RestrictedCompileServeBinaryInstall sole_constructor {
   address_text: String
-  executable: String
+  digest_text: String
+  request: AddressedRequest
 }
 
 fn restricted_compile_serve_binary_address_text(addressed: AddressedRequest) -> String {
@@ -207,40 +179,59 @@ fn restricted_compile_store_lookup_refusal_text(refusal: StoreLookupRefusal) -> 
   }
 }
 
-fn restricted_compile_serve_binary_reuse_of_lookup(addressed: AddressedRequest, lookup: StoreLookup) -> RestrictedCompileServeBinaryReuse {
-  match lookup {
-    StoreLookupMiss { key: _ } =>
+fn restricted_compile_store_probe_unavailable_text(root_path: String, cause: String) -> String {
+  join(["the private result store at ", root_path, " refused a read-only probe: ", cause], "")
+}
+
+type RestrictedCompileReuseLookup
+  = ReuseLookupHit { exe_path: String, exe_digest_hex: String }
+  | ReuseLookupMiss
+  | ReuseLookupRefused { reason: String }
+
+fn restricted_compile_reuse_lookup_of(l: StoreLookup, parts: List<FabricBlobReading>) -> RestrictedCompileReuseLookup {
+  match l {
+    StoreLookupHit { artifact: _, payloads: _, blobs, receipt: _, evaluation_identity: _ } =>
+      if count(blobs |> filter(b => b.id == output_native_compiler_executable)) != 1 {
+        ReuseLookupRefused { reason: "the stored compiler object carries no single executable byte part" }
+      } else if count(parts) != 1 {
+        ReuseLookupRefused { reason: "the stored compiler object carries no single byte part to install" }
+      } else {
+        match first(parts) {
+          Absent => ReuseLookupRefused { reason: "the stored compiler object carries no byte part to install" }
+          Present { value: reading } =>
+            ReuseLookupHit {
+              exe_path: fabric_blob_reading_path(reading: reading) as String,
+              exe_digest_hex: fabric_blob_reading_digest(reading: reading).hex as String,
+            }
+        }
+      }
+    StoreLookupMiss { key: _ } => ReuseLookupMiss
+    StoreLookupRefused { key: _, refusal } => ReuseLookupRefused { reason: restricted_compile_store_lookup_refusal_text(refusal: refusal) }
+  }
+}
+
+fn restricted_compile_serve_binary_reuse_of_lookup(
+  addressed: AddressedRequest,
+  state: RestrictedCompileReuseLookup
+) -> RestrictedCompileServeBinaryReuse {
+  match state {
+    ReuseLookupMiss =>
       ReuseMiss { plan: RestrictedCompileServeBinaryCommitPlan {
         addressed: addressed,
         executable_output_id: output_native_compiler_executable,
         diagnostics_output_id: output_native_compiler_build_diagnostics,
       } }
-    StoreLookupHit { artifact: _, payloads, blobs: _, receipt: _, evaluation_identity: _ } =>
-      match payload_for(payloads: payloads, id: output_native_compiler_executable) {
-        Absent => ReuseRefused { reason: "the stored compiler object carries no executable payload" }
-        Present { value: p } => ReusedFromStore { install: RestrictedCompileServeBinaryInstall {
-          address_text: serialize_content_hash(hash: evaluation_store_address_digest(address: addressed.address)) as String,
-          executable: p.content,
+    ReuseLookupHit { exe_path, exe_digest_hex } =>
+      if exe_path == "" || !starts_with(s: exe_path, prefix: "/") || exe_digest_hex == "" {
+        ReuseRefused { reason: "the stored compiler object carries no byte part to install" }
+      } else {
+        ReusedFromStore { install: RestrictedCompileServeBinaryInstall {
+          address_text: restricted_compile_serve_binary_address_text(addressed: addressed),
+          digest_text: exe_digest_hex,
+          request: addressed,
         } }
       }
-    StoreLookupRefused { key: _, refusal } => ReuseRefused { reason: restricted_compile_store_lookup_refusal_text(refusal: refusal) }
-  }
-}
-
-fn restricted_compile_serve_binary_reuse_decide(
-  store: OpenedMaterializationStore,
-  generation: PreMaterializationIdentity,
-  read: StoreObjectRead
-) -> RestrictedCompileServeBinaryReuse {
-  let req: ArtifactRequest = NativeCompilerArtifactRequest { generation: generation }
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: _, scope: _ } =>
-      ReuseRefused { reason: "the compiler generation does not address a store object" }
-    RequestAddressed { addressed: a } =>
-      restricted_compile_serve_binary_reuse_of_lookup(
-        addressed: a,
-        lookup: store_lookup_decide(store: store, req: req, read: read)
-      )
+    ReuseLookupRefused { reason } => ReuseRefused { reason: reason }
   }
 }
 
@@ -251,34 +242,31 @@ fn restricted_compile_serve_binary_reuse(
 ) -> RestrictedCompileServeBinaryReuse {
   match restricted_compile_compiler_generation(bundle: bundle, observed: observed) {
     FoldRefused { reason } => ReuseRefused { reason: reason }
-    Folded { generation } =>
-      match compute_store_open(store: store) {
-        ComputeStoreOpenRefused { detail } => ReuseRefused { reason: concat("the private result store refused opening: ", detail) }
-        ComputeStoreOpened { opening } =>
-          match opening {
-            LocalStoreUnavailable { root_path, cause } =>
-              ReuseRefused { reason: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
-            LocalStoreOpened { capability, durability: _ } => {
-              let req: ArtifactRequest = NativeCompilerArtifactRequest { generation: generation }
-              match addressed_request(req: req) {
-                RequestAddressRefused { components: _, scope: _ } =>
-                  ReuseRefused { reason: "the compiler generation does not address a store object" }
-                RequestAddressed { addressed: a } =>
-                  restricted_compile_serve_binary_reuse_of_lookup(
-                    addressed: a,
-                    lookup: local_store_lookup_addressed(capability: capability, addressed: a)
-                  )
-              }
-            }
+    Folded { generation } => {
+      let req: ArtifactRequest = NativeCompilerArtifactRequest { generation: generation }
+      match addressed_request(req: req) {
+        RequestAddressRefused { components: _, scope: _ } =>
+          ReuseRefused { reason: "the compiler generation does not address a store object" }
+        RequestAddressed { addressed: a } =>
+          match local_store_probe(root: store.root, budgets: store.budgets, req: req) {
+            LocalStoreUnprovisioned { marker_path: _ } => ReuseMiss { plan: RestrictedCompileServeBinaryCommitPlan {
+              addressed: a,
+              executable_output_id: output_native_compiler_executable,
+              diagnostics_output_id: output_native_compiler_build_diagnostics,
+            } }
+            LocalStoreProbeUnavailable { root_path, cause } =>
+              ReuseRefused { reason: restricted_compile_store_probe_unavailable_text(root_path: root_path, cause: compute_store_unavailable_detail(c: cause)) }
+            LocalStoreProbed { binding: _, lookup, parts } =>
+              restricted_compile_serve_binary_reuse_of_lookup(addressed: a, state: restricted_compile_reuse_lookup_of(l: lookup, parts: parts))
           }
       }
+    }
   }
 }
 
-fn restricted_compile_compiler_observation_of(bundle_manifest_text: String, source_closure_roster_text: String, toolchain_identity_text: String) -> RestrictedCompileCompilerObservation {
+fn restricted_compile_compiler_observation_of(subject_identity_text: String, toolchain_identity_text: String) -> RestrictedCompileCompilerObservation {
   RestrictedCompileCompilerObservation {
-    bundle_manifest_text: bundle_manifest_text,
-    source_closure_roster_text: source_closure_roster_text,
+    subject_identity_text: subject_identity_text,
     toolchain_identity_text: toolchain_identity_text,
   }
 }
@@ -291,14 +279,22 @@ fn restricted_compile_serve_binary_commit_plan_of(addressed: AddressedRequest) -
   }
 }
 
-fn restricted_compile_serve_binary_install_of(address_text: String, executable: String) -> RestrictedCompileServeBinaryInstall {
-  RestrictedCompileServeBinaryInstall { address_text: address_text, executable: executable }
+fn restricted_compile_serve_binary_install_of(address_text: String, digest_text: String, request: AddressedRequest) -> RestrictedCompileServeBinaryInstall {
+  RestrictedCompileServeBinaryInstall { address_text: address_text, digest_text: digest_text, request: request }
 }
 
-fn restricted_compile_compiler_observation_paths_of(manifest_path: String, roster_dir: String, rustc_path: String) -> RestrictedCompileCompilerObservationPaths {
-  RestrictedCompileCompilerObservationPaths {
-    manifest_path: manifest_path,
-    roster_dir: roster_dir,
-    rustc_path: rustc_path,
+type RestrictedCompileServeBuildSource
+  = ServeBuildFromTheBuild
+  | ServeBuildFromTheStore { executable: String, digest_text: String }
+
+fn restricted_compile_serve_build_source(bundle: RestrictedCompileBundle, src: String, consult: String, store: ComputeStore) -> RestrictedCompileServeBuildSource {
+  match restricted_compile_compiler_standing_of_subject(serve_binary: consult, subject_root: src, toolchain: restricted_compile_bundle_rustc(bundle: bundle)) {
+    CompilerUnobserved { path: _, detail: _ } => ServeBuildFromTheBuild
+    CompilerObserved { observation } =>
+      match restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation) {
+        ReusedFromStore { install } => ServeBuildFromTheStore { executable: consult, digest_text: install.digest_text }
+        ReuseMiss { plan: _ } => ServeBuildFromTheBuild
+        ReuseRefused { reason: _ } => ServeBuildFromTheBuild
+      }
   }
 }
