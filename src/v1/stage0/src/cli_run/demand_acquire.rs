@@ -1865,11 +1865,14 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
-    /// REDS: `18368-root-identity-containment-drops-the-bytes-spelling-r2` (containment asks only where
-    /// the layout put the module and never where its bytes are, so the alias admits nothing behind it).
-    /// It does NOT name the canonicalization red: when the resolve step was cut this control stayed ok
-    /// while its twins refused, because the corpus reached by its own spelling still meets the root's
-    /// anchored identity -- refusing that order is the other control's work.
+    /// REDS: none. This control's route is pinned by the three load-bearing cuts named on its twins;
+    /// the containment clause it also exercises is UNPINNED by any red, and the derivation is stated
+    /// rather than hidden: containment admits a candidate when either its workspace-anchored form or its
+    /// canonicalized form lies under the root's own canonical identity, and no control here places a
+    /// symlinked component in the CANDIDATE path, so the two forms agree in every control and a mutation
+    /// that drops the canonical disjunct changes no control outcome (it fell nothing at three different
+    /// heads). The clause stays because a symlinked directory component in the candidate is exactly the
+    /// second-authority case it answers, and it is named unpinned rather than deleted.
     /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
     /// symlink standing for it, then through its own path. Where containment compares the candidate's
     /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
@@ -1935,7 +1938,7 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel");
     }
 
-    /// REDS: `18368-root-identity-without-workspace-anchoring-r2` (as above; with only the
+    /// REDS: `18368-root-identity-without-workspace-anchoring-r3` (as above; with only the
     /// relative spelling there is nothing else left to answer where the module lives).
     /// CONTROL FOR THE ONE ROOT IDENTITY, ONE SPELLING: the relative spelling ALONE, spoken from
     /// beneath the workspace. With the absolute spelling present the paired control can be answered by
@@ -1962,11 +1965,9 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel_alone");
     }
 
-    /// REDS: `18368-root-identity-without-canonicalization-r2` (the relation anchors but never
-    /// resolves, so the link standing for the corpus is not the corpus), and
-    /// `18368-root-identity-containment-drops-the-bytes-spelling-r2` (containment asks only where the
-    /// layout put the module and never where its bytes are, so the root spelled as a symlink refuses
-    /// the corpus it stands for and the only root left admits nothing).
+    /// REDS: `18368-root-identity-without-canonicalization-r3` -- the relation anchors but never
+    /// resolves, so the link standing for the corpus is not the corpus, and the root spelled as a symlink
+    /// refuses the corpus it stands for while the only root left admits nothing.
     /// CONTROL FOR THE ONE ROOT IDENTITY, CANONICALIZATION: the symlink standing for the corpus as the
     /// ONLY root. Nothing else can answer where the module lives, so a gate that compares only the
     /// candidate's lexical spelling against the root as spelled refuses the very corpus the link speaks
@@ -1982,10 +1983,10 @@ mod tests {
         let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_admitted_under_one_authority(&roots, "alias_alone");
     }
-    /// REDS: `18368-root-identity-without-canonicalization-r2` (the relation never resolves, so the
+    /// REDS: `18368-root-identity-without-canonicalization-r3` (the relation never resolves, so the
     /// scope keys a link standing for a directory rather than the directory it stands for -- cutting it
     /// refused this control as well as the symlink-alone one), and
-    /// `18368-program-scope-keys-spelling-r2` (the scope hashes the root as spelled, so a
+    /// `18368-program-scope-keys-spelling-r3` (the scope hashes the root as spelled, so a
     /// retargeted alias keeps the scope and a stored program whose provider is no longer
     /// admitted is handed back; the same key decides the store-inside-a-root refusal, so a
     /// store planted inside a root through the link would pass it).
