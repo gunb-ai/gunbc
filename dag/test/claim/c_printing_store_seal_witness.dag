@@ -21,6 +21,15 @@ fn blocking_total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureR
   )
 }
 
+fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: subject,
+    k: k,
+  )
+}
+
 data forged_claims_source: String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
 
 data forged_request_source: String = "module probe_c_printing_forged_request\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.print_record_stores { PrintRequestStore }\nfn forged(dir: NonEmptyStr) -> PrintRequestStore {\n  PrintRequestStore { root: dir }\n}\n"
