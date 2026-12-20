@@ -412,128 +412,26 @@ pub fn marshal_disj_type_item(
     ))
 }
 
-use std::cell::RefCell;
-use std::collections::BTreeMap as StdDeclParseMemoMap;
-
-thread_local! {
-    /// THE `decl_facts` CENSUS AS A SHARED ARTIFACT, keyed by the canonical pool-root set and
-    /// alive exactly as long as the floor's prepared authority (registered and cleared by
-    /// `register_decl_census_memo` / `clear_decl_census_memo`). Every witness that names the same
-    /// roots reads one walk.
-    ///
-    /// WHY. The walk re-parsed every non-test file under the roots on every call, and each
-    /// required-floor witness evaluates its module's `data` rows alone, so a file of four
-    /// witnesses over one pool paid the same parse four times — and the FIRST evaluation of any
-    /// of them paid it inside the 500ms CPU refusal. Measured on run 33311256002: the four
-    /// `bmc_onboarding_quarantine_witness_test` rows, 196–225ms cpu solo on the BuildBuddy
-    /// runner with the census at 138ms of that, were all BUDGET-REFUSED at 503–512ms on the CI
-    /// host. The walk is a function of the roots and the prepared tree, not of the witness, so
-    /// it is the floor's shared-build attribution defect at memo grain — the same class
-    /// `compile_dag_diagnostic_census` used to close with its own memo (that memo is deleted;
-    /// the census now avoids the recomputation by reading through process-level shared state --
-    /// see its entry point's deletion story) — and it is closed the same way here:
-    /// the miss is bracketed as shared-artifact fill on both clocks, which `budgeted_cpu_nanos`
-    /// nets from the deadline and `run_claim_measured` reports, never drops. Same roots, same
-    /// `DeclFactRaw` population (the walk sorts its output, so the key may be canonicalized),
-    /// same marshaled rows; different ownership of the shared construction cost.
-    ///
-    /// Outside the floor the cell is `None` unless an entry point registers it for a subject of
-    /// its own; `claim_batch` does, for its invocation. A caller that registers nothing walks on
-    /// every call — the original behaviour, unchanged.
-    ///
-    /// DO NOT PROPOSE WARMING THIS CENSUS AS A CROSS-CLAIM SHARED VALUE. It was tried and it is
-    /// closed by execution, not by argument. Two required-floor runs differing by exactly one
-    /// roster line — 34088506991 with the producer ABSENT, 34088508298 with it PRESENT — answered:
-    /// the PRESENT arm returned `PureProducerShareWarmNotStored` for the zero-arg population
-    /// producer `v2.lens.common.outside_modeled_guarantee_join` then carried. That declaration no
-    /// longer exists -- the keyed read left it with no consumer and this change deleted it -- and
-    /// the receipt is deliberately kept, because the finding is about the VALUE (a whole
-    /// witness-layer declaration population, minted to answer one keyed question) and not about
-    /// the declaration that happened to build it. The producer
-    /// resolved AND EVALUATED; the cross-claim store then refused the VALUE as
-    /// `ByteBudgetExceeded`. The arms are verified to have varied (unrelated producers report
-    /// `disposition=Stored` in both, and the refusal appears three times in PRESENT and zero times
-    /// in ABSENT), so this is not a wiring failure.
-    ///
-    /// The reading that follows is the reason the keyed reads exist: a value too large to be a
-    /// shared value is a value that should not have been built to answer one question. Sharing it
-    /// harder is the wrong lever, and raising the store's byte budget to admit it would destroy the
-    /// signal that produced this sentence.
-    static FLOOR_DECL_FACTS_MEMO: RefCell<
-        Option<StdDeclParseMemoMap<Vec<String>, Rc<Vec<DeclFactRaw>>>>,
-    > = RefCell::new(None);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataDeclTypeRow {
+    pub module_path: String,
+    pub decl_name: String,
+    pub type_name: String,
+    pub rel_path: String,
 }
 
-/// Open the declaration-census memo for one prepared subject, and close it with
-/// `clear_decl_census_memo`.
+/// Every source this walk ACCOUNTED FOR, whether or not it declared any `data`.
 ///
-/// THE NAME LOST ITS `floor_` PREFIX WHEN IT ACQUIRED A SECOND REGISTRANT, and the rename is the
-/// point rather than tidying: the memo is not a floor mechanism, it is the census provider whose
-/// retention has to span the demands that share it (gunbc.design_argument::demand_before_materialization — one computation identity joined to
-/// a provider whose scope reaches the demands' least common ancestor). The floor was simply the
-/// first caller that had a bounded subject to hang it on. Keeping `floor_` in the name while
-/// `claim_batch` registered it too would be a gunbc.design_argument::single_authority nickname: one concept answering to a name that
-/// says it belongs to one of its callers.
-///
-/// WHY A SECOND REGISTRANT EXISTS AT ALL. A keyed read (`decl_facts_at`) is one demand of one
-/// census, and a fold that holds N keys asks them in ONE read (its keys are a set), so within an
-/// evaluation the demands are shared at their ancestor by construction, not by this cell. What the
-/// cell serves is ISOLATED demands: the claims of one `claim_batch` invocation are separate frames,
-/// each reading the same roots once, and their least common ancestor is the invocation itself. With
-/// the cell closed (`gunbc run` registers none) `decl_facts_for_roots_shared` returns early and each
-/// such demand walks once — which is the cost of one undeclared pure demand, not a re-walk per key.
-pub fn register_decl_census_memo() {
-    FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        *cell.borrow_mut() = Some(StdDeclParseMemoMap::new());
-    });
-}
-
-pub fn clear_decl_census_memo() {
-    FLOOR_DECL_FACTS_MEMO.with(|cell| *cell.borrow_mut() = None);
-}
-
-/// The canonical pool-root MULTISET: order-free because the walk sorts its output by
-/// (rel_path, name, kind), but NOT duplicate-free, because the walk visits every supplied root
-/// and appends what it finds — `[r, r]` yields every declaration twice, so it is a different
-/// population from `[r]` and must be a different key. A dedup here made the memo's answer a
-/// function of call order (whichever spelling filled first served the other).
-fn decl_facts_memo_key(pool_roots: &[String]) -> Vec<String> {
-    let mut key = pool_roots.to_vec();
-    key.sort();
-    key
-}
-
-/// `decl_facts_for_roots` through the floor-lifetime memo: one walk per canonical root set per
-/// prepared authority, the miss recorded as shared-artifact fill. See `FLOOR_DECL_FACTS_MEMO`.
-pub fn decl_facts_for_roots_shared(pool_roots: &[String]) -> Rc<Vec<DeclFactRaw>> {
-    let registered = FLOOR_DECL_FACTS_MEMO.with(|cell| cell.borrow().is_some());
-    if !registered {
-        return Rc::new(decl_facts_for_roots(pool_roots));
-    }
-    let key = decl_facts_memo_key(pool_roots);
-    let hit = FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&key).cloned())
-    });
-    if let Some(facts) = hit {
-        return facts;
-    }
-    // A MISS FILLS A SHARED ARTIFACT: measured on the same thread clock the claim loop enforces
-    // against, recorded on both clocks so it can never be counted on one and not the other.
-    let fill_started = crate::v1_interpreter::thread_cpu_nanos();
-    let fill_wall_started = std::time::Instant::now();
-    let facts = Rc::new(decl_facts_for_roots(pool_roots));
-    crate::cli_run::record_shared_artifact_fill_cpu(
-        crate::v1_interpreter::thread_cpu_nanos().saturating_sub(fill_started),
-    );
-    crate::cli_run::record_shared_artifact_fill_wall(fill_wall_started.elapsed().as_nanos());
-    FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        if let Some(memo) = cell.borrow_mut().as_mut() {
-            memo.insert(key, Rc::clone(&facts));
-        }
-    });
-    facts
+/// EXISTENCE BEFORE MEANING. A consumer asking "is every declared row rostered" cannot answer
+/// from the rows alone: a source that contributed no row and a source the walk never reached
+/// render identically in a list of rows, and "it did not parse" is not an exclusion policy. The
+/// module inventory is therefore returned beside the rows, so a caller can join it against the
+/// files on disk and refuse, naming the source, for anything unaccounted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataDeclTypePopulation {
+    pub rows: Vec<DataDeclTypeRow>,
+    /// `(module_path, rel_path)` for every module this walk read, in path order.
+    pub accounted_modules: Vec<(String, String)>,
 }
 
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
@@ -626,79 +524,6 @@ pub enum PoolRootDefect {
     NamesFile,
     /// The path is a directory and holds no `.dag` file anywhere beneath it.
     DirectoryHasNoDagFiles,
-}
-
-/// Why a declared pool FILE contributed nothing. The file-grain sibling of `PoolRootDefect`, and
-/// deliberately a SECOND enum rather than three more variants on that one.
-///
-/// GRAIN IS DECLARED, NOT INFERRED FROM THE PATH. A subject names directories in `pool_roots` and
-/// single modules in `pool_files`, and which parameter the author wrote is the declaration -- so
-/// `PoolRootDefect::NamesFile` keeps refusing a file in `pool_roots` exactly as it does today.
-/// That refusal is load-bearing and was NOT relaxed to admit file grain: it catches the likeliest
-/// authoring error, a module path written without `.dag`, and `dag/extdeps/external_authority` is
-/// the receipt that the distinction finds real defects. Widening it would have deleted the ability
-/// to tell "the author typo'd a directory" from "the author means one module" -- one answer for two
-/// states, which is the conflation the three states above exist to close.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PoolFileDefect {
-    /// The path does not exist.
-    Missing,
-    /// The path exists and is a DIRECTORY -- the mirror of `NamesFile`, and the same class of
-    /// authoring error read from the other side.
-    NamesDirectory,
-    /// The path is a file but not a `.dag` source, so it contributes no declarations.
-    NotDagSource,
-}
-
-impl PoolFileDefect {
-    fn cause(self) -> &'static str {
-        match self {
-            PoolFileDefect::Missing => "the path does not exist",
-            PoolFileDefect::NamesDirectory => {
-                "this names a DIRECTORY; a pool file must be one .dag source (name it in pool_roots instead)"
-            }
-            PoolFileDefect::NotDagSource => "the file exists but is not a .dag source",
-        }
-    }
-}
-
-/// Classify one declared pool file. `None` means it contributes.
-pub fn classify_pool_file(path: &str) -> Option<PoolFileDefect> {
-    let file_path = workspace_root().join(path);
-    if !file_path.exists() {
-        return Some(PoolFileDefect::Missing);
-    }
-    if file_path.is_dir() {
-        return Some(PoolFileDefect::NamesDirectory);
-    }
-    if file_path.extension().and_then(|e| e.to_str()) != Some("dag") {
-        return Some(PoolFileDefect::NotDagSource);
-    }
-    None
-}
-
-pub fn pool_file_defects(pool_files: &[String]) -> Vec<(String, PoolFileDefect)> {
-    pool_files
-        .iter()
-        .filter_map(|f| classify_pool_file(f).map(|d| (f.clone(), d)))
-        .collect()
-}
-
-/// Render the file-grain defects, same shape as `pool_root_refusal_message`.
-pub fn pool_file_refusal_message(
-    defects: &[(String, PoolFileDefect)],
-    declared: usize,
-    caller: &str,
-) -> String {
-    let rows: Vec<String> = defects
-        .iter()
-        .map(|(f, d)| format!("  file {:?}: {:?} -- {}", f, d, d.cause()))
-        .collect();
-    format!(
-        "{caller} was given {declared} declared pool file(s), {bad} of which contribute nothing. A declared file that contributes nothing is not a narrower subject -- it is a subject that silently lost part of itself, so every row over it keeps passing on a population smaller than its author declared, and nothing says so. Fix or delete each file named below.\n{rows}",
-        bad = defects.len(),
-        rows = rows.join("\n")
-    )
 }
 
 impl PoolRootDefect {
@@ -903,12 +728,10 @@ pub(crate) fn decl_facts_of_source_checked(
 }
 
 /// The census's reading of the same fold: `None` when the file cannot be looked at, so the walk
-/// skips it. This function `decl_facts_of_source` performs that disposition -- it renders the parse
-/// diagnostic to stderr and converts to absence (the `Err(DagParseRefusal::ParseDiagnostic)` arm
-/// below) -- on top of `decl_facts_of_source_checked`, which propagates the `Err` from
-/// `parse_dag_content_checked` (that returns `Err`; it neither renders nor collapses). The fold is
-/// shared and the census is the caller for which absence IS the correct reading (it counts a
-/// population, and names its denominator). The keyed read does not come through here.
+/// skips it. That disposition -- render the parse diagnostic, then absence -- is
+/// `parse_dag_content`'s, restated here because the fold is shared and the census is the caller
+/// for which absence IS the correct reading (it counts a population, and names its denominator).
+/// The keyed read does not come through here.
 fn decl_facts_of_source(
     rel: &str,
     filename: &str,
@@ -1001,11 +824,6 @@ pub fn keyed_decl_facts(
     }
     sort_decl_facts(&mut out);
     Ok(out)
-}
-
-/// Declaration facts for `roots`; preserves the non-test corpus boundary (delegates to `decl_facts_corpus_walk`).
-pub fn decl_facts_for_roots(pool_roots: &[String]) -> Vec<DeclFactRaw> {
-    decl_facts_corpus_walk(pool_roots).facts
 }
 
 #[cfg(test)]

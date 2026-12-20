@@ -113,39 +113,8 @@ pub fn parse_dag_content_checked(
     })
 }
 
-/// SIBLING PARSE-TO-`None` PATH — SILENCE REPAIRED, SIGNATURE DELIBERATELY NOT CHANGED HERE.
-///
-/// This still collapses a parse failure into `None`, i.e. into absence, and the
-/// SIGNATURE stays that way on purpose.
-/// The census is NOT a consumer of this function: `coproduct_reflection`'s
-/// `decl_facts_corpus_walk` reads through `decl_facts_of_source_checked`, which takes
-/// `parse_dag_content_checked` and performs its OWN `let Some(rows) = ... else { continue; }`
-/// conversion -- so a census skip is the census's own disposition, not a reading of this
-/// `None`, and converting THIS signature would not move census denominators. What still
-/// lands here is the fail-closed acquire route at `cli_run.rs` (`parse_dag_file`, which
-/// `return Err` on `None`). Whether the surviving population is still MIXED is that
-/// record's own subject, with its own witnesses.
-///
-/// What was repaired here (RFM: parse_errors_are_swallowed_before_the_batch_names_the_file)
-/// is the SILENCE, not the signature: before this, the ErrorNode — message, file, offset —
-/// was in scope at the collapse and dropped, so every layer above could only name the file
-/// it was handed (`claim_batch: cannot parse --entry <path> while validating functions`).
-/// A parse failure now renders its message with its position (the same located-render the
-/// parse sweep carries) BEFORE the None is returned. Absence may still be the correct
-/// READING of a parse failure for a given caller — but "could not look" is no longer
-/// allowed to be unspeakable (gunbc.design_argument::fail_closed: an answer must not hide that nothing was
-/// looked at).
-///
-/// So this comment still does NOT claim absence is the correct reading for the class.
-/// The sibling population is unreconciled and this change neither reconciles nor closes
-/// it; closing it means routing those callers through the typed helper or recording, per
-/// caller, why absence is the correct reading of a parse failure there. ONE HAS BEEN ROUTED:
-/// the keyed declaration read (`coproduct_reflection`'s `keyed_decl_facts`, through
-/// `decl_facts_of_source_checked`) takes `parse_dag_content_checked`, because for a read that
-/// answers a named key an unread file is not an absence. BOTH the keyed read and the census
-/// walk (`decl_facts_corpus_walk`) go through `decl_facts_of_source_checked` to
-/// `parse_dag_content_checked`. What still lands here is the fail-closed acquire route at
-/// `cli_run.rs` (`parse_dag_file`, which `return Err` on `None`).
+/// Report a located parse diagnostic before returning absence to optional readers.
+/// Keyed declaration reads use `parse_dag_content_checked` to distinguish errors from absence.
 pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile> {
     match parse_dag_content_checked(content, filename) {
         Ok(parsed) => Some(parsed),
