@@ -1,0 +1,78 @@
+module test.claim.v1_tlc_field_calls_witness
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+data callable_field_call_source: String = "module v1_tlc_field_call_probe\nimport std.types { Int }\ntype Ops { on_int: fn(Int) -> Int, tally: Int }\nfn callable_field_call(o: Ops) -> Int {\n  o.on_int(3)\n}\n"
+
+data refined_alias_call_source: String = "module v1_tlc_refined_alias_probe\nimport std.types { Bool, Int }\ntype Ops { on_int: fn(Int) -> Int, tally: Int }\nfn ops_holds(o: Ops) -> Bool {\n  o.tally >= 0\n}\ntype GuardedOps = Ops where ops_holds\nfn refined_alias_call(o: GuardedOps) -> Int {\n  o.on_int(3)\n}\n"
+
+data field_named_like_a_method_spec_source: String = "module v1_tlc_field_named_probe\nimport std.types { Bool, Int, String }\ntype Bag { count: fn() -> Int, contains: fn(String) -> Bool, tally: Int }\nfn field_named_count(b: Bag) -> Int {\n  b.count()\n}\nfn field_named_contains(b: Bag) -> Bool {\n  b.contains(\"x\")\n}\n"
+
+test data a_callable_field_named_like_a_method_spec_keeps_the_field_call: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(field_named_like_a_method_spec_source)),
+    "src/v1_tlc_field_named_probe.rs",
+    ["(b.count)()", "(b.contains)(\"x\".to_string())"],
+    ["(b.clone().len() as i64)", "b.clone().contains(", "compile_error"]
+  )
+
+data simple_method_spec_source: String = "module v1_tlc_simple_spec_probe\nimport std.types { Int, List }\nfn simple_method(xs: List<Int>) -> Int {\n  xs.count()\n}\n"
+
+data specialized_method_source: String = "module v1_tlc_specialized_probe\nimport std.types { Int, List }\nfn specialized_method(xs: List<Int>) -> Int? {\n  xs.first()\n}\n"
+
+data refined_receiver_spec_source: String = "module v1_tlc_refined_spec_probe\nimport std.types { Bool, Int, String }\ntype Bag { count: fn() -> Int, tally: Int }\nfn bag_holds(b: Bag) -> Bool {\n  b.tally >= 0\n}\ntype GuardedBag = Bag where bag_holds\nfn refined_count(b: GuardedBag) -> Int {\n  b.count()\n}\n"
+
+test data a_where_refined_receiver_keeps_the_simple_spec_template: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(refined_receiver_spec_source)),
+    "src/v1_tlc_refined_spec_probe.rs",
+    ["(b.clone().len() as i64)"],
+    ["(b.count)()", "compile_error"]
+  )
+
+data missing_method_spec_source: String = "module v1_tlc_missing_spec_probe\nimport std.types { Bool, NonEmptyStr }\nfn host_method(s: NonEmptyStr) -> Bool {\n  s.contains(\"needle\")\n}\n"
+
+test data a_callable_field_call_is_rendered_as_a_field_call: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(callable_field_call_source)),
+    "src/v1_tlc_field_call_probe.rs",
+    ["(o.on_int)(3)"],
+    ["o.clone().on_int(3)", "compile_error"]
+  )
+
+test data a_where_refined_receiver_falls_through_to_the_method_call: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(refined_alias_call_source)),
+    "src/v1_tlc_refined_alias_probe.rs",
+    ["o.clone().on_int(3)"],
+    ["(o.on_int)(3)", "compile_error"]
+  )
+
+test data a_simple_method_keeps_its_spec_template: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(simple_method_spec_source)),
+    "src/v1_tlc_simple_spec_probe.rs",
+    ["(xs.clone().len() as i64)"],
+    ["xs.count()", "compile_error"]
+  )
+
+test data a_specialized_method_keeps_its_own_route: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(specialized_method_source)),
+    "src/v1_tlc_specialized_probe.rs",
+    ["xs.clone().first().cloned()"],
+    ["xs.first()", "compile_error"]
+  )
+
+test data a_method_without_a_simple_spec_keeps_the_host_call: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(missing_method_spec_source)),
+    "src/v1_tlc_missing_spec_probe.rs",
+    ["s.clone().contains(\"needle\".to_string())"],
+    ["(s.contains)(", "compile_error"]
+  )
