@@ -525,23 +525,27 @@ fn located_roots_from_source_root_ingest(
   bind_outcome(
     o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
     f: fn(located) {
-      outcome_accepted(
-        value: fold_list(
-          xs: located,
-          empty: no_located_roots,
-          cons: fn(acc, item) {
-            list_snoc_item(
-              xs: acc,
-              item: LocatedModuleRoot {
-                path: item.path,
-                root: item.tree.root,
-                tree: Present { value: item.tree },
-                record_declarations: normalized_tree_record_declarations(t: item.tree),
-                resource_declarations: normalized_tree_resource_declarations(t: item.tree)
-              }
-            )
-          }
-        )
+      outcome_accepted(value: located_module_roots_from_trees(trees: located))
+    }
+  )
+}
+
+fn located_module_roots_from_trees(
+  trees: List<v2.compiler.program_assembly.LocatedNormalizedTree>
+) -> List<LocatedModuleRoot> {
+  fold_list(
+    xs: trees,
+    empty: no_located_roots,
+    cons: fn(acc, item) {
+      list_snoc_item(
+        xs: acc,
+        item: LocatedModuleRoot {
+          path: item.path,
+          root: item.tree.root,
+          tree: Present { value: item.tree },
+          record_declarations: normalized_tree_record_declarations(t: item.tree),
+          resource_declarations: normalized_tree_resource_declarations(t: item.tree)
+        }
       )
     }
   )
@@ -1532,9 +1536,9 @@ fn located_import_demands_minted(
   )
 }
 
-fn located_roots_from_observations(
+fn observations_located_trees(
   observations: List<ObservedSourceRead>
-) -> Outcome<List<LocatedModuleRoot>> {
+) -> Outcome<List<v2.compiler.program_assembly.LocatedNormalizedTree>> {
   let ingest = fold_list(
     xs: observations,
     empty: Empty,
@@ -1664,15 +1668,15 @@ fn closure_step_for_module_observed(
         }
       Accepted { value: observations, diagnostics: _ } =>
         if contains(xs: importer_names, item: module_name, eq: string_eq) {
-          match located_roots_from_observations(observations: observations) {
-            Accepted { value: located, diagnostics: _ } =>
+          match observations_located_trees(observations: observations) {
+            Accepted { value: located_trees, diagnostics: _ } =>
               ClosureStep {
-                reached: located_import_demands_from_located(located: located),
+                reached: located_import_demands_from_located(located: located_trees),
                 unresolved: no_module_names,
                 unreadable: no_module_names,
                 facts: facts,
                 observations: observations,
-                located: located
+                located: located_module_roots_from_trees(trees: located_trees)
               }
             Rejected { diagnostics: _ } =>
               ClosureStep {
