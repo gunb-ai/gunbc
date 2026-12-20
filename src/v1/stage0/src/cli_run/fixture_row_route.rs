@@ -2352,7 +2352,7 @@ fn run_census_pair_check(
             });
         }
     };
-    let triples_a: Vec<(String, String, bool, i64)> = rows_a
+    let triples_a: Vec<CensusRowTriple> = rows_a
         .iter()
         .map(|r| {
             (
@@ -2360,10 +2360,12 @@ fn run_census_pair_check(
                 r.subject_name.clone(),
                 r.blocking,
                 r.count,
+                r.span_label.clone(),
+                r.selected_kind.clone(),
             )
         })
         .collect();
-    let triples_b: Vec<(String, String, bool, i64)> = rows_b
+    let triples_b: Vec<CensusRowTriple> = rows_b
         .iter()
         .map(|r| {
             (
@@ -2371,6 +2373,8 @@ fn run_census_pair_check(
                 r.subject_name.clone(),
                 r.blocking,
                 r.count,
+                r.span_label.clone(),
+                r.selected_kind.clone(),
             )
         })
         .collect();
@@ -2923,9 +2927,14 @@ mod tests {
     /// key present on only one side must count as differing, since the union is the domain.
     #[test]
     fn a_census_pair_relation_holds_only_on_the_measured_relation() {
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             s: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), s.to_string(), blk, n, span, kind) };
 
         // ---- HistogramsEqual ----
         let eq_rel = CensusPairRelation::HistogramsEqual;
@@ -3063,9 +3072,14 @@ mod tests {
         //   (EqOnFnMember, Other,   blocking)  -> INCLUDED (blocking, subject != Broken)
         //   (OtherClass,   Broken,  blocking)  -> INCLUDED (blocking, class != EqOnFnMember)
         //   (OtherClass,   Other,   advisory)  -> EXCLUDED (not blocking)
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             s: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), s.to_string(), blk, n, span, kind) };
         let rows = vec![
             row(
                 "EqualityOnFunctionMember",
@@ -3136,9 +3150,14 @@ mod tests {
         //   (EqualityOnFunctionMember, Other,  blocking)
         //   (OtherClass,               Broken, blocking)
         //   (OtherClass,               Other,  advisory)
-        let row = |c: &str, t: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), t.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             t: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), t.to_string(), blk, n, span, kind) };
         let rows = vec![
             row(
                 "EqualityOnFunctionMember",
@@ -3316,9 +3335,14 @@ mod tests {
 
     #[test]
     fn a_census_count_predicate_holds_only_on_the_measured_sum_and_comparator() {
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             s: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), s.to_string(), blk, n, span, kind) };
         let rows = vec![
             row("TypeMismatch", "a", true, 2, String::new(), None),
             row("UnresolvedType", "b", true, 3, String::new(), None),
@@ -3409,9 +3433,14 @@ mod tests {
 
     #[test]
     fn rows_and_occurrences_diverge_exactly_where_the_measures_differ() {
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             s: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), s.to_string(), blk, n, span, kind) };
         // ONE row carrying TWO occurrences vs TWO rows carrying one each. On occurrences the two
         // fixtures are indistinguishable (2 == 2); on rows they are not (1 vs 2). This is exactly where
         // the seed route's `count(census_blocking_rows(..))` originals and its row-count sums parted
@@ -3452,9 +3481,14 @@ mod tests {
 
     #[test]
     fn a_count_delta_holds_only_on_the_measured_selector_and_comparator() {
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
+        let row =
+            |c: &str,
+             s: &str,
+             blk: bool,
+             n: i64,
+             span: String,
+             kind: Option<String>|
+             -> CensusRowTriple { (c.to_string(), s.to_string(), blk, n, span, kind) };
         let delta = |selector: CensusSelector, cmp: CensusDeltaCmp, k: i64| {
             CensusPairRelation::CountDelta {
                 selector,
