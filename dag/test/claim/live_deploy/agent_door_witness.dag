@@ -3,9 +3,10 @@ module test.claim.live_deploy.agent_door_witness
 import std.types { Bool, String, NonEmptyStr, CommitSha, List }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
 import gunbc.live_deploy.apply_legs {
-  DeployApplyLeg, ApplyLegEnsureDirectory, ApplyPlanReady, ApplyPlanRefused,
+  DeployApplyLeg, ApplyLegHostProvision, ApplyLegEnsureDirectory, ApplyPlanReady, ApplyPlanRefused,
   deploy_artifact_closure_gate, deploy_apply_leg_step,
 }
+import gunbc.live_deploy.provisioned_host_fact { HostOwnedDirectoryHolds }
 import gunbc.live_deploy.release_pair_launcher_cli { release_pair_launcher_interpreter_path }
 import gunbc.live_deploy.deploy_artifact_read_sets { dashboard_launcher_read_set }
 import gunbc.live_deploy.deploy_artifact_closure { Declared, DeclaredRead, FileContent }
@@ -60,7 +61,9 @@ fn door_ensure_index_from(legs: List<DeployApplyLeg>, i: Int) -> Int {
     Empty => 0 - 1
     Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegEnsureDirectory { target: t } => if owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
+        ApplyLegHostProvision {
+          fact: HostOwnedDirectoryHolds { target: expected }, leg: ApplyLegEnsureDirectory { target: t },
+        } => if expected == t && owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
         _ => door_ensure_index_from(legs: rest, i: i + 1)
       }
   }
