@@ -709,25 +709,11 @@ pub fn resolve_host_budget(
     cgroup_v1_limit: Option<(String, CgroupV1MemoryLimitValue)>,
     darwin_physical: Option<u64>,
 ) -> HostBudgetResolution {
-    let v1 = cgroup_v1_limit.map(|(dir, v)| {
-        (
-            dir,
-            match v {
-                CgroupV1MemoryLimitValue::Limited(bytes) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Limited(bytes)
-                }
-                CgroupV1MemoryLimitValue::Unlimited => crate::v1_rt::HostBudgetCgroupV1::Unlimited,
-                CgroupV1MemoryLimitValue::Unparseable(body) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Unparseable(body)
-                }
-            },
-        )
-    });
     typed_budget(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
-        v1,
+        cgroup_v1_limit,
         darwin_physical,
     ))
 }
@@ -768,13 +754,13 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
         .and_then(|s| s.trim().parse::<u64>().ok());
     let cgroup_high = crate::v1_rt::host_budget_tightest_cgroup("memory.high");
     let cgroup_max = crate::v1_rt::host_budget_tightest_cgroup("memory.max");
-    let joined = typed_budget(crate::v1_rt::resolve_host_budget_join(
+    let joined = resolve_host_budget(
         env_override,
         cgroup_high,
         cgroup_max,
         crate::v1_rt::host_budget_cgroup_v1(),
         crate::v1_rt::host_budget_darwin_physical(),
-    ));
+    );
     host_budget_with_external_executor(
         joined,
         &crate::cli_run::user_work_scope::user_work_scope_standing(),
@@ -855,57 +841,13 @@ pub fn cgroup_v1_memory_dir(self_cg: &str, mountinfo: &str) -> Option<PathBuf> {
     crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo).map(PathBuf::from)
 }
 
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_unlimited_bytes`: the kernel's
-/// PAGE_COUNTER_MAX (LONG_MAX / PAGE_SIZE) reported in bytes, so the sentinel follows the page size.
-pub fn cgroup_v1_unlimited_bytes(page_size: u64) -> u64 {
-    crate::v1_rt::host_budget_cgroup_v1_unlimited_bytes(page_size)
-}
-
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `CgroupV1MemoryLimitValue`: three states, because
-/// "no limit" and "could not read the limit" have opposite consequences for the budget.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupV1MemoryLimitValue {
-    Limited(u64),
-    Unlimited,
-    Unparseable(String),
-}
-
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_hierarchical_memory_limit`.
-pub fn cgroup_v1_hierarchical_limit_from_stat(
-    memory_stat: &str,
-    page_size: u64,
-) -> CgroupV1MemoryLimitValue {
-    cgroup_v1_value(crate::v1_rt::host_budget_cgroup_v1_from_stat(
-        memory_stat,
-        page_size,
-    ))
-}
-
-fn cgroup_v1_value(value: crate::v1_rt::HostBudgetCgroupV1) -> CgroupV1MemoryLimitValue {
-    match value {
-        crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-            CgroupV1MemoryLimitValue::Limited(bytes)
-        }
-        crate::v1_rt::HostBudgetCgroupV1::Unlimited => CgroupV1MemoryLimitValue::Unlimited,
-        crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-            CgroupV1MemoryLimitValue::Unparseable(body)
-        }
-    }
-}
-
-/// The v1 reading over supplied procfs content and a filesystem root (`/` in production, a
-/// fixture directory in tests), so the real route — locate, read, parse — runs under test.
-/// `None` only when no v1 memory hierarchy holds this process; once one does, an unreadable
-/// `memory.stat` is `Unparseable`, never absent, because it may hide the tightest bound.
-pub fn cgroup_v1_hierarchical_limit_under(
-    fs_root: &Path,
-    self_cg: &str,
-    mountinfo: &str,
-    page_size: u64,
-) -> Option<(String, CgroupV1MemoryLimitValue)> {
-    crate::v1_rt::host_budget_cgroup_v1_under(fs_root, self_cg, mountinfo, page_size)
-        .map(|(dir, value)| (dir, cgroup_v1_value(value)))
-}
+// Retain the runtime's distinction between unlimited and unreadable through the budget join.
+pub use crate::v1_rt::{
+    host_budget_cgroup_v1_from_stat as cgroup_v1_hierarchical_limit_from_stat,
+    host_budget_cgroup_v1_under as cgroup_v1_hierarchical_limit_under,
+    host_budget_cgroup_v1_unlimited_bytes as cgroup_v1_unlimited_bytes,
+    HostBudgetCgroupV1 as CgroupV1MemoryLimitValue,
+};
 
 pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
     std::fs::read_to_string(dir.join(file))
@@ -1562,7 +1504,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(
             matches!(&v1, Some((_, CgroupV1MemoryLimitValue::Unlimited))),
-            "{v1:?}"
+            "the kernel sentinel must be classified as unlimited"
         );
         assert!(matches!(
             resolve_host_budget(None, None, None, v1, None),
@@ -1570,13 +1512,13 @@ mod tests {
         ));
         assert_eq!(cgroup_v1_unlimited_bytes(4096), 9_223_372_036_854_771_712);
         assert_eq!(cgroup_v1_unlimited_bytes(65536), 9_223_372_036_854_710_272);
-        assert_eq!(
+        assert!(matches!(
             cgroup_v1_hierarchical_limit_from_stat(
                 "hierarchical_memory_limit 9223372036854644736",
                 65536
             ),
             CgroupV1MemoryLimitValue::Limited(9_223_372_036_854_644_736)
-        );
+        ));
     }
 
     /// THE RED for the collapse review 74325 found: a malformed or missing v1 limit is NOT "no
@@ -1593,7 +1535,7 @@ mod tests {
             let v = cgroup_v1_hierarchical_limit_from_stat(stat, 4096);
             assert!(
                 matches!(v, CgroupV1MemoryLimitValue::Unparseable(_)),
-                "{stat}: {v:?}"
+                "expected an unparseable limit for {stat:?}"
             );
             let r = resolve_host_budget(
                 None,

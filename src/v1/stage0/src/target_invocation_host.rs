@@ -3644,6 +3644,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     }
 }
 
+#[cfg(test)]
 fn target_pattern_within(inner: &TargetPattern, outer: &TargetPattern) -> bool {
     patterns::target_pattern_within(inner.model(), outer.model())
 }
@@ -3924,18 +3925,10 @@ impl ClaimRouteFold {
     /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
     /// never softens an unobserved/empty result (which already exits 2).
     fn termination(&self) -> Termination {
-        let batch: Vec<ClaimRouteVerdict> = self
-            .verdicts
-            .iter()
-            .copied()
-            .chain(
-                self.unmatched
-                    .iter()
-                    .map(|_| ClaimRouteVerdict::ClaimUnobserved),
-            )
-            .collect();
-        let base = claim_route_termination(&batch);
-        if self.duplicate.is_some() && base == Termination::ObservationHeld {
+        let base = claim_route_termination(&self.verdicts);
+        if (self.duplicate.is_some() || !self.unmatched.is_empty())
+            && base == Termination::ObservationHeld
+        {
             Termination::SubjectUnreached
         } else {
             base
@@ -3959,17 +3952,20 @@ fn claim_route_unmatched_operands<'a>(
     patterns: &'a [TargetPattern],
     members: &[cli_run::ClaimRouteMember],
 ) -> Vec<&'a TargetPattern> {
-    patterns
-        .iter()
-        .filter(|pattern| {
-            !members.iter().any(|m| {
-                target_pattern_within(
-                    &TargetPattern::SingleTarget(claim_route_member_label(m)),
-                    pattern,
-                )
-            })
-        })
-        .collect()
+    // Retain only the outstanding operands, in caller order. Each candidate is
+    // converted once and can discharge several overlapping operands.
+    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.model())).collect();
+    for member in members {
+        if outstanding.is_empty() {
+            break;
+        }
+        let inner = Rc::new(patterns::TargetPattern::SingleTarget {
+            label: claim_route_member_label(member).model(),
+        });
+        outstanding
+            .retain(|(_, outer)| !patterns::target_pattern_within(inner.clone(), outer.clone()));
+    }
+    outstanding.into_iter().map(|(p, _)| p).collect()
 }
 
 fn claim_route_fold(
@@ -4398,6 +4394,44 @@ fn claim_eval_step_standing_of(
     }
 }
 
+// Convert each operand once per batch and each candidate once per lookup.
+fn claim_selectors(
+    operands: &[TargetPattern],
+) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
+    use patterns::TargetPattern as P;
+    let claims: Vec<_> = operands.iter().map(TargetPattern::model).collect();
+    let modules = claims.clone();
+    let package = |path: &str| {
+        Rc::new(labels::PackageName::PackagePath {
+            segments: Rc::new(path.split('.').map(str::to_owned).collect()),
+        })
+    };
+    let module_selected = move |path: &str| {
+        let package = package(path);
+        let inner = Rc::new(P::PackageTargets {
+            package: package.clone(),
+        });
+        modules.iter().any(|outer| match outer.as_ref() {
+            P::SingleTarget { label } => label.package == package,
+            _ => patterns::target_pattern_within(inner.clone(), outer.clone()),
+        })
+    };
+    let claim_selected = move |path: &str, function: &str| {
+        let inner = Rc::new(P::SingleTarget {
+            label: Rc::new(labels::Label {
+                package: package(path),
+                target: Rc::new(labels::TargetName {
+                    name: function.to_owned(),
+                }),
+            }),
+        });
+        claims
+            .iter()
+            .any(|outer| patterns::target_pattern_within(inner.clone(), outer.clone()))
+    };
+    (module_selected, claim_selected)
+}
+
 fn run_claim_selection(
     patterns: &[TargetPattern],
     acquisition: Result<cli_run::DemandAcquisition, String>,
@@ -4410,24 +4444,7 @@ fn run_claim_selection(
         .map(render_target_pattern)
         .collect::<Vec<String>>()
         .join(", ");
-    let module_selected = |module_path: &str| {
-        let segments: Vec<String> = module_path.split('.').map(str::to_string).collect();
-        patterns.iter().any(|pattern| match pattern {
-            TargetPattern::SingleTarget(label) => label.package_segments == segments,
-            TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => {
-                target_pattern_within(&TargetPattern::PackageTargets(segments.clone()), pattern)
-            }
-        })
-    };
-    let claim_selected = |module_path: &str, function: &str| {
-        let label = Label {
-            package_segments: module_path.split('.').map(str::to_string).collect(),
-            target: function.to_string(),
-        };
-        patterns.iter().any(|pattern| {
-            target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
-        })
-    };
+    let (module_selected, claim_selected) = claim_selectors(patterns);
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
         let store = cli_run::resolved_program_store_beside_running_binary()
@@ -8428,26 +8445,7 @@ mod test_batch_admission_controls {
             .iter()
             .map(TargetPattern::from_model)
             .collect();
-        // THE BATCH'S OWN SELECTION, not a copy: run_claim_selection builds these two closures from the
-        // patterns, so the control drives the route the way the verb does.
-        let module_selected = |module_path: &str| {
-            let segments: Vec<String> = module_path.split('.').map(str::to_string).collect();
-            patterns.iter().any(|pattern| match pattern {
-                TargetPattern::SingleTarget(label) => label.package_segments == segments,
-                TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => {
-                    target_pattern_within(&TargetPattern::PackageTargets(segments.clone()), pattern)
-                }
-            })
-        };
-        let claim_selected = |module_path: &str, function: &str| {
-            let label = Label {
-                package_segments: module_path.split('.').map(str::to_string).collect(),
-                target: function.to_string(),
-            };
-            patterns.iter().any(|pattern| {
-                target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
-            })
-        };
+        let (module_selected, claim_selected) = claim_selectors(&patterns);
         let members = match cli_run::run_claim_route(
             &roots,
             &claim_selection_scopes(&patterns),
