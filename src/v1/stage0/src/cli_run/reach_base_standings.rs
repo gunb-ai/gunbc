@@ -107,10 +107,7 @@ pub fn reach_base_standings(
             }
             continue;
         };
-        let mut closure_subject = String::new();
-        let resolved = match session.resolve_required(&module, &source, |authored| {
-            closure_subject = subject_digest_for_closure(authored);
-        }) {
+        let resolved = match session.resolve_required(&module, &source, |_| {}) {
             Ok(resolved) => resolved,
             // ONLY A LOCATED COMPILE REFUSAL IS A RED BASE. A module that refuses with located
             // `file:line:col: error:` diagnostics was red at base, and a red base cannot hide a
@@ -157,7 +154,7 @@ pub fn reach_base_standings(
                 .rsplit_once('.')
                 .map(|(_, f)| f)
                 .unwrap_or(&identity);
-            let (outcome, _receipt) = run_claim_measured(&ctx, &closure_subject, function);
+            let (outcome, _receipt) = run_claim_measured(&ctx, function);
             // A NON-VERDICT IS PER IDENTITY: one budget interruption used to void every other
             // claim's base (srv1, 2026-10-01). It is reported for this identity as not_measured,
             // and the arm refuses only when the instrument itself fails.

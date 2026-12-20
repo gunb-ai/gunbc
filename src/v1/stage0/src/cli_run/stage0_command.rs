@@ -85,9 +85,6 @@ fn usage(message: &str) -> Status {
 }
 
 fn begin() -> Result<(), ExitCode> {
-    if std::env::var_os("GUNBC_RECOMPUTE_TRACE").is_none() {
-        std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-    }
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {

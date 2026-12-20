@@ -12195,8 +12195,6 @@ mod budget_completion_tests {
     /// value under both names would pass a weaker test while reintroducing the conflation.
     fn performance_receipt_carries_the_enforced_cpu_clock_beside_wall() {
         let receipt = v1_interpreter::performance_receipt_from_witness(
-            "subj".to_string(),
-            "claim",
             9_000_000,
             4_000_000,
             77,
@@ -15848,9 +15846,9 @@ fn run_claims(
                     });
                 }
             }
-            Ok((_, ctx, subject)) => {
+            Ok((_, ctx, _subject)) => {
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
