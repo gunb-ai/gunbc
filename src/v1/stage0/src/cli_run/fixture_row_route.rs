@@ -1408,6 +1408,7 @@ fn observe(operand: &FixtureOperand) -> Observation {
     }
 }
 
+#[cfg(test)]
 /// THE CENSUS PROJECTION, kept so the unit controls and the readout share the exact diagnostic
 /// projection the runner uses. It folds through the same `observe`; the emission facts it drops are
 /// read by the positive-control arm via `observe` directly, never from here.
@@ -1684,36 +1685,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
             },
             FixtureCheckReadout::Compiled { files },
         ) => {
-            let Some((_, content)) = files.iter().find(|(path, _)| path == emitted_file) else {
-                // A CLEAN COMPILE THAT DID NOT EMIT THE READ PATH is the harness's, not the
-                // subject's: the path named no module of the closure. Answering `false` here would
-                // let a misspelled path pass as a discriminating red (the same reasoning the
-                // deleted builtin's `ReadPathNotEmitted` arm recorded).
-                return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
-                    read_path: emitted_file.clone(),
-                    emitted: files.iter().map(|(path, _)| path.clone()).collect(),
-                });
-            };
-            if emitted_text_matches(content, includes, excludes) {
-                CheckVerdict::Held {
-                    detail: String::new(),
-                }
-            } else {
-                let missing: Vec<&String> = includes
-                    .iter()
-                    .filter(|needle| !content.contains(needle.as_str()))
-                    .collect();
-                let present: Vec<&String> = excludes
-                    .iter()
-                    .filter(|needle| content.contains(needle.as_str()))
-                    .collect();
-                CheckVerdict::DidNotHold {
-                    detail: format!(
-                        "arm=emitted_text emitted_file={emitted_file} missing_include={missing:?} \
-                         present_exclude={present:?}"
-                    ),
-                }
-            }
+            check_emitted_text("emitted_text", &files, emitted_file, includes, excludes)
         }
         (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
             let observed_full = observed.clone();
@@ -2010,10 +1982,27 @@ fn run_readout_hermetic_check(
     let Some(facts) = &observed.emission else {
         return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
     };
-    let Some((_, content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
+    check_emitted_text(
+        "hermetic_text",
+        &facts.emitted,
+        emitted_file,
+        includes,
+        excludes,
+    )
+}
+
+// A missing path is a harness refusal. A misspelling must never count as a discriminating red.
+fn check_emitted_text(
+    arm: &str,
+    files: &[(String, String)],
+    emitted_file: &str,
+    includes: &[String],
+    excludes: &[String],
+) -> CheckVerdict {
+    let Some((_, content)) = files.iter().find(|(path, _)| path == emitted_file) else {
         return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
             read_path: emitted_file.to_string(),
-            emitted: facts.emitted.iter().map(|(p, _)| p.clone()).collect(),
+            emitted: files.iter().map(|(p, _)| p.clone()).collect(),
         });
     };
     if emitted_text_matches(content, includes, excludes) {
@@ -2031,7 +2020,7 @@ fn run_readout_hermetic_check(
             .collect();
         CheckVerdict::DidNotHold {
             detail: format!(
-                "arm=hermetic_text emitted_file={emitted_file} missing_include={missing:?} \
+                "arm={arm} emitted_file={emitted_file} missing_include={missing:?} \
                  present_exclude={present:?}"
             ),
         }

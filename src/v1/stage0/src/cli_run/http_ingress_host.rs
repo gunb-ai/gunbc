@@ -89,7 +89,7 @@ fn fold(ctx: &InterpContext, name: &str, args: Vec<(&str, Value)>) -> Result<Val
         .into_iter()
         .map(|(n, v)| (Some(n.to_string()), v))
         .collect();
-    v1_interpreter::run_in_context_with_args(ctx, name, &named).map_err(|e| format!("{name}: {e}"))
+    v1_interpreter::evaluate_entry(ctx, name, &named).map_err(|e| format!("{name}: {e}"))
 }
 
 fn fold_int(ctx: &InterpContext, name: &str, binding: &Value) -> Result<i64, String> {
@@ -404,7 +404,7 @@ fn eval(
         .into_iter()
         .map(|(n, v)| (Some(n.to_string()), v))
         .collect();
-    v1_interpreter::run_in_context_with_args(ctx, name, &named).map_err(|e| {
+    v1_interpreter::evaluate_entry(ctx, name, &named).map_err(|e| {
         if serve_budget_refusal::serve_budget_refusal_from_exceeded(&e).is_some() {
             RequestFailure::Budget(e)
         } else {
@@ -983,7 +983,7 @@ fn answer_with_handler(
         ],
     )?;
     let args = handler_args(ctx, &arguments)?;
-    match v1_interpreter::run_in_context_with_args(ctx, handler, &args) {
+    match v1_interpreter::evaluate_entry(ctx, handler, &args) {
         Ok(value) => match &value {
             Value::Record { type_name, .. } if ctx.sym_eq(*type_name, "ServeWireResponse") => {
                 Ok(value)
@@ -1169,7 +1169,7 @@ mod tests {
         );
         let path = temp_socket_path("direct");
         let _ = std::fs::remove_file(&path);
-        let admission = v1_interpreter::run_in_context_with_args(
+        let admission = v1_interpreter::evaluate_entry(
             &ctx,
             "serve_seam_direct_mode_ingress",
             &[(

@@ -102,6 +102,7 @@ pub fn is_derived_roster_path(rel: &str) -> bool {
     derived_roster_at(rel).is_some()
 }
 
+#[cfg(test)]
 /// The sweep-root prefix of a derived roster path: `dag/gunbc/recurring_failure_mode/roster.dag`
 /// -> `dag`. `None` when `rel` is not a roster path.
 pub fn roster_root_prefix(rel: &str) -> Option<&str> {
