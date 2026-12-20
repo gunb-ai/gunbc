@@ -3,13 +3,14 @@ module gunbc.compute.restricted_compile_source_subject
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { skip }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
+import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
 import std.judgment_contract { output_source_subject }
 import std.materialization_provider { ArtifactRequest, SourceSubjectRequest }
 import std.materialization_object { ArtifactPayload, StoreLookupHit, StoreLookupMiss, StoreLookupRefused, StoreCommitSettled, StoreCommitRefused, store_lookup_payload }
 import extdeps.git.object_store { GitObjectId }
 import extdeps.realization.materialization_store_local { local_store_lookup, local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
 import gunbc.compute.work_request { WorkToolchainIdentity }
+import gunbc.fabric.fabric_source_snapshot { SourceComposition, source_composition_wire }
 import gunbc.compute.work_provider_local {
   ComputeStore, compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused,
   compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed,
@@ -22,10 +23,18 @@ type RestrictedCompileSourceSubject {
   paths: List<String>
 }
 
-fn restricted_compile_source_subject_request(tree: GitObjectId, observed: WorkToolchainIdentity) -> ArtifactRequest? {
+fn restricted_compile_source_composition_digest(composition: SourceComposition) -> Sha256Digest? {
+  sha256_hex_digest(hex: sha256_hex_of_text(text: source_composition_wire(composition: composition) as String))
+}
+
+fn restricted_compile_source_subject_request(tree: GitObjectId, observed: WorkToolchainIdentity, composition: SourceComposition) -> ArtifactRequest? {
   match observed.environment {
     Absent => none
-    Present { value: environment } => Present { value: SourceSubjectRequest { tree: tree, provider_revision: observed.provider_revision, environment: environment } }
+    Present { value: environment } =>
+      match restricted_compile_source_composition_digest(composition: composition) {
+        Absent => none
+        Present { value: composed } => Present { value: SourceSubjectRequest { tree: tree, provider_revision: observed.provider_revision, environment: environment, composition: composed } }
+      }
   }
 }
 
