@@ -33,23 +33,6 @@ import std.types { List }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import std.process { ExitSuccess }
 
-// Why this module exists, and why it is not instrumentation.
-//
-// Two repairs to the construct reader have now drawn the same row: a nested literal in a record field of an
-// arm application refuses with record_field_value_does_not_inhabit behind a chain of infer_grounding_not_derived
-// whose last hop is a projected occurrence with no resolvable span. Each repair changed a frame, and the chain did
-// not move by a byte. Frames are the compiler's private state; nothing in a source fixture can tell me which frame
-// a given value actually reached. There is also no debug print seam in .dag (no eprintln, debug_print or trace in
-// any src/v2 source), so a probe that printed would have to mint diagnostic frames to be observed at all - and a
-// minted frame adjudicates, attributing a cause to whichever poisoned child folded first.
-//
-// So the probe asks the compiler the questions it already answers as values: for a literal written this way, does
-// the construct tag read find a tag, what does the reader answer when the position is withheld and what when it is
-// supplied, and what type does infer ground for that node. Each answer is a Symbol, each Symbol is one test fn,
-// and the rows come back per test. variant_field_infer_probe established this shape of probe; the difference is
-// that it walks for a node by tag and asks one question, while this module walks for a node by the FIELD it sits
-// in, because the question is about a position.
-
 data nrfp_record_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^nrfp_reader_probe_artifact,
@@ -80,8 +63,6 @@ fn nrfp_last(xs: List<Symbol>) -> Symbol {
   fold(xs, init: ^nrfp_no_reason, f: fn(acc, x) { x })
 }
 
-// A literal is found by the field it carries, not by the name it carries: the question is what a value in a
-// position gets, so the finder must be able to name the position ("item", "tag", "k") rather than the type.
 fn nrfp_bearer(n: Node, field: Symbol) -> Optional<Node> {
   if nrfp_has_field(n: n, field: field) {
     Present { value: n }
@@ -253,9 +234,6 @@ fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
   }
 }
 
-// The fact's shape, read separately from its name: a field owed a variant can be given a type that is an atom,
-// a conj (the arm's own record shape), a disj, an arrow or an instantiation, and which of those infer grounded is
-// what separates 'the arm was never read' from 'the arm was read as a record'.
 fn nrfp_fact_shape(inferred: ObligatedInferredTree, target: Optional<Node>) -> Symbol {
   match target {
     Absent => ^nrfp_target_absent
@@ -293,27 +271,18 @@ fn nrfp_target(resolved: ResolvedTree, field: Symbol) -> Optional<Node> {
   }
 }
 
-// Shape one: a nested record literal sitting in a record field. Leaf { name: 1 } is two levels down, in Wrapper's
-// item field, itself in Outer's tag field. This is the shape that the record-field rule already reaches.
 data nrfp_nested_record_src: String = "module p\n\ntype Leaf { name: Int }\n\ntype Wrapper { item: Leaf }\n\ntype Outer { tag: Wrapper }\n\nfn make() -> Outer {\n  Outer { tag: Wrapper { item: Leaf { name: 1 } } }\n}"
 
-// Shape two: a variant arm application with a payload sitting in a record field. Branch { label: 1 } is the value
-// of Holder's k field, whose declared type Kind is the variant. This is the shape that still refuses.
 data nrfp_arm_src: String = "module p\n\ntype Kind = Branch { label: Int } | Plain\n\ntype Holder { k: Kind }\n\nfn make() -> Holder {\n  Holder { k: Branch { label: 1 } }\n}"
 
 fn nrfp_nested_reading() -> NrfpReading { nrfp_reading(src: nrfp_nested_record_src, field: ^tag, supplied: ^Wrapper) }
 
 fn nrfp_arm_reading() -> NrfpReading { nrfp_reading(src: nrfp_arm_src, field: ^k, supplied: ^Kind) }
 
-// Shape three: an arm with no payload, mentioned bare in the field. No braces, so no construct of any kind: the
-// value is a reference. ShapeHolder's occurrence_id field is written this way.
 data nrfp_bare_arm_src: String = "module p\n\nimport std.types { List }\n\ntype Slot = Held | Skipped\n\ntype Boxer { s: Slot }\n\nfn make() -> Boxer {\n  Boxer { s: Held }\n}"
 
-// Shape four: an empty list literal in a parameterized field. ShapeHolder's children field is written this way.
 data nrfp_list_src: String = "module p\n\nimport std.types { List }\n\ntype Bag { items: List<Int> }\n\nfn make() -> Bag {\n  Bag { items: [] }\n}"
 
-// Shape five: the same arm as shape two, spelled as an application. The reader accepts this spelling on its own
-// route, so a row here says whether the record spelling is what falls between two readers.
 data nrfp_arm_call_src: String = "module p\n\ntype Kind2 = Tick(Int) | Plain\n\ntype Holder2 { m: Kind2 }\n\nfn make() -> Holder2 {\n  Holder2 { m: Tick(1) }\n}"
 
 fn nrfp_bare_reading() -> NrfpReading { nrfp_reading(src: nrfp_bare_arm_src, field: ^s, supplied: ^Slot) }
@@ -321,9 +290,6 @@ fn nrfp_bare_reading() -> NrfpReading { nrfp_reading(src: nrfp_bare_arm_src, fie
 fn nrfp_list_reading() -> NrfpReading { nrfp_reading(src: nrfp_list_src, field: ^items, supplied: ^List) }
 
 fn nrfp_arm_call_reading() -> NrfpReading { nrfp_reading(src: nrfp_arm_call_src, field: ^m, supplied: ^Kind2) }
-
-// Each row below is one hypothesis, so the leg returns a table rather than a single verdict. Where a row fails, the
-// reading above says which alternative it refutes; none of these rows is tuned to a hoped-for answer.
 
 test fn nested_record_literal_carries_its_construct_tag() -> Bool {
   nrfp_nested_reading().tag == ^nrfp_tag_present
