@@ -5,12 +5,12 @@ use im::{vector as vec, Vector as Vec};
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use v1_compiler::cli_run::workspace_root;
+mod witness_closure;
 use v1_compiler::std_induction::SubValueRelation;
 use v1_compiler::std_types::container_param_name;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{
-    compile_sources, compile_to_resolved, PipelineResult, ResolvedPipelineResult, SourceFile,
+    compile_sources, compile_to_resolved, PipelineResult, ResolvedPipelineResult,
 };
 use v1_compiler::v1_compiler_infer::InferScope;
 use v1_compiler::v1_compiler_infer_access;
@@ -33,44 +33,20 @@ use v1_compiler::v1_std_core::{
     CompilerDiagnostic, Connective, ContainerSpellingVerdict, ExprData, InferredNode, MatchPattern,
     Node, SourceSpan,
 };
+use witness_closure::resolve_imports_transitively;
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("infer_semantics_witness: {msg}");
     ExitCode::from(1)
 }
 
-fn source_roots() -> [std::path::PathBuf; 2] {
-    let ws = workspace_root();
-    [ws.join("src/v1"), ws.join("dag")]
-}
-
-fn pool_root_strings() -> std::vec::Vec<String> {
-    source_roots()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Compile-subject closure of a witness entry. Not an import-line BFS.
-fn resolve_imports_transitively(entry_path: &str, entry_content: &str) -> Vec<Rc<SourceFile>> {
-    v1_compiler::cli_run::resolve_seeded_compile_closure(
-        std::vec![Rc::new(SourceFile {
-            path: entry_path.to_string(),
-            content: entry_content.to_string(),
-        })],
-        &pool_root_strings(),
-    )
-    .unwrap_or_else(|e| panic!("witness compile-subject closure: {e}"))
-    .into()
-}
-
 fn compile_dag(source: &str) -> Rc<PipelineResult> {
-    let sources = resolve_imports_transitively("test.dag", source);
+    let sources = resolve_imports_transitively("test.dag", source).into();
     compile_sources(Rc::new(sources), RenderTarget::Rust)
 }
 
 fn compile_dag_resolved(source: &str) -> Rc<ResolvedPipelineResult> {
-    let sources = resolve_imports_transitively("test.dag", source);
+    let sources = resolve_imports_transitively("test.dag", source).into();
     compile_to_resolved(Rc::new(sources))
 }
 
