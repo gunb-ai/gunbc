@@ -63,7 +63,7 @@ fn field_of_fractions_pair_stays_boxed_record_not_native_collapse() {
         for (f, expected_num, expected_denom) in
             [("one_half", 1i64, 2i64), ("three_quarters", 3i64, 4i64)]
         {
-            match v1_interpreter::run_in_context(ctx, f) {
+            match v1_interpreter::evaluate_entry(ctx, f, &[]) {
                 Ok(Value::Record {
                     type_name,
                     ref fields,

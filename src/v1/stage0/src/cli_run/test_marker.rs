@@ -99,6 +99,7 @@ pub(super) fn marked_decls_in_tree(
         .collect()
 }
 
+#[cfg(test)]
 /// The authored names of the test-marked declarations of `source`: the `names` projection of
 /// `test_marked_decls`, which is its one authority.
 pub(crate) fn test_marked_decl_names(source: &str, file: &str) -> Result<Vec<String>, String> {
