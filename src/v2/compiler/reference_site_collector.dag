@@ -35,7 +35,7 @@ import std.occurrence_identity {
   ValuePosition
 }
 import v2.compiler.occurrence_role { reference_position_step }
-import v2.std.type_binder { type_decl_view, GenericTypeDecl, PlainTypeDecl }
+import v2.std.type_binder { type_decl_view, GenericTypeDecl, PlainTypeDecl, TypeAlias }
 import v2.compiler.lexical_scope {
   ChildSeesNoValues,
   ChildSeesParentValues,
@@ -353,14 +353,33 @@ fn site_member_atom_names(member: Node, except: Symbol) -> List<Symbol> {
   })
 }
 
+fn site_decl_carries_computation(decl: Node) -> Bool {
+  fold_list(xs: node_subtree_nodes(root: decl), empty: false, cons: fn(acc, n) {
+    if acc {
+      true
+    } else {
+      match n.kind {
+        ComputationNode { behavior: _ } => true
+        _ => false
+      }
+    }
+  })
+}
+
 fn module_root_constructor_names(root: Node) -> List<Symbol> {
   fold_list(xs: module_root_bindings(root: root), empty: [], cons: fn(acc, b) {
-    match type_decl_view(target: b.declaration) {
-      PlainTypeDecl { member: member } =>
-        list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
-      GenericTypeDecl { binders: _, member: member } =>
-        list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
-      _ => acc
+    if site_decl_carries_computation(decl: b.declaration) {
+      acc
+    } else {
+      match type_decl_view(target: b.declaration) {
+        PlainTypeDecl { member: member } =>
+          list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
+        GenericTypeDecl { binders: _, member: member } =>
+          list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
+        TypeAlias { binders: _, aliased: aliased } =>
+          list_append(left: acc, right: site_member_atom_names(member: aliased, except: b.name))
+        _ => acc
+      }
     }
   })
 }
