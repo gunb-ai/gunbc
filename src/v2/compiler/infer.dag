@@ -9461,6 +9461,27 @@ fn infer_construct_field_declared_type(pairs: List<InhabitanceFormalArg>, field:
   }
 }
 
+fn infer_nrfg_nar_reason(n: Node, resolved: ResolvedTree) -> Symbol {
+  match n.kind {
+    TypeNode { connective: Atom { identity: _ } } => ^nrfg_nar_type_node_atom
+    TypeNode { connective: Conj } =>
+      match construct_tag_optional(n: n) {
+        Absent => ^nrfg_nar_conj_without_tag_edge
+        Present { value: tag } =>
+          match declaration_reference_path_optional(node: tag) {
+            Absent => ^nrfg_nar_tag_not_declaration_reference
+            Present { value: path } =>
+              match infer_resolved_payload(resolved: resolved, path: path) {
+                Absent => ^nrfg_nar_tag_payload_kind_absent
+                Present { value: _ } => ^nrfg_nar_conj_read_refused_elsewhere
+              }
+          }
+      }
+    TypeNode { connective: _ } => ^nrfg_nar_type_node_other_connective
+    ComputationNode { behavior: _ } => ^nrfg_nar_computation_node
+  }
+}
+
 fn infer_nrfg_probe_frame(frame: InferFrame, reason: Symbol, at: Node) -> InferFrame {
   InferFrame {
     instances: frame.instances,
@@ -9492,7 +9513,7 @@ fn infer_construct_field_child_frame(parent: Node, frame: InferFrame, field: Sym
         }
       }
     ConstructIsVariantArm { construct: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_variant_arm, at: parent)
-    ConstructNotARecord => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_not_a_record, at: parent)
+    ConstructNotARecord => infer_nrfg_probe_frame(frame: frame, reason: infer_nrfg_nar_reason(n: parent, resolved: resolved), at: parent)
     ConstructVariantArmIdentityUnavailable => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_identity_unavailable, at: parent)
     ConstructVariantArmBodyUnavailable => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_body_unavailable, at: parent)
     ConstructVariantArmIdentityContested { claimants: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_identity_contested, at: parent)
