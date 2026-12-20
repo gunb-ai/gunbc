@@ -1,5 +1,6 @@
 module test.claim.compute.restricted_compile_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticNotAFleetHost }
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
@@ -29,7 +30,7 @@ import gunbc.compute.work_request {
   WorkOutcome, WorkRefusedByInfrastructure, work_refusal_kind_word, work_refusal_build_environment_moved_word,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed, ProvideFresh, provide_result_document }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_14795b, operator_host_c7692b }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -144,9 +145,9 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_14795b as String, operator_host_srv1 as String, operator_host_c7692b as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_021171 as String, operator_host_srv1 as String, operator_host_c7692b as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_14795b as String, operator_host_srv1 as String, operator_host_c7692b as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_021171 as String, operator_host_srv1 as String, operator_host_c7692b as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
@@ -170,7 +171,7 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && w_budget_is(budget: b4, threads: 120)
     && w_budget_is(budget: b3, threads: 120)
     && w_budget_is(budget: restricted_compile_cpu_budget_for(host: operator_host_e2d4b7), threads: 120)
-    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && match restricted_compile_cpu_budget_for(host: fixture_handle(key: SyntheticNotAFleetHost)) { Absent => true  Present { value: _ } => false }
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
@@ -389,7 +390,7 @@ test fn each_host_is_timed_on_its_applied_ceiling_or_its_cited_base_clock() -> B
     Present { value: c } => hertz_count(h: c) == 1500000000 && hertz_count(h: c) != hertz_count(h: altra_max_m12830_catalog.nominal_sustained_per_thread_hz)
     Absent => false
   }
-  let bobo = match restricted_compile_host_clock(host: operator_host_14795b) {
+  let bobo = match restricted_compile_host_clock(host: operator_host_021171) {
     Present { value: c } => hertz_count(h: c) == 1600000000
     Absent => false
   }

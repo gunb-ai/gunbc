@@ -1,5 +1,6 @@
 module test.claim.fleet.machine_lifecycle_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureUnregisteredMachine }
 import gunbc.serving.strata_names { strata_names, srv4_strata_names }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 import std.types { Bool, List, NonEmptyStr, String }
@@ -62,7 +63,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv3,
   operator_host_srv9,
   operator_host_srv14,
-  operator_host_14795b,
+  operator_host_021171,
 }
 import gunbc.hostname_allocation { fleet_machine_registry, fleet_machine_mtcollins1, allocated_canonical_hostname }
 import gunbc.fleet.fleet_enrollment {
@@ -188,7 +189,6 @@ fn fixture_board_swap_evidence(
   }
 }
 
-fn machine(label: String) -> HostIdentity { label as HostIdentity }
 
 fn receipt_for(unit: String) -> MachineIntakeSubject {
   MachineIntakeSubject {
@@ -275,7 +275,7 @@ test fn a_swap_to_the_same_board_refuses() -> Bool {
 }
 
 test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
-  let ghost = machine(label: "fixture-unregistered-machine")
+  let ghost = fixture_handle(key: SyntheticFixtureUnregisteredMachine)
   match admit_machine_transition(t: Retire { machine: ghost }) {
     TransitionRefused { transition: _, cause: MachineNotRegistered { machine: m } } => host_identity_eq(a: m, b: ghost)
     _ => false
@@ -461,7 +461,7 @@ test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
 
 test fn replacing_a_live_handle_refuses() -> Bool {
   match admit_machine_transition(
-    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_14795b },
+    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_021171 },
   ) {
     TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_srv9)
     _ => false
@@ -567,7 +567,7 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
           }
       _ => false
     }
-    && match machine_lifecycle_standing(machine: machine(label: "fixture-unregistered-machine")) {
+    && match machine_lifecycle_standing(machine: fixture_handle(key: SyntheticFixtureUnregisteredMachine)) {
       UnregisteredMachine { machine: m } => (m as String) == "fixture-unregistered-machine"
       _ => false
     }
@@ -953,7 +953,7 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: operator_host_srv14,
   )
-  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_14795b }])
+  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_021171 }])
   !any(route_legs(r: machine_transition_route(t: Reprovision { machine: operator_host_mtcollins1 })), leg =>
     any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
     && all(with_network_boot, t =>
@@ -998,7 +998,7 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
       held_receipts: [receipt_for(unit: current_unit_key())],
       successor: operator_host_srv14,
     )
-    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_14795b),
+    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_021171),
       t => guest_route_except_reprovision_is_modeled(t: t, guest: guest),
     )
 }

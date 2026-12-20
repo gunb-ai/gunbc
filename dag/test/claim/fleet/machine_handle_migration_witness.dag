@@ -1,9 +1,14 @@
 module test.claim.fleet.machine_handle_migration_witness
 
-import std.types { Bool }
+import gunbc.fleet.machine_handle_proposal { proposed_handle_changes }
+import std.types { Bool, List }
+import gunbc.fleet.machine_handle_inventory {
+  SlotCensus, StoreEvidence, StoreObservation, StoreAbsent, StoreOccupied, StoreUnread,
+  required_store_moves, inventory_complete,
+}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_srv4, fleet_machine_srv3 }
+import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_registry, fleet_machine_srv4, fleet_machine_srv3 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv3 }
 import std.optional { Present, Absent }
 import gunbc.fleet.machine_name_projection { projected_name_derivations }
@@ -58,4 +63,38 @@ test fn a_retirement_blocks_both_sides_of_a_rekey() -> Bool {
       HandleMigrationRefused { cause: _ } => true
       _ => false
     })
+}
+
+test fn proposed_rekey_checks_the_entire_registry_without_switching_keys() -> Bool {
+  match review_handle_changes_in(rows: fleet_machine_registry, retired: [], changes: proposed_handle_changes) {
+    HandleInventoryRequired { rows: rows } =>
+      count(fleet_machine_registry) == 19 && count(rows) == 11
+        && all(rows, row => row.before != row.after)
+    _ => false
+  }
+}
+
+data census: SlotCensus = SlotCensus { width: 1, withdrawn: [1, 3], residual: [3, 9], scan_receipt: "snapshot" }
+
+fn inventory_fixture(source: StoreObservation, target: StoreObservation) -> List<StoreEvidence> {
+  map(required_store_moves(change: change_four, slots: census), item =>
+    StoreEvidence { move: item, before: source, destination: target, verify: "compare decoded state", undo: "restore snapshot" })
+}
+
+test fn withdrawn_and_residual_slots_are_covered_once() -> Bool {
+  let missing = StoreAbsent { receipt: "absence" }
+  let evidence = inventory_fixture(source: missing, target: missing)
+  count(evidence) == 19 && inventory_complete(change: change_four, slots: census, evidence: evidence)
+    && !inventory_complete(change: change_four, slots: census, evidence: concat(evidence, evidence))
+    && !inventory_complete(change: change_four, slots: census, evidence: [])
+}
+
+test fn inventory_requires_an_empty_destination_and_a_verified_source() -> Bool {
+  let missing = StoreAbsent { receipt: "absence" }
+  let owned = StoreOccupied { owner: operator_host_srv4, digest: "original" }
+  let foreign = StoreOccupied { owner: operator_host_srv3, digest: "foreign" }
+  inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: owned, target: missing))
+    && !inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: foreign, target: missing))
+    && !inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: StoreUnread, target: missing))
+    && !inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: owned, target: owned))
 }

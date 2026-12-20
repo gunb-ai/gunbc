@@ -1,11 +1,12 @@
 module test.claim.fleet.fleet_enrollment_policy_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticHostRentedFixture }
 import std.types { List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_33d28b, operator_host_14795b, operator_host_c7692b,
+  operator_host_33d28b, operator_host_021171, operator_host_c7692b,
   operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_enrollment {
@@ -203,7 +204,7 @@ fn vast_guest_row(row: PreReceiptAdmittedRow) -> HostEnrollmentIntent? {
       match g.backing {
         ProviderGuest { route: r, entitlement: en, resource: res } =>
           Present { value: HostEnrollmentIntent {
-            host: "host-rented-fixture" as HostIdentity,
+            host: fixture_handle(key: SyntheticHostRentedFixture),
             participation: inference_serving_enrollment_participation,
             backing: ProviderGuest { route: ProviderRoute { provider: vast_ai_provider_ref(), service: r.service, region: r.region }, entitlement: en, resource: res },
             apply_mode: g.apply_mode,
@@ -242,7 +243,7 @@ fn stands_up_fresh(e: HostEnrollmentIntent) -> Bool {
 }
 
 data expected_fresh_hosts: List<HostIdentity> = [
-  operator_host_srv3, operator_host_33d28b, operator_host_14795b, operator_host_c7692b,
+  operator_host_srv3, operator_host_33d28b, operator_host_021171, operator_host_c7692b,
 ]
 
 test fn each_fresh_host_has_one_standup_row() -> Bool {

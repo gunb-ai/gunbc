@@ -7,7 +7,7 @@ import std.measure { Hertz, hertz, hertz_count }
 import std.nat { nat_div_rem_by_succ, nat_to_decimal_string }
 import std.content_hash { sha256_hex_of_text }
 import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_14795b,
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_021171,
   operator_host_33d28b, operator_host_c7692b,
 }
 import extdeps.systemd.unit_file {
@@ -202,8 +202,8 @@ data host_33d28b_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   read_on: "2026-12-17: installed by hand by the install session at 1.5 GHz (relayed by the coordinating session; the unit went active 15:00:24 UTC), the figure srv4's quiet-tier selection carries for the same M128-30 and W1; then read over ssh with the host key pinned at 16:31:58 UTC: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active), scaling_max_freq 1500000 on all 128 policies, cpuinfo_max_freq 3000000. These are its bytes." as NonEmptyStr,
 }
 
-data host_14795b_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
-  host: operator_host_14795b,
+data host_021171_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
+  host: operator_host_021171,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
   unit_digest: CapUnitDigestRead {
     sha256: "763e5ed654a7684aa1e48c27b3fbd6de80b7d70bb5c7f921cb208273df43c86c" as NonEmptyStr,
@@ -247,7 +247,7 @@ data host_c7692b_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
 }
 
 data cpu_freq_cap_mechanisms: List<CpuFreqCapMechanism> = [
-  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap, host_14795b_cpu_freq_cap,
+  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap, host_021171_cpu_freq_cap,
   host_33d28b_cpu_freq_cap, host_c7692b_cpu_freq_cap,
 ]
 
@@ -471,8 +471,8 @@ fn cpu_freq_cap_files_shared_as_read() -> Bool {
     && same_unit(a: srv1_cpu_freq_cap, b: srv3_cpu_freq_cap)
     && same_unit(a: srv1_cpu_freq_cap, b: srv4_cpu_freq_cap)
     && !same_unit(a: srv1_cpu_freq_cap, b: srv14_cpu_freq_cap)
-    && !same_script(a: srv14_cpu_freq_cap, b: host_14795b_cpu_freq_cap)
-    && !same_unit(a: srv14_cpu_freq_cap, b: host_14795b_cpu_freq_cap)
+    && !same_script(a: srv14_cpu_freq_cap, b: host_021171_cpu_freq_cap)
+    && !same_unit(a: srv14_cpu_freq_cap, b: host_021171_cpu_freq_cap)
     && !same_script(a: srv4_cpu_freq_cap, b: host_33d28b_cpu_freq_cap)
     && !same_script(a: host_33d28b_cpu_freq_cap, b: host_c7692b_cpu_freq_cap)
     && cpu_freq_cap_mechanisms.length() == 8
