@@ -644,127 +644,6 @@ fn edges_from_resolved_owners(
   )
 }
 
-fn reference_derived_pool_from_declared_facts(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> ReferenceDerivedPool {
-  let base = fold_list(
-    xs: declared,
-    empty: empty_reference_derived_pool(),
-    cons: fn(pool, fact) {
-      match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: fact.path) {
-        Present { value: _ } => pool
-        Absent =>
-          if fact.module == "" {
-            pool
-          } else {
-            let module_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: fact.module)
-            ReferenceDerivedPool {
-              pool_roots: pool.pool_roots,
-              roster: list_snoc_item(xs: pool.roster, item: module_qn),
-              qn_by_path: map_insert(m: pool.qn_by_path, key: fact.path, value: module_qn),
-              declared_paths: pool.declared_paths
-            }
-          }
-      }
-    }
-  )
-  ReferenceDerivedPool {
-    pool_roots: pool_roots,
-    roster: base.roster,
-    qn_by_path: base.qn_by_path,
-    declared_paths: base.declared_paths
-  }
-}
-
-fn load_reference_derived_pool_from_observations(
-  observations: List<ObservedSourceRead>,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedPool> {
-  bind_outcome(
-    o: fold_list(
-      xs: observations,
-      empty: outcome_accepted(value: empty_reference_derived_pool()),
-      cons: fn(acc, observation) {
-        bind_outcome(
-          o: acc,
-          f: fn(pool) {
-            bind_outcome(
-              o: source_root_ingest_from_source_refs(refs: [observation.witness]),
-              f: fn(ingest) {
-                bind_outcome(
-                  o: located_roots_from_source_root_ingest(ingest: ingest),
-                  f: fn(items) {
-                    outcome_accepted(
-                      value: fold_list(
-                        xs: items,
-                        empty: pool,
-                        cons: fn(partial, item) {
-                          match qualified_name_from_module_node(root: item.root) {
-                            Rejected { diagnostics: _ } => partial
-                            Accepted { value: module_qn, diagnostics: _ } =>
-                              ReferenceDerivedPool {
-                                pool_roots: pool_roots,
-                                roster: list_snoc_item(xs: partial.roster, item: module_qn),
-                                qn_by_path: map_insert(m: partial.qn_by_path, key: item.path, value: module_qn),
-                                declared_paths: partial.declared_paths
-                              }
-                          }
-                        }
-                      )
-                    )
-                  }
-                )
-              }
-            )
-          }
-        )
-      }
-    ),
-    f: fn(pool) {
-      bind_outcome(
-        o: load_declared_paths_from_source_refs(
-          refs: fold_list(
-            xs: observations,
-            empty: no_source_refs,
-            cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
-          )
-        ),
-        f: fn(declared_paths) {
-          outcome_accepted(
-            value: ReferenceDerivedPool {
-              pool_roots: pool_roots,
-              roster: pool.roster,
-              qn_by_path: pool.qn_by_path,
-              declared_paths: declared_paths
-            }
-          )
-        }
-      )
-    }
-  )
-}
-
-fn load_reference_derived_pool(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedPool> {
-  bind_outcome(
-    o: load_declared_paths_from_declared_facts(declared: declared, pool_roots: pool_roots),
-    f: fn(declared_paths) {
-      let base = reference_derived_pool_from_declared_facts(declared: declared, pool_roots: pool_roots)
-      outcome_accepted(
-        value: ReferenceDerivedPool {
-          pool_roots: base.pool_roots,
-          roster: base.roster,
-          qn_by_path: base.qn_by_path,
-          declared_paths: declared_paths
-        }
-      )
-    }
-  )
-}
-
 fn sites_for_reference_edge_fold(root: Node) -> ReferenceSiteCollection {
   let collected = collect_module_reference_sites(root: root)
   ReferenceSiteCollection {
@@ -935,40 +814,6 @@ fn declared_paths_from_located_ingest(ingest: SourceRootIngest) -> FreeMonoid<St
       )
     Rejected { diagnostics: _ } => no_declared_paths
   }
-}
-
-fn load_declared_paths_from_source_refs(refs: List<SourceRef>) -> Outcome<FreeMonoid<String>> {
-  outcome_accepted(
-    value: fold_list(
-      xs: refs,
-      empty: no_declared_paths,
-      cons: fn(acc, ref) {
-        match source_root_ingest_from_source_refs(refs: [ref]) {
-          Accepted { value: ingest, diagnostics: _ } =>
-            list_append(left: acc, right: declared_paths_from_located_ingest(ingest: ingest))
-          Rejected { diagnostics: _ } => acc
-        }
-      }
-    )
-  )
-}
-
-fn load_declared_paths_from_declared_facts(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<FreeMonoid<String>> {
-  let refs = fold_list(
-    xs: declared,
-    empty: no_source_refs,
-    cons: fn(acc, fact) {
-      match source_root_of_declared_path(path: fact.path, pool_roots: pool_roots) {
-        Accepted { value: tree, diagnostics: _ } =>
-          list_snoc_item(xs: acc, item: observed_source_mint(path: fact.path, source_root: tree))
-        Rejected { diagnostics: _ } => acc
-      }
-    }
-  )
-  load_declared_paths_from_source_refs(refs: refs)
 }
 
 fn strip_owner_prefix(
@@ -1917,24 +1762,31 @@ fn reference_derived_resolution_facts(
           }
         )
       } else {
+      let located = fold_list(
+        xs: closure.located,
+        empty: no_located_roots,
+        cons: fn(acc, item) {
+          if reference_derived_path_excluded(path: item.path, exclude_substrings: exclude_substrings) {
+            acc
+          } else {
+            list_snoc_item(xs: acc, item: item)
+          }
+        }
+      )
+      let pool = reference_derived_pool_from_located_roots(items: located, pool_roots: pool_roots)
       bind_outcome(
-        o: load_reference_derived_pool(declared: declared, pool_roots: pool_roots),
-        f: fn(pool) {
-          bind_outcome(
-            o: fold_list(
-              xs: importers,
-              empty: outcome_accepted(value: empty_reference_derived_edge_fold),
-              cons: fn(acc, fact) {
-                append_outcome_edge_folds(
-                  acc: acc,
-                  more: emit_reference_edges_for_importer(path: fact.path, pool: pool, items: closure.located)
-                )
-              }
-            ),
-            f: fn(fold) {
-              outcome_from_reference_derived_edge_fold(fold: fold)
-            }
-          )
+        o: fold_list(
+          xs: importers,
+          empty: outcome_accepted(value: empty_reference_derived_edge_fold),
+          cons: fn(acc, fact) {
+            append_outcome_edge_folds(
+              acc: acc,
+              more: emit_reference_edges_for_importer(path: fact.path, pool: pool, items: located)
+            )
+          }
+        ),
+        f: fn(fold) {
+          outcome_from_reference_derived_edge_fold(fold: fold)
         }
       )
       }
