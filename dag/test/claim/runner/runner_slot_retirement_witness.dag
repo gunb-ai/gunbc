@@ -1237,21 +1237,24 @@ test fn the_mask_grant_covers_every_declared_retiree() -> Bool {
     && grant_covers_declared_retirees(host: operator_host_srv3)
 }
 
-test fn srv3s_slots_twelve_and_thirteen_are_retirees_at_width_eleven_and_its_grant_covers_them() -> Bool {
+test fn srv3s_slots_twelve_to_fourteen_return_at_width_fourteen_and_slot_fifteen_up_stay_retirees_its_grant_covers() -> Bool {
   let owed = known_obligation_of(host: operator_host_srv3)
-  let named = ["actions-runner@srv3-12.service", "actions-runner@srv3-13.service"]
-  (match gunbc_runner_committed_width(host: operator_host_srv3) { RunnerWidthDerived { slots: w } => w == 11  RunnerWidthUnresolved { cause: _ } => false })
-    && all(named, u => any(owed, o => (o as String) == u))
-    && all(named, u => any(host_maskable_units(host: operator_host_srv3), g => (g as String) == u))
+  let returned = ["actions-runner@srv3-12.service", "actions-runner@srv3-13.service", "actions-runner@srv3-14.service"]
+  (match gunbc_runner_committed_width(host: operator_host_srv3) { RunnerWidthDerived { slots: w } => w == 14  RunnerWidthUnresolved { cause: _ } => false })
+    && !any(owed, o => any(returned, u => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv3-15.service")
+    && any(host_maskable_units(host: operator_host_srv3), g => (g as String) == "actions-runner@srv3-15.service")
+    && grant_covers_declared_retirees(host: operator_host_srv3)
     && !any(host_maskable_units(host: operator_host_srv3), g => (g as String) == "actions-runner@srv3-11.service")
 }
 
-test fn srv4s_slots_thirteen_to_fifteen_are_retirees_at_width_twelve_and_its_grant_covers_them() -> Bool {
+test fn srv4s_slots_thirteen_to_sixteen_return_at_width_sixteen_and_slot_seventeen_up_stay_retirees_its_grant_covers() -> Bool {
   let owed = known_obligation_of(host: operator_host_srv4)
-  let named = ["actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
-  (match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: w } => w == 12  RunnerWidthUnresolved { cause: _ } => false })
-    && all(named, u => any(owed, o => (o as String) == u))
-    && all(named, u => any(host_maskable_units(host: operator_host_srv4), g => (g as String) == u))
+  let returned = ["actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service", "actions-runner@srv4-16.service"]
+  (match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: w } => w == 16  RunnerWidthUnresolved { cause: _ } => false })
+    && !any(owed, o => any(returned, u => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv4-17.service")
+    && any(host_maskable_units(host: operator_host_srv4), g => (g as String) == "actions-runner@srv4-17.service")
     && grant_covers_declared_retirees(host: operator_host_srv4)
     && !any(host_maskable_units(host: operator_host_srv4), g => (g as String) == "actions-runner@srv4-12.service")
 }

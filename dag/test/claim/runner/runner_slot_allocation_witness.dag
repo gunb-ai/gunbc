@@ -96,8 +96,8 @@ test fn runner_slot_allocation_committed_hosts_cover_the_fleet_exactly_once() ->
 }
 
 test fn runner_slot_allocation_memory_admissions_differ_by_host_class() -> Bool {
-  derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv3), k: n => n == 11)
-    && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv4), k: n => n == 12)
+  derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv3), k: n => n == 14)
+    && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv4), k: n => n == 16)
     && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv3))
       == byte_size_count(b: ruled_restricted_seats_pool(host: operator_host_srv3, seats: 5))
     && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4))
@@ -162,8 +162,8 @@ fn committed_width_is(host: HostIdentity, expected: Int) -> Bool {
 }
 
 test fn runner_slot_allocation_committed_widths_are_the_minimum_over_axes() -> Bool {
-  committed_width_is(host: operator_host_srv3, expected: 11)
-    && committed_width_is(host: operator_host_srv4, expected: 12)
+  committed_width_is(host: operator_host_srv3, expected: 14)
+    && committed_width_is(host: operator_host_srv4, expected: 16)
     && committed_width_is(host: operator_host_srv1, expected: 4)
     && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv3), k: n => committed_width_is(host: operator_host_srv3, expected: n))
     && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv4), k: n => committed_width_is(host: operator_host_srv4, expected: n))
@@ -846,9 +846,9 @@ test fn an_unestablished_memory_envelope_refuses_the_width_rather_than_deriving_
 
 test fn an_established_memory_envelope_still_derives_its_width() -> Bool {
   let f = host_width_facts(host: operator_host_srv3)
-  derived_width_or_fail(r: committed_width_of_over(f: f, rows: microvm_slot_realization_rows), k: n => n == 11)
+  derived_width_or_fail(r: committed_width_of_over(f: f, rows: microvm_slot_realization_rows), k: n => n == 14)
     && any(width_axes_of(f: f), a => match a {
-      AxisAdmits { axis: name, slots: n } => (name as String) == "memory" && n == 11
+      AxisAdmits { axis: name, slots: n } => (name as String) == "memory" && n == 14
       AxisUnmeasured { axis: _, reason: _ } => false
       AxisRefused { axis: _, reason: _ } => false
     })
