@@ -485,9 +485,9 @@ pub(super) fn probe_entry(
         let Ok(payload) = std::fs::read(emission_path) else {
             continue;
         };
-        if !manifest
+        if manifest
             .inputs
-            .is_some_and(|inputs| inputs.emission_digest == hex(&payload))
+            .is_none_or(|inputs| inputs.emission_digest != hex(&payload))
         {
             continue;
         }
