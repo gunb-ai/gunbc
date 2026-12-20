@@ -49,12 +49,12 @@ import gunbc.durable_exclusive_hold_file_store {
 import gunbc.actions_run_binding { actions_variable_trimmed }
 import std.decl_ref { decl_ref }
 import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.host.managed_host { ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_host_memberships, managed_membership_for }
+import gunbc.host.managed_host { ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_host_memberships, managed_membership_for_handle }
 import gunbc.host.host_maintenance_hold_reason {
   ResetUnitHold, ResetNoUnitHold, ResetUnitHoldRequired, maintenance_hold_reason_env, unit_hold_decision,
 }
 import extdeps.tools.hostname
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, registered_host_handle }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path, host_state_tree }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
@@ -175,7 +175,7 @@ fn unit_hold_admission_in(admissions: List<UnitHoldAdmission>, host: NonEmptyStr
 }
 
 fn unit_hold_admission_for(host: NonEmptyStr) -> UnitHoldHostAdmission {
-  match managed_membership_for(host: host as HostIdentity) {
+  match managed_membership_for_handle(raw: host as String) {
     Absent => UnitHoldHostNotManaged { host: host }
     Present { value: m } =>
       match m {
@@ -234,7 +234,11 @@ type UnitHoldStoreExecutorDecision
   | UnitHoldExecutorUnread { store_host: NonEmptyStr }
 
 fn unit_hold_store_executor_decision(subject: AdmittedUnitHoldSubject, observed: String?) -> UnitHoldStoreExecutorDecision {
-  match canonical_hostname_for_fleet_slot(fleet_slot: subject.store_host as HostIdentity) {
+  let name = match registered_host_handle(raw: subject.store_host as String) {
+    Absent => none
+    Present { value: host } => canonical_hostname_for_fleet_slot(fleet_slot: host)
+  }
+  match name {
     Absent => UnitHoldStoreHostUnallocated { store_host: subject.store_host }
     Present { value: allocated } =>
       match observed {
@@ -780,7 +784,7 @@ type MaintenanceHoldAdmission
   | MaintenanceHoldNoReasonVariable { host: HostIdentity }
 
 fn admit_maintenance_hold_for(host: NonEmptyStr) -> MaintenanceHoldAdmission {
-  match managed_membership_for(host: host as HostIdentity) {
+  match managed_membership_for_handle(raw: host as String) {
     Absent => MaintenanceHoldHostRefused { admission: UnitHoldHostNotManaged { host: host } }
     Present { value: m } =>
       match m {

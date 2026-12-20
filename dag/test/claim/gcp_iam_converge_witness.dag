@@ -13,7 +13,7 @@ import gunbc.namecheap.federation { namecheap_principal_set }
 import gunbc.namecheap.federation_provision { namecheap_dedicated_federation }
 import gunbc.auth.gcp_secret_access { SecretAccessGrant, secret_access_desired_cells }
 import extdeps.cloud.gcp.secret_ref { SecretRef, gcp_secret_resource_by_number }
-import gunbc.secret_provision { host_14795b_bmc_gunbc_secret_ref }
+import gunbc.secret_provision { host_021171_bmc_gunbc_secret_ref }
 import extdeps.cloud.gcp.gcp { GcpProjectId }
 import gunbc.auth.gcp_iam_converge {
   bmc_metadata_observe_grant_shape_ok, bmc_metadata_observe_grant_sets,
@@ -624,23 +624,23 @@ test fn a_target_with_a_refused_input_plans_refused_before_observation() -> Bool
     && (match federation_input_refused_plan(f: f) { Absent => true  Present { value: _ } => false })
 }
 
-fn host_14795b_observe_sets() -> List<GrantSet> {
+fn host_021171_observe_sets() -> List<GrantSet> {
   filter(gcp_iam_converge_grant_sets, s =>
     (s.label as String) == (bmc_metadata_observe_label as String))
 }
 
-fn host_14795b_observe_set_found() -> Bool {
-  length(host_14795b_observe_sets()) == 1
-    && all(host_14795b_observe_sets(), s => bmc_metadata_observe_grant_shape_ok(set: s))
+fn host_021171_observe_set_found() -> Bool {
+  length(host_021171_observe_sets()) == 1
+    && all(host_021171_observe_sets(), s => bmc_metadata_observe_grant_shape_ok(set: s))
 }
 
-test fn the_host_14795b_metadata_observe_set_is_applied_by_the_converge() -> Bool {
-  host_14795b_observe_set_found()
+test fn the_host_021171_metadata_observe_set_is_applied_by_the_converge() -> Bool {
+  host_021171_observe_set_found()
 }
 
-test fn the_host_14795b_metadata_observe_grant_carries_the_iam_observe_member() -> Bool {
-  length(host_14795b_observe_sets()) == 1
-    && all(host_14795b_observe_sets(), s =>
+test fn the_host_021171_metadata_observe_grant_carries_the_iam_observe_member() -> Bool {
+  length(host_021171_observe_sets()) == 1
+    && all(host_021171_observe_sets(), s =>
       length(s.grants) == 1
         && match s.member {
       GrantMemberResolved { member: m } =>
@@ -654,14 +654,14 @@ test fn a_widened_accessor_role_on_the_observe_grant_is_refused() -> Bool {
     label: bmc_metadata_observe_label,
     grants: [
       SecretAccessGrant {
-        target: host_14795b_bmc_gunbc_secret_ref,
+        target: host_021171_bmc_gunbc_secret_ref,
         role: "roles/secretmanager.secretAccessor",
         condition: Absent,
       },
     ],
     member: bmc_metadata_observe_member(),
   }
-  all(host_14795b_observe_sets(), s => bmc_metadata_observe_grant_shape_ok(set: s))
+  all(host_021171_observe_sets(), s => bmc_metadata_observe_grant_shape_ok(set: s))
     && !bmc_metadata_observe_grant_shape_ok(set: widened)
 }
 
@@ -671,10 +671,10 @@ test fn an_observe_grant_on_another_secret_is_refused() -> Bool {
     grants: [
       SecretAccessGrant {
         target: SecretRef {
-          project: host_14795b_bmc_gunbc_secret_ref.project,
+          project: host_021171_bmc_gunbc_secret_ref.project,
           secret: "bmc-srv16-admin",
-          version: host_14795b_bmc_gunbc_secret_ref.version,
-          hash_state: host_14795b_bmc_gunbc_secret_ref.hash_state,
+          version: host_021171_bmc_gunbc_secret_ref.version,
+          hash_state: host_021171_bmc_gunbc_secret_ref.hash_state,
         },
         role: bmc_metadata_observe_role,
         condition: Absent,

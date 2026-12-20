@@ -1,7 +1,7 @@
 module test.claim.fleet.fleet_access_template_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvFixture5 }
 import extdeps.ssh.keys { SshPublicKey }
-import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_ssh_access {
   authorized_keys_for_account,
   operator_macbook_ssh_key,
@@ -105,7 +105,7 @@ test fn the_runner_principal_fold_is_general_not_per_host() -> Bool {
       s.unit_user == fleet_posix_runner_listener_login && s.job_user == fleet_posix_ci_runner_user.name
     RunnerHostSpecAbsent { host: _ } => false
   }
-  let fixture_refused = match runner_host_spec_for(host: "srv-fixture-5" as HostIdentity) {
+  let fixture_refused = match runner_host_spec_for(host: fixture_handle(key: SyntheticSrvFixture5)) {
     RunnerHostSpecFound { spec: _ } => false
     RunnerHostSpecAbsent { host: _ } => true
   }
@@ -127,7 +127,7 @@ test fn butch_listener_is_the_gunbc_runner_account() -> Bool {
 }
 
 test fn an_unmodeled_host_has_no_runner_principal() -> Bool {
-  match runner_host_spec_for(host: "srv-fixture-5" as HostIdentity) {
+  match runner_host_spec_for(host: fixture_handle(key: SyntheticSrvFixture5)) {
     RunnerHostSpecFound { spec: _ } => false
     RunnerHostSpecAbsent { host: _ } => true
   }

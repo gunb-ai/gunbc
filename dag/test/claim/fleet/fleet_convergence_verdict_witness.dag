@@ -1,9 +1,9 @@
 module test.claim.fleet.fleet_convergence_verdict_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticSrv5 }
 import gunbc.network_identity_subsumption { srv3_post_install_lease_table_fixture }
 import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
 import std.types { Bool, String, NonEmptyStr, List, Int }
-import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
@@ -99,18 +99,18 @@ test fn cell_standings_discriminate_and_only_converged_counts() -> Bool {
 test fn duplicate_receipts_for_one_host_are_ambiguity_never_a_pick() -> Bool {
   let a = converged_receipt(host: "srv5")
   let b = converged_receipt(host: "srv5")
-  match host_knob_standing(host: "srv5" as HostIdentity, receipts: [a, b]) {
+  match host_knob_standing(host: fixture_handle(key: SyntheticSrv5), receipts: [a, b]) {
     KnobNotConverged { host: _, reason: r } => string_contains(s: r, pattern: "ambiguous")
     _ => false
   }
-    && match host_knob_standing(host: "srv5" as HostIdentity, receipts: [a]) {
+    && match host_knob_standing(host: fixture_handle(key: SyntheticSrv5), receipts: [a]) {
       KnobConverged { host: _ } => true
       _ => false
     }
 }
 
 test fn knob_standing_with_only_foreign_receipts_is_unobserved() -> Bool {
-  match host_knob_standing(host: "srv5" as HostIdentity, receipts: [converged_receipt(host: "srv6")]) {
+  match host_knob_standing(host: fixture_handle(key: SyntheticSrv5), receipts: [converged_receipt(host: "srv6")]) {
     KnobUnobserved { host: _ } => true
     _ => false
   }

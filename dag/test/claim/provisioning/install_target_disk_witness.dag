@@ -7,7 +7,7 @@ import std.optional { Optional, Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.languages.yaml.types { YamlValue }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_14795b }
+import gunbc.fleet.fleet_host_identity { operator_host_021171 }
 import extdeps.storage.device_identification {
   ReportedDeviceIdentity,
   admit_reported_device_identity,
@@ -78,7 +78,7 @@ data witness_model: String = "WD Green SN350 1TB 2G0C"
 
 fn reading(serial: String, model: Optional<String>, source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
-    host: operator_host_14795b,
+    host: operator_host_021171,
     device: "nvme0n1" as NonEmptyStr,
     reported_serial: Present { value: serial as NonEmptyStr },
     reported_model: match model {
@@ -93,7 +93,7 @@ fn reading(serial: String, model: Optional<String>, source: DiskIdentitySource, 
 
 fn reading_model_only(model: String, source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
-    host: operator_host_14795b,
+    host: operator_host_021171,
     device: "nvme0n1" as NonEmptyStr,
     reported_serial: Absent,
     reported_model: Present { value: model as NonEmptyStr },
@@ -105,7 +105,7 @@ fn reading_model_only(model: String, source: DiskIdentitySource, read_at: EpochM
 
 fn reading_nothing_reported(source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
-    host: operator_host_14795b,
+    host: operator_host_021171,
     device: "nvme0n1" as NonEmptyStr,
     reported_serial: Absent,
     reported_model: Absent,
@@ -164,7 +164,7 @@ test fn an_admitted_reading_carries_the_identity_and_both_instants() -> Bool {
   match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: decided)) {
     Absent => false
     Present { value: target } =>
-      install_target_disk_host(disk: target) == operator_host_14795b
+      install_target_disk_host(disk: target) == operator_host_021171
         && install_target_disk_read_at(disk: target) == decided
         && admitted_serial_text(target: target) == witness_serial
   }
@@ -206,10 +206,10 @@ test fn the_builder_invents_no_refinement_the_reading_did_not_report() -> Bool {
 
 test fn a_disk_that_was_never_read_withholds_the_install_and_says_why() -> Bool {
   let why = "lsblk printed NAME,SIZE,MODEL and no SERIAL column" as NonEmptyStr
-  match withheld_cause(reading: NotRead { host: operator_host_14795b, why: why }) {
+  match withheld_cause(reading: NotRead { host: operator_host_021171, why: why }) {
     Absent => false
     Present { value: cause } => match cause {
-      TargetDiskNeverRead { host: h, why: w } => h == operator_host_14795b && w == why
+      TargetDiskNeverRead { host: h, why: w } => h == operator_host_021171 && w == why
       _ => false
     }
   }
@@ -218,7 +218,7 @@ test fn a_disk_that_was_never_read_withholds_the_install_and_says_why() -> Bool 
 test fn a_reader_that_reported_no_disk_names_the_reader_that_failed() -> Bool {
   let empty_collection = "Members: [], Members@odata.count: 0" as NonEmptyStr
   match withheld_cause(reading: NoDiskReported {
-    host: operator_host_14795b,
+    host: operator_host_021171,
     source: RedfishStorageDrive,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Systems_system_Storage.json" as NonEmptyStr,
     report: empty_collection,
@@ -226,7 +226,7 @@ test fn a_reader_that_reported_no_disk_names_the_reader_that_failed() -> Bool {
     Absent => false
     Present { value: cause } => match cause {
       NoTargetDiskReported { host: h, source: s, captured_in: c, report: r } =>
-        h == operator_host_14795b && disk_identity_source_text(source: s) as String == "redfish-storage"
+        h == operator_host_021171 && disk_identity_source_text(source: s) as String == "redfish-storage"
           && c as String == "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Systems_system_Storage.json"
           && r == empty_collection
       _ => false
@@ -366,7 +366,7 @@ test fn a_model_without_a_serial_is_refused_because_it_names_no_single_disk() ->
     Absent => false
     Present { value: cause } => match cause {
       TargetDiskSerialNotReported { host: h, source: s, reported: reported } =>
-        h == operator_host_14795b
+        h == operator_host_021171
           && s == LsblkBlockReport
           && match reported_device_identity_serial(identity: reported) {
             Absent => true
@@ -392,7 +392,7 @@ test fn a_reading_that_reported_neither_field_is_refused_as_nothing_reported() -
     Absent => false
     Present { value: cause } => match cause {
       TargetDiskIdentityUnusable { host: h, source: _, cause: inner } =>
-        h == operator_host_14795b && match inner {
+        h == operator_host_021171 && match inner {
           DeviceIdentificationNothingReported => true
           _ => false
         }

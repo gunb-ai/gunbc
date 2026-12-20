@@ -12,10 +12,10 @@ import product.host_identity { HostIdentity }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 import extdeps.network.mac { render_mac_address }
 import extdeps.toolchain.types { Architecture }
-import gunbc.fleet.fleet_host_identity { operator_host_14795b, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { operator_host_021171, operator_host_srv4 }
 import gunbc.auth.managed_accessor_credential { with_managed_accessor_credential, managed_accessor_credential_refusal, ManagedAccessorCredentialCompleted, ManagedAccessorCredentialRefused }
 import gunbc.actions_run_binding { fleet_converge_arrival_subject_env_name }
-import gunbc.fleet.fleet_intent { host_14795b_baseboard }
+import gunbc.fleet.fleet_intent { host_021171_baseboard }
 import gunbc.fleet.machine_target_disk_observations { target_disk_reading_for }
 import gunbc.fleet.site_pxe_edge_converge { site_pxe_edge_binding_mac, site_pxe_edge_chain_pins, SitePxeEdgeChainPinned, SitePxeEdgeChainUnpinned }
 import gunbc.host.network_install {
@@ -45,19 +45,19 @@ import gunbc.machine_intake.srv15_host_nic_observation { srv15_host_nic_mac }
 import gunbc.provisioning.install_target_disk { DiskReported }
 import gunbc.provisioning.network_install_receipt { ClientClassUnread, InstalledRootUnread, InstallerRecordUnread }
 
-data ci_host: HostIdentity = operator_host_14795b
+data ci_host: HostIdentity = operator_host_021171
 data ci_decided_at: EpochMs = 1793300001000
 data ci_dispatch_id: NonEmptyStr = "network-install-2c-0001"
 data ci_password_path: String = join(["/run/credentials/gunbc-network-install/", ci_host as String, ".bmc-password"], "")
 
-test fn w_host_14795b_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
+test fn w_host_021171_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
   match bmc_write_controller_row(host: ci_host) {
     Absent => false
     Present { value: row } =>
-      (row.endpoint.host as String) == host_14795b_bmc_address
+      (row.endpoint.host as String) == host_021171_bmc_address
         && match row.board {
           Absent => false
-          Present { value: board } => board_authority_ref_eq(a: board, b: host_14795b_baseboard.catalog.model)
+          Present { value: board } => board_authority_ref_eq(a: board, b: host_021171_baseboard.catalog.model)
         }
         && match network_install_ci_route(row: row) {
           Present { value: ByPerWriteApproval } => true
@@ -67,7 +67,7 @@ test fn w_host_14795b_s_committed_controller_row_resolves_endpoint_board_and_rou
   }
 }
 
-data host_14795b_bmc_address: String = "192.168.0.48"
+data host_021171_bmc_address: String = "192.168.0.48"
 
 test fn w_the_expected_serial_is_read_from_the_dated_row_and_not_typed_by_the_entry() -> Bool {
   match network_install_ci_reported_serial(host: ci_host) {
@@ -123,7 +123,7 @@ fn pin_pinned_for(architecture: Architecture, pin: SitePxeEdgeChainPin) -> Bool 
   }
 }
 
-test fn w_host_14795b_is_not_dispatched_today_and_the_refusal_names_everything_missing() -> Bool {
+test fn w_host_021171_is_not_dispatched_today_and_the_refusal_names_everything_missing() -> Bool {
   match network_install_ci_resolve(
     host: ci_host, executor: operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
@@ -256,8 +256,8 @@ test fn w_a_write_row_under_hold_offers_no_route() -> Bool {
 fn held_controller_row() -> BmcWriteControllerRow {
   BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: host_14795b_bmc_address as NonEmptyStr }
-    board: Present { value: host_14795b_baseboard.catalog.model }
+    endpoint: BmcControllerEndpoint { host: host_021171_bmc_address as NonEmptyStr }
+    board: Present { value: host_021171_baseboard.catalog.model }
     admission: WritesHeld {
       reason: "the qualification run has not sealed an assessment" as NonEmptyStr
       until: UntilRunnerQualified { host: ci_host }
@@ -280,8 +280,8 @@ test fn w_the_two_admitted_discharges_name_their_own_routes() -> Bool {
 fn controller_row_with(admission: BmcWriteAdmission) -> BmcWriteControllerRow {
   BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: host_14795b_bmc_address as NonEmptyStr }
-    board: Present { value: host_14795b_baseboard.catalog.model }
+    endpoint: BmcControllerEndpoint { host: host_021171_bmc_address as NonEmptyStr }
+    board: Present { value: host_021171_baseboard.catalog.model }
     admission: admission
   }
 }
