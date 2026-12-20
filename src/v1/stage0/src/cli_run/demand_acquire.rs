@@ -430,18 +430,6 @@ pub(crate) fn demand_acquired_entry_resolved(
         .map_err(ResolveFailure::into_message)
 }
 
-/// A required-lane interpreter query credits every provider round that reached typechecking,
-/// including a round whose types or generated calls refuse. An earlier-stage refusal earns no
-/// credit. The interpreter's own diagnostic admission applies to every body of the authority.
-pub(super) fn resolve_required_lane_entry(
-    roots: &[String],
-    path: &str,
-) -> Result<ResolvedEntry, String> {
-    let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
-    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
-    session.resolve_required(&module, &source, |_| {})
-}
-
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
 pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
     use std::io::{Error, ErrorKind};
@@ -1010,37 +998,6 @@ impl DemandAcquisition {
             )
             .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
-    }
-
-    pub(super) fn resolve_required(
-        &self,
-        module: &str,
-        source: &Rc<SourceFile>,
-        observe_authored: impl FnOnce(&[Rc<SourceFile>]),
-    ) -> Result<ResolvedEntry, String> {
-        let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
-            v1_compiler_infer::DeclarationScope::EveryDeclaration,
-        ));
-        let (sources, result) = self
-            .settle_with(
-                module,
-                source,
-                &options,
-                observe_authored,
-                |files, options| {
-                    let result = self.frontend.borrow_mut().compile(files, options);
-                    if result
-                        .graph
-                        .as_ref()
-                        .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
-                    {
-                        super::entry_resolve::record_required_lane_judged_sources(files);
-                    }
-                    result
-                },
-            )
-            .map_err(ResolveFailure::into_message)?;
-        resolved_entry(sources, result).map_err(|e| e.message().to_owned())
     }
 
     pub(super) fn resolve_path(

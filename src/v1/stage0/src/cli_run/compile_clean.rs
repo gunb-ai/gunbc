@@ -659,9 +659,6 @@ mod diagnostic_policy_tests {
             );
         }
 
-        assert!(required_lane_judged_module_identities()
-            .iter()
-            .any(|m| m == "probe.setting"));
         std::fs::write(&entry, format!("{policy}test fn marked_policy_probe() -> Bool {{ true }}\nfn uncalled() -> Bool {{ marked_policy_probe() }}\n")).unwrap();
         let test_reference =
             compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();

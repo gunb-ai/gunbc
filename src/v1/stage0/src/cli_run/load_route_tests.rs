@@ -148,6 +148,10 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
             assert!(module.type_env_cache.deps_map.is_empty());
             assert!(module.interface.cache.str_bindings.is_empty());
             assert!(module.interface.cache.deps_map.is_empty());
+            assert!(module.interface.env.str_bindings.is_empty());
+            assert!(module.interface.env.ancestry_str_bindings.is_empty());
+            assert!(module.interface.summary.exports.is_empty());
+            assert!(module.occurrence_transport.is_none());
         }
     }
 

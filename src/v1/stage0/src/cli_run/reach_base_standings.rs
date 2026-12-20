@@ -107,7 +107,10 @@ pub fn reach_base_standings(
             }
             continue;
         };
-        let resolved = match session.resolve_required(&module, &source, |_| {}) {
+        let resolved = match session
+            .resolve(&module, &source, &members)
+            .map_err(|e| e.message().to_owned())
+        {
             Ok(resolved) => resolved,
             // ONLY A LOCATED COMPILE REFUSAL IS A RED BASE. A module that refuses with located
             // `file:line:col: error:` diagnostics was red at base, and a red base cannot hide a
@@ -210,36 +213,6 @@ impl Ord for BaseStanding {
 mod tests {
     use super::*;
 
-    /// ONE POOL FOR THE WHOLE MODULE. The process-global shared index holds a single resident
-    /// pool (SharedIndexSecondResidentPool refuses a second), so every test here resolves against
-    /// the same roots: the base fixture plus the absolute dag and src/v2 roots. Built once; the
-    /// fixture module is inert to every other test.
-    fn test_roots() -> Vec<String> {
-        static ROOTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        ROOTS
-            .get_or_init(|| {
-                let root = process_workspace_root();
-                let fx = root.join(format!("target/reach_base_fixture_{}", std::process::id()));
-                let _ = std::fs::remove_dir_all(&fx);
-                std::fs::create_dir_all(&fx).expect("fixture dir");
-                std::fs::write(
-                    fx.join("m.dag"),
-                    "module rbase.m\n\nimport v2.std.logic { Bool }\n\n\
-                     test fn holds() -> Bool {\n  true\n}\n\n\
-                     test fn fails() -> Bool {\n  false\n}\n",
-                )
-                .expect("fixture source");
-                std::iter::once(fx.to_string_lossy().into_owned())
-                    .chain(
-                        default_source_roots()
-                            .iter()
-                            .map(|r| root.join(r).to_string_lossy().into_owned()),
-                    )
-                    .collect()
-            })
-            .clone()
-    }
-
     // A NON-VERDICT AT BASE REFUSES THE ARM. Reading any of these as `failed` would make a head
     // failure `still_red` and hide the regression, so each must be an Err, and only verdicts map.
     #[test]
@@ -262,48 +235,5 @@ mod tests {
             halted_by: String::new()
         })
         .is_err());
-    }
-
-    /// One reached claim's verdict through the REAL model, as the floor decides it.
-    fn verdict(base: &str, head: &str) -> (String, bool) {
-        let root = process_workspace_root();
-        let roots = test_roots();
-        let entry = root.join("src/v2/workflow/required_floor.dag");
-        let (graph, indices) =
-            resolve_entry_graph(&roots, &entry.to_string_lossy()).expect("authority");
-        let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-        let v = v1_interpreter::evaluate_entry(
-            &ctx,
-            "v2.workflow.required_floor.reach_claim_verdict",
-            &[
-                (
-                    Some("identity".to_string()),
-                    v1_interpreter::str_value("t.unrostered.claim"),
-                ),
-                (
-                    Some("entry".to_string()),
-                    v1_interpreter::str_value("t/unrostered.dag"),
-                ),
-                (
-                    Some("function".to_string()),
-                    v1_interpreter::str_value("claim"),
-                ),
-                (Some("base".to_string()), v1_interpreter::str_value(base)),
-                (Some("head".to_string()), v1_interpreter::str_value(head)),
-            ],
-        )
-        .expect("verdict");
-        match &v {
-            v1_interpreter::Value::Variant { fields, .. } => match (
-                ctx.field(fields, "differential"),
-                ctx.field(fields, "blocks"),
-            ) {
-                (Some(v1_interpreter::Value::Str(d)), Some(v1_interpreter::Value::Bool(b))) => {
-                    (d.to_string(), *b)
-                }
-                _ => panic!("not a ReachVerdict: {}", ctx.format_value(&v)),
-            },
-            other => panic!("not a variant: {}", ctx.format_value(other)),
-        }
     }
 }
