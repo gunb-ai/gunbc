@@ -61,7 +61,7 @@ import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coprodu
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration, ConstructTagEdge, ConstructTagElidedEdge, CoreMarker, host_text_concatenation }
+import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
 import v2.std.list_introduction { list_introduction_elements_optional, list_introduction_head_path }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ApplicationSlot, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, anonymous_signature_arrow, application_binding_plan_over, arrow_declared_parameter_order }
 import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness, canonical_grounding_from_derived_type }
@@ -8213,15 +8213,24 @@ fn infer_variant_arm_construct(
   }
 }
 
-fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConstructRead {
+fn infer_record_construct_read(
+  node: Node,
+  expected: Optional<Node>,
+  resolved: ResolvedTree
+) -> InferConstructRead {
   match construct_tag_optional(n: node) {
     Present { value: reference } =>
       infer_construct_read_of_reference(reference: reference, resolved: resolved)
     Absent =>
       match infer_variant_arm_application_optional(node: node, bindings: resolved.symbol_index) {
-        Absent => ConstructNotARecord
         Present { value: arm_use } =>
           infer_construct_read_of_reference(reference: arm_use.reference, resolved: resolved)
+        Absent =>
+          match expected {
+            Present { value: position_type } =>
+              infer_construct_read_of_reference(reference: position_type, resolved: resolved)
+            Absent => ConstructNotARecord
+          }
       }
   }
 }
@@ -9055,7 +9064,7 @@ fn infer_gather_settled_unannotated_row(
   resolved: ResolvedTree,
 ) -> InferGatherFoldAcc {
       if infer_gather_acc_awaits_product_row(node: acc.node, entries: merged_entries) {
-        match infer_record_construct_read(node: acc.node, resolved: resolved) {
+        match infer_record_construct_read(node: acc.node, expected: acc.declared_position_expected, resolved: resolved) {
           ConstructIsRecord { construct: construct } =>
             infer_gather_record_construct_row_on_entries(
               node: acc.node,
@@ -9421,7 +9430,7 @@ fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: Inf
               LabeledChild => infer_frame_inherited(frame: frame)
             }
           ComputationNode { behavior: Branch } => infer_branch_arm_callback_frame(frame: infer_branch_arm_child_frame(slot: slot, frame: frame), callback: edge.target)
-          ComputationNode { behavior: _ } => infer_frame_inherited(frame: frame)
+          ComputationNode { behavior: _ } => infer_arm_payload_child_frame(parent: parent, frame: frame, slot: slot, resolved: resolved)
           TypeNode { connective: _ } => infer_frame_inherited(frame: frame)
         }
       }
@@ -9461,78 +9470,48 @@ fn infer_construct_field_declared_type(pairs: List<InhabitanceFormalArg>, field:
   }
 }
 
-fn infer_nrfg_cj_first_child_reason(n: Node) -> Symbol {
-  match list_at_optional(xs: n.children, index: 0) {
-    Absent => ^nrfg_cj_no_children
-    Present { value: e } =>
-      match e.label {
-        Positional => ^nrfg_cj_first_positional
-        Authored { name: nm } =>
-          symbol_intern_lexeme(lexeme: host_text_concatenation(left: "cj_first_authored__", right: symbol_lexeme(sym: nm)))
-        StructuralLabel { label: CoreMarker { marker: ConstructTagEdge } } => ^nrfg_cj_first_core_construct_tag
-        StructuralLabel { label: CoreMarker { marker: ConstructTagElidedEdge } } => ^nrfg_cj_first_core_tag_elided
-        StructuralLabel { label: CoreMarker { marker: _ } } => ^nrfg_cj_first_core_other
-        StructuralLabel { label: _ } => ^nrfg_cj_first_structural_other
+fn infer_arm_payload_child_frame(parent: Node, frame: InferFrame, slot: ChildSlot, resolved: ResolvedTree) -> InferFrame {
+  match slot.ordinal {
+    PositionalOrdinal { index: i } =>
+      if i == 0 {
+        infer_frame_inherited(frame: frame)
+      } else {
+        match infer_record_construct_read(node: parent, expected: frame.declared_position_expected, resolved: resolved) {
+          ConstructIsVariantArm { construct: construct } =>
+            infer_frame_with_declared_position_expected(frame: frame, expected: Present { value: construct.record })
+          ConstructIsRecord { construct: _ } => infer_frame_inherited(frame: frame)
+          ConstructVariantArmIdentityUnavailable => infer_frame_inherited(frame: frame)
+          ConstructVariantArmIdentityContested { claimants: _ } => infer_frame_inherited(frame: frame)
+          ConstructVariantArmBodyUnavailable => infer_frame_inherited(frame: frame)
+          ConstructNotARecord => infer_frame_inherited(frame: frame)
+        }
       }
-  }
-}
-
-fn infer_nrfg_nar_reason(n: Node, resolved: ResolvedTree) -> Symbol {
-  match n.kind {
-    TypeNode { connective: Atom { identity: _ } } => ^nrfg_nar_type_node_atom
-    TypeNode { connective: Conj } =>
-      match construct_tag_optional(n: n) {
-        Absent => infer_nrfg_cj_first_child_reason(n: n)
-        Present { value: tag } =>
-          match declaration_reference_path_optional(node: tag) {
-            Absent => ^nrfg_nar_tag_not_declaration_reference
-            Present { value: path } =>
-              match infer_resolved_payload(resolved: resolved, path: path) {
-                Absent => ^nrfg_nar_tag_payload_kind_absent
-                Present { value: _ } => ^nrfg_nar_conj_read_refused_elsewhere
-              }
-          }
-      }
-    TypeNode { connective: _ } => ^nrfg_nar_type_node_other_connective
-    ComputationNode { behavior: _ } => ^nrfg_nar_computation_node
-  }
-}
-
-fn infer_nrfg_probe_frame(frame: InferFrame, reason: Symbol, at: Node) -> InferFrame {
-  InferFrame {
-    instances: frame.instances,
-    binder_types: frame.binder_types,
-    entering: InferFrameEnteredRefused {
-      refused: diagnostics_singleton(
-        d: Diagnostic { reason: reason, at: node_locus(node: at), correction: Unavailable { reason: ExternalContractUnknown } }
-      )
-    },
-    declared_position_expected: Absent,
-    rigid_binders: frame.rigid_binders
+    LabeledChild => infer_frame_inherited(frame: frame)
   }
 }
 
 fn infer_construct_field_child_frame(parent: Node, frame: InferFrame, field: Symbol, resolved: ResolvedTree) -> InferFrame {
-  match infer_record_construct_read(node: parent, resolved: resolved) {
+  match infer_record_construct_read(node: parent, expected: frame.declared_position_expected, resolved: resolved) {
     ConstructIsRecord { construct: record } =>
       if length(xs: record.type_params) != 0 {
-        infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_generic_record, at: parent)
+        infer_frame_inherited(frame: frame)
       } else {
         match infer_record_field_binding(node: parent, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
           RecordFieldsBound { pairs: pairs } =>
             match infer_construct_field_declared_type(pairs: pairs, field: field) {
-              Present { value: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_field_stamped, at: parent)
-              Absent => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_field_name_absent, at: parent)
+              Present { value: declared } =>
+                infer_frame_with_declared_position_expected(frame: frame, expected: Present { value: declared })
+              Absent => infer_frame_inherited(frame: frame)
             }
-          RecordFieldsRefused { diagnostic: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_binding_refused, at: parent)
-          RecordPayloadUnread => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_payload_unread, at: parent)
+          RecordFieldsRefused { diagnostic: _ } => infer_frame_inherited(frame: frame)
+          RecordPayloadUnread => infer_frame_inherited(frame: frame)
         }
       }
-    ConstructIsVariantArm { construct: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_variant_arm, at: parent)
-    ConstructNotARecord => infer_nrfg_probe_frame(frame: frame, reason: infer_nrfg_nar_reason(n: parent, resolved: resolved), at: parent)
-    ConstructVariantArmIdentityUnavailable => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_identity_unavailable, at: parent)
-    ConstructVariantArmBodyUnavailable => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_body_unavailable, at: parent)
-    ConstructVariantArmIdentityContested { claimants: _ } => infer_nrfg_probe_frame(frame: frame, reason: ^nrfg_probe_arm_identity_contested, at: parent)
+    ConstructIsVariantArm { construct: _ } => infer_frame_inherited(frame: frame)
+    ConstructNotARecord => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmBodyUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityContested { claimants: _ } => infer_frame_inherited(frame: frame)
   }
 }
 
@@ -9544,7 +9523,7 @@ fn infer_construct_field_is_callback(construct: Node, edge: Edge) -> Bool {
 }
 
 fn infer_construct_callback_frame(construct: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
-  match infer_record_construct_read(node: construct, resolved: resolved) {
+  match infer_record_construct_read(node: construct, expected: frame.declared_position_expected, resolved: resolved) {
     ConstructIsRecord { construct: record } =>
       match infer_record_field_binding(node: construct, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
         RecordFieldsBound { pairs: pairs } =>
@@ -11443,7 +11422,7 @@ fn infer_sole_constructor_node_diags(
         }
     }
   } else {
-    match infer_record_construct_read(node: node, resolved: tree) {
+    match infer_record_construct_read(node: node, expected: Absent, resolved: tree) {
       ConstructIsRecord { construct: construct } =>
         infer_sole_constructor_path_diags(
           at: node,
