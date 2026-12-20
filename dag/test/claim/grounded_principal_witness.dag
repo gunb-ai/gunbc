@@ -2,75 +2,75 @@ module test.claim.grounded_principal_witness
 
 import std.algebra { length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_runner_fiction_not_in_roster() -> Bool {
-  !fleet_posix_account_exists(name: "runner" as NonEmptyStr)
-    && match fleet_posix_account_from_name(name: "runner" as NonEmptyStr) {
-      Present { value: _ } => false
-      Absent => true
+  !gunbc.fleet.fleet_posix_accounts.fleet_posix_account_exists(name: "runner" as std.types.NonEmptyStr)
+    && match gunbc.fleet.fleet_posix_accounts.fleet_posix_account_from_name(name: "runner" as std.types.NonEmptyStr) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     }
 }
 
 test fn witness_ghrunner_is_ci_deploy_principal() -> Bool {
-  let deploy_name = grounded_posix_principal_name(p: ci_deploy_srv1_access.principal)
-  let roster_name = grounded_posix_principal_name(p: fleet_posix_ci_runner_principal())
+  let deploy_name = gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal)
+  let roster_name = gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal())
   deploy_name == "ghrunner" && deploy_name == roster_name
 }
 
 test fn witness_operator_is_manual_deploy_principal() -> Bool {
-  let deploy_name = grounded_posix_principal_name(p: ci_deploy_srv1_operator_access.principal)
-  let roster_name = grounded_posix_principal_name(p: fleet_posix_operator_principal())
+  let deploy_name = gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access.principal)
+  let roster_name = gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal())
   deploy_name == "briansrls" && deploy_name == roster_name
 }
 
 test fn witness_briansrls_fork_dissolved() -> Bool {
-  host_identity_operator_principal_name() == "briansrls"
-    && tailscale_acl_operator_email() == fleet_operator_email
-    && operator_principal_member() == fleet_operator_gcp_iam_member()
+  gunbc.host.host_identity_access.host_identity_operator_principal_name() == "briansrls"
+    && tailscale_acl_operator_email() == gunbc.fleet.fleet_posix_accounts.fleet_operator_email
+    && operator_principal_member() == gunbc.fleet.fleet_posix_accounts.fleet_operator_gcp_iam_member()
     && string_contains(
       s: operator_principal_member(),
-      pattern: host_identity_operator_principal_name() as String
+      pattern: gunbc.host.host_identity_access.host_identity_operator_principal_name() as String
     )
 }
 
 test fn witness_declared_probe_names_principal() -> Bool {
-  posix_declared_probe_names_principal(p: fleet_posix_ci_runner_principal())
-    && posix_declared_probe_names_principal(p: fleet_posix_operator_principal())
-    && posix_declared_probe_names_principal(p: fleet_posix_root_principal())
-    && posix_declared_probe_names_principal(p: fleet_posix_srv3_host_administrator_principal())
+  gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal())
+    && gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal())
+    && gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_root_principal())
+    && gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_srv3_host_administrator_principal())
 }
 
 test fn witness_declared_probe_mismatch_red() -> Bool {
-  let p = fleet_posix_ci_runner_principal()
-  let poisoned = GroundedPosixPrincipal {
+  let p = gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal()
+  let poisoned = gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal {
     posix: p.posix,
     sudo_grants: p.sudo_grants,
-    declared_probe: PosixAccountDeclaredProbe {
+    declared_probe: gunbc.fleet.fleet_posix_accounts.PosixAccountDeclaredProbe {
       probed_at: p.declared_probe.probed_at,
       probe_command: "id runner",
       host: p.declared_probe.host,
     },
   }
-  !posix_declared_probe_names_principal(p: poisoned)
+  !gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: poisoned)
 }
 
 test fn witness_ci_runner_sudo_grants_derive_privileged_commands() -> Bool {
-  let principal = fleet_posix_ci_runner_principal()
-  let grounded = grounded_principal_privileged_commands(p: principal)
-  let composed = srv1_live_deploy_privileged_commands()
-  all(ci_runner_sudo_binaries, b => any(xs: grounded, predicate: fn(c) {
-    c.grant.command_path == ci_runner_sudo_binary_path(b: b)
+  let principal = gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal()
+  let grounded = gunbc.ci.ci_deploy_access.grounded_principal_privileged_commands(p: principal)
+  let composed = gunbc.ci.ci_deploy_access.srv1_live_deploy_privileged_commands()
+  all(gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries, b => any(xs: grounded, predicate: fn(c) {
+    c.grant.command_path == gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: b)
   }))
-    && all(grounded, c => any(xs: ci_runner_sudo_binaries, predicate: fn(b) {
-      c.grant.command_path == ci_runner_sudo_binary_path(b: b)
+    && all(grounded, c => any(xs: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries, predicate: fn(b) {
+      c.grant.command_path == gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: b)
     }))
-    && length(grounded) == length(xs: ci_runner_sudo_binaries)
+    && length(grounded) == length(xs: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries)
     && length(composed) == length(grounded)
     && composed == grounded
     && match grounded.first() {
-      Present { value: c } => c.grant.command_path == deploy_access_apt_get_binary_path
-      Absent => false
+      std.optional.Present { value: c } => c.grant.command_path == gunbc.ci.ci_deploy_access.deploy_access_apt_get_binary_path
+      std.optional.Absent => false
     }
     && !any(grounded, c => c.grant.command_path == "/usr/bin/bash")
     && any(
@@ -80,171 +80,171 @@ test fn witness_ci_runner_sudo_grants_derive_privileged_commands() -> Bool {
           false
         } else {
           match c.grant.probe {
-            NopasswdGrantListCheck => true
-            NopasswdExecuteCheck { check_argv: _ } => false
+            extdeps.sudo.nopasswd_execute_probe.NopasswdGrantListCheck => true
+            extdeps.sudo.nopasswd_execute_probe.NopasswdExecuteCheck { check_argv: _ } => false
           }
         }
     )
 }
 
 test fn witness_gha_runner_context_is_not_os_account() -> Bool {
-  context_name(context: Runner) == "runner"
-    && !fleet_posix_account_exists(name: "runner" as NonEmptyStr)
+  extdeps.github.expressions.context_name(context: extdeps.github.expressions.Runner) == "runner"
+    && !gunbc.fleet.fleet_posix_accounts.fleet_posix_account_exists(name: "runner" as std.types.NonEmptyStr)
 }
 
 test fn witness_operator_secret_binding_uses_fleet_gcp_member() -> Bool {
   match operator_tailscale_acl_secret_bindings.first() {
-    Present { value: b } => b.member == fleet_operator_gcp_iam_member()
-    Absent => false
+    std.optional.Present { value: b } => b.member == gunbc.fleet.fleet_posix_accounts.fleet_operator_gcp_iam_member()
+    std.optional.Absent => false
   }
-    && operator_principal_member() == fleet_operator_gcp_iam_member()
+    && operator_principal_member() == gunbc.fleet.fleet_posix_accounts.fleet_operator_gcp_iam_member()
 }
 
-fn srv1_host_observation() -> DeployTargetHostObservation {
-  deploy_target_host_fixture_observation(
+fn srv1_host_observation() -> gunbc.ci.ci_deploy_target_host.DeployTargetHostObservation {
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_fixture_observation(
     hostname: "srv1",
     runner_name: "actions-runner@srv1-01.service"
   )
 }
 
 test fn witness_ci_runner_grounded_access_gate_permits() -> Bool {
-  match deploy_mutation_gate(
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_access)
+  match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: std.optional.Present {
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
     },
-    fixture_host: Present { value: srv1_host_observation() }
+    fixture_host: std.optional.Present { value: srv1_host_observation() }
   ) {
-    Permit => true
-    Deny { refusal: _ } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: _ } => false
   }
 }
 
 test fn witness_operator_grounded_access_gate_permits() -> Bool {
-  match deploy_mutation_gate(
-    access: ci_deploy_srv1_operator_access,
-    fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_operator_access)
+  match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access,
+    fixture_actor: std.optional.Present {
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access)
     },
-    fixture_host: Present { value: srv1_host_observation() }
+    fixture_host: std.optional.Present { value: srv1_host_observation() }
   ) {
-    Permit => true
-    Deny { refusal: _ } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: _ } => false
   }
 }
 
 test fn witness_deploy_authorization_query_grounds_expected_principal() -> Bool {
-  let query = deploy_access_authorization_query(access: ci_deploy_srv1_access)
+  let query = gunbc.ci.ci_deploy_access.deploy_access_authorization_query(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
   query.expected_principal == "ghrunner"
-    && query.envelope.grants.count() == length(xs: ci_runner_sudo_binaries)
+    && query.envelope.grants.count() == length(xs: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries)
 }
 
 test fn witness_deploy_preflight_plan_has_whoami_plus_privileged_probes() -> Bool {
-  let plan = deploy_access_preflight_plan(access: ci_deploy_srv1_access)
-  plan.steps.count() == 1 + length(xs: ci_runner_sudo_binaries)
+  let plan = gunbc.ci.ci_deploy_access_observe.deploy_access_preflight_plan(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+  plan.steps.count() == 1 + length(xs: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries)
 }
 
 test fn witness_deploy_preflight_plan_first_step_reads_principal() -> Bool {
-  let first = deploy_access_preflight_plan(access: ci_deploy_srv1_access).steps.first()
+  let first = gunbc.ci.ci_deploy_access_observe.deploy_access_preflight_plan(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access).steps.first()
   match first {
-    Present { value: step } => step == deploy_access_principal_probe_step()
-    Absent => false
+    std.optional.Present { value: step } => step == gunbc.ci.ci_deploy_access_observe.deploy_access_principal_probe_step()
+    std.optional.Absent => false
   }
 }
 
 test fn witness_deploy_grant_admits_apt_get_probe() -> Bool {
-  match deploy_access_grant_admits_probe(
-    access: ci_deploy_srv1_access,
-    cmd: deploy_access_apt_get_privileged_command()
+  match gunbc.ci.ci_deploy_access.deploy_access_grant_admits_probe(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    cmd: gunbc.ci.ci_deploy_access.deploy_access_apt_get_privileged_command()
   ) {
-    Permit => true
-    Deny { refusal: _ } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: _ } => false
   }
 }
 
 test fn witness_deploy_grant_refuses_outside_envelope() -> Bool {
-  match deploy_access_grant_admits_probe(
-    access: ci_deploy_srv1_access,
-    cmd: PrivilegedCommand {
-      grant: PosixSudoGrant {
-        command_path: "/usr/bin/bash" as NonEmptyStr,
-        probe: NopasswdExecuteCheck { check_argv: "--version" as NonEmptyStr },
+  match gunbc.ci.ci_deploy_access.deploy_access_grant_admits_probe(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    cmd: gunbc.ci.ci_deploy_access.PrivilegedCommand {
+      grant: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
+        command_path: "/usr/bin/bash" as std.types.NonEmptyStr,
+        probe: extdeps.sudo.nopasswd_execute_probe.NopasswdExecuteCheck { check_argv: "--version" as std.types.NonEmptyStr },
       }
     }
   ) {
-    Permit => false
-    Deny { refusal: _ } => true
+    std.access.Permit => false
+    std.access.Deny { refusal: _ } => true
   }
 }
 
 fn witness_srv1_job_principal_resolves_from_runner() -> Bool {
-  let srv1 = DeployRunnerPrincipal { unit_user: "root", job_user: "ghrunner" }
-  match fleet_deploy_job_principal(runner: srv1) {
-    Present { value: p } => grounded_posix_principal_name(p: p) == "ghrunner"
-    Absent => false
+  let srv1 = gunbc.fleet.fleet_posix_accounts.DeployRunnerPrincipal { unit_user: "root", job_user: "ghrunner" }
+  match gunbc.fleet.fleet_posix_accounts.fleet_deploy_job_principal(runner: srv1) {
+    std.optional.Present { value: p } => gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: p) == "ghrunner"
+    std.optional.Absent => false
   }
 }
 
 test fn witness_deploy_job_principal_unresolved_refuses_not_maps_ghrunner() -> Bool {
-  let poisoned = DeployRunnerPrincipal { unit_user: "root", job_user: "runner" as NonEmptyStr }
-  match fleet_deploy_job_principal(runner: poisoned) {
-    Present { value: _ } => false
-    Absent => true
+  let poisoned = gunbc.fleet.fleet_posix_accounts.DeployRunnerPrincipal { unit_user: "root", job_user: "runner" as std.types.NonEmptyStr }
+  match gunbc.fleet.fleet_posix_accounts.fleet_deploy_job_principal(runner: poisoned) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn witness_two_phase_principal_derives_job_user() -> Bool {
-  let srv1 = DeployRunnerPrincipal { unit_user: "root", job_user: "ghrunner" }
+  let srv1 = gunbc.fleet.fleet_posix_accounts.DeployRunnerPrincipal { unit_user: "root", job_user: "ghrunner" }
   witness_srv1_job_principal_resolves_from_runner()
     && srv1.unit_user == "root"
     && srv1.job_user == "ghrunner"
-    && grounded_posix_principal_name(p: ci_deploy_srv1_access.principal) == srv1.job_user
+    && gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal) == srv1.job_user
 }
 
 test fn witness_host_administrator_receipt_is_srv3_and_role_key_needs_a_host() -> Bool {
-  grounded_posix_principal_name(p: fleet_posix_srv3_host_administrator_principal()) == "ubuntu"
-    && match fleet_posix_principal(key: FleetAccountHostAdministrator) {
-      PrincipalRequiresHostScope { principal: _ } => true
-      PrincipalGrounded { principal: _ } => false
-      PrincipalUnallocated { occurrence: _ } => false
-      PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-      PrincipalUnobserved { allocation: _ } => false
-      PrincipalDrifted { allocation: _, first: _, more: _ } => false
+  gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_srv3_host_administrator_principal()) == "ubuntu"
+    && match gunbc.fleet.fleet_posix_accounts.fleet_posix_principal(key: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator) {
+      gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => true
+      gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+      gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+      gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+      gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
+      gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
     }
-    && !fleet_posix_account_exists(name: "ubuntu" as NonEmptyStr)
+    && !gunbc.fleet.fleet_posix_accounts.fleet_posix_account_exists(name: "ubuntu" as std.types.NonEmptyStr)
 }
 
 test fn witness_deploy_sudo_grants_refuse_generic_movers() -> Bool {
-  deploy_access_sudo_grants_lint_ok(access: ci_deploy_srv1_access)
+  gunbc.ci.ci_deploy_sudoers.deploy_access_sudo_grants_lint_ok(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
 }
 
 test fn witness_blessed_helper_grant_absent_from_roster() -> Bool {
   !any(
-    fleet_posix_ci_runner_sudo_grants(),
-    g => g.command_path == gunbc_deploy_privileged_helper_path
+    gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants(),
+    g => g.command_path == gunbc.fleet.fleet_posix_accounts.gunbc_deploy_privileged_helper_path
   )
 }
 
 test fn witness_unknown_sudo_grant_command_lint_red() -> Bool {
-  !posix_sudo_grant_generic_mover_lint_ok(
-    g: PosixSudoGrant {
-      command_path: "/usr/bin/bash" as NonEmptyStr,
-      probe: NopasswdExecuteCheck { check_argv: "--version" },
+  !gunbc.ci.ci_deploy_sudoers.posix_sudo_grant_generic_mover_lint_ok(
+    g: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
+      command_path: "/usr/bin/bash" as std.types.NonEmptyStr,
+      probe: extdeps.sudo.nopasswd_execute_probe.NopasswdExecuteCheck { check_argv: "--version" },
     }
   )
 }
 
 test fn witness_posix_sudo_grant_materializes_execute_grant() -> Bool {
-  let projected = posix_sudo_grant_to_effect_grant(
-    g: PosixSudoGrant {
-      command_path: fleet_apt_get_binary_path,
-      probe: NopasswdExecuteCheck { check_argv: "--help" },
+  let projected = gunbc.fleet.fleet_posix_accounts.posix_sudo_grant_to_effect_grant(
+    g: gunbc.fleet.fleet_posix_accounts.PosixSudoGrant {
+      command_path: gunbc.fleet.fleet_posix_accounts.fleet_apt_get_binary_path,
+      probe: extdeps.sudo.nopasswd_execute_probe.NopasswdExecuteCheck { check_argv: "--help" },
     }
   )
-  let expected = filesystem_position(path: ["usr", "bin", "apt-get"])
-  let root = grant_root(g: projected)
-  verb_eq(a: grant_verb(g: projected), b: verb_of_effect_shape(shape: ExecuteEffect))
-    && verb_eq(a: grant_verb(g: projected), b: Execute)
-    && position_under(target: expected, root: root)
-    && position_under(target: root, root: expected)
+  let expected = std.effect_grant.filesystem_position(path: ["usr", "bin", "apt-get"])
+  let root = std.effect_grant.grant_root(g: projected)
+  std.effect_grant.verb_eq(a: std.effect_grant.grant_verb(g: projected), b: std.effect_grant.verb_of_effect_shape(shape: std.effects.ExecuteEffect))
+    && std.effect_grant.verb_eq(a: std.effect_grant.grant_verb(g: projected), b: std.effect_grant.Execute)
+    && std.effect_grant.position_under(target: expected, root: root)
+    && std.effect_grant.position_under(target: root, root: expected)
 }
