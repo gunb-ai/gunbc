@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, SettledType, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -368,6 +368,11 @@ type BlockInferState {
   emission_chunks: List<InferEmissions>
   last_type: Node
   typed_stmts: List<Node>
+}
+
+type CallableSettledProduct {
+  settled: SettledType
+  owner: Node
 }
 
 data block_bare_value_refusal_message: String = "a bare value statement precedes another statement in the same block, so its value would be silently dropped; bind it with `let` or delete it: statement_precedes_without_binding"
@@ -4653,13 +4658,21 @@ fn declared_realizes_as_kernel_numeric(
 }
 
 fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
+  match callable_settled_product(n: n, env: env) {
+    Present { value: settled } => Present { value: settled.settled.head }
+    Absent => none
+  }
+}
+
+fn callable_settled_product(n: Node, env: TypeEnv) -> CallableSettledProduct? {
   if n.declaration == none && n.connective != Conj { return none }
   match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
     Present { value: settled } =>
-      let head = settled.head
-      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
+      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(settled.head.module_path as String, ".", settled.head.decl_name as String)) {
         Present { value: decl } =>
-          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) {
+            Present { value: CallableSettledProduct { settled: settled, owner: decl } }
+          } else { none }
         Absent => none
       }
     Absent => none
@@ -5816,64 +5829,93 @@ fn callable_component_ground_mismatch(
       } else if actual_scalar {
         settled_product_declaration(n: formal_part, env: env) != none
       } else {
-        match product_declarations_agree(declared: formal_part, produced: instantiated, env: env) {
-          Present { value: heads_agree } => !heads_agree || callable_applied_arguments_disagree(formal: formal_part, actual: instantiated, env: env, source_indices: source_indices)
+        match callable_settled_product(n: formal_part, env: env) {
           Absent => false
+          Present { value: declared } =>
+            match callable_settled_product(n: instantiated, env: env) {
+              Absent => false
+              Present { value: produced } =>
+                !declaration_ref_eq(a: declared.settled.head, b: produced.settled.head)
+                  || callable_applied_arguments_disagree(declared: declared.settled, produced: produced.settled, owner: declared.owner, env: env, source_indices: source_indices)
+            }
         }
       }
     }
   }
 }
 
-fn callable_applied_arguments_disagree(formal: Node, actual: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match settled_type(n: formal, source_indices: source_indices, env: env, fuel: 16) {
+fn callable_product_head_mismatch(declared: Node, produced: Node, env: TypeEnv) -> Bool {
+  match product_declarations_agree(declared: declared, produced: produced, env: env) {
+    Present { value: heads_agree } => !heads_agree
     Absent => false
-    Present { value: declared } =>
-      match settled_type(n: actual, source_indices: source_indices, env: env, fuel: 16) {
-        Absent => false
-        Present { value: produced } =>
-          declaration_ref_eq(a: declared.head, b: produced.head)
-            && match declaration_node_of_ref(d: declared.head, env: env) {
-              Absent => false
-              Present { value: owner } =>
-                let arity = owner.params |> count
-                if arity == 0 { false }
-                else if (declared.args |> count) != arity || (produced.args |> count) != arity { false }
-                else if !callable_applied_arguments_name_owner_types(args: declared.args, owner: owner, env: env, source_indices: source_indices)
-                  || !callable_applied_arguments_name_owner_types(args: produced.args, owner: owner, env: env, source_indices: source_indices) { false }
-                else { declared.args |> enumerate |> any(pair =>
-                  match list_at_optional(xs: produced.args, index: pair.first) {
-                    Present { value: other } =>
-                      callable_applied_argument_disagrees(left: pair.second, right: other, env: env, source_indices: source_indices)
-                    Absent => false
-                  }) }
-            }
-      }
   }
 }
 
-fn callable_applied_argument_disagrees(left: Node, right: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
-  !is_unsolved_type_variable(n: left)
-    && !is_unsolved_type_variable(n: right)
-    && !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env })
+fn callable_applied_arguments_disagree(declared: SettledType, produced: SettledType, owner: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let arity = owner.params |> count
+  if arity == 0 { false }
+  else if (declared.args |> count) != arity || (produced.args |> count) != arity { false }
+  else { declared.args |> enumerate |> any(pair =>
+    match list_at_optional(xs: produced.args, index: pair.first) {
+      Present { value: other } =>
+        callable_applied_argument_disagrees(left: pair.second, right: other, owner: owner, env: env, source_indices: source_indices)
+      Absent => false
+    }) }
 }
 
-fn callable_applied_arguments_name_owner_types(args: List<Node>, owner: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
-  let binder_names = owner.params |> map(p => param_node_name_at(n: p, source_indices: source_indices))
-  args |> all(a => callable_applied_argument_names_owner_type(n: a, binder_names: binder_names, env: env, source_indices: source_indices))
-}
-
-fn callable_applied_argument_names_owner_type(n: Node, binder_names: List<String>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
-  let is_owner_binder = binder_names |> any(b => b == authored_name_at(source_indices: source_indices, node: n))
-  if is_owner_binder { false }
+fn callable_applied_argument_disagrees(
+  left: Node,
+  right: Node,
+  owner: Node,
+  env: TypeEnv,
+  source_indices: Map<String, NewlineIndex>
+) -> Bool {
+  if is_unsolved_type_variable(n: left) || is_unsolved_type_variable(n: right) { false }
+  else if callable_node_is_owner_binder(n: left, owner: owner, env: env, source_indices: source_indices)
+    || callable_node_is_owner_binder(n: right, owner: owner, env: env, source_indices: source_indices) { false }
   else {
-    match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
-      Present { value: _ } => true
-      Absent => match kernel_settled_name(n: n, source_indices: source_indices, env: env, fuel: 16) {
-        Present { value: _ } => true
-        Absent => false
-      }
+    match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
+      Absent => false
+      Present { value: left_settled } =>
+        match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
+          Absent => false
+          Present { value: right_settled } =>
+            !declaration_ref_eq(a: left_settled.head, b: right_settled.head)
+              || callable_applied_argument_nesting_disagrees(left: left_settled, right: right_settled, env: env, source_indices: source_indices)
+        }
     }
+  }
+}
+
+fn callable_applied_argument_nesting_disagrees(left: SettledType, right: SettledType, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let depth = left.args |> count
+  if depth == 0 || depth != (right.args |> count) { false }
+  else { match declaration_node_of_ref(d: left.head, env: env) {
+    Absent => false
+    Present { value: nested_owner } => left.args |> enumerate |> any(pair =>
+      match list_at_optional(xs: right.args, index: pair.first) {
+        Present { value: other } =>
+          callable_applied_argument_disagrees(left: pair.second, right: other, owner: nested_owner, env: env, source_indices: source_indices)
+        Absent => false
+      })
+  } }
+}
+
+fn callable_node_is_owner_binder(n: Node, owner: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match callable_node_declaration_reference(n: n, source_indices: source_indices, env: env) {
+    Absent => false
+    Present { value: reference } =>
+      owner.params |> any(param => match param.declaration {
+        Present { value: binder } => declaration_ref_eq(a: reference, b: binder)
+        Absent => false
+      })
+  }
+}
+
+fn callable_node_declaration_reference(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> DeclarationRef? {
+  match n.declaration {
+    Present { value: d } => Present { value: d }
+    Absent => type_reference_declaration_ref(n: n, source_indices: source_indices, env: env)
   }
 }
 
