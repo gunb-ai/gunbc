@@ -4181,14 +4181,6 @@ const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_d
 #[cfg(test)]
 const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
 const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
-/// The roster of witness MODULE NAMESPACES the required fold cannot execute, read from the same
-/// `ci_layer_roots` authority as `witness_layer_roots`. Fail-closed by construction: the exemption
-/// it grants is keyed on MEMBERSHIP IN THIS ROSTER, never on the absence of a match in
-/// `witness_layer_roots` -- "not declared executing" and "declared non-executing" are different
-/// claims, and only the second carries the gunbc.design_argument::guarantee_ladder (no untracked stall) stall and its trigger
-/// (`non_executing_witness_module_prefixes_restoration`). An unreadable or empty roster exempts nothing.
-const NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME: &str =
-    "non_executing_witness_module_prefixes";
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
 /// The v2 entry roster the emission phase compiles — one `.dag` row, so re-deciding
 /// which entry the gate compiles is an authoring change, never a Rust edit.
@@ -4310,25 +4302,6 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
     data_name: &str,
 ) -> Vec<String> {
     string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
-}
-
-/// Project the `non_executing_witness_module_prefixes` `List<String>` literal out of the ci_layer_roots
-/// authority.
-pub(crate) fn non_executing_witness_module_prefixes_from_source(content: &str) -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(
-        content,
-        NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME,
-    )
-}
-
-/// The declared non-executing witness module namespaces, read once.
-pub fn non_executing_witness_module_prefixes() -> Vec<String> {
-    static ROOTS: OnceLock<Vec<String>> = OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            non_executing_witness_module_prefixes_from_source(ci_layer_roots_authority_content())
-        })
-        .clone()
 }
 
 /// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
@@ -5083,10 +5056,7 @@ pub struct ModuleGraphFactsLive {
     // (gunbc.plans.read_set_convergence C4/C6: zero callers); the tier's live consumer is
     // the reference-only schedule-edge fold (`reference_only_direct_import_paths`).
     //
-    // Separate from `adjacency` because the two consumers need different tiers, and mixing them
-    // is a measured regression: `adjacency` also feeds LOADER closures
-    // (`import_closure_live_paths_with_facts`, and `resolve_transitively` inside
-    // `precompute_whole_tree_published_mock_keys`), which Strict-resolve whatever they reach.
+    // Loader closures use import edges and strictly resolve everything they reach.
     // Unioning reference edges into it grew the mock-corpus precompute closure until it pulled
     // `dag/` modules importing `v2.*` into a dag-only pool where those imports cannot resolve
     // (82 keys to a hard failure). Selection wants maximum precision; the loader wants a safe
@@ -5163,14 +5133,6 @@ thread_local! {
 }
 
 impl ModuleGraphFactsLive {
-    /// Repo-relative paths of every declared module in the facts scan — the existence
-    /// set for refuse-vs-answer decisions (a module can be absent from `adjacency`
-    /// legitimately by importing nothing; absence from `nodes` means the facts do not
-    /// cover it and a selection question about it must refuse, never narrow).
-    pub fn declared_repo_paths(&self) -> HashSet<String> {
-        self.declared_paths.clone()
-    }
-
     /// Does the facts pool declare this workspace-relative path as a module? The
     /// refuse-vs-answer membership test at entry grain — one hash lookup against
     /// the set precomputed at facts build.
@@ -7859,98 +7821,6 @@ pub enum BudgetKind {
     Wall,
 }
 
-/// WHETHER THE NUMBER IS A MEASUREMENT OR A LOWER BOUND — the axis `BudgetKind` does not carry.
-///
-/// `BudgetKind` says which clock was consulted. It does not say whether the witness FINISHED,
-/// and those are different facts with different arithmetic:
-///
-/// - `Interrupted` — an armed deadline fired and the witness was aborted. `elapsed_ms` is
-///   right-censored: the true cost is at least that and is otherwise unknown. A row that would
-///   have taken two seconds and one that would have taken forty report the same number, because
-///   the number is the ceiling plus poll granularity rather than a property of the row.
-/// - `CompletedOverBudget` — the witness ran to completion and passed, and the completion-side
-///   backstop then reclassified it. `elapsed_ms` is exact.
-///
-/// Keeping the two apart is what makes a cost distribution computable at all: a spread taken
-/// across a censoring boundary is an artifact of where the ceiling sits, not a fact about the
-/// witnesses. It is also the condition named in `claim_executor.rs`'s cost-basis seeding guard,
-/// which refuses to seed a basis from a deadline-killed row "until ClaimOutcome can
-/// distinguish killed from completed".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BudgetCompletion {
-    Interrupted,
-    CompletedOverBudget,
-}
-
-// WHY THIS IS NO LONGER A FIELD ON ONE ARM — the trade, re-decided on evidence rather than on
-// the earlier argument's outcome.
-//
-// The discriminator used to sit INSIDE a single `ClaimOutcome::TimedOut`, and that is exactly
-// what made the erasure writable: a `TimedOut { .. }` wildcard absorbs it. The prior note kept
-// it there and declared the hazard "paid for by review", with a falsifiable next-rung trigger:
-// THE NEXT CONSUMING SITE ADDED THAT DROPS THE AXIS. The trigger fired, and by more than one
-// site — five live projections were found dropping it, four in this seed and one in the `.dag`
-// AUTHORITY (`v2.workflow.floor_terminal_ledger` `claim_disposition`, wildcarding
-// `ClaimSafetyOutcome` and answering `BudgetRefusedBeforeVerdict`). THE MODEL HAD THE
-// DISTINCTION; EVERY PROJECTION OVER IT DROPPED IT. That is one habit of projecting a modelled
-// axis away, not five copies of one slip, and review is demonstrably not the mechanism that
-// stops it — the four seed sites were authored by the person who wrote the converters, on the
-// day he was most primed to look for them, one of them a fabricated receipt protected by its
-// own justifying comment.
-//
-// THE PRIOR DECISION IS NOT OVERRULED, because it was about a different axis. It argued against
-// splitting on RAISE MECHANISM — in-eval poll versus completion-side backstop — which no
-// consumer should act on, and unifying that is what closed an earlier absorption. The split
-// here is on PASSED-VERSUS-INTERRUPTED, which that same note calls a real distinction because
-// IT DETERMINES THE REMEDY: an interrupted row produced no verdict and its elapsed figure is a
-// LOWER BOUND; a completed one passed, was reclassified on cost, and its figure is an UPPER
-// BOUND WITHIN ONE MILLISECOND -- the cost is known, and the rendered integer is its CEILING.
-// The two are still opposite readings and the distinction still determines the remedy: an
-// interrupted row's true cost is somewhere ABOVE its figure and unbounded, a completed row's is
-// somewhere BELOW its figure and within a millisecond of it. What a completed figure is NOT is
-// exact, and it must not say so: `crossing_figure_ms` rounds up so that a reported cost can
-// never tie the budget it is refused against, and an adjective asserting a precision the
-// arithmetic does not have is the same defect the rounding was landed to repair.
-// Rendering one as the other is what produced a ledger describing a single row three
-// inconsistent ways (`BUDGET-REFUSED`, `outcome=timed_out`, and "cost exactly 57193ms").
-//
-// The field names carry the reading, so the bound cannot be spelled as a cost: the interrupted
-// arm has `elapsed_at_least_ms`, the completed arm `elapsed_ms`.
-//
-// `BudgetCompletion` IS DELIBERATELY NOT DELETED. It is the axis as data, and it is consumed
-// where a value has to travel — `BudgetRefusal`, the wire verdict's `completion`, and the
-// `budget_event` projection below. Deleting it here would force a second spelling of the same
-// two states beside it; a dissolution that spawns a duplicate has dissolved nothing (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority).
-// What the split removes is the WRITABLE ERASURE, not the type.
-
-/// Both budget arms projected into one value, for a consumer that legitimately treats them
-/// alike and still has to render or transport the axis.
-///
-/// This is a PROJECTION, not a way back to the old shape: obtaining it is an explicit call, and
-/// the two arms remain separate cases in every `match` over `ClaimOutcome`, so a labelling
-/// consumer still cannot give one name to both by writing a wildcard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BudgetEvent {
-    pub elapsed_ms: u64,
-    pub budget_ms: u64,
-    pub kind: BudgetKind,
-    pub completion: BudgetCompletion,
-}
-
-// `BudgetCompletion::elapsed_reading` USED TO LIVE HERE AND IS DELETED, because it was the
-// mechanism that made the defect cheap to write. It answered "at least" / "exactly", which is a
-// QUALIFIER handed to a caller who then supplies the sentence — and every caller supplied the
-// same sentence, `cost {reading} {n}ms against {budget}ms`. That template puts a right-censored
-// BOUND in the field position a reader scans for a COST, with the qualification arriving after
-// the number has already been read, and the two dispositions then differ by ONE WORD in the
-// middle of a sentence while carrying opposite epistemic status. Measured cost of that shape:
-// three readers built wrong models on it independently in one night, and one of them
-// TRANSCRIBED the sentence's own "the figure is the interrupt point, not this row's cost" while
-// drawing an inference those words forbid. A caveat competes with a number in the cost field;
-// it does not win. So the repair is not a louder caveat but a different FIELD, and it has to be
-// unavailable rather than merely discouraged: a shared qualifier can only ever be dropped into
-// somebody's cost template.
-
 impl ClaimOutcome {
     /// THE ONE RENDERING OF A BUDGET FIGURE, and the reason it is a whole phrase rather than a
     /// qualifier is the whole point of it.
@@ -7999,9 +7869,6 @@ impl ClaimOutcome {
                 budget_ms,
                 elapsed_ms
             )),
-            // Every other outcome carries no budget figure at all. The wildcard is the same one
-            // `budget_event` above uses and for the same reason: this is a projection OUT of the
-            // two budget arms, and a new non-budget arm has nothing to render here.
             _ => None,
         }
     }
@@ -8177,57 +8044,6 @@ mod budget_figure_rendering_tests {
     fn outcomes_without_a_budget_render_no_figure() {
         assert!(ClaimOutcome::Pass.budget_figure_phrase().is_none());
         assert!(ClaimOutcome::Fail.budget_figure_phrase().is_none());
-    }
-}
-
-impl ClaimOutcome {
-    /// The budget arms projected; `None` for every other outcome.
-    pub fn budget_event(&self) -> Option<BudgetEvent> {
-        match self {
-            ClaimOutcome::BudgetInterrupted {
-                elapsed_at_least_ms,
-                budget_ms,
-                kind,
-            } => Some(BudgetEvent {
-                elapsed_ms: *elapsed_at_least_ms,
-                budget_ms: *budget_ms,
-                kind: *kind,
-                completion: BudgetCompletion::Interrupted,
-            }),
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            } => Some(BudgetEvent {
-                elapsed_ms: *elapsed_ms,
-                budget_ms: *budget_ms,
-                kind: *kind,
-                completion: BudgetCompletion::CompletedOverBudget,
-            }),
-            _ => None,
-        }
-    }
-
-    /// The budget arm for a given `completion`, so a producer holding the axis as data does not
-    /// have to re-derive which variant carries it.
-    pub fn budget_outcome(
-        elapsed_ms: u64,
-        budget_ms: u64,
-        kind: BudgetKind,
-        completion: BudgetCompletion,
-    ) -> ClaimOutcome {
-        match completion {
-            BudgetCompletion::Interrupted => ClaimOutcome::BudgetInterrupted {
-                elapsed_at_least_ms: elapsed_ms,
-                budget_ms,
-                kind,
-            },
-            BudgetCompletion::CompletedOverBudget => ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            },
-        }
     }
 }
 
@@ -9264,36 +9080,6 @@ fn note_interface_hash(
     );
 }
 
-const MEASUREMENT_UNREADABLE_CAUSE: &str = "no /proc/self/status";
-
-fn measurement_human_bytes(bytes: u64) -> String {
-    // Mirror of ci_gibibyte_tenths: (bytes * 10) / gibibyte_scale_factor_bytes (2^30).
-    let tenths = (bytes.saturating_mul(10)) / 1_073_741_824;
-    format!("{}.{} GiB", tenths / 10, tenths % 10)
-}
-
-/// Mirror of `gunbc.observation_seed_render.seed_peak_rss_line` —
-/// `ci_measurement_rss_line ∘ ci_render_line`. Identity-first label, human GiB.
-/// When `rss_bytes` is `None`, `unreadable_cause` names the MeasuredUnavailable cause
-/// (seed default: `no /proc/self/status`).
-pub fn render_peak_rss_line_mirror(label: &str, rss_bytes: Option<u64>, emoji: bool) -> String {
-    render_peak_rss_line_mirror_with_cause(label, rss_bytes, MEASUREMENT_UNREADABLE_CAUSE, emoji)
-}
-
-pub fn render_peak_rss_line_mirror_with_cause(
-    label: &str,
-    rss_bytes: Option<u64>,
-    unreadable_cause: &str,
-    emoji: bool,
-) -> String {
-    let glyph = if emoji { "🕐" } else { "◷" };
-    let rss = match rss_bytes {
-        Some(b) => measurement_human_bytes(b),
-        None => format!("unreadable ({unreadable_cause})"),
-    };
-    format!("{glyph} {label} — {rss}")
-}
-
 const TYPECHECK_MINUTE_SWITCH_SECONDS: u64 = 90;
 
 fn typecheck_emoji() -> bool {
@@ -9687,33 +9473,6 @@ impl ResolveStageNanos {
         self.load_fixpoint_rounds += other.load_fixpoint_rounds;
         self.load_layout_ancestor_closure += other.load_layout_ancestor_closure;
         self.load_layout_ancestor_probes += other.load_layout_ancestor_probes;
-    }
-
-    /// Sum of the attributed stages; the caller's lump minus this is the
-    /// unattributed residue (early cache-hit returns, diagnostic formatting).
-    pub fn attributed_total(&self) -> u128 {
-        self.load
-            + self.parse
-            + self.resolve
-            + self.normalize
-            + self.typecheck_compute
-            + self.parent_envs
-            + self.reconcile_assembly
-            + self.ownership
-            + self.assembly_schedule
-            + self.assembly_probe
-            + self.assembly_graph
-            + self.assembly_symbol_index
-            + self.assembly_variant_base
-            + self.assembly_root_symbol_index
-            + self.assembly_root_variant_base
-            + self.assembly_environment
-            + self.assembly_diagnostics
-            + self.assembly_registry
-            + self.assembly_services
-            + self.assembly_rewire_type_env
-            + self.assembly_rewire_func_env
-            + self.assembly_emit_info
     }
 
     /// Exclusive rows nested inside one reconcile span. Callers must subtract a
@@ -12620,156 +12379,9 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
     })
 }
 
-fn dag_source_roots(source_roots: &[String]) -> Vec<String> {
-    let mut dag: Vec<String> = source_roots
-        .iter()
-        .filter(|r| {
-            let p = Path::new(r.as_str());
-            p.ends_with("dag") || p.file_name().is_some_and(|n| n == "dag")
-        })
-        .cloned()
-        .collect();
-    for root in source_roots {
-        let child = Path::new(root).join("dag");
-        if child.is_dir() {
-            dag.push(child.to_string_lossy().into_owned());
-        }
-    }
-    dag.sort();
-    dag.dedup();
-    dag
-}
-
-/// Structural mirror of `v1_interpreter::type_annotation_names` for the pre-resolve
-/// window: the interpreter's copy needs an `InterpContext`, and declarer selection
-/// happens before any graph exists. Same walk, same exactness — a type annotation
-/// names the target, or one of its children/params does.
-fn type_annotation_names_in(
-    si: Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    ty: &Rc<Node>,
-    target: &str,
-) -> bool {
-    if ty.name == target || authored_name_at(si.clone(), ty.clone()) == target {
-        return true;
-    }
-    ty.children
-        .iter()
-        .any(|c| type_annotation_names_in(si.clone(), c, target))
-        || ty
-            .params
-            .iter()
-            .any(|c| type_annotation_names_in(si.clone(), c, target))
-}
-
-pub fn precompute_whole_tree_published_mock_keys(
-    source_roots: &[String],
-) -> Result<std::collections::HashSet<String>, String> {
-    let dag_roots = dag_source_roots(source_roots);
-    if dag_roots.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2a = std::time::Instant::now();
-    let index = try_build_module_index(&dag_roots)?;
-    eprintln!(
-        "[floor-phase] phase=module-index state=completed wall_ms={} modules={}",
-        t2a.elapsed().as_millis(),
-        index.len()
-    );
-    let t2b = std::time::Instant::now();
-    // Only modules that DECLARE a `PublishedMockCase` corpus can contribute keys —
-    // `resolve_published_mock_keys` reads them by exact type annotation. Strict-
-    // resolving the whole 600+ module tree to find the ~13 declarers is gunbc.design_argument::minimize_redundancy
-    // irrelevant work, and that transient whole-tree `ResolvedGraph` is the floor's
-    // dominant RSS (measured ~1.46 GiB to produce ~58 strings). Select the
-    // declarers and resolve only their transitive import closures.
-    //
-    // The `.contains` scan is a CANDIDATE prefilter and nothing more: the DECISION
-    // is the structural one below. A previous revision let the substring decide, on
-    // the reasoning that a false positive "only widens the closure slightly — it
-    // cannot fabricate a key." That is true about keys and false about builds. A
-    // `.dag` file under `dag/` that merely MENTIONS the string — a documentary bind
-    // row naming the type, a note quoting it — was selected as a declarer, and if it
-    // imports `src/v2` its closure cannot resolve under these dag-only roots, so the
-    // whole precompute returned Err and the floor exited before running a witness.
-    // Measured on gunbc#8092: one `HandAuthoredDocBind` row naming
-    // `std.hermetic_replay` `PublishedMockCase` as a document subject red the floor.
-    // A substring is not a declaration observation, so the exact check that already
-    // existed downstream now runs BEFORE the closure is taken.
-    let mut declarers: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
-    for sf in index.values() {
-        if !sf.content.contains("PublishedMockCase") {
-            continue;
-        }
-        // Observation failure refuses; it never reports absence (gunbc.design_argument::fail_closed — a
-        // candidate we could not parse is not a candidate we know is clean).
-        let Some(parsed) = crate::module_path_index::parsed_dag_file::parse_dag_file(
-            std::path::Path::new(&sf.path),
-        ) else {
-            return Err(format!(
-                "whole-tree published mock corpus: candidate {} matched the PublishedMockCase \
-                 scan but could not be parsed, so its declarer status is unobserved",
-                sf.path
-            ));
-        };
-        let si = parsed.source_indices;
-        let declares = parsed
-            .items
-            .iter()
-            .any(|item| match item.type_annotation.clone() {
-                Some(ty) => type_annotation_names_in(si.clone(), &ty, "PublishedMockCase"),
-                None => false,
-            });
-        if declares {
-            declarers.push(sf.clone());
-        }
-    }
-    eprintln!(
-        "[floor-phase] phase=declarer-discovery state=completed wall_ms={} declarers={}",
-        t2b.elapsed().as_millis(),
-        declarers.len()
-    );
-    if declarers.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2c = std::time::Instant::now();
-    let facts = build_module_graph_facts_live(&dag_roots);
-    eprintln!(
-        "[floor-phase] phase=whole-tree-graph-facts state=completed wall_ms={}",
-        t2c.elapsed().as_millis()
-    );
-    let t2d = std::time::Instant::now();
-    let all_sources = resolve_transitively(declarers, &index, &facts)?;
-    eprintln!(
-        "[floor-phase] phase=declarer-closure state=completed wall_ms={} sources={}",
-        t2d.elapsed().as_millis(),
-        all_sources.len()
-    );
-    if all_sources.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2e = std::time::Instant::now();
-    let source_count = all_sources.len();
-    let (graph, source_indices) = resolved_graph_from_sources(all_sources)?;
-    eprintln!(
-        "[floor-phase] phase=closure-strict-resolve state=completed wall_ms={} sources={}",
-        t2e.elapsed().as_millis(),
-        source_count
-    );
-    let ctx = v1_interpreter::InterpContext::with_runtime_options(
-        &graph,
-        source_indices,
-        v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    );
-    v1_interpreter::resolve_published_mock_keys(&ctx)
-        .map_err(|e| format!("whole-tree published mock corpus precompute: {e}"))
-}
-
 /// Build an interpreter context over the WHOLE source-root corpus (every `.dag`
-/// module under `source_roots`), resolved in one pass under the Strict gate — the
-/// same whole-tree resolve `precompute_whole_tree_published_mock_keys` performs,
-/// but retaining the context so a `.dag` reflection accessor (e.g.
+/// module under `source_roots`), resolved in one pass under the Strict gate.
+/// Retain the context so a `.dag` reflection accessor (e.g.
 /// `fn_arrow_decl_facts_live`) walks `ctx.modules == the whole tree` rather than a
 /// single entry's import closure. This is the #5364 widening substrate: coverage
 /// goes from per-entry resolve-closure to whole-tree-in-one-pass. The marshaling
@@ -15949,9 +15561,7 @@ fn commit_roster_witness_claim_keys_from_source(content: &str) -> Vec<String> {
 
 /// The contradictory-intersection wall's pure decision: which frozen (entry, qualified-name)
 /// rows also name an identity enrolled in an executing witness roster. Pure and side-effect-free
-/// so it is testable without a corpus checkout or a git repository — the file-reading half
-/// (`frozen_path_deferral_qualified_identities_from_source`) and the git-head half
-/// (`current_git_head_or_unresolved`) are kept out of it deliberately.
+/// so the intersection can be tested without a checkout.
 fn executing_roster_freeze_intersection(
     frozen_qualified: &[(String, String)],
     executing_roster: &HashSet<String>,
@@ -15978,16 +15588,6 @@ fn route_gap_freeze_intersection(
     route_gap_roster: &HashSet<String>,
 ) -> Vec<(String, String)> {
     executing_roster_freeze_intersection(frozen_qualified, route_gap_roster)
-}
-
-fn current_git_head_or_unresolved() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "HEAD-unresolved".to_string())
 }
 
 fn format_expected_red_freeze_intersection_refusal(
@@ -24038,18 +23638,6 @@ pub struct AmbiguousBareName {
     pub claimants: Vec<(String, &'static str)>,
 }
 
-impl AmbiguousBareName {
-    /// The distinct kinds claiming this name, sorted and joined with `+` — the grouping key the
-    /// floor's kind histogram folds over, derived from the claimants rather than authored beside
-    /// them.
-    pub fn kind_signature(&self) -> String {
-        let mut kinds: Vec<&'static str> = self.claimants.iter().map(|(_, k)| *k).collect();
-        kinds.sort_unstable();
-        kinds.dedup();
-        kinds.join("+")
-    }
-}
-
 /// The stable spelling of an item kind for the ambiguity census. `Debug` would do as bytes and
 /// would silently re-spell every census line if a variant were renamed, so the projection is
 /// written once here.
@@ -25238,9 +24826,6 @@ fn witness_eval_verdict_from_claim_outcome(
                 ground: effect_refusal_ground_verdict(ground),
             }
         }
-        // THE WIRE VERDICT STILL CARRIES THE AXIS AS DATA, which is why `BudgetCompletion`
-        // survives the split: a value has to travel here, and re-deriving it from the arm at
-        // the far end would be a second spelling of the same two states.
         ClaimOutcome::BudgetInterrupted {
             elapsed_at_least_ms,
             budget_ms,

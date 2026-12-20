@@ -109,13 +109,6 @@ fn fill_module_path_index_cache(
     Ok(())
 }
 
-pub(crate) fn build_module_path_index_uncached(source_roots: &[String]) -> HashMap<String, String> {
-    try_build_module_path_index_uncached(source_roots).unwrap_or_else(|refusals| {
-        refuse_module_index(&refusals);
-        unreachable!("refuse_module_index exits on a nonempty refusal set")
-    })
-}
-
 /// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
 /// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
 /// review census -- can contain the refusal before the process boundary. `build_module_path_index`
@@ -2525,30 +2518,6 @@ pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationF
     out
 }
 
-/// The KEYED read of the same module census `module_declaration_facts` publishes: the row for
-/// `module_path`, or none.
-///
-/// The population read exists because a consumer wanted every module; this exists because most
-/// consumers want ONE — "is this module declared, and where does it live". A hit here is the same `(module, path)` pair
-/// the list carries (differential: `keyed_reads_equal_the_whole_pool_census`); the keyed form
-/// derives the path from the name and reads no other pool file.
-///
-/// `Option`, not a bool: the two questions a keyed caller asks — declared? at which path? — are one
-/// lookup, and answering only the first would send the second back through the population read.
-pub fn module_declaration_fact_at(
-    pool_roots: &[String],
-    module_path: &str,
-) -> Option<ModuleDeclarationFactRaw> {
-    // Derived from the name (gunbc.source_layout), never from the whole-pool index: see
-    // `keyed_module_lookup`. The answer is the row the index would hold for this module.
-    super::keyed_module_lookup::keyed_module_path(pool_roots, module_path).map(|path| {
-        ModuleDeclarationFactRaw {
-            module: module_path.to_string(),
-            path,
-        }
-    })
-}
-
 /// Project reference edges into the `ImportResolutionFactRaw` channel the module-graph adjacency and
 /// closure consumers already read (the `module_graph.dag` single-swap-point contract — downstream is
 /// edge-source-agnostic). `strict` drops `AmbiguousBare` edges.
@@ -2853,16 +2822,6 @@ impl ReferenceSelectionTier {
             );
             (adjacency, unaccounted)
         })
-    }
-
-    /// Whole-pool selection adjacency: import edges plus strict-tier reference edges.
-    pub(crate) fn selection_adjacency(&self) -> &HashMap<String, Vec<String>> {
-        &self.whole().0
-    }
-
-    /// Import-less files the reference-edge producer could not answer for.
-    pub(crate) fn reference_unaccounted(&self) -> &HashSet<String> {
-        &self.whole().1
     }
 
     /// Admit the pool name index a resolve index already derives from its census reading
