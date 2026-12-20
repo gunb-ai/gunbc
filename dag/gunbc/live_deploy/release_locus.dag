@@ -63,6 +63,24 @@ fn release_locus_tree_receipt_path(root: String, revision: ReleaseRevisionBindin
   join([release_locus_dir(root: root, revision: revision), "/", release_locus_tree_receipt_name], "")
 }
 
+fn release_locus_sibling_tree_receipt_path(serve_binary: String) -> String {
+  let dir = release_record_sibling_dir(serve_binary: serve_binary)
+  if dir == "" {
+    ""
+  } else {
+    join([dir, "/", release_locus_tree_receipt_name], "")
+  }
+}
+
+fn release_locus_sibling_tree_receipt_staged_path(serve_binary: String) -> String {
+  let sibling = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  if sibling == "" {
+    ""
+  } else {
+    join([sibling, ".staged"], "")
+  }
+}
+
 data release_locus_tree_subdirs: List<String> = ["dag", "src/v2"]
 
 data approval_broker_helper_root_principal: NonEmptyStr = "root"
@@ -249,6 +267,30 @@ fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
         }
       }
     }
+  }
+}
+
+type InstanceReleaseRecord sole_constructor {
+  source_revision: NonEmptyStr
+  artifact_digest: NonEmptyStr
+}
+
+fn instance_release_record(body: String, observed_digest: String) -> InstanceReleaseRecord? {
+  match release_locus_parse_receipt(body: body) {
+    ReceiptParseRefused { cause: _ } => Absent
+    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      if observed_digest != (installed_digest as String) {
+        Absent
+      } else {
+        Present { value: InstanceReleaseRecord { source_revision: revision, artifact_digest: installed_digest } }
+      }
+  }
+}
+
+fn instance_release_current(record: InstanceReleaseRecord?, desired: CommitSha) -> Bool {
+  match record {
+    Absent => false
+    Present { value } => (value.source_revision as String) == (desired as String)
   }
 }
 

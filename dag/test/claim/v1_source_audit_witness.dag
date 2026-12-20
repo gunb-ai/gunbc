@@ -5,7 +5,7 @@ import extdeps.languages.rust.emit {
   rust_host_bridge_by_runtime_name,
   rust_host_bridge_exists_by_runtime_name,
   rust_method_templates,
-  rust_method_wraps_result,
+  rust_simple_method_spec,
 }
 import extdeps.languages.python.emit { python_method_templates_flat }
 import extdeps.languages.go.emit { go_method_templates_flat }
@@ -51,13 +51,6 @@ fn src_has(path: String, needle: String) -> Bool {
 fn src_lacks(path: String, needle: String) -> Bool {
   let r = filesystem_read(path: path)
   !string_contains(s: r.content, pattern: needle)
-}
-
-fn map_has_key(m: Map<String, Bool>, key: String) -> Bool {
-  match map_get(m, key) {
-    Present { value: _ } => true
-    Absent => false
-  }
 }
 
 fn str_map_has_key(m: Map<String, String>, key: String) -> Bool {
@@ -399,9 +392,15 @@ test fn wrap_flags_ride_on_the_bridge_rows() -> Bool {
   }
 }
 
-test fn method_wraps_result_derived_from_specs() -> Bool {
-  map_has_key(rust_method_wraps_result(), "split")
-    && !map_has_key(rust_method_wraps_result(), "last")
+test fn method_wraps_result_read_from_the_single_spec_lookup() -> Bool {
+  match rust_simple_method_spec("split") {
+    Present { value: spec } => spec.wraps_result
+    Absent => false
+  }
+    && match rust_simple_method_spec("last") {
+      Present { value: spec } => !spec.wraps_result
+      Absent => false
+    }
 }
 
 test fn method_templates_derived_from_specs() -> Bool {
