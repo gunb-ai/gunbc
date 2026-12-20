@@ -4077,7 +4077,7 @@ struct CrossClaimPureMemo {
     /// on process-global pointer identity, and equality no longer depends on which frame
     /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
     /// used to rebuild per consuming frame, at O(1) instead of O(size).
-    map: std::collections::HashMap<(usize, u64, Vec<u64>), Vec<CrossClaimEntry>>,
+    map: std::collections::HashMap<(usize, u64, Vec<usize>), Vec<CrossClaimEntry>>,
     /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
     /// content digest computed once, at publication, from its portable form. A served value is
     /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
@@ -7221,7 +7221,7 @@ struct EvalRecomputeKey {
     // computations; their substituted-node identities join the key so an established empty map
     // is never served across realizations. Empty (an unchanged key) for every call without a
     // recorded key-retention frame.
-    instantiation: Vec<u64>,
+    instantiation: Vec<usize>,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -15234,7 +15234,7 @@ fn key_retention_is_member_tree(node: &Rc<Node>) -> bool {
         matches!(
             carried_declaration_ref(child, 8),
             CarriedRef::Ref(reference)
-                if crate::std_decl_ref::declaration_ref_is_named_field(reference.clone())
+                if matches!(&*reference.field, crate::std_decl_ref::DeclField::NamedField { .. })
         )
     })
 }
@@ -17708,6 +17708,7 @@ fn value_holds_tree(v: &Value, depth: u32) -> bool {
             .iter()
             .any(|x| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
         Value::Map(m) => m
+            .spine()
             .iter()
             .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
         Value::Record { fields, .. } | Value::Variant { fields, .. } => fields
@@ -18341,7 +18342,7 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
 // nested-forwarding entry covers the generic-to-generic hop that depends on the first frame
 // existing. The answers are the same case-for-case assertions the native instrument makes; the
 // stack probe names the mechanism: frames installed during the run, none left after it.
-fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<u64> {
+fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<usize> {
     let fn_ptr = Rc::as_ptr(fn_node) as usize;
     KEY_RETENTION_FRAMES.with(|stack| {
         let frames = stack.borrow();
@@ -18365,7 +18366,7 @@ fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<u64> {
                 );
                 let identity =
                     crate::v1_compiler_infer::key_retention_instantiation_identity(entries);
-                vec![v1_rt::str_content_hash(&identity)]
+                vec![v1_rt::str_content_hash(&identity) as usize]
             }
             _ => Vec::new(),
         }
@@ -28724,7 +28725,7 @@ fn eval_builtin(
     ctx: &InterpContext,
     env: Option<&Rc<Env>>,
 ) -> InterpResult<Option<Value>> {
-    eval_builtin_inner(name, args, ctx)
+    eval_builtin_inner(name, args, ctx, env)
 }
 
 /// Handler bodies for free-call builtin dispatch. Roster authority is
