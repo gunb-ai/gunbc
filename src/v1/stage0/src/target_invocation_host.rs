@@ -3684,11 +3684,14 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 /// reported as the operator's tests PASSING. That class is rostered as
 /// `gunbc.recurring_failure_mode` `route_scoped_qualification_read_as_one_members_verdict`.
 ///
-/// The route now folds the population it actually emitted through
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`, mirrored in the runner, so this
-/// caller receives a MEMBER-SCOPED standing and reads it directly. The lane's qualification is
-/// still carried and still reported, because a route-integrity refusal is something an operator
-/// needs to see -- but it no longer decides this verb's exit status.
+/// The route now folds the population it actually emitted -- INSIDE the emitted binary, by
+/// `v2.workflow.native_route_member_termination` `native_route_member_termination` and
+/// `native_route_termination_under_qualification`, over the rows, the universe and the file refusals
+/// that run holds -- and carries the two words `gunbc.invocation_termination`
+/// `invocation_termination_word` minted for them. This caller reads those words and decides nothing
+/// of its own. The lane's qualification is still carried and still reported, because a
+/// route-integrity refusal is something an operator needs to see -- but the seed no longer holds a
+/// second copy of either fold.
 ///
 /// THE LANE'S QUALIFICATION GATES A PASS, AND THE SUMMARY RIDES ON EVERY ARM. An earlier shape of
 /// this function said "only the member one decides the status", which over-corrected the original
@@ -3699,24 +3702,28 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
     let rendered = render_target_pattern(pattern);
     match cli_run::run_required_v2_native(&self_host_source_roots(), Some(&rendered)) {
-        cli_run::NativeRouteOutcome::LaneQualificationHeld { summary, members } => {
-            native_member_outcome(
-                &rendered,
-                members,
-                true,
-                "the lane's qualification held",
-                &summary,
-            )
-        }
-        cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, members } => {
-            native_member_outcome(
-                &rendered,
-                members,
-                false,
-                "the lane's qualification REFUSED",
-                &summary,
-            )
-        }
+        cli_run::NativeRouteOutcome::LaneQualificationHeld {
+            summary,
+            member_termination,
+            termination,
+        } => native_member_outcome(
+            &rendered,
+            &member_termination,
+            &termination,
+            "the lane's qualification held",
+            &summary,
+        ),
+        cli_run::NativeRouteOutcome::LaneQualificationRefused {
+            summary,
+            member_termination,
+            termination,
+        } => native_member_outcome(
+            &rendered,
+            &member_termination,
+            &termination,
+            "the lane's qualification REFUSED",
+            &summary,
+        ),
         cli_run::NativeRouteOutcome::Unreached { cause } => InvocationOutcome {
             termination: Termination::SubjectUnreached,
             message: format!("native test route: {rendered} — {cause}"),
@@ -3724,47 +3731,39 @@ fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
     }
 }
 
-/// THE MEMBER STANDING BECOMES THIS VERB'S TERMINATION, ONE ARM EACH AND NO WILDCARD.
+/// THE AUTHORITY'S WORDS BECOME THIS VERB'S TERMINATION, AND AN UNKNOWN ONE IS NEVER A PASS.
 ///
-/// `NativeMemberTermination` has three arms because `InvocationRefused` is unreachable from a
-/// population fold; a fourth arm here would be a constructor nothing can build. A new arm upstream
-/// must fail to compile here rather than inherit whichever status a `_` happened to name.
+/// Both arrive from the emitted binary, minted by `gunbc.invocation_termination`
+/// `invocation_termination_word` over what `v2.workflow.native_route_member_termination`
+/// `native_route_member_termination` and `native_route_termination_under_qualification` decided
+/// there -- the same boundary shape `run_v2_native_frontier` already uses for
+/// `native_frontier_verdict_word`. What no longer exists is the seed's copy of either fold. The
+/// words' own round trip through `invocation_termination_of_word` is held by the `.dag` witness
+/// `each_termination_word_reads_back_as_its_termination`; this side's refusal is held by
+/// `an_unknown_termination_word_is_no_observation` below.
 fn native_member_outcome(
     rendered: &str,
-    members: cli_run::NativeMemberTermination,
-    lane_qualified: bool,
+    member_word: &str,
+    termination_word: &str,
     lane_note: &str,
     summary: &str,
 ) -> InvocationOutcome {
-    let member_termination = match members {
-        cli_run::NativeMemberTermination::ObservationHeld => Termination::ObservationHeld,
-        cli_run::NativeMemberTermination::ObservationDidNotHold => {
-            Termination::ObservationDidNotHold
-        }
-        cli_run::NativeMemberTermination::SubjectUnreached => Termination::SubjectUnreached,
-    };
-    // `v2.workflow.native_route_member_termination` `native_route_termination_under_qualification`, mirrored: the
-    // lane's qualification GATES a positive answer and nothing else. Several of its clauses are
-    // what establish the verdict surface is trustworthy at all -- the false and true controls, and
-    // MalformedSpecimenAccepted, whose own note says that when they fail every verdict in the
-    // census is worthless -- so a pass read off rows with no established provenance is the
-    // fabricated plausible output gunbc.design_argument::fail_closed forbids. The clamp is ONE-DIRECTIONAL: it can
-    // only weaken an answer, never strengthen one, and it never manufactures a failure no member
-    // reported.
-    let termination = if lane_qualified {
-        member_termination
-    } else {
-        match member_termination {
-            Termination::ObservationHeld => Termination::SubjectUnreached,
-            other => other,
+    let (member, termination) = match (
+        native_termination_from_word(member_word),
+        native_termination_from_word(termination_word),
+    ) {
+        (Ok(member), Ok(termination)) => (member, termination),
+        (Err(cause), _) | (_, Err(cause)) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("native test route: {rendered} — {cause}"),
+            }
         }
     };
-    let members_note = match members {
-        cli_run::NativeMemberTermination::ObservationHeld => "every selected test passed",
-        cli_run::NativeMemberTermination::ObservationDidNotHold => {
-            "a selected test evaluated and did not hold"
-        }
-        cli_run::NativeMemberTermination::SubjectUnreached => {
+    let members_note = match member {
+        Termination::ObservationHeld => "every selected test passed",
+        Termination::ObservationDidNotHold => "a selected test evaluated and did not hold",
+        Termination::SubjectUnreached | Termination::Refused => {
             "no verdict was obtained for part of the selection (an empty selection, or a test that \
              could not be reached)"
         }
@@ -3774,6 +3773,24 @@ fn native_member_outcome(
         message: format!(
             "native test route: {rendered} adjudicated — {members_note}; {lane_note} — {summary}"
         ),
+    }
+}
+
+/// ONE WORD TO ONE STATUS, OR A REFUSAL NAMING THE AUTHORITY IT DISAGREES WITH. An unknown word is
+/// a harness defect, and it is reported as NO OBSERVATION -- never a pass, never a guessed status.
+/// (v1 PURPOSE admission, `gunbc.v1.v1_maintenance_standing`: this arm only maps a word the `.dag`
+/// authority minted onto this verb's own termination; the fold and the lane's clamp are decided in
+/// `.dag`, inside the emitted binary, so no seed growth.)
+fn native_termination_from_word(word: &str) -> Result<Termination, String> {
+    match word {
+        "held" => Ok(Termination::ObservationHeld),
+        "did_not_hold" => Ok(Termination::ObservationDidNotHold),
+        "subject_unreached" => Ok(Termination::SubjectUnreached),
+        "refused" => Ok(Termination::Refused),
+        other => Err(format!(
+            "the emitted binary reported an unknown termination word {other:?}; \
+             gunbc.invocation_termination invocation_termination_word and this match must agree"
+        )),
     }
 }
 
@@ -7300,51 +7317,77 @@ mod native_route_termination_tests {
         assert!(!within("//gunbc/instruments:self-host"));
     }
 
-    /// `v2.workflow.native_route_member_termination` `native_route_termination_under_qualification`, mirrored here and
-    /// given its own red. The `.dag` witness pins the fold; this pins that THIS host applies it.
+    /// THE TERMINATION WORD DECIDES THIS VERB'S STATUS, NOT THE MEMBER WORD.
     ///
-    /// A REFUSED QUALIFICATION CANNOT YIELD A PASS (review 70107). Several qualification clauses
-    /// are what establish the verdict surface is trustworthy at all, so a pass read off rows with
-    /// no established provenance is fabricated plausible output.
+    /// `native_route_termination_under_qualification` now runs INSIDE the emitted binary, so the
+    /// `.dag` witness (`a_refused_qualification_cannot_yield_a_pass`) pins the clamp; what is pinned
+    /// HERE is that this host obeys the clamped word. The pair below is review 70107 read off the
+    /// authority's own words -- every member passed, the lane refused -- and a host that took the
+    /// status from the member word again goes red here and only here. A definite failure is status 1
+    /// whatever the lane says: demoting it would bury a located defect behind an infrastructure
+    /// problem. The member word still reaches the message, so a reader sees which of the two
+    /// questions the authority answered.
     #[test]
-    fn a_refused_qualification_clamps_a_pass_to_unreached() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationHeld,
-            false,
-            "refused",
-            "s",
+    fn the_termination_word_and_not_the_member_word_decides_the_status() {
+        let outcome = |member: &str, termination: &str| {
+            native_member_outcome(
+                "//v2/test/claim/parse:all",
+                member,
+                termination,
+                "the lane's qualification REFUSED",
+                "s",
+            )
+        };
+        let out = outcome("held", "subject_unreached");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (Termination::SubjectUnreached, 2)
         );
+        let out = outcome("held", "held");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (Termination::ObservationHeld, 0)
+        );
+        let out = outcome("did_not_hold", "did_not_hold");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (Termination::ObservationDidNotHold, 1)
+        );
+        assert!(
+            out.message
+                .contains("a selected test evaluated and did not hold"),
+            "{}",
+            out.message
+        );
+        let out = outcome("subject_unreached", "subject_unreached");
         assert_eq!(out.termination, Termination::SubjectUnreached);
+        assert!(
+            out.message.contains("no verdict was obtained"),
+            "{}",
+            out.message
+        );
     }
 
-    /// AND A QUALIFIED ROUTE PASSES THE MEMBER STANDING THROUGH, which is what makes the clamp a
-    /// gate rather than a constant: without this, always answering SubjectUnreached would pass the
-    /// arm above.
+    /// AN UNKNOWN WORD IS NO OBSERVATION, IN EITHER SLOT. A binary printing a word outside the
+    /// authority's closed set is not the binary this host was built against, and reading it as any
+    /// status is the absorbing answer gunbc.design_argument::fail_closed refuses.
     #[test]
-    fn a_qualified_route_passes_a_pass_through() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationHeld,
-            true,
-            "held",
-            "s",
-        );
-        assert_eq!(out.termination, Termination::ObservationHeld);
-    }
-
-    /// A DEFINITE FAILURE SURVIVES A REFUSED QUALIFICATION. Demoting it would bury a located defect
-    /// behind an infrastructure problem, and the gate is one-directional by construction.
-    #[test]
-    fn a_refused_qualification_does_not_demote_a_failure() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationDidNotHold,
-            false,
-            "refused",
-            "s",
-        );
-        assert_eq!(out.termination, Termination::ObservationDidNotHold);
+    fn an_unknown_termination_word_is_no_observation() {
+        for (member, termination) in [("admitted", "held"), ("held", "admitted"), ("", "held")] {
+            let out = native_member_outcome(
+                "//v2/test/claim/parse:all",
+                member,
+                termination,
+                "the lane's qualification held",
+                "s",
+            );
+            assert_eq!(out.termination, Termination::SubjectUnreached);
+            assert!(
+                out.message.contains("invocation_termination_word"),
+                "the refusal must name the authority it disagrees with, got: {}",
+                out.message
+            );
+        }
     }
 }
 
