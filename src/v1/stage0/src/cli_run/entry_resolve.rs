@@ -1538,13 +1538,8 @@ pub(crate) fn typed_module_content_key(
     .clone())
 }
 
-/// One derivation of the typed-cache entry cap: env override, else the host
-/// budget divided by the per-entry estimate. Returns `(cap, source_label,
-/// degraded)` — `degraded` is true exactly when the budget did not come from
-/// a private cgroup `memory.max`/`memory.high` (i.e. it fell through to the
-/// host-wide `MemAvailable`/`MemTotal` last resort, or no budget was found at
-/// all and the ceiling was used). Pure and side-effect-free: callers decide
-/// how often to invoke it and whether to log the degraded case.
+/// An override takes precedence. An external executor gets the floor and an
+/// unreadable budget refuses. A declared-only or Darwin budget is degraded.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
     if let Ok(raw) = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES") {
         if let Ok(n) = raw.trim().parse::<usize>() {
@@ -1561,25 +1556,11 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
     }
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
-    // GROUNDED ON THE DISCRIMINANT, not on the rendering. This read
-    // `!(source_label.contains("memory.max") || source_label.contains("memory.high"))` and the
-    // comment beside it named the fix it was waiting for: "if it ever grows a typed source
-    // enum, ground this check on the enum instead of re-parsing its display label (gunbc.design_argument::single_authority, avoid
-    // a second representation)". It has one, so this does. The scan was not merely
-    // stylistically wrong — it graded the operator's own GUNBC_MEMORY_BUDGET_BYTES override
-    // as degraded, because that label mentions no cgroup file.
-    //
-    // An unreadable budget has no source, so `degraded_source` is `None` there and the
-    // question is not answered with a boolean; the refusal below runs first regardless.
-    match &resolution {
-        crate::memory_governor::HostBudgetResolution::ExternallyBounded { run_id } => {
-            let label = super::user_work_scope::standing_wire(
-                &super::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
-                    run_id: run_id.clone(),
-                },
-            );
+    use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
+    let (budget_bytes, degraded) = match &resolution {
+        HostBudgetResolution::ExternallyBounded { .. } => {
             eprintln!(
-                "[floor-drain] host_memory_budget source=externally_bounded executor={label}"
+                "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
             // WRAP STANDING, NOT AN ENV SUBSTITUTE FOR A CGROUP READ. The earlier comment
             // said a BuildBuddy environment declaration cannot replace a missing observation.
@@ -1590,7 +1571,7 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             // the executor exposes a readable memory.max (`typed_module_cache_externally_bounded_dissolves_on`).
             // SEED MIRROR of `gunbc.typed_module_cache_capacity` `CapEntriesExternallyBounded`
             // (not `CapEntries`: that arm is a derived bound from observed/declared bytes).
-            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, label, false));
+            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, source_label, false));
         }
         crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
             return Err(format!(
@@ -1604,15 +1585,14 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
                  (dag/gunbc/host/host_budget_source.dag)."
             ));
         }
-        _ => {}
-    }
-    let degraded = resolution.degraded_source().unwrap_or(true);
-    let Some(budget_bytes) = resolution.bytes() else {
-        return Err(format!(
-            "HostBudgetUnreadable: no modeled host memory source answered ({source_label}). \
-             Configure the executor to expose a cgroup memory limit \
-             (dag/gunbc/host/host_budget_source.dag)."
-        ));
+        HostBudgetResolution::Resolved {
+            effective_bytes,
+            observation,
+            ..
+        } => (*effective_bytes, observation.source.is_degraded()),
+        HostBudgetResolution::DeclaredUnverified {
+            requested_bytes, ..
+        } => (*requested_bytes, true),
     };
     let cap = ((budget_bytes / TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE) as usize).clamp(
         TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR,

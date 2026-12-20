@@ -12118,37 +12118,25 @@ pub fn render_witness_claim_result_text_mirror(
     wall_nanos: u128,
     verdict: CiWitnessVerdict,
 ) -> String {
-    let label = witness_bazel_target_label(subject, function);
-    let padded = if label.len() >= WITNESS_CLAIM_COLUMN_WIDTH {
-        label
-    } else {
-        format!(
-            "{}{}",
-            label,
-            " ".repeat(WITNESS_CLAIM_COLUMN_WIDTH - label.len())
-        )
-    };
-    let token = verdict.token();
-    // Mirror of `ci_witness_cause_field`: trailing and key-tagged, so a reader pairs identity
-    // with cause by KEY and never by column offset. Empty for every arm that has no cause,
-    // which keeps every existing line byte-identical.
-    let cause = match verdict {
-        CiWitnessVerdict::RuntimeError(cause) => format!(" cause={}", cause.token()),
-        CiWitnessVerdict::Passed
-        | CiWitnessVerdict::Failed
-        | CiWitnessVerdict::NotBool
-        | CiWitnessVerdict::BudgetRefused
-        | CiWitnessVerdict::HostToolUnresolved
-        | CiWitnessVerdict::KnownRed
-        | CiWitnessVerdict::PassedOverBudget
-        | CiWitnessVerdict::RouteGap
-        | CiWitnessVerdict::Panicked
-        | CiWitnessVerdict::NotAttempted => String::new(),
-    };
-    format!(
-        "{padded}{token} in {}{cause}",
+    use std::fmt::Write;
+    let mut line = witness_bazel_target_label(subject, function);
+    // The wire column counts bytes, including for non-ASCII labels.
+    line.extend(std::iter::repeat_n(
+        ' ',
+        WITNESS_CLAIM_COLUMN_WIDTH.saturating_sub(line.len()),
+    ));
+    write!(
+        line,
+        "{} in {}",
+        verdict.token(),
         crate::v1_rt::obs_human_elapsed(wall_nanos)
     )
+    .expect("writing to a String");
+    if let CiWitnessVerdict::RuntimeError(cause) = verdict {
+        line.push_str(" cause=");
+        line.push_str(cause.token());
+    }
+    line
 }
 
 /// Mirror of `gunbc.observation_ci_render` `ci_witness_runtime_error_detail_text`: the line that
