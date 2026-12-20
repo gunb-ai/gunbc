@@ -1,0 +1,85 @@
+module gunbc.fleet.machine_handle_inventory
+
+import std.types { List, String, NonEmptyStr, Bool }
+import std.nat { Nat, nat_range_inclusive }
+import product.host_identity { HostIdentity }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.fleet.machine_handle_migration { MachineHandleChange, machine_state_keys, slot_state_keys }
+
+type HandleStore
+  = ReceiptFile | StagingFile | GenerationFile | WithdrawalFile
+  | WorkspaceJournal | MicrovmState | DispatchQueue | PersistedGrant | ArrivalStep | CtrlConsumer
+  | SlotStorage | FabricRoot | FabricSlice
+
+type StoreMove {
+  store: HandleStore
+  source: String
+  destination: String
+}
+
+type SlotCensus {
+  width: Nat
+  withdrawn: List<Nat>
+  residual: List<Nat>
+  scan_receipt: NonEmptyStr
+}
+
+fn slot_moves(change: MachineHandleChange, index: Nat) -> List<StoreMove> {
+  let a = slot_state_keys(slot: RunnerSlotIdentity { host: change.original, slot_index: index })
+  let b = slot_state_keys(slot: RunnerSlotIdentity { host: change.replacement, slot_index: index })
+  [
+    StoreMove { store: SlotStorage, source: a.store_key, destination: b.store_key },
+    StoreMove { store: FabricRoot, source: a.cell_root, destination: b.cell_root },
+    StoreMove { store: FabricSlice, source: a.slice, destination: b.slice },
+  ]
+}
+
+fn required_store_moves(change: MachineHandleChange, slots: SlotCensus) -> List<StoreMove> {
+  let a = machine_state_keys(machine: change.original)
+  let b = machine_state_keys(machine: change.replacement)
+  let physical = [
+    StoreMove { store: ReceiptFile, source: a.receipt, destination: b.receipt },
+    StoreMove { store: StagingFile, source: a.staging, destination: b.staging },
+    StoreMove { store: GenerationFile, source: a.generation, destination: b.generation },
+    StoreMove { store: WithdrawalFile, source: a.withdrawal as String, destination: b.withdrawal as String },
+  ]
+  let logical = map([WorkspaceJournal, MicrovmState, DispatchQueue, PersistedGrant, ArrivalStep, CtrlConsumer],
+    kind => StoreMove { store: kind, source: change.original as String, destination: change.replacement as String })
+  let indices = concat(nat_range_inclusive(lo: 1, hi: slots.width), concat(slots.withdrawn, slots.residual))
+  let unique = fold(indices, init: [] as List<Nat>, f: (seen, i) =>
+    if any(seen, prior => prior == i) { seen } else { concat(seen, [i]) })
+  concat(concat(physical, logical), flat_map(unique, i => slot_moves(change: change, index: i)))
+}
+
+type StoreObservation
+  = StoreUnread
+  | StoreAbsent { receipt: NonEmptyStr }
+  | StoreOccupied { owner: HostIdentity, digest: NonEmptyStr }
+
+type StoreEvidence {
+  move: StoreMove
+  before: StoreObservation
+  destination: StoreObservation
+  verify: NonEmptyStr
+  undo: NonEmptyStr
+}
+
+fn store_evidence_complete(row: StoreEvidence, owner: HostIdentity) -> Bool {
+  match row.destination {
+    StoreAbsent { receipt: _ } =>
+      match row.before {
+        StoreUnread => false
+        StoreAbsent { receipt: _ } => true
+        StoreOccupied { owner: observed, digest: _ } => observed == owner
+      }
+    _ => false
+  }
+}
+
+fn inventory_complete(change: MachineHandleChange, slots: SlotCensus, evidence: List<StoreEvidence>) -> Bool {
+  let required = required_store_moves(change: change, slots: slots)
+  all(concat(slots.withdrawn, slots.residual), i => i > 0)
+    && count(required) == count(evidence)
+    && all(required, item => item.source != item.destination && count(filter(evidence, row => row.move == item)) == 1)
+    && all(evidence, row => store_evidence_complete(row: row, owner: change.original))
+}

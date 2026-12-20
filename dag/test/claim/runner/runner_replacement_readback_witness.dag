@@ -1,4 +1,6 @@
 module test.claim.runner.runner_replacement_readback_witness
+import test.fixture.synthetic_runner_slots { synthetic_slot, synthetic_slots }
+import test.fixture.runner_slot_names { fixture_srv1_registration }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.optional { Absent, Present }
@@ -40,10 +42,10 @@ import gunbc.runner.runner_retirement_causes {
 fn retiree(unit: String) -> NonEmptyStr { unit as NonEmptyStr }
 
 fn target_population() -> List<NonEmptyStr> {
-  ["srv3-01", "srv3-02", "srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr)
+  synthetic_slots(indices: [1, 2, 6, 7])
 }
 
-fn incoming() -> ReplacementIncoming { ReplacedBy { incoming: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr) } }
+fn incoming() -> ReplacementIncoming { ReplacedBy { incoming: synthetic_slots(indices: [6, 7]) } }
 
 fn shrink() -> ReplacementIncoming { ShrunkOnly }
 
@@ -144,157 +146,157 @@ fn decide(
 }
 
 test fn retirement_is_withheld_while_the_replacement_has_never_run_a_job() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: [])
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: [])
   withheld_waiting_on_job(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "no qualification run readback exists for this slot",
   )
 }
 
 test fn retirement_is_authorized_once_every_replacement_has_registered_and_completed_a_job() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   decide(
-    unit: retiree("srv3-19"),
+    unit: retiree(synthetic_slot(index: 19)),
     desired: target_population(),
-    obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [19, 20]),
     fabric: [],
-    live: ["srv3-01", "srv3-02", "srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [1, 2, 19, 20]),
     incoming: incoming(),
     proven: proven,
   )
-    == RetireDrainAuthorized { unit: retiree("srv3-19"), over: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr) }
+    == RetireDrainAuthorized { unit: retiree(synthetic_slot(index: 19)), over: synthetic_slots(indices: [6, 7]) }
 }
 
 test fn a_kept_slot_the_host_has_never_reported_live_holds_the_retirement_too() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   decide(
-    unit: retiree("srv3-19"),
+    unit: retiree(synthetic_slot(index: 19)),
     desired: target_population(),
-    obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [19, 20]),
     fabric: [],
-    live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [19, 20]),
     incoming: incoming(),
     proven: proven,
   )
     == RetireDrainWithheld {
-         unit: retiree("srv3-19"),
+         unit: retiree(synthetic_slot(index: 19)),
          cause: ReplacementProofMissing {
-           replacement: retiree("srv3-01"),
+           replacement: retiree(synthetic_slot(index: 1)),
            cause: "no readback was produced for this replacement slot",
          },
        }
 }
 
 test fn one_proven_replacement_of_two_does_not_authorize_the_drain() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   withheld_waiting_on_job(
-    decision: decide( unit: retiree("srv3-20"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-20",
-    replacement: "srv3-07",
+    decision: decide( unit: retiree(synthetic_slot(index: 20)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 20),
+    replacement: synthetic_slot(index: 7),
     reason: "no qualification run readback exists for this slot",
   )
 }
 
 test fn a_collected_run_that_concluded_failure_is_not_a_completed_job() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: false),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: false),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   withheld_waiting_on_job(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "the floor job concluded Failure",
   )
 }
 
 test fn a_completed_job_on_another_slot_proves_nothing_for_this_one() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let proven = replacement_proven_of_host(
-    slots: ["srv3-06"] |> map(u => u as NonEmptyStr),
+    slots: synthetic_slots(indices: [6]),
     roster: Present { value: roster(entries: entries) },
-    verdicts: [collected(runner: "srv3-07", concluded: true)],
+    verdicts: [collected(runner: synthetic_slot(index: 7), concluded: true)],
   )
   withheld_waiting_on_job(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: ReplacedBy { incoming: ["srv3-06"] |> map(u => u as NonEmptyStr) }, proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: ReplacedBy { incoming: synthetic_slots(indices: [6]) }, proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "no qualification run readback exists for this slot",
   )
 }
 
 test fn a_replacement_that_never_appeared_in_the_roster_is_not_registered() -> Bool {
-  let entries = [registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   withheld_waiting_on_registration(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "is not registered in the org runner roster",
   )
 }
 
 test fn a_replacement_registered_offline_is_not_a_slot_that_needs_provisioning() -> Bool {
-  let entries = [registration("srv3-06", false), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), false), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   withheld_waiting_on_registration(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "is registered in the org runner roster but offline",
   )
 }
 
 test fn an_unreadable_roster_read_keeps_the_retiree_running_and_says_so() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: none, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: none, verdicts: verdicts)
   withheld_waiting_on_registration(
-    decision: decide( unit: retiree("srv3-19"), desired: target_population(), obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), fabric: [], live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr), incoming: incoming(), proven: proven, ),
-    unit: "srv3-19",
-    replacement: "srv3-06",
+    decision: decide( unit: retiree(synthetic_slot(index: 19)), desired: target_population(), obligation: synthetic_slots(indices: [19, 20]), fabric: [], live: synthetic_slots(indices: [19, 20]), incoming: incoming(), proven: proven, ),
+    unit: synthetic_slot(index: 19),
+    replacement: synthetic_slot(index: 6),
     reason: "the org runner roster was not read this run",
   )
 }
 
 test fn a_partial_roster_read_is_never_read_as_not_registered() -> Bool {
   let standing = replacement_registration_of(
-    slot: retiree("srv3-06"),
-    roster: Present { value: partial_roster(entries: [registration("srv3-07", true)]) },
+    slot: retiree(synthetic_slot(index: 6)),
+    roster: Present { value: partial_roster(entries: [registration(synthetic_slot(index: 7), true)]) },
   )
   match standing {
     RegistrationUnreadable { slot: s, cause: why } =>
-      (s as String) == "srv3-06" && contains(why, "partial")
+      (s as String) == "fixture-west-06" && contains(why, "partial")
     Registered { slot: _ } => false
     RegisteredOffline { slot: _ } => false
     NotRegistered { slot: _ } => false
@@ -302,116 +304,116 @@ test fn a_partial_roster_read_is_never_read_as_not_registered() -> Bool {
 }
 
 test fn a_hand_started_slot_is_refused_even_when_every_replacement_is_proven() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   decide(
-    unit: retiree("srv3-19"),
+    unit: retiree(synthetic_slot(index: 19)),
     desired: target_population(),
     obligation: [],
     fabric: [],
-    live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [19, 20]),
     incoming: incoming(),
     proven: proven,
   )
-    == RetireDrainRefused { unit: retiree("srv3-19"), cause: HandStartedOutsideTheDerivedPopulation { unit: retiree("srv3-19") } }
+    == RetireDrainRefused { unit: retiree(synthetic_slot(index: 19)), cause: HandStartedOutsideTheDerivedPopulation { unit: retiree(synthetic_slot(index: 19)) } }
 }
 
 test fn the_refusal_names_the_unit_and_says_it_is_not_this_plans_to_take() -> Bool {
-  let text = retire_refusal_cause_wire(cause: HandStartedOutsideTheDerivedPopulation { unit: retiree("srv1-07") })
-  contains(text, "srv1-07") && contains(text, "hand-started working capacity") && !contains(text, "unknown occupant to kill")
+  let text = retire_refusal_cause_wire(cause: HandStartedOutsideTheDerivedPopulation { unit: retiree(synthetic_slot(index: 7)) })
+  contains(text, "fixture-west-07") && contains(text, "hand-started working capacity") && !contains(text, "unknown occupant to kill")
 }
 
 test fn a_still_desired_unit_is_never_drained_even_when_a_retiree_list_claims_it() -> Bool {
   decide(
-    unit: retiree("srv3-01"),
+    unit: retiree(synthetic_slot(index: 1)),
     desired: target_population(),
-    obligation: ["srv3-01", "srv3-19"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [1, 19]),
     fabric: [],
-    live: ["srv3-01"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [1]),
     incoming: incoming(),
     proven: [],
   )
-    == RetireDrainRefused { unit: retiree("srv3-01"), cause: StillDesiredUnit { unit: retiree("srv3-01") } }
+    == RetireDrainRefused { unit: retiree(synthetic_slot(index: 1)), cause: StillDesiredUnit { unit: retiree(synthetic_slot(index: 1)) } }
 }
 
 test fn a_drain_candidate_nothing_declares_is_refused() -> Bool {
   decide(
-    unit: retiree("srv3-42"),
+    unit: retiree(synthetic_slot(index: 42)),
     desired: target_population(),
-    obligation: ["srv3-19"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [19]),
     fabric: [],
     live: [],
     incoming: incoming(),
     proven: [],
   )
-    == RetireDrainRefused { unit: retiree("srv3-42"), cause: DrainCandidateUnaccountedFor { unit: retiree("srv3-42") } }
+    == RetireDrainRefused { unit: retiree(synthetic_slot(index: 42)), cause: DrainCandidateUnaccountedFor { unit: retiree(synthetic_slot(index: 42)) } }
 }
 
 test fn a_pure_shrink_needs_no_replacement_readback() -> Bool {
   decide(
-    unit: retiree("srv3-19"),
-    desired: ["srv3-01", "srv3-02"] |> map(u => u as NonEmptyStr),
-    obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    unit: retiree(synthetic_slot(index: 19)),
+    desired: synthetic_slots(indices: [1, 2]),
+    obligation: synthetic_slots(indices: [19, 20]),
     fabric: [],
-    live: ["srv3-01", "srv3-02", "srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [1, 2, 19, 20]),
     incoming: shrink(),
     proven: [],
   )
-    == RetireDrainAuthorized { unit: retiree("srv3-19"), over: [] }
+    == RetireDrainAuthorized { unit: retiree(synthetic_slot(index: 19)), over: [] }
 }
 
 test fn an_unresolvable_target_population_withholds_rather_than_reading_empty() -> Bool {
   decide(
-    unit: retiree("srv3-19"),
+    unit: retiree(synthetic_slot(index: 19)),
     desired: target_population(),
-    obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [19, 20]),
     fabric: [],
-    live: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
-    incoming: IncomingUnresolved { cause: "the committed width for srv3 is not derivable" },
+    live: synthetic_slots(indices: [19, 20]),
+    incoming: IncomingUnresolved { cause: "the committed width for the fixture is not derivable" },
     proven: [],
   )
     == RetireDrainWithheld {
-      unit: retiree("srv3-19"),
-      cause: IncomingUnprovable { cause: "the committed width for srv3 is not derivable" },
+      unit: retiree(synthetic_slot(index: 19)),
+      cause: IncomingUnprovable { cause: "the committed width for the fixture is not derivable" },
     }
 }
 
 test fn a_fabric_member_is_authorized_without_a_replacement_readback() -> Bool {
   decide(
-    unit: retiree("srv3-13"),
+    unit: retiree(synthetic_slot(index: 13)),
     desired: target_population(),
     obligation: [],
-    fabric: ["srv3-13"] |> map(u => u as NonEmptyStr),
-    live: ["srv3-13"] |> map(u => u as NonEmptyStr),
+    fabric: synthetic_slots(indices: [13]),
+    live: synthetic_slots(indices: [13]),
     incoming: incoming(),
     proven: [],
   )
-    == RetireDrainAuthorized { unit: retiree("srv3-13"), over: [] }
+    == RetireDrainAuthorized { unit: retiree(synthetic_slot(index: 13)), over: [] }
 }
 
 test fn the_hand_notice_says_the_retirement_is_now_safe_once_the_replacements_are_proven() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
-  let text = hand_retirement_notice(unit: retiree("srv3-19"), incoming: incoming(), provisioning: [], proven: proven, read_live: true)
-  contains(text, "srv3-19")
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let text = hand_retirement_notice(unit: retiree(synthetic_slot(index: 19)), incoming: incoming(), provisioning: [], proven: proven, read_live: true)
+  contains(text, "fixture-west-19")
     && contains(text, "will not drain it")
-    && contains(text, "replacement srv3-06, srv3-07")
+    && contains(text, "replacement fixture-west-06, fixture-west-07")
     && contains(text, "hand retirement is now safe for the operator to decide")
 }
 
 test fn the_hand_notice_names_the_replacement_and_the_reason_while_it_is_unproven() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: [])
-  let text = hand_retirement_notice(unit: retiree("srv3-19"), incoming: incoming(), provisioning: [], proven: proven, read_live: true)
-  contains(text, "waiting on srv3-06")
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: [])
+  let text = hand_retirement_notice(unit: retiree(synthetic_slot(index: 19)), incoming: incoming(), provisioning: [], proven: proven, read_live: true)
+  contains(text, "waiting on fixture-west-06")
     && contains(text, "no qualification run readback exists for this slot")
     && contains(text, "no retirement is safe to take yet")
     && !contains(text, "now safe")
@@ -420,64 +422,64 @@ test fn the_hand_notice_names_the_replacement_and_the_reason_while_it_is_unprove
 test fn every_withheld_cause_names_the_replacement_it_is_waiting_on() -> Bool {
   let causes = [
     WaitingOnReplacement {
-      replacement: retiree("srv3-06"),
-      pending: RegistrationPending { standing: RegistrationUnreadable { slot: retiree("srv3-06"), cause: "the org runner roster was not read this run" } },
+      replacement: retiree(synthetic_slot(index: 6)),
+      pending: RegistrationPending { standing: RegistrationUnreadable { slot: retiree(synthetic_slot(index: 6)), cause: "the org runner roster was not read this run" } },
     },
     WaitingOnReplacement {
-      replacement: retiree("srv3-06"),
-      pending: RegistrationPending { standing: NotRegistered { slot: retiree("srv3-06") } },
+      replacement: retiree(synthetic_slot(index: 6)),
+      pending: RegistrationPending { standing: NotRegistered { slot: retiree(synthetic_slot(index: 6)) } },
     },
     WaitingOnReplacement {
-      replacement: retiree("srv3-06"),
-      pending: RegistrationPending { standing: RegisteredOffline { slot: retiree("srv3-06") } },
+      replacement: retiree(synthetic_slot(index: 6)),
+      pending: RegistrationPending { standing: RegisteredOffline { slot: retiree(synthetic_slot(index: 6)) } },
     },
     WaitingOnReplacement {
-      replacement: retiree("srv3-06"),
-      pending: JobPending { standing: JobUnreadable { slot: retiree("srv3-06"), cause: "no qualification run readback exists for this slot" } },
+      replacement: retiree(synthetic_slot(index: 6)),
+      pending: JobPending { standing: JobUnreadable { slot: retiree(synthetic_slot(index: 6)), cause: "no qualification run readback exists for this slot" } },
     },
-    ReplacementProofMissing { replacement: retiree("srv3-06"), cause: "no readback was produced for this replacement slot" },
+    ReplacementProofMissing { replacement: retiree(synthetic_slot(index: 6)), cause: "no readback was produced for this replacement slot" },
   ]
-  all(causes, c => contains(retire_pending_cause_wire(cause: c), "srv3-06"))
+  all(causes, c => contains(retire_pending_cause_wire(cause: c), "fixture-west-06"))
 }
 
 test fn the_authority_is_per_unit_and_not_per_host() -> Bool {
-  let entries = [registration("srv3-06", true), registration("srv3-07", true)]
+  let entries = [registration(synthetic_slot(index: 6), true), registration(synthetic_slot(index: 7), true)]
   let verdicts = [
-    collected(runner: "srv3-06", concluded: true),
-    collected(runner: "srv3-07", concluded: true),
+    collected(runner: synthetic_slot(index: 6), concluded: true),
+    collected(runner: synthetic_slot(index: 7), concluded: true),
   ]
-  let proven = replacement_proven_of_host(slots: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
+  let proven = replacement_proven_of_host(slots: synthetic_slots(indices: [6, 7]), roster: Present { value: roster(entries: entries) }, verdicts: verdicts)
   let decisions = retire_drain_decisions(
-    candidates: ["srv3-19", "srv3-20", "srv3-21"] |> map(u => u as NonEmptyStr),
+    candidates: synthetic_slots(indices: [19, 20, 21]),
     desired: target_population(),
-    obligation: ["srv3-19", "srv3-20"] |> map(u => u as NonEmptyStr),
+    obligation: synthetic_slots(indices: [19, 20]),
     fabric: [],
-    live: ["srv3-01", "srv3-02", "srv3-19", "srv3-20", "srv3-21"] |> map(u => u as NonEmptyStr),
+    live: synthetic_slots(indices: [1, 2, 19, 20, 21]),
     incoming: incoming(),
     roster: Present { value: roster(entries: entries) },
     verdicts: verdicts,
   )
-  retire_drain_leg_step(unit: retiree("srv3-19"), decisions: decisions) == DrainNow { unit: retiree("srv3-19") }
-    && retire_drain_leg_step(unit: retiree("srv3-20"), decisions: decisions) == DrainNow { unit: retiree("srv3-20") }
-    && match retire_drain_leg_step(unit: retiree("srv3-21"), decisions: decisions) {
-         DrainRefusedByStanding { unit: u, cause: _ } => (u as String) == "srv3-21"
+  retire_drain_leg_step(unit: retiree(synthetic_slot(index: 19)), decisions: decisions) == DrainNow { unit: retiree(synthetic_slot(index: 19)) }
+    && retire_drain_leg_step(unit: retiree(synthetic_slot(index: 20)), decisions: decisions) == DrainNow { unit: retiree(synthetic_slot(index: 20)) }
+    && match retire_drain_leg_step(unit: retiree(synthetic_slot(index: 21)), decisions: decisions) {
+         DrainRefusedByStanding { unit: u, cause: _ } => (u as String) == "fixture-west-21"
          _ => false
        }
     && retire_drain_leg_step(
-         unit: retiree("srv3-19"),
+         unit: retiree(synthetic_slot(index: 19)),
          decisions: filter(
            decisions,
            d =>
              match d {
-               RetireDrainAuthorized { unit: u, over: _ } => (u as String) != "srv3-19"
-               RetireDrainWithheld { unit: u, cause: _ } => (u as String) != "srv3-19"
-               RetireDrainRefused { unit: u, cause: _ } => (u as String) != "srv3-19"
+               RetireDrainAuthorized { unit: u, over: _ } => (u as String) != synthetic_slot(index: 19)
+               RetireDrainWithheld { unit: u, cause: _ } => (u as String) != synthetic_slot(index: 19)
+               RetireDrainRefused { unit: u, cause: _ } => (u as String) != synthetic_slot(index: 19)
              },
          ),
        )
-       == DrainUndecided { unit: retiree("srv3-19"), cause: NoDecisionFor { candidate: retiree("srv3-19") } }
-    && retire_drain_leg_step(unit: retiree("srv3-19"), decisions: [])
-      == DrainUndecided { unit: retiree("srv3-19"), cause: NoDecisionFor { candidate: retiree("srv3-19") } }
+       == DrainUndecided { unit: retiree(synthetic_slot(index: 19)), cause: NoDecisionFor { candidate: retiree(synthetic_slot(index: 19)) } }
+    && retire_drain_leg_step(unit: retiree(synthetic_slot(index: 19)), decisions: [])
+      == DrainUndecided { unit: retiree(synthetic_slot(index: 19)), cause: NoDecisionFor { candidate: retiree(synthetic_slot(index: 19)) } }
 }
 
 fn withheld_waiting_on_job(
@@ -530,8 +532,8 @@ fn withheld_waiting_on_registration(
 
 test fn the_observe_pass_notice_never_announces_a_retirement_it_did_not_read() -> Bool {
   let proven: List<ReplacementProven> = []
-  let text = hand_retirement_notice(unit: retiree("srv3-19"), incoming: incoming(), provisioning: [], proven: proven, read_live: false)
-  contains(text, "srv3-19")
+  let text = hand_retirement_notice(unit: retiree(synthetic_slot(index: 19)), incoming: incoming(), provisioning: [], proven: proven, read_live: false)
+  contains(text, "fixture-west-19")
     && contains(text, "will not drain it")
     && contains(text, "were not consulted")
     && !contains(text, "now safe")
@@ -726,7 +728,7 @@ test fn the_hand_capacity_route_reports_the_unit_and_never_drains_it() -> Bool {
   match srv1_subject() {
     Absent => false
     Present { value: subject } =>
-      let hand = "srv1-51"
+      let hand = fixture_srv1_registration(index: 51) as String
       let kept = map(subject.desired_units, d => d as String)
       let candidates: List<NonEmptyStr> = runner_host_drain_units(subject: subject)
       let hand_units: List<NonEmptyStr> = runner_host_hand_started_units(
@@ -757,13 +759,13 @@ test fn the_hand_capacity_route_reports_the_unit_and_never_drains_it() -> Bool {
 
 test fn the_wire_names_the_slots_that_cover_a_retirement() -> Bool {
   let decision = RetireDrainAuthorized {
-    unit: retiree("srv3-19"),
-    over: ["srv3-06", "srv3-07"] |> map(u => u as NonEmptyStr),
+    unit: retiree(synthetic_slot(index: 19)),
+    over: synthetic_slots(indices: [6, 7]),
   }
   match decision {
     RetireDrainAuthorized { unit: unit, over: over } =>
-      contains(pending_cause_text(pending: RegistrationPending { standing: NotRegistered { slot: retiree("srv3-06") } }), "srv3-06")
-        && contains(slot_actuation_outcome_wire(o: SlotHandCapacityHeld { unit: unit, notice: "hand capacity" }), "srv3-19")
+      contains(pending_cause_text(pending: RegistrationPending { standing: NotRegistered { slot: retiree(synthetic_slot(index: 6)) } }), "fixture-west-06")
+        && contains(slot_actuation_outcome_wire(o: SlotHandCapacityHeld { unit: unit, notice: "hand capacity" }), "fixture-west-19")
         && length(over) == 2
     _ => false
   }

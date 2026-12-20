@@ -68,11 +68,12 @@ import gunbc.live_deploy.release_pair_activation {
   PublicationAuthorized,
   PublicationUnauthorized,
   release_pair_publication_decision,
-  PairInstalledReceiptObservation,
-  InstalledReceiptEstablishedAbsent,
-  InstalledReceipt,
-  InstalledReceiptUnreadable,
-  release_pair_installed_receipt_observation,
+  PairReceiptObservation,
+  ReceiptEstablishedAbsent,
+  ReceiptUnreadable,
+  ReceiptDisagrees,
+  ReceiptMatching,
+  release_pair_receipt_observation,
   PairStableMemberObservation,
   MemberEstablishedAbsent,
   MemberDisagrees,
@@ -81,6 +82,7 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_stable_member_observation,
   PairPublicationResume,
   ResumeCompletePlacement,
+  ResumeMaterializeMember,
   ResumeRestartOnly,
   ResumePublishThenRestart,
   ResumeRefused,
@@ -106,8 +108,6 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_startup_admission,
   PairProcessObservation,
   release_pair_activation_verdict,
-  PairActivationVerdict,
-  ActivationRefused,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
   release_pair_process_pid,
@@ -212,85 +212,106 @@ fn receipt_text(revision: String, digest: String) -> String {
   concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", digest)))
 }
 
-fn receipt_matching() -> Optional<FilesystemReadOutcome> {
-  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) } }
+fn receipt_matching() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_with_digest_c() -> Optional<FilesystemReadOutcome> {
-  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_c_hex()) } }
+fn receipt_with_digest_c() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_c_hex()) }
 }
-fn receipt_foreign_b_in_a() -> Optional<FilesystemReadOutcome> {
-  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) } }
+fn receipt_foreign_b_in_a() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_duplicate_revision() -> Optional<FilesystemReadOutcome> {
-  Present {
-    value: FilesystemReadSucceeded {
-      content: concat("candidate_revision=", concat(head_b_hex(),
-        concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
-    }
+fn receipt_duplicate_revision() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
+      concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
   }
 }
-fn receipt_duplicate_digest() -> Optional<FilesystemReadOutcome> {
-  Present {
-    value: FilesystemReadSucceeded {
-      content: concat("candidate_revision=", concat(head_b_hex(),
-        concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
-    }
+fn receipt_duplicate_digest() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
+      concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
   }
 }
-fn receipt_malformed() -> Optional<FilesystemReadOutcome> {
-  Present { value: FilesystemReadSucceeded { content: "candidate_revision=zzzz\ninstalled_digest=yyyy" } }
+fn receipt_malformed() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
 }
-fn receipt_unreadable() -> Optional<FilesystemReadOutcome> {
-  Present { value: FilesystemReadRefused { error: "cat: permission denied" } }
+fn receipt_trailing_space() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), " ") }
 }
-fn receipt_no_output() -> Optional<FilesystemReadOutcome> { Absent }
+fn receipt_trailing_tab() -> FilesystemReadOutcome {
+  FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), "\t") }
+}
+fn receipt_unreadable() -> FilesystemReadOutcome {
+  FilesystemReadRefused { error: "permission denied" as NonEmptyStr }
+}
+fn receipt_not_read() -> FilesystemReadOutcome {
+  FilesystemReadRefused { error: "the receipt document was not read at the candidate locus" as NonEmptyStr }
+}
+fn receipt_empty_read() -> FilesystemReadOutcome { FilesystemReadSucceeded { content: "" } }
 
-fn installed_matching_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_present_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_matching(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_absent_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_absent_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: absent(receipt_path_b()),
     read: receipt_matching(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_unreadable_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_unreadable_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_unreadable(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_no_output_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_empty_read_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
-    read: receipt_no_output(),
+    read: receipt_empty_read(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_names_a_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_disagree_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
-    read: Present { value: FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) } },
+    read: FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) },
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_malformed_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_malformed_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_malformed(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_duplicate_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_duplicate_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_duplicate_revision(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
   )
 }
-fn installed_under_wrong_digest_obs() -> PairInstalledReceiptObservation {
-  release_pair_installed_receipt_observation(
+fn receipt_matching_under_wrong_expectation() -> PairReceiptObservation {
+  release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_with_digest_c(),
+    expected_head: head_b(),
+    expected_digest: digest_c_hex() as NonEmptyStr
   )
 }
 
@@ -867,7 +888,7 @@ test fn witness_resume_published_restarts_only() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_matching_obs(),
+    receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
     ResumeRestartOnly { locus: l } => l == selection_b().locus
@@ -875,44 +896,29 @@ test fn witness_resume_published_restarts_only() -> Bool {
   }
 }
 
-test fn witness_resume_missing_member_completes_placement() -> Bool {
+test fn witness_resume_missing_member_materializes() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_matching_obs(),
+    receipt: receipt_present_obs(),
     member: member_absent_obs()
   ) {
-    ResumeCompletePlacement { locus: l } => l == selection_b().locus
+    ResumeMaterializeMember { locus: l } => l == selection_b().locus
     _ => false
   }
 }
 
-test fn witness_resume_installed_absent_with_no_selector_verifies_member_then_publishes() -> Bool {
+test fn witness_resume_receipt_absent_completes_placement() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
-    installed: installed_absent_obs(),
-    member: member_verified_obs()
-  ) {
-    ResumePublishThenRestart { locus: l } => l == selection_b().locus
-    _ => false
-  }
-}
-
-test fn witness_resume_installed_names_another_revision_still_completes_forward() -> Bool {
-  match release_pair_publication_resume(
-    base_root: lab_base_root(),
-    incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
-    reading: sel_names(selection_b().locus),
-    staging: staging_established_absent(),
-    installed: installed_names_a_obs(),
+    receipt: receipt_absent_obs(),
     member: member_verified_obs()
   ) {
     ResumeCompletePlacement { locus: l } => l == selection_b().locus
@@ -927,7 +933,7 @@ test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() 
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
-    installed: installed_matching_obs(),
+    receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
     ResumePublishThenRestart { locus: l } => l == selection_b().locus
@@ -939,7 +945,7 @@ test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() 
          expected_digest: digest_b_hex() as NonEmptyStr,
          reading: sel_established_absent(),
          staging: staging_names(selection_b().locus),
-         installed: installed_matching_obs(),
+         receipt: receipt_present_obs(),
          member: member_verified_obs()
        ) {
          ResumePublishThenRestart { locus: l } => l == selection_b().locus
@@ -955,7 +961,7 @@ test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bo
       expected_digest: digest_b_hex() as NonEmptyStr,
       reading: sel_names(selection_b().locus),
       staging: staging_established_absent(),
-      installed: installed_matching_obs(),
+      receipt: receipt_present_obs(),
       member: member_verified_foreign_selection_obs()
     ),
     "another selection"
@@ -970,7 +976,7 @@ test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() 
       expected_digest: digest_b_hex() as NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_established_absent(),
-      installed: installed_absent_obs(),
+      receipt: receipt_absent_obs(),
       member: member_verified_foreign_selection_obs()
     ),
     "another selection"
@@ -985,10 +991,10 @@ test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
       expected_digest: digest_b_hex() as NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_established_absent(),
-      installed: installed_absent_obs(),
+      receipt: receipt_absent_obs(),
       member: member_disagree_obs()
     ),
-    "never adopted from another digest"
+    "never a disagreement"
   )
 }
 
@@ -999,7 +1005,7 @@ test fn witness_resume_absent_receipt_with_absent_member_completes_placement() -
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
-    installed: installed_absent_obs(),
+    receipt: receipt_absent_obs(),
     member: member_absent_obs()
   ) {
     ResumeCompletePlacement { locus: l } => l == selection_b().locus
@@ -1015,10 +1021,10 @@ test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
       expected_digest: digest_b_hex() as NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_names(locus_c()),
-      installed: installed_matching_obs(),
+      receipt: receipt_present_obs(),
       member: member_verified_obs()
     ),
-    "own staged copy"
+    "not this release's own staged copy"
   )
     && is_refused_containing(
       release_pair_publication_resume(
@@ -1027,7 +1033,7 @@ test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
         expected_digest: digest_b_hex() as NonEmptyStr,
         reading: sel_established_absent(),
         staging: staging_unobservable(),
-        installed: installed_matching_obs(),
+        receipt: receipt_present_obs(),
         member: member_verified_obs()
       ),
       "could not be observed"
@@ -1041,7 +1047,7 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_unreadable_obs(),
+    receipt: receipt_unreadable_obs(),
     member: member_verified_obs()
   )
   let no_output_case = release_pair_publication_resume(
@@ -1050,7 +1056,7 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_no_output_obs(),
+    receipt: receipt_empty_read_obs(),
     member: member_verified_obs()
   )
   let disagree_case = release_pair_publication_resume(
@@ -1059,7 +1065,7 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_names_a_obs(),
+    receipt: receipt_disagree_obs(),
     member: member_verified_obs()
   )
   let malformed_case = release_pair_publication_resume(
@@ -1068,21 +1074,18 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    installed: installed_malformed_obs(),
+    receipt: receipt_malformed_obs(),
     member: member_verified_obs()
   )
   is_refused_containing(unreadable_case, "refused")
     && is_refused_containing(no_output_case, "observed nothing")
-    && match disagree_case {
-         ResumeCompletePlacement { locus: l } => l == selection_b().locus
-         _ => false
-       }
+    && is_refused_containing(disagree_case, "names revision")
     && is_refused_containing(malformed_case, "malformed")
 }
 
 test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> Bool {
-  match installed_duplicate_obs() {
-    InstalledReceiptUnreadable { cause: cause } => (cause as String).contains(needle: "malformed")
+  match receipt_duplicate_obs() {
+    ReceiptDisagrees { cause: cause } => (cause as String).contains(needle: "malformed")
       && is_refused_containing(
         release_pair_publication_resume(
           base_root: lab_base_root(),
@@ -1090,10 +1093,10 @@ test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> B
           expected_digest: digest_b_hex() as NonEmptyStr,
           reading: sel_names(selection_b().locus),
           staging: staging_established_absent(),
-          installed: installed_duplicate_obs(),
+          receipt: receipt_duplicate_obs(),
           member: member_verified_obs()
         ),
-        "unreadable"
+        "disagrees"
       )
     _ => false
   }
@@ -1107,10 +1110,10 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
       expected_digest: digest_b_hex() as NonEmptyStr,
       reading: sel_names(selection_b().locus),
       staging: staging_established_absent(),
-      installed: installed_matching_obs(),
+      receipt: receipt_present_obs(),
       member: member_disagree_obs()
     ),
-    "disagrees"
+    "does not match"
   )
     && is_refused_containing(
       release_pair_publication_resume(
@@ -1119,7 +1122,7 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
         expected_digest: digest_b_hex() as NonEmptyStr,
         reading: sel_names(selection_b().locus),
         staging: staging_established_absent(),
-        installed: installed_matching_obs(),
+        receipt: receipt_present_obs(),
         member: member_unobservable_obs()
       ),
       "could not be verified"
@@ -1131,7 +1134,7 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
         expected_digest: digest_b_hex() as NonEmptyStr,
         reading: sel_names(selection_b().locus),
         staging: staging_established_absent(),
-        installed: installed_matching_obs(),
+        receipt: receipt_present_obs(),
         member: member_foreign_path_obs()
       ),
       "does not match"
@@ -1139,18 +1142,18 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
 }
 
 test fn witness_resume_consumes_the_expected_digest() -> Bool {
-  match release_pair_publication_resume(
-    base_root: lab_base_root(),
-    incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
-    reading: sel_names(selection_b().locus),
-    staging: staging_established_absent(),
-    installed: installed_under_wrong_digest_obs(),
-    member: member_verified_obs()
-  ) {
-    ResumeCompletePlacement { locus: l } => l == selection_b().locus
-    _ => false
-  }
+  is_refused_containing(
+    release_pair_publication_resume(
+      base_root: lab_base_root(),
+      incoming: head_b(),
+      expected_digest: digest_b_hex() as NonEmptyStr,
+      reading: sel_names(selection_b().locus),
+      staging: staging_established_absent(),
+      receipt: receipt_matching_under_wrong_expectation(),
+      member: member_verified_obs()
+    ),
+    "not the expected"
+  )
 }
 
 test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
@@ -1160,7 +1163,7 @@ test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
     expected_digest: digest_b_hex() as NonEmptyStr,
     reading: sel_names(locus_c()),
     staging: staging_established_absent(),
-    installed: installed_matching_obs(),
+    receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
     ResumeHandoffToReconcile {} => true
@@ -1221,9 +1224,33 @@ test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool
 }
 
 test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
-  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_no_output()))
+  let malformed_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()) {
+      CandidateRefused { cause: cause } => (cause as String).contains(needle: "cannot be admitted")
+      CandidateSelected { selection: _ } => false
+    }
+  let unreadable_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "permission denied")
+      CandidateSelected { selection: _ } => false
+    }
+  let not_read_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "the receipt document was not read at the candidate locus")
+      CandidateSelected { selection: _ } => false
+    }
+  let empty_read_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_empty_read()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "observed nothing")
+          && (cause as String).contains(needle: "was refused") == false
+      CandidateSelected { selection: _ } => false
+    }
+  malformed_ok && unreadable_ok && not_read_ok && empty_read_ok
 }
 
 test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Bool {
@@ -1275,7 +1302,7 @@ test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        ActivationRefused { cause: _ } => true
+        Refused { cause: _ } => true
         _ => false
       }
     MintRefused { cause: _ } => false
@@ -1287,7 +1314,7 @@ test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
                   Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_a_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        ActivationRefused { cause: _ } => true
+        Refused { cause: _ } => true
         ActivatedWithRevision { revision: _ } => false
         _ => false
       }
@@ -1340,7 +1367,7 @@ test fn witness_disagreeing_executing_image_is_refused() -> Bool {
                   Present { value: digest_c_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        ActivationRefused { cause: _ } => true
+        Refused { cause: _ } => true
         _ => false
       }
     MintRefused { cause: _ } => false
@@ -1421,4 +1448,41 @@ test fn witness_one_admitted_invocation_end_to_end() -> Bool {
       }
     StartupAdmissionRefused { cause: _ } => false
   }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_observation_route() -> Bool {
+  let space_case = release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_space(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+  let tab_case = release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_tab(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+  match space_case {
+    ReceiptDisagrees { cause: cause } =>
+      (cause as String).contains(needle: "malformed") &&
+        match tab_case {
+          ReceiptDisagrees { cause: c2 } => (c2 as String).contains(needle: "malformed")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_candidate_route() -> Bool {
+  is_candidate_refused(release_pair_candidate_selection(
+    base_root: lab_base_root(),
+    reading: sel_names(selection_b().locus),
+    receipt_read: receipt_trailing_space()
+  )) &&
+    is_candidate_refused(release_pair_candidate_selection(
+      base_root: lab_base_root(),
+      reading: sel_names(selection_b().locus),
+      receipt_read: receipt_trailing_tab()
+    ))
 }

@@ -1,55 +1,64 @@
 module test.claim.live_deploy.release_pair_delivery_inhabitance_wet_witness
 
-
-import std.types { String, Bool, NonEmptyStr, CommitSha, Int, FilePath }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.types {
+  String,
+  Bool,
+  NonEmptyStr,
+  CommitSha,
+  FilePath,
+}
+import std.process {
+  ExitSuccess,
+  ExitFailure,
+}
 import std.algebra { string_contains }
 import extdeps.shell
-import std.optional { Present }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded }
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+}
 import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.shell.exec {
+  ProcessOutputPresent,
+  ProcessRefused,
+}
 import extdeps.posix.sh_invocation { posix_sh_program_command }
 import gunbc.command_runner { run_shell_command_capture }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
+import gunbc.roadmap.roadmap_deployment_stage {
+  Dev,
+}
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
 }
 import gunbc.roadmap.roadmap_belt_tick_cli { belt_release_record_read }
-import gunbc.live_deploy.operations { systemctl_restart_command }
 import gunbc.live_deploy.release_locus {
-  ReleaseTreeReceiptRead, TreeReceiptObserved,
-  ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
-  release_locus_dir, release_locus_sibling_tree_receipt_path,
-  observe_release_tree_receipt, release_locus_tree_receipt_mint,
-  ReleaseReceiptMinted, ReleaseReceiptMintRefused,
-  ReleaseRecordReport, ReleaseRecordMatched, ReleaseRecordMalformed, ReleaseRecordUnreadable,
+  TreeReceiptObserved,
+  ReleaseRevisionBinding,
+  RevisionBoundAtEmission,
+  RevisionNotInstalled,
+  release_locus_dir,
+  release_locus_sibling_tree_receipt_path,
+  observe_release_tree_receipt,
+  ReleaseRecordMatched,
 }
 import gunbc.live_deploy.release_pair_delivery {
-  DeliveryPlan, PlanToInstall, PlanKeepsLastGood, PlanWaits,
-  PackFetch, PackPresent, PackVerify, VerifiedOn, SourceReceiptWrite,
-  release_pair_install_plan, release_pair_source_dir, pair_invocation_selection,
-  release_pair_selector_path, release_pair_selector_next_path,
+  DeliveryPlan,
+  PlanToInstall,
+  PlanKeepsLastGood,
+  PlanWaits,
+  PackPresent,
+  VerifiedOn,
+  SourceReceiptWrite,
+  release_pair_install_plan,
+  release_pair_source_dir,
+  release_pair_selector_path,
 }
 import gunbc.live_deploy.release_pair_activation {
-  PairSelectorObservation, SelectorEstablishedAbsent, SelectorNamesTarget,
-  PairStagingLinkObservation, StagingNamesTarget, StagingEstablishedAbsent,
-  PairActivationVerdict, ActivatedWithRevision,
-  PairStartupAdmission, StartupAdmissionBound, StartupAdmissionRefused,
-  PairPublicationDecision, PublicationAuthorized, PublicationUnauthorized,
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
 }
-import gunbc.live_deploy.release_pair_activation_exec {
-  ContinuationPass, PassPublish, PassRestartOnly, PassRefused,
-  ContinuationBoundary, HostSupplied, HostLive,
-  ContinuationRun, ActivationCredited, ActivationEstablished, ActivationPending, ContinuationRefused,
-  PairActivationRun, ActivationVerdictRun, ActivationUnobservable,
-  exec_continuation_pass, exec_stage_then_switch_at, exec_activate_admitted_at,
-  exec_observe_staging, exec_resolve_selector, exec_launcher_admit,
-  exec_place_member, exec_pair_receipt_swap_at, exec_run_activation_continuation,
-  PlacementOutcome, PlacementDone, PlacementContinuationRefused,
-}
+import gunbc.live_deploy.release_pair_activation_exec { exec_launcher_admit }
 import gunbc.live_deploy.release_pair_deliver_cli { release_pair_deliver_installed_leg }
 
 fn inh_serve_unit() -> NonEmptyStr { "gunbc-leafb-inhabitance-nonexistent-001.service" as NonEmptyStr }
@@ -64,17 +73,6 @@ fn sh_ok(script: String, arg: String) -> Bool {
   }
 }
 
-fn sh2_ok(script: String, first: String, second: String) -> Bool {
-  match run_shell_command_capture(
-    command: posix_sh_program_command(
-      script: concat(concat("set -- '", concat(first, "' '")), concat(concat(second, "'; "), script)),
-    ),
-    transport: LocalExec,
-  ) {
-    ProcessRefused { exit_code: _, stderr: _ } => false
-    _ => true
-  }
-}
 
 fn sh_text(script: String, arg: String) -> String {
   match run_shell_command_capture(
@@ -109,9 +107,6 @@ fn make_file(path: String, body: String) -> Bool {
   }
 }
 
-fn mv_exact(from: String, to: String) -> Bool {
-  sh2_ok(script: "mv -T \"$1\" \"$2\"", first: from, second: to)
-}
 
 fn git_commit(repo: String, tag: String) -> Bool {
   match run_shell_command_capture(
@@ -149,12 +144,6 @@ fn isolated_instance(root: String) -> HostDashboardInstance {
   )
 }
 
-fn minted_body(revision: String, digest: String) -> String {
-  match release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: "") {
-    ReleaseReceiptMinted { body: body } => body
-    ReleaseReceiptMintRefused { cause: _ } => ""
-  }
-}
 
 fn sibling_bytes(serve_binary: String) -> String {
   Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content
@@ -197,52 +186,6 @@ fn extract_plan(plan: DeliveryPlan) -> Bool {
     PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => true
     PlanKeepsLastGood { kept: _, reason: _ } => false
     PlanWaits { kept: _, reason: _ } => false
-  }
-}
-
-fn boundary_for(
-  selector_before: PairSelectorObservation,
-  staging_before: PairStagingLinkObservation,
-  staging_after: PairStagingLinkObservation,
-  rename: ProcessOutcome,
-  readback_body: String,
-  credited: CommitSha
-) -> ContinuationBoundary {
-  HostSupplied {
-    staging_first: staging_before,
-    staging_create: ProcessOutputAbsent,
-    selector_at_switch: selector_before,
-    staging_at_switch: staging_after,
-    rename: rename,
-    receipt_stage: ProcessOutputAbsent,
-    receipt_rename: ProcessOutputAbsent,
-    activation: ActivationUnobservable {
-      cause: "the boundary leg supplies the activation verdict; the witness unit is deliberately absent" as NonEmptyStr,
-    },
-    restart: ProcessOutputAbsent,
-    post_restart: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: credited } },
-    readback: Present { value: FilesystemReadSucceeded { content: readback_body } },
-  }
-}
-
-fn decision_from_pass(base_root: String, serve_binary: String, head: CommitSha, expected_digest: NonEmptyStr, repo: String) -> PairPublicationDecision {
-  match exec_continuation_pass(
-    base_root: base_root,
-    serve_binary: serve_binary,
-    head: head,
-    expected_digest: expected_digest,
-    restart_script: systemctl_restart_command(unit: inh_serve_unit(), privileged: false),
-    repository_path: repo,
-  ) {
-    PassPublish { decision: decision } => decision
-    _ => PublicationUnauthorized { cause: "the witness expected the composition to mint a forward publication here" as NonEmptyStr }
-  }
-}
-
-fn activation_credit(reported: ContinuationRun, expected: String) -> Bool {
-  match reported {
-    ActivationCredited { revision: revision, restarted: _ } => (revision as String) == expected
-    _ => false
   }
 }
 
@@ -360,7 +303,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
 }
 
 test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rollback() -> Bool {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-inh-f5.XXXXXX")
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-inh-c.XXXXXX")
   if !made.success || (made.path as String) == "" {
     false
   } else {
@@ -381,94 +324,65 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let head_a = head_a_txt as CommitSha
     let head_b = head_b_txt as CommitSha
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
+    let selector = release_pair_selector_path(base_root: root)
     let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: sha256_first(path: pack_a))
-    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
-    let digest_b = match plan_b {
-      PlanToInstall { place_binary: _, write_source_receipt: SourceReceiptWrite { destination: _, revision: _, digest: d }, restart_command: _, revision: _ } => d as String
-      _ => ""
-    }
-    let first_delivered = match release_pair_deliver_installed_leg(
+    let first_leg_ran = match release_pair_deliver_installed_leg(
       base_root: root,
       serve_unit: inh_serve_unit() as String,
       repo_root: repo,
       instance: isolated_instance(root: root),
       plan: plan_a,
     ) { ExitSuccess => true, ExitFailure { code: _, reason: _ } => true }
-    let selection_b = pair_invocation_selection(base_root: root, head: head_b, digest: digest_b as NonEmptyStr)
-    let placed = match exec_place_member(base_root: root, selection: selection_b, pack_member: pack_b, needed: true) {
-      PlacementDone {} => true
-      PlacementContinuationRefused { cause: _ } => false
+    let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: sha256_first(path: pack_b))
+    let digest_b = match plan_b {
+      PlanToInstall { place_binary: _, write_source_receipt: SourceReceiptWrite { destination: _, revision: _, digest: d }, restart_command: _, revision: _ } => d as String
+      _ => ""
     }
-    let swapped = match exec_pair_receipt_swap_at(boundary: HostLive {}, serve_binary: serve_binary, head: head_b, expected_digest: digest_b as NonEmptyStr) {
-      PlacementDone {} => true
-      PlacementContinuationRefused { cause: _ } => false
-    }
-    let selector_still_a = readlink_of(path: release_pair_selector_path(base_root: root)) == release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
-    let receipt_already_b = sibling_says(serve_binary: serve_binary, revision: head_b_txt, digest: digest_b)
-    let staging_before = exec_observe_staging(base_root: root)
-    let staged = sh2_ok(script: "ln -sfn \"$1\" \"$2\"", first: locus_b, second: release_pair_selector_next_path(base_root: root))
-    let selector_before = exec_resolve_selector(base_root: root)
-    let refused_leg = exec_stage_then_switch_at(
-      boundary: HostSupplied {
-        staging_first: staging_before,
-        staging_create: ProcessOutputAbsent,
-        selector_at_switch: selector_before,
-        staging_at_switch: StagingNamesTarget { target: locus_b as NonEmptyStr },
-        rename: ProcessRefused { exit_code: 1, stderr: "witness: the selector rename is blocked" as NonEmptyStr },
-        receipt_stage: ProcessOutputAbsent,
-        receipt_rename: ProcessOutputAbsent,
-        activation: ActivationUnobservable { cause: "no live invocation in the witness" as NonEmptyStr },
-        restart: ProcessOutputAbsent,
-        post_restart: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: head_b } },
-        readback: Present { value: FilesystemReadSucceeded { content: minted_body(revision: head_b_txt, digest: digest_b) } },
-      },
+    let blocked = sh_ok(script: "rm -f \"$1\" && mkdir \"$1\"", arg: selector)
+    let blocked_leg = release_pair_deliver_installed_leg(
       base_root: root,
-      serve_binary: serve_binary,
-      head: head_b,
-      expected_digest: digest_b as NonEmptyStr,
-      decision: decision_from_pass(base_root: root, serve_binary: serve_binary, head: head_b, expected_digest: digest_b as NonEmptyStr, repo: repo),
-      restart_script: systemctl_restart_command(unit: inh_serve_unit(), privileged: false),
-      serve_unit: inh_serve_unit(),
-      port: 18132,
+      serve_unit: inh_serve_unit() as String,
+      repo_root: repo,
+      instance: isolated_instance(root: root),
+      plan: plan_b,
     )
-    let refused_correctly = match refused_leg {
-      ContinuationRefused { cause: cause } =>
-        string_contains(s: cause as String, pattern: "no rollback")
-          && string_contains(s: cause as String, pattern: "selector was not moved")
+    let refused_text = match blocked_leg {
+      ExitFailure { code: _, reason: reason } =>
+        string_contains(s: reason as String, pattern: "the selector rename was refused")
+          && string_contains(s: reason as String, pattern: "no rollback")
+          && string_contains(s: reason as String, pattern: "selector was not moved")
+      ExitSuccess => false
+    }
+    let selector_not_moved = readlink_of(path: selector) == ""
+    let launcher_refuses = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+      StartupAdmissionRefused { cause: _ } => true
+      StartupAdmissionBound { plan: _, revision: _ } => false
+    }
+    let unblocked = sh_ok(script: "rm -rf \"$1\"", arg: selector)
+    let retry_leg = release_pair_deliver_installed_leg(
+      base_root: root,
+      serve_unit: inh_serve_unit() as String,
+      repo_root: repo,
+      instance: isolated_instance(root: root),
+      plan: plan_b,
+    )
+    let retry_ran_forward = match retry_leg {
+      ExitFailure { code: _, reason: reason } => string_contains(s: reason as String, pattern: "restart of the serve unit was refused")
+      ExitSuccess => false
+    }
+    let selector_converged = readlink_of(path: selector) == locus_b
+    let belt_reads_b = match belt_release_record_read(instance: isolated_instance(root: root)) {
+      ReleaseRecordMatched { source_revision: source, artifact_digest: artifact } =>
+        source == head_b_txt && (artifact as String) == digest_b
       _ => false
     }
-    let state_between_ticks =
-      sibling_says(serve_binary: serve_binary, revision: head_b_txt, digest: digest_b)
-        && readlink_of(path: release_pair_selector_path(base_root: root)) == release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
-    let retry = exec_run_activation_continuation(
-      base_root: root,
-      serve_binary: serve_binary,
-      head: head_b,
-      expected_digest: digest_b as NonEmptyStr,
-      pack_member: pack_b,
-      restart_script: systemctl_restart_command(unit: inh_serve_unit(), privileged: false),
-      serve_unit: inh_serve_unit(),
-      repository_path: repo,
-      port: 18132,
-    )
-    let retry_ran_forward = match retry {
-      ContinuationRefused { cause: cause } => string_contains(s: cause as String, pattern: "restart of the serve unit was refused")
-      _ => false
+    let admits_b = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+      StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_b_txt
+      StartupAdmissionRefused { cause: _ } => false
     }
-    let selector_converged = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_b
-    let belt_and_launcher =
-      (match belt_release_record_read(instance: isolated_instance(root: root)) {
-        ReleaseRecordMatched { source_revision: source, artifact_digest: artifact } =>
-          source == head_b_txt && (artifact as String) == digest_b
-        _ => false
-      })
-        && (match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
-             StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_b_txt
-             StartupAdmissionRefused { cause: _ } => false
-           })
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-    seeded && second && first_delivered && placed && swapped && selector_still_a && receipt_already_b
-      && staged && refused_correctly && state_between_ticks && retry_ran_forward && selector_converged
-      && belt_and_launcher && removed.success
+    seeded && second && first_leg_ran && digest_b != "" && blocked && refused_text
+      && selector_not_moved && launcher_refuses && unblocked && retry_ran_forward
+      && selector_converged && belt_reads_b && admits_b && removed.success
   }
 }

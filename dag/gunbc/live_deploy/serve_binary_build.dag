@@ -1,6 +1,6 @@
 module gunbc.live_deploy.serve_binary_build
 
-import std.types { List, String }
+import std.types { List, String, Int }
 import std.algebra { trim, list_append }
 import std.measure { ByteSize, byte_size, byte_size_count, second, second_count }
 
@@ -31,8 +31,8 @@ fn serve_binary_identity_env(build: ServeBinaryBuild) -> List<String> {
 data serve_binary_build_memory_max: ByteSize = byte_size(17179869184)
 data serve_binary_build_memory_swap_max: ByteSize = byte_size(0)
 
-fn serve_binary_build_runtime_max_seconds() -> String {
-  to_string(second_count(s: second(count: 1800)))
+fn serve_binary_work_runtime_max_seconds(programs: Int) -> String {
+  to_string(second_count(s: second(count: 1800 * programs)))
 }
 
 fn serve_binary_built_path(build: ServeBinaryBuild) -> String {
@@ -51,16 +51,19 @@ fn serve_binary_head_argv(build: ServeBinaryBuild) -> List<String> {
   ["-C", build.repo_root, "rev-parse", "HEAD"]
 }
 
+fn serve_binary_work_scope_argv(programs: Int) -> List<String> {
+  [
+    "--user", "--scope", "--quiet",
+    join(["-p", "MemoryMax=", to_string(byte_size_count(b: serve_binary_build_memory_max))], ""),
+    join(["-p", "MemorySwapMax=", to_string(byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
+    join(["-p", "RuntimeMaxSec=", serve_binary_work_runtime_max_seconds(programs: programs)], ""),
+  ]
+}
+
 fn serve_binary_build_argv(build: ServeBinaryBuild) -> List<String> {
   list_append(
     list_append(
-      [
-        "--user", "--scope", "--quiet",
-        join(["-p", "MemoryMax=", to_string(byte_size_count(b: serve_binary_build_memory_max))], ""),
-        join(["-p", "MemorySwapMax=", to_string(byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
-        join(["-p", "RuntimeMaxSec=", serve_binary_build_runtime_max_seconds()], ""),
-        "env", join(["CARGO_TARGET_DIR=", build.target_dir], ""),
-      ],
+      concat(serve_binary_work_scope_argv(programs: 1), ["env", join(["CARGO_TARGET_DIR=", build.target_dir], "")]),
       serve_binary_identity_env(build: build),
     ),
     [
