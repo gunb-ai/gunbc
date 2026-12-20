@@ -2791,7 +2791,7 @@ fn belt_actuate_spawn_exec_modeled(
 }
 
 fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
     WorkflowAttemptsRefused { reason } =>
       Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -2856,7 +2856,7 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
 }
 
 fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> LineageStanding {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
     WorkflowAttemptsRefused { reason } =>
       LineageStandingUnknown { detail: join(["the attempts ledger is unobservable, so lineage-endedness cannot be established; the claim is kept (", reason, ")"], "") }
     WorkflowAttemptsObserved { attempts } => {
