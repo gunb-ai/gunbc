@@ -1,0 +1,140 @@
+module test.claim.imported_transparent_alias_witness
+
+import std.types { Bool, String, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.infer { infer }
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.std.node { Symbol }
+import std.algebra { Cons, Empty, string_contains }
+import std.optional { Present, Absent }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data ita_std_algebra_artifact: Artifact = Artifact {
+  kind: SourceFile,
+  id: ^ita_std_algebra_artifact,
+  file_path: "src/v2/pilot/imported_transparent_alias_std_algebra.dag"
+}
+
+data ita_std_types_artifact: Artifact = Artifact {
+  kind: SourceFile,
+  id: ^ita_std_types_artifact,
+  file_path: "src/v2/pilot/imported_transparent_alias_std_types.dag"
+}
+
+data ita_peer_artifact: Artifact = Artifact {
+  kind: SourceFile,
+  id: ^ita_peer_artifact,
+  file_path: "src/v2/pilot/imported_transparent_alias_peer.dag"
+}
+
+fn ita_accepted(subject_src: String, peers: List<DagSourceReadWitness>) -> Bool {
+  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: root, diagnostics: _ } =>
+      match infer(tree: root) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+fn ita_resolve_ok(subject_src: String, peers: List<DagSourceReadWitness>) -> Bool {
+  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: _, diagnostics: _ } => true
+  }
+}
+
+fn ita_refused_reason(subject_src: String, peers: List<DagSourceReadWitness>, reason: Symbol) -> Bool {
+  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: root, diagnostics: _ } =>
+      match infer(tree: root) {
+        Accepted { value: _, diagnostics: _ } => false
+        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+      }
+  }
+}
+
+fn ita_std_algebra_src() -> String {
+  "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n"
+}
+
+fn ita_std_types_src() -> String {
+  "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"
+}
+
+fn ita_peer_src() -> String {
+  "module ita_peer\n\ntype Box<T> {\n  target: T\n}\n\ntype Wrap<T> = Box<T>\n\nfn apply<T>(b: Box<T>, f: fn(T) -> Int) -> Int {\n  0\n}\n"
+}
+
+fn ita_fold_peers() -> List<DagSourceReadWitness> {
+  [
+    bla_source(src: ita_std_types_src(), artifact: ita_std_types_artifact, cu: ^ita_std_types_cu),
+    bla_source(src: ita_std_algebra_src(), artifact: ita_std_algebra_artifact, cu: ^ita_std_algebra_cu)
+  ]
+}
+
+fn ita_peer_peers() -> List<DagSourceReadWitness> {
+  [bla_source(src: ita_peer_src(), artifact: ita_peer_artifact, cu: ^ita_peer_cu)]
+}
+
+fn ita_guard_subject() -> String {
+  "module p\n\nimport ita_peer { Wrap }\n\nfn item_of(w: Wrap<Int>) -> Int {\n  w.target\n}\n"
+}
+
+fn ita_apply_imported_subject() -> String {
+  "module p\n\nimport ita_peer { Wrap, apply }\n\ntype Pair {\n  target: Int\n}\n\nfn item_of(w: Wrap<Pair>) -> Int {\n  apply(b: w, f: fn(e) { e.target })\n}\n"
+}
+
+fn ita_fold_imported_bare_subject() -> String {
+  "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"
+}
+
+fn ita_fold_original_bare_subject() -> String {
+  "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"
+}
+
+fn ita_fold_local_alias_subject() -> String {
+  "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\ntype List<T> = FreeMonoid<T>\n\nfn f(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"
+}
+
+fn ita_mom_subject_subject() -> String {
+  "module p\n\nimport ita_peer { Wrap }\n\ntype Pair {\n  target: Int\n}\n\nfn f(w: Wrap<Pair>) -> Int {\n  w.target.target\n}\n"
+}
+
+test fn ita_direct_imported_alias_projection_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_guard_subject(), peers: ita_peer_peers())
+}
+
+test fn ita_apply_over_imported_alias_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_apply_imported_subject(), peers: ita_peer_peers())
+}
+
+test fn ita_fold_original_bare_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_fold_original_bare_subject(), peers: ita_fold_peers())
+}
+
+test fn ita_fold_local_alias_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_fold_local_alias_subject(), peers: ita_fold_peers())
+}
+
+test fn ita_mom_subject_pair_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_mom_subject_subject(), peers: ita_peer_peers())
+}
+
+test fn ita_fold_imported_bare_resolve_ok() -> Bool {
+  ita_resolve_ok(subject_src: ita_fold_imported_bare_subject(), peers: ita_fold_peers())
+}
+
+test fn ita_fold_imported_bare_is_accepted() -> Bool {
+  ita_accepted(subject_src: ita_fold_imported_bare_subject(), peers: ita_fold_peers())
+}
+
+test fn ita_fold_imported_bare_refuses_with_receiver_no_fields() -> Bool {
+  ita_refused_reason(subject_src: ita_fold_imported_bare_subject(), peers: ita_fold_peers(), reason: ^infer_reason_projection_receiver_declares_no_fields)
+}

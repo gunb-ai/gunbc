@@ -2,13 +2,13 @@
 // Source module: std.graph
 
 pub use crate::std_algebra::{
-    concat_roster_signature, count_roster_signature, list_flat_map, list_head, list_push,
-    map_lookup, map_roster_signature, skip,
+    empty_map,
+    list_flat_map, list_head, list_push, list_reverse, map_insert, map_lookup, skip,
 };
 pub use crate::std_optional::Optional;
 use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
 pub use crate::std_termination::{DescentEvidence, ProofEdge, TerminationProof};
-pub use crate::std_types::List;
+pub use crate::std_types::{Bool, List, Map, Set};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -46,12 +46,15 @@ pub struct SccComponentAcc {
 }
 
 pub fn seed_adjacency_map(names: Rc<Vec<String>>) -> Rc<HashMap<String, Rc<Vec<String>>>> {
-    names.iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-        |acc: Rc<HashMap<String, Rc<Vec<String>>>>, name: String| {
-            v1_rt::rc_map_insert(acc, name.clone(), Rc::new(vec![]))
-        },
-    )
+    {
+        let empty_neighbors = Rc::new(vec![]);
+        names.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            |acc: Rc<HashMap<String, Rc<Vec<String>>>>, name: String| {
+                v1_rt::rc_map_insert(acc, name.clone(), empty_neighbors.clone())
+            },
+        )
+    }
 }
 
 pub fn build_call_graph_from_proof_edges(
@@ -206,50 +209,142 @@ pub struct SccComponentsAcc {
     pub components: Rc<Vec<Rc<Vec<String>>>>,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SccFinishMapAcc {
+    pub visited: Rc<HashMap<String, bool>>,
+    pub order: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SccMemberMapAcc {
+    pub visited: Rc<HashMap<String, bool>>,
+    pub members: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SccComponentsMapAcc {
+    pub visited: Rc<HashMap<String, bool>>,
+    pub components: Rc<Vec<Rc<Vec<String>>>>,
+}
+
+pub fn scc_visited_contains(visited: Rc<HashMap<String, bool>>, node: String) -> bool {
+    match v1_rt::lookup(&visited, node) {
+        Some(b) => b.clone(),
+        std::option::Option::None => false,
+    }
+}
+
+pub fn scc_dfs_finish_order(
+    node: String,
+    adjacency: Rc<HashMap<String, Rc<Vec<String>>>>,
+    acc: Rc<SccFinishMapAcc>,
+) -> Rc<SccFinishMapAcc> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if scc_visited_contains(acc.visited.clone(), node.clone()) {
+            acc.clone()
+        } else {
+            {
+                let next_visited = v1_rt::rc_map_insert(acc.visited.clone(), node.clone(), true);
+                let neighbors = match v1_rt::lookup(&adjacency, node.clone()) {
+                    Some(ns) => ns.clone(),
+                    std::option::Option::None => Rc::new(vec![]),
+                };
+                let explored = neighbors.iter().cloned().fold(
+                    Rc::new(SccFinishMapAcc {
+                        visited: next_visited.clone(),
+                        order: acc.order.clone(),
+                    }),
+                    |inner: Rc<SccFinishMapAcc>, neighbor: String| {
+                        scc_dfs_finish_order(neighbor.clone(), adjacency.clone(), inner)
+                    },
+                );
+                Rc::new(SccFinishMapAcc {
+                    visited: explored.visited.clone(),
+                    order: v1_rt::rc_list_push(explored.order.clone(), node.clone()),
+                })
+            }
+        }
+    })
+}
+
+pub fn scc_dfs_collect_component(
+    node: String,
+    adjacency: Rc<HashMap<String, Rc<Vec<String>>>>,
+    acc: Rc<SccMemberMapAcc>,
+) -> Rc<SccMemberMapAcc> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if scc_visited_contains(acc.visited.clone(), node.clone()) {
+            acc.clone()
+        } else {
+            {
+                let next_visited = v1_rt::rc_map_insert(acc.visited.clone(), node.clone(), true);
+                let next_members = v1_rt::rc_list_push(acc.members.clone(), node.clone());
+                let neighbors = match v1_rt::lookup(&adjacency, node.clone()) {
+                    Some(ns) => ns.clone(),
+                    std::option::Option::None => Rc::new(vec![]),
+                };
+                neighbors.iter().cloned().fold(
+                    Rc::new(SccMemberMapAcc {
+                        visited: next_visited.clone(),
+                        members: next_members.clone(),
+                    }),
+                    |inner: Rc<SccMemberMapAcc>, neighbor: String| {
+                        scc_dfs_collect_component(neighbor.clone(), adjacency.clone(), inner)
+                    },
+                )
+            }
+        }
+    })
+}
+
 pub fn graph_strongly_connected_components(
     names: Rc<Vec<String>>,
     graph: Rc<CallGraph>,
 ) -> Rc<Vec<Rc<Vec<String>>>> {
     {
         let adjacency = build_adjacency_views(names.clone(), graph);
+        let empty_visited = v1_rt::rc_empty_map::<_, _>();
         let finish = names.iter().cloned().fold(
-            Rc::new(DfsFinishAcc {
-                visited: v1_rt::rc_empty_set::<String>(),
+            Rc::new(SccFinishMapAcc {
+                visited: empty_visited.clone(),
                 order: Rc::new(vec![]),
             }),
-            |acc: Rc<DfsFinishAcc>, name: String| {
-                dfs_finish_order(name.clone(), adjacency.forward.clone(), acc)
+            |acc: Rc<SccFinishMapAcc>, name: String| {
+                scc_dfs_finish_order(name.clone(), adjacency.forward.clone(), acc)
             },
         );
-        let result = v1_rt::reverse(finish.order.clone()).iter().cloned().fold(
-            Rc::new(SccComponentsAcc {
-                visited: v1_rt::rc_empty_set::<String>(),
-                components: Rc::new(vec![]),
-            }),
-            |acc: Rc<SccComponentsAcc>, name: String| {
-                if v1_rt::set_contains(&acc.visited.clone(), name.clone()) {
-                    acc.clone()
-                } else {
-                    {
-                        let component = dfs_collect_component(
-                            name.clone(),
-                            adjacency.reverse.clone(),
-                            Rc::new(SccComponentAcc {
-                                visited: acc.visited.clone(),
-                                members: Rc::new(vec![]),
-                            }),
-                        );
-                        Rc::new(SccComponentsAcc {
-                            visited: component.visited.clone(),
-                            components: v1_rt::rc_list_push(
-                                acc.components.clone(),
-                                component.members.clone(),
-                            ),
-                        })
+        let result = crate::std_algebra::list_reverse(finish.order.clone())
+            .iter()
+            .cloned()
+            .fold(
+                Rc::new(SccComponentsMapAcc {
+                    visited: empty_visited.clone(),
+                    components: Rc::new(vec![]),
+                }),
+                |acc: Rc<SccComponentsMapAcc>, name: String| {
+                    if scc_visited_contains(acc.visited.clone(), name.clone()) {
+                        acc.clone()
+                    } else {
+                        {
+                            let component = scc_dfs_collect_component(
+                                name.clone(),
+                                adjacency.reverse.clone(),
+                                Rc::new(SccMemberMapAcc {
+                                    visited: acc.visited.clone(),
+                                    members: Rc::new(vec![]),
+                                }),
+                            );
+                            Rc::new(SccComponentsMapAcc {
+                                visited: component.visited.clone(),
+                                components: v1_rt::rc_list_push(
+                                    acc.components.clone(),
+                                    component.members.clone(),
+                                ),
+                            })
+                        }
                     }
-                }
-            },
-        );
+                },
+            );
         result.components.clone()
     }
 }

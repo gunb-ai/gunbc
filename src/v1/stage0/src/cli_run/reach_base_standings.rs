@@ -107,10 +107,10 @@ pub fn reach_base_standings(
             }
             continue;
         };
-        let mut closure_subject = String::new();
-        let resolved = match session.resolve_required(&module, &source, |authored| {
-            closure_subject = subject_digest_for_closure(authored);
-        }) {
+        let resolved = match session
+            .resolve(&module, &source, &members)
+            .map_err(|e| e.message().to_owned())
+        {
             Ok(resolved) => resolved,
             // ONLY A LOCATED COMPILE REFUSAL IS A RED BASE. A module that refuses with located
             // `file:line:col: error:` diagnostics was red at base, and a red base cannot hide a
@@ -140,12 +140,10 @@ pub fn reach_base_standings(
                 })
             }
         };
-        let ctx = make_eval_context_with_runtime_options(
+        let ctx = make_eval_context(
             &resolved.graph,
             resolved.source_indices,
             v1_interpreter::ExecutionMode::Hermetic,
-            None,
-            None,
         );
         ctx.set_witness_wall_budget(Some(claim_wall_limit_ms));
         for identity in members {
@@ -157,7 +155,7 @@ pub fn reach_base_standings(
                 .rsplit_once('.')
                 .map(|(_, f)| f)
                 .unwrap_or(&identity);
-            let (outcome, _receipt) = run_claim_measured(&ctx, &closure_subject, function);
+            let (outcome, _receipt) = run_claim_measured(&ctx, function);
             // A NON-VERDICT IS PER IDENTITY: one budget interruption used to void every other
             // claim's base (srv1, 2026-10-01). It is reported for this identity as not_measured,
             // and the arm refuses only when the instrument itself fails.
@@ -215,36 +213,6 @@ impl Ord for BaseStanding {
 mod tests {
     use super::*;
 
-    /// ONE POOL FOR THE WHOLE MODULE. The process-global shared index holds a single resident
-    /// pool (SharedIndexSecondResidentPool refuses a second), so every test here resolves against
-    /// the same roots: the base fixture plus the absolute dag and src/v2 roots. Built once; the
-    /// fixture module is inert to every other test.
-    fn test_roots() -> Vec<String> {
-        static ROOTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        ROOTS
-            .get_or_init(|| {
-                let root = process_workspace_root();
-                let fx = root.join(format!("target/reach_base_fixture_{}", std::process::id()));
-                let _ = std::fs::remove_dir_all(&fx);
-                std::fs::create_dir_all(&fx).expect("fixture dir");
-                std::fs::write(
-                    fx.join("m.dag"),
-                    "module rbase.m\n\nimport v2.std.logic { Bool }\n\n\
-                     test fn holds() -> Bool {\n  true\n}\n\n\
-                     test fn fails() -> Bool {\n  false\n}\n",
-                )
-                .expect("fixture source");
-                std::iter::once(fx.to_string_lossy().into_owned())
-                    .chain(
-                        default_source_roots()
-                            .iter()
-                            .map(|r| root.join(r).to_string_lossy().into_owned()),
-                    )
-                    .collect()
-            })
-            .clone()
-    }
-
     // A NON-VERDICT AT BASE REFUSES THE ARM. Reading any of these as `failed` would make a head
     // failure `still_red` and hide the regression, so each must be an Err, and only verdicts map.
     #[test]
@@ -267,48 +235,5 @@ mod tests {
             halted_by: String::new()
         })
         .is_err());
-    }
-
-    /// One reached claim's verdict through the REAL model, as the floor decides it.
-    fn verdict(base: &str, head: &str) -> (String, bool) {
-        let root = process_workspace_root();
-        let roots = test_roots();
-        let entry = root.join("src/v2/workflow/required_floor.dag");
-        let (graph, indices) =
-            resolve_entry_graph(&roots, &entry.to_string_lossy()).expect("authority");
-        let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-        let v = v1_interpreter::run_in_context_with_args(
-            &ctx,
-            "v2.workflow.required_floor.reach_claim_verdict",
-            &[
-                (
-                    Some("identity".to_string()),
-                    v1_interpreter::str_value("t.unrostered.claim"),
-                ),
-                (
-                    Some("entry".to_string()),
-                    v1_interpreter::str_value("t/unrostered.dag"),
-                ),
-                (
-                    Some("function".to_string()),
-                    v1_interpreter::str_value("claim"),
-                ),
-                (Some("base".to_string()), v1_interpreter::str_value(base)),
-                (Some("head".to_string()), v1_interpreter::str_value(head)),
-            ],
-        )
-        .expect("verdict");
-        match &v {
-            v1_interpreter::Value::Variant { fields, .. } => match (
-                ctx.field(fields, "differential"),
-                ctx.field(fields, "blocks"),
-            ) {
-                (Some(v1_interpreter::Value::Str(d)), Some(v1_interpreter::Value::Bool(b))) => {
-                    (d.to_string(), *b)
-                }
-                _ => panic!("not a ReachVerdict: {}", ctx.format_value(&v)),
-            },
-            other => panic!("not a variant: {}", ctx.format_value(other)),
-        }
     }
 }
