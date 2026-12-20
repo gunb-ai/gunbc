@@ -22,6 +22,8 @@ import gunbc.compute.restricted_compile_compiler_identity {
   Folded, FoldRefused,
   CompilerObserved, CompilerUnobserved,
   ServeBuildFromTheBuild, ServeBuildFromTheStore,
+  RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
+  restricted_compile_serve_binary_reuse,
   restricted_compile_standing_of_subject, restricted_compile_compiler_generation,
   restricted_compile_serve_build_source,
 }
@@ -144,7 +146,7 @@ fn w_wet_route(dir: FilePath) -> Bool {
                 store: ComputeStore { root: WitnessScratchRoot { root: store_root }, budgets: w_family_budgets() },
               )
               let store_absent_build = match first {
-                ServeBuildFromTheBuild { executable: _, digest_text: _ } => true
+                ServeBuildFromTheBuild => true
                 ServeBuildFromTheStore { executable: _, digest_text: _ } => false
               }
               if !store_absent_build || address_text == "" {
@@ -192,10 +194,10 @@ fn w_wet_commit_then_hit(dir: FilePath, stub_path: String, store_root: String, b
               bundle: w_bundle(tag: "wet"), src: concat(dir, "/src"), consult: stub_path, store: store)
             let cleaned = w_exec(program: "/bin/rm", workdir: dir, args: ["-rf", store_root])
             match hit {
-              ServeBuildFromTheBuild { executable: _, digest_text: _ } => false
+              ServeBuildFromTheBuild => false
               ServeBuildFromTheStore { executable: _, digest_text } => match after {
                 ServeBuildFromTheStore { executable: _, digest_text: _ } => false
-                ServeBuildFromTheBuild { executable: _, digest_text: _ } => true
+                ServeBuildFromTheBuild => true
               }
                 && w_file_digest_matches(path: built_path, expected_hex: digest_text)
                 && cleaned && armed
@@ -216,44 +218,43 @@ fn w_file_digest_matches(path: String, expected_hex: String) -> Bool {
   }
 }
 
-// The live lookup route: a store root the host cannot read refuses the reuse
-// (no rebuild is offered) and names the root in the reason. A mutation that
-// treats an unreadable store as a miss turns the refusal into a commit plan.
 const w_probe_unreadable_root: WitnessScratchRoot = WitnessScratchRoot {
   root: "/dev/null"
 }
-fn w_probe_refuses_unreadable_store(
-  subject_root: NonEmptyStr,
-  toolchain: NonEmptyStr,
-  root: WitnessScratchRoot
-) -> bool {
-  let bundle = w_bundle()
-  let observed = restricted_compile_compiler_read_of(
-    bundle: bundle,
-    identity: CompilerObserved {
-      subject_identity_text: w_wet_subject_identity,
-      toolchain_identity_text: w_wet_toolchain_identity,
-    }
-  )
-  let reuse = restricted_compile_serve_binary_reuse(
-    store: ComputeStore { root: root, budgets: w_family_budgets() },
-    bundle: bundle,
-    observed: observed
-  )
-  if !reuse.is_refused {
+
+fn w_probe_refuses_unreadable_store(dir: FilePath) -> Bool {
+  let stub_path = concat(dir, "/bin/gunbc")
+  if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", concat(dir, "/bin")]) {
+    false
+  } else if !w_make_subject(dir: dir) {
+    false
+  } else if !w_write_identity_stub(path: stub_path) {
     false
   } else {
-    let reason = restricted_compile_serve_binary_reason(reuse: reuse)
-    contains(haystack: reason, needle: root.root)
+    match restricted_compile_standing_of_subject(
+      serve_binary: stub_path, subject_root: concat(dir, "/src"), toolchain: "rustc l2b-probe") {
+      CompilerUnobserved { path: _, detail: _ } => false
+      CompilerObserved { observation } =>
+        match restricted_compile_serve_binary_reuse(
+          store: ComputeStore { root: w_probe_unreadable_root, budgets: w_family_budgets() },
+          bundle: w_bundle(tag: "probe"),
+          observed: observation
+        ) {
+          ReuseRefused { reason } => string_contains(s: reason, pattern: "/dev/null")
+          ReuseMiss { plan: _ } => false
+          ReusedFromStore { install: _ } => false
+        }
+    }
   }
 }
 
-claim test.claim.compute.restricted_compile_compiler_reuse_wet_witness.a_store_root_that_cannot_be_read_refuses_and_names_the_root
-  contains gunbc.test.witness.witness_pass when all {
-    w_probe_refuses_unreadable_store(
-      subject_root: w_wet_subject_root,
-      toolchain: w_wet_toolchain,
-      root: w_probe_unreadable_root
-    )
+test fn a_store_root_that_cannot_be_read_refuses_and_names_the_root() -> Bool {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_l2b_probe.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let refused = w_probe_refuses_unreadable_store(dir: made.path)
+    let removed = shell.Remove.RecursiveForce(path: made.path)
+    refused && removed.success
   }
 }
