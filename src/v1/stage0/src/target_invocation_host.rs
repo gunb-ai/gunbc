@@ -5826,15 +5826,16 @@ fn unanimous_promotion_refusal(
     }
     let promoted_refused = reading_outcome(&promoted, options)?;
     // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
-    // every path through this arm, so the qualification always names at least one label.
+    // every path through this arm, so the qualification always names at least one label. The
+    // wording must be valid for EVERY refusal the arm can return (round-2 review, P2): the
+    // promoted message may name counts (a mixed batch) or none at all (a mode-flag or blank-root
+    // refusal), so the sentence speaks of the ASSUMPTION, not of "the counts above".
     let unbound_names: Vec<String> = unbound.iter().map(|label| render_label(label)).collect();
     Some(InvocationOutcome {
         termination: promoted_refused.termination,
         message: format!(
-            "{} The counts above are the promoted reading's, hypothetical: the exact label(s) [{}] \
-             bind no instrument and their modules were never resolved -- they are counted as claim \
-             operand(s) only because the promoted reading is the one under which the request could \
-             ever run. The refusal holds under every class reading, which is why no probe ran.",
+            "{} This explanation assumes hypothetically that the unbound exact label(s) [{}] \
+             are claims. Every classification refuses this invocation, so no module lookup ran.",
             promoted_refused.message,
             unbound_names.join(", "),
         ),

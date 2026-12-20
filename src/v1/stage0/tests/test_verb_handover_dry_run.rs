@@ -295,6 +295,14 @@ fn the_canary_label_with_wet_and_dry_run_refuses_before_any_host_effect() {
         !t.contains("user_work_scope:"),
         "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
     );
+    // ROUND-2 REVIEW P2, regression guard: this refusal's diagnostic carries NO counts, so it
+    // must not carry a counts sentence. The unanimity arm's qualification speaks of the
+    // hypothetical ASSUMPTION; if a variant that names "N native, N claim and N registry
+    // operand(s)" returns for a count-free refusal, this goes red.
+    assert!(
+        !t.contains("operand(s)") && !t.contains("claim and"),
+        "a count-free unanimity refusal must not name operand counts; output: {t}"
+    );
 }
 
 /// THE FOLD'S OWN REFUSAL IS RETURNED BEFORE THE PRELUDE (round 3, review P1-2, second input).
