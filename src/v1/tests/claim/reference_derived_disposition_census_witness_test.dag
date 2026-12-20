@@ -19,6 +19,7 @@ import gunbc.namespace_cut.reference_derived_candidate {
   CandidateVariantDelegatedToParent,
   CandidateVariantParentUnresolved,
   CandidateLeafAmbiguous,
+  CandidateTypeReferenceUnresolved,
   ReferenceDerivedCandidateRow
 }
 import v1.compiler.infer_items { ItemInfo, FnItem }
@@ -104,18 +105,20 @@ test fn census_counts_each_arm_separately() -> Bool {
     ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent },
     ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } },
     ReferenceDerivedCandidateRow { module_name: "m", name: "e", disposition: CandidateVariantDelegatedToParent { parent_enum: "E" } },
-    ReferenceDerivedCandidateRow { module_name: "m", name: "f", disposition: CandidateVariantParentUnresolved }
+    ReferenceDerivedCandidateRow { module_name: "m", name: "f", disposition: CandidateVariantParentUnresolved },
+    ReferenceDerivedCandidateRow { module_name: "m", name: "g", disposition: CandidateTypeReferenceUnresolved { span: no_span() } }
   ]
   let census = reference_derived_census(rows: rows)
-  census.candidates == 6
+  census.candidates == 7
     && census.survived == 1
     && census.own_module == 1
     && census.variant_delegated_to_parent == 1
     && census.variant_parent_unresolved == 1
     && census.registry_absent == 1
     && census.export_proof_failed == 1
+    && census.type_reference_unresolved == 1
     && census.candidates == census.survived + census.own_module + census.variant_delegated_to_parent
-      + census.variant_parent_unresolved + census.registry_absent + census.export_proof_failed
+      + census.variant_parent_unresolved + census.registry_absent + census.export_proof_failed + census.type_reference_unresolved
 }
 
 fn fixture_variant_type_summaries() -> TypeSummaryIndex {
@@ -354,4 +357,14 @@ test fn resolved_identity_does_not_override_the_variant_gate() -> Bool {
     in_type_position: false,
     resolved_leaf_providers: map_insert(empty_map(), "V", "fixture.provider")
   )) == "variant-delegated-to-parent"
+}
+
+test fn an_unresolved_type_reference_row_is_a_located_blocking_error() -> Bool {
+  let rows = [
+    ReferenceDerivedCandidateRow { module_name: "m", name: "Compose", disposition: CandidateTypeReferenceUnresolved { span: no_span() } }
+  ]
+  let diags = reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span())
+  diags |> count == 1
+    && (diags |> all(e => is_error_diagnostic(d: e.diagnostic)))
+    && (diags |> all(e => string_contains(s: diagnostic_to_message(d: e.diagnostic), pattern: "no resolved declaration")))
 }

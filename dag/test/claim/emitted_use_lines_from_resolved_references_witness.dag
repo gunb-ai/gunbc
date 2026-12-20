@@ -48,3 +48,14 @@ test data uselines_import_form_twin_emits_the_same_lines: CompileFixtureRow =
 
 test data uselines_fullpath_value_call_compiles_without_import: CompileFixtureRow =
   row_with_emitted_text(w_uselines_value_call_only_fixture(), "src/uselines_value_only_consumer.rs", ["use crate::test_fixture_emitted_use_lines_provider", "uselines_rank("], uselines_forbidden_spellings())
+
+fn uselines_signature_only_source() -> String {
+  "module uselines_signature_only_consumer\n\nfn uselines_sig_pass(x: test.fixture.emitted_use_lines_provider.UselinesDescent) -> test.fixture.emitted_use_lines_provider.UselinesDescent \{\n  x\n\}\n"
+}
+
+fn w_uselines_signature_only_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(uselines_signature_only_source()))
+}
+
+test data uselines_signature_only_param_and_return_get_use_lines: CompileFixtureRow =
+  row_with_emitted_text(w_uselines_signature_only_fixture(), "src/uselines_signature_only_consumer.rs", ["use crate::test_fixture_emitted_use_lines_provider", "x: UselinesDescent", "-> UselinesDescent"], uselines_forbidden_spellings())

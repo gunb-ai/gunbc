@@ -34,6 +34,7 @@ import gunbc.namespace_cut.reference_derived_candidate {
   CandidateRegistryAbsent,
   CandidateLeafAmbiguous,
   CandidateExportProofFailed,
+  CandidateTypeReferenceUnresolved,
   ReferenceDerivedCandidateRow
 }
 
@@ -65,7 +66,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, MatchPattern,
   field_binding_pattern, TextFile, ErrorNode, make_error_node, InternalError,
   is_error_diagnostic,
-  UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
+  UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, TypePositionReferenceUnresolved, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
   Interpolation, transport_base_url, transport_has_auth, transport_auth_token,
   transport_auth_header_name, transport_headers, transport_env, transport_method,
   transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline,
@@ -216,7 +217,7 @@ import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming
 import v1.compiler.infer_env {
   is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
   type_reference_declaration_reading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType,
-  TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup }
+  TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, binding_declares_span, type_reference_declaration_ref, carried_declaration_ref, symbol_index_lookup }
 import std.operator_realization {
   OperatorRealization, HostOperator, StructuralEquality, StructuralComparison, OperatorRealizationRefused,
   OperandRealization, HostNumericOperand, StructuralOperand, OperandIdentityUnavailable,
@@ -277,7 +278,7 @@ import v1.compiler.infer_emit_info {
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
   collect_type_node_import_surface_names
-  collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings
+  collect_type_node_import_surface_occurrences, collect_type_node_import_surface_nodes, TypeSurfaceOccurrence, dedupe_nonempty_strings
 }
 import v1.compiler.resolve { get_exported_names }
 import v1.compiler.infer_resolve {
@@ -4021,6 +4022,50 @@ fn collect_item_type_surface_occurrences(item: Node, source_indices: Map<String,
   concat(surface.occurrences, from_decl_children)
 }
 
+fn collect_item_reference_surface_nodes(item: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+  let from_ann = match item.type_annotation {
+    Present { value: t } => collect_type_node_import_surface_nodes(n: t, source_indices: source_indices)
+    Absent => []
+  }
+  let from_params = item.params |> flat_map(p =>
+    collect_type_node_import_surface_nodes(n: param_node_type_expr(n: p), source_indices: source_indices)
+  )
+  let from_inferred = match item.inferred {
+    Present { value: Resolved { node: rt } } => collect_type_node_import_surface_nodes(n: rt, source_indices: source_indices)
+    _ => []
+  }
+  let from_uses = item.uses |> flat_map(u =>
+    collect_type_node_import_surface_nodes(n: resource_use_resource(n: u), source_indices: source_indices)
+  )
+  let from_fields = if item.module_item_kind == ModuleItemTypeDataValue {
+    item.children |> flat_map(child =>
+      collect_type_node_import_surface_nodes(n: field_node_type_expr(n: child), source_indices: source_indices)
+    )
+  } else { [] }
+  let from_decl_children = if is_type_def_item(item: item) {
+    item.children |> flat_map(child => collect_item_reference_surface_nodes(item: child, source_indices: source_indices))
+  } else { [] }
+  concat(concat(from_ann, concat(from_params, from_inferred)), concat(from_uses, concat(from_fields, from_decl_children)))
+}
+
+fn type_node_identity_provider(n: Node, env: TypeEnv) -> String {
+  let carried = carried_declaration_ref(n: n, source_indices: env.source_indices, env: env)
+  let d = match carried {
+    Present { value: c } => Present { value: c }
+    Absent => type_reference_declaration_ref(n: n, source_indices: env.source_indices, env: env)
+  }
+  match d {
+    Present { value: r } =>
+      match r.field {
+        WholeDeclaration =>
+          let provider_module = r.module_path as String
+          if provider_module == "" { "" } else { provider_module }
+        _ => ""
+      }
+    Absent => ""
+  }
+}
+
 fn emit_scrutinee_type_name(scrutinee: Node, source_indices: Map<String, NewlineIndex>) -> String {
   emit_inferred_type_leaf_name(n: scrutinee, source_indices: source_indices)
 }
@@ -4345,6 +4390,14 @@ fn reference_derived_row_diagnostics(rows: List<ReferenceDerivedCandidateRow>, r
         },
         module_name: r.module_name
       )]
+      CandidateTypeReferenceUnresolved { span: sp } => [make_error_node(
+        diagnostic: TypePositionReferenceUnresolved {
+          name: r.name,
+          referencing_module: r.module_name,
+          span: sp
+        },
+        module_name: r.module_name
+      )]
       CandidateSurvived { provider_module: _ } => []
       CandidateOwnModule => []
       CandidateVariantDelegatedToParent { parent_enum: _ } => []
@@ -4371,6 +4424,7 @@ fn reference_derived_disposition_name(disposition: ReferenceDerivedCandidateDisp
     CandidateRegistryAbsent => "registry-absent"
     CandidateLeafAmbiguous => "leaf-ambiguous"
     CandidateExportProofFailed { provider_module: _ } => "export-proof-failed"
+    CandidateTypeReferenceUnresolved { span: _ } => "type-reference-unresolved"
   }
 }
 
@@ -4383,11 +4437,12 @@ type ReferenceDerivedCensus {
   registry_absent: Int
   leaf_ambiguous: Int
   export_proof_failed: Int
+  type_reference_unresolved: Int
 }
 
 fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> ReferenceDerivedCensus {
   rows |> fold(
-    init: ReferenceDerivedCensus { candidates: 0, survived: 0, own_module: 0, variant_delegated_to_parent: 0, variant_parent_unresolved: 0, registry_absent: 0, leaf_ambiguous: 0, export_proof_failed: 0 },
+    init: ReferenceDerivedCensus { candidates: 0, survived: 0, own_module: 0, variant_delegated_to_parent: 0, variant_parent_unresolved: 0, registry_absent: 0, leaf_ambiguous: 0, export_proof_failed: 0, type_reference_unresolved: 0 },
     f: (acc, r) =>
       match r.disposition {
         CandidateSurvived { provider_module: _ } =>
@@ -4399,7 +4454,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateOwnModule =>
           ReferenceDerivedCensus {
@@ -4410,7 +4466,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateVariantDelegatedToParent { parent_enum: _ } =>
           ReferenceDerivedCensus {
@@ -4421,7 +4478,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateVariantParentUnresolved =>
           ReferenceDerivedCensus {
@@ -4432,7 +4490,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved + 1,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateRegistryAbsent =>
           ReferenceDerivedCensus {
@@ -4443,7 +4502,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent + 1,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateLeafAmbiguous =>
           ReferenceDerivedCensus {
@@ -4454,7 +4514,8 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous + 1,
-            export_proof_failed: acc.export_proof_failed
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved
           }
         CandidateExportProofFailed { provider_module: _ } =>
           ReferenceDerivedCensus {
@@ -4465,7 +4526,20 @@ fn reference_derived_census(rows: List<ReferenceDerivedCandidateRow>) -> Referen
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed + 1
+            export_proof_failed: acc.export_proof_failed + 1,
+            type_reference_unresolved: acc.type_reference_unresolved
+          }
+        CandidateTypeReferenceUnresolved { span: _ } =>
+          ReferenceDerivedCensus {
+            candidates: acc.candidates + 1,
+            survived: acc.survived,
+            own_module: acc.own_module,
+            variant_delegated_to_parent: acc.variant_delegated_to_parent,
+            variant_parent_unresolved: acc.variant_parent_unresolved,
+            registry_absent: acc.registry_absent,
+            leaf_ambiguous: acc.leaf_ambiguous,
+            export_proof_failed: acc.export_proof_failed,
+            type_reference_unresolved: acc.type_reference_unresolved + 1
           }
       }
   )
@@ -4590,7 +4664,35 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
       variant_payload_surface_names: variant_payload_structs,
       rendered_type_surface_names: realized_surface_names,
     )
-    let candidates = unique_strings(items: repair_input_origin_compatibility_names(candidates: origin_candidates))
+    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
+      Present { value: tm } => tm.type_env
+      Absent => emit_info.fn_type_env
+    }
+    let type_nodes = items |> flat_map(item => collect_item_reference_surface_nodes(item: item, source_indices: source_indices))
+    let node_identity_map = type_nodes |> fold(init: resolved_leaf_providers, f: (acc, nd) =>
+      let leaf = authored_name_at(source_indices: source_indices, node: nd)
+      if leaf == "" {
+        acc
+      } else {
+        let p = type_node_identity_provider(n: nd, env: plan_identity_env)
+        if p == "" {
+          acc
+        } else {
+          let existing = match map_get(acc, leaf) { Present { value: v } => v Absent => "" }
+          if existing == "" { map_insert(acc, leaf, p) }
+          else if existing == p { acc }
+          else { map_insert(acc, leaf, "") }
+        }
+      }
+    )
+    let node_candidate_names = unique_strings(items: type_nodes |> flat_map(nd =>
+      let leaf = authored_name_at(source_indices: source_indices, node: nd)
+      if leaf == "" { [] } else { [leaf] }
+    ))
+      |> filter(name => !reference_is_host_realized_builtin(name: name))
+      |> filter(name => emit_map_has(m: emitted_source_token_set, key: name))
+      |> filter(name => match map_get(node_identity_map, name) { Present { value: p } => p != "" Absent => false })
+    let candidates = unique_strings(items: concat(repair_input_origin_compatibility_names(candidates: origin_candidates), node_candidate_names))
       |> filter(name => !reference_is_host_realized_builtin(name: name))
       |> filter(name => emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
@@ -4600,11 +4702,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
     let local_variant_names = local_coproduct_variant_names(items: items, source_indices: source_indices)
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
-      Present { value: tm } => tm.type_env
-      Absent => emit_info.fn_type_env
-    }
-    let env_identity_map = candidates |> fold(init: resolved_leaf_providers, f: (acc, nm) =>
+    let env_identity_map = candidates |> fold(init: node_identity_map, f: (acc, nm) =>
       match map_get(acc, nm) {
         Present { value: have } =>
           if have != "" { acc } else {
@@ -4680,10 +4778,39 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
           })
       Absent => []
     }
+    let generic_param_names = unique_strings(items: items |> flat_map(item => item_generic_param_names(item: item, source_indices: source_indices)))
+    let applied_or_generic_set = concat(applied_type_argument_names, generic_param_names)
+      |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let candidate_name_set = candidates |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let unresolved_node_seed: Map<String, Node> = empty_map()
+    let unresolved_node_by_key = type_nodes |> fold(init: unresolved_node_seed, f: (acc, nd) =>
+      let leaf = authored_name_at(source_indices: source_indices, node: nd)
+      if leaf == "" {
+        acc
+      } else if emit_map_has(m: already, key: leaf) || emit_map_has(m: candidate_name_set, key: leaf) || emit_map_has(m: applied_or_generic_set, key: leaf) || reference_is_host_realized_builtin(name: leaf) {
+        acc
+      } else {
+        let key = concat(leaf, "|", declaring_span_key(sp: nd.span))
+        if emit_map_has(m: acc, key: key) { acc } else { map_insert(acc, key, nd) }
+      }
+    )
+    let unresolved_rows = map_values(unresolved_node_by_key) |> flat_map(nd =>
+      let leaf = authored_name_at(source_indices: source_indices, node: nd)
+      let provider = match map_get(env_identity_map, leaf) { Present { value: p } => p Absent => "" }
+      if provider != "" || candidate_path_is_kernel_home(name: leaf, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+        []
+      } else {
+        [ReferenceDerivedCandidateRow {
+          module_name: this_module_name,
+          name: leaf,
+          disposition: CandidateTypeReferenceUnresolved { span: nd.span }
+        }]
+      }
+    )
     let this_module_filename = rust_module_emit_filename(module_name: this_module_name)
     ReferenceDerivedUseLinePlan {
       lines: lines,
-      rows: concat(rows, concat(qualified_rows, rebound_rows)),
+      rows: concat(rows, concat(qualified_rows, concat(rebound_rows, unresolved_rows))),
       edges: rust_use_line_edges(from: this_module_filename, lines: typed_lines)
     }
   }
