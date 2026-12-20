@@ -1,0 +1,117 @@
+module test.claim.live_deploy.dashboard_release_programs_witness
+
+import std.types { Bool, List, String, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.exec.command { argv_words }
+import gunbc.live_deploy.dashboard_release_programs {
+  DashboardProgramPlacement, FixedDashboardBinary, SelectedPairBinary, dashboard_release_commands,
+  dashboard_lab_busy_command, dashboard_lab_idle_refusal, dashboard_lab_serve_unit,
+}
+import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerOnly }
+import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  srv1_lab_dashboard_instance, srv1_live_dashboard_instance, srv2_lab_dashboard_instance,
+  dashboard_program_store_directories, dashboard_instance_provision_plan,
+  DashboardResetConvergedSourceRepo, DashboardEnsureServeBinary,
+}
+
+fn release_words(placement: DashboardProgramPlacement) -> List<List<String>> {
+  let commands = dashboard_release_commands(
+    binary: "/r/bin/gunbc.new" as NonEmptyStr, source: "/r/source", placement: placement,
+  )
+  [argv_words(command: commands.gate), argv_words(command: commands.prepare)]
+}
+
+fn in_candidate(arguments: List<String>) -> List<String> {
+  concat(["/usr/bin/env", "-C", "/r/source", "-u", "GUNBC_WORKSPACE_ROOT", "/r/bin/gunbc.new"], arguments)
+}
+
+fn gate_words() -> List<String> {
+  in_candidate(arguments: [
+    "run", "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", "dag/gunbc/live_deploy/dashboard_release_gate.dag", "--function", "dashboard_release_gate_cli",
+  ])
+}
+
+fn prepare_serve_words() -> List<String> {
+  in_candidate(arguments: [
+    "stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2",
+    "dag/gunbc/roadmap/roadmap_ingress.dag", "roadmap_ingress",
+  ])
+}
+
+test fn the_lab_gates_once_then_prepares_the_two_unit_invocations() -> Bool {
+  release_words(placement: FixedDashboardBinary) == [
+    gate_words(),
+    concat(prepare_serve_words(), ["dag/gunbc/roadmap/roadmap_belt_tick_cli.dag", "belt_observe_once_cli"]),
+  ]
+}
+
+test fn the_selected_pair_prepares_only_what_runs_from_its_own_checkout() -> Bool {
+  release_words(placement: SelectedPairBinary) == [gate_words(), prepare_serve_words()]
+}
+
+test fn only_the_in_place_lab_provisions_a_private_service_store() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let root = concat(lab.instance_root as String, "/bin/resolved-programs")
+  let dirs = dashboard_program_store_directories(instance: lab)
+  count(dirs) == 2
+    && any(dirs, d => match d {
+      OwnedDirectoryDeclared { member: _, path, owner, mode: DirectoryOwnerAllEveryoneTraverse, group_adoption: ForeignOwnershipRefuses } =>
+        (path as String) == root && owner == lab.directory_owner
+      _ => false
+    })
+    && any(dirs, d => match d {
+      OwnedDirectoryDeclared { member: _, path, owner, mode: DirectoryOwnerOnly, group_adoption: ForeignOwnershipRefuses } =>
+        (path as String) == concat(root, "/service") && owner == lab.directory_owner
+      _ => false
+    })
+    && count(dashboard_program_store_directories(instance: srv1_live_dashboard_instance())) == 0
+    && count(dashboard_program_store_directories(instance: srv2_lab_dashboard_instance())) == 0
+}
+
+test fn an_in_place_build_checks_out_the_admitted_revision_first() -> Bool {
+  let order = flat_map(dashboard_instance_provision_plan(instance: srv1_lab_dashboard_instance()), op => match op {
+    DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => ["checkout"]
+    DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path: _ } => ["install"]
+    _ => []
+  })
+  order == ["checkout", "install"]
+}
+
+test fn the_idle_probe_lists_transitional_work_without_matching_the_serve_unit() -> Bool {
+  (dashboard_lab_serve_unit() as String) == "gunbc-srv1-lab-codex-feedback-v0.service"
+    && argv_words(command: dashboard_lab_busy_command()) == [
+      "/usr/bin/systemctl", "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+      "gunbc-attempt-*.service", "gunbc-srv1-lab-codex-feedback-v0-*.service", "gunbc-lab-*.service",
+    ]
+}
+
+fn can_switch(placement: DashboardProgramPlacement, success: Bool, rows: String) -> Bool {
+  match dashboard_lab_idle_refusal(placement: placement, success: success, stdout: rows) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+test fn a_busy_or_unobservable_lab_defers_both_routes() -> Bool {
+  let attempt = "gunbc-attempt-x.service loaded active running Worker"
+  let belt = "gunbc-srv1-lab-codex-feedback-v0-belt.service loaded activating start Belt"
+  let refresh = "gunbc-srv1-lab-codex-feedback-v0-belt-standings-refresh.service loaded deactivating stop Refresh"
+  all([FixedDashboardBinary, SelectedPairBinary], route =>
+    can_switch(placement: route, success: true, rows: "")
+    && !can_switch(placement: route, success: false, rows: "")
+    && !can_switch(placement: route, success: true, rows: attempt)
+    && !can_switch(placement: route, success: true, rows: belt)
+    && !can_switch(placement: route, success: true, rows: refresh))
+}
+
+test fn only_pair_delivery_can_ignore_its_own_oneshot() -> Bool {
+  let delivery = "  gunbc-srv1-lab-codex-feedback-v0-pair-delivery.service loaded activating start Delivery\n"
+  let other = "gunbc-attempt-w.service loaded active running Worker\n"
+  can_switch(placement: SelectedPairBinary, success: true, rows: delivery)
+    && !can_switch(placement: FixedDashboardBinary, success: true, rows: delivery)
+    && !can_switch(placement: SelectedPairBinary, success: true, rows: concat(delivery, other))
+    && !can_switch(placement: SelectedPairBinary, success: true, rows: concat("gunbc-lab-also-", delivery))
+}

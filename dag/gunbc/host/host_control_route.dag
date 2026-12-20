@@ -53,7 +53,7 @@ fn bmc_controlled_host(host: HostIdentity, standing: BmcControlStanding) -> Host
 
 fn enrolled_host_control(intent: HostEnrollmentIntent, provider_reads: List<AcquiredServerRead>) -> HostControlStanding {
   match intent.backing {
-    OwnedMachine { provisioning: provisioning, unit: _ } => match owned_provisioning_control(provisioning: provisioning) {
+    OwnedMachine { provisioning: provisioning } => match owned_provisioning_control(provisioning: provisioning) {
       Bmc => match managed_host_binding_for(host: intent.host as NonEmptyStr) {
         ManagedHostNotManaged { host: _ } => HostControlRefused { refusal: BmcHostNotManaged { host: intent.host } }
         ManagedHostFound { control: c } => bmc_controlled_host(host: intent.host, standing: c)

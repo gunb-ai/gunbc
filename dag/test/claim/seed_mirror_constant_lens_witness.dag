@@ -1,6 +1,7 @@
 module test.claim.seed_mirror_constant_lens_witness
 
-import extdeps.filesystem.filesystem_io
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
 import std.measure { byte_size_count }
 import gunbc.typed_module_cache_capacity {
   typed_module_bytes_per_entry_estimate,
@@ -64,7 +65,7 @@ fn seed_mirror_constant_rows() -> List<SeedMirrorRow> {
 }
 
 fn seed_text(path: String) -> String {
-  filesystem_read(path: path).content
+  Filesystem.Read(path: path, expect: ExpectSuccess).content
 }
 
 fn row_value_matches(row: SeedMirrorRow) -> Bool {
