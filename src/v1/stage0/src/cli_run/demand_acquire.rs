@@ -1348,7 +1348,7 @@ fn custom_root_census_walk(
                 // The question is the one the whole-tree builders already ask -- `same_canonical_file`,
                 // the crate's single file-identity authority -- so the census cannot answer it a second,
                 // different way from the index the subject is discovered from.
-                if super::same_canonical_file(&existing.path, &src.path) {
+                if existing.path == src.path {
                     continue;
                 }
                 match duplicates {
