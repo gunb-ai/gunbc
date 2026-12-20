@@ -1005,6 +1005,7 @@ jobs:
           GUNBC_READ_SET_OUT: gunbc-read-set.txt
           GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
       - name: Walk parse-population on default-branch push
+        id: parse_population_walk
         run: |
           ${{ steps.fast_lane.outputs.skip == 'true' && './gunbc-fast-lane-native-cli' || format('{0}/v2-native-cli-gen-one', runner.temp) }} parse-population --compiler ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }} --write-identity gunbc-parse-compiler-identity --receipts gunbc-parse-verdict-receipts.tsv --source-root dag --source-root src/v2
         env:
@@ -1024,7 +1025,7 @@ jobs:
             gunbc-parse-compiler-identity
             gunbc-parse-verdict-receipts.tsv
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outputs['population-digest'] != ''
       - name: Why this scheduled audit is red, and what a red here means
         run: |-
           printf '%s\n' 'parse-verdict-audit is the DAILY SCHEDULED MAIN AUDIT of the fresh parse-population walk and its receipt save (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24).'

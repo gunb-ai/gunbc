@@ -1,0 +1,106 @@
+module test.claim.parse_publication_guard_witness
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import std.algebra { string_contains, list_head }
+import extdeps.github.actions { Step, RunStep, UsesStep, github_event_name_schedule }
+import extdeps.github.expressions {
+  Expression, ContextAccess, StringLiteral, LogicalAnd, Equals, NotEquals, Github,
+  GithubPathValue, GithubPathUnmodeled, ExpressionValue, ExpressionEvaluationRefused,
+  evaluate_expression, serialize_expression,
+}
+import gunbc.parse_verdict_publish {
+  parse_verdict_publish_save_step_guarded, parse_verdict_publish_walk_step_guarded,
+  parse_verdict_publish_save_guard_if, materialization_audit_publish_guard,
+  parse_verdict_walk_step_id,
+  parse_verdict_digest_step_id, parse_verdict_population_digest_output,
+  materialization_audit_publish_if, materialization_default_branch_ref,
+}
+
+fn save_step_if_text() -> String {
+  match parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()) {
+    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { Present { value: v } => v, Absent => "" }
+    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { Present { value: v } => v, Absent => "" }
+  }
+}
+
+fn walk_step_id_text() -> String {
+  match parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()) {
+    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { Present { value: v } => v, Absent => "" }
+    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { Present { value: v } => v, Absent => "" }
+  }
+}
+
+test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
+  let gate = parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard())
+  (save_step_if_text() == gate)
+    && (walk_step_id_text() == parse_verdict_walk_step_id)
+    && (gate != materialization_audit_publish_if())
+    && string_contains(s: gate, pattern: "github.event_name == 'schedule'")
+    && string_contains(s: gate, pattern: "refs/heads/main")
+    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
+    && string_contains(s: gate, pattern: parse_verdict_digest_step_id)
+    && string_contains(s: gate, pattern: parse_verdict_population_digest_output)
+    && string_contains(s: gate, pattern: "!= ''")
+}
+
+fn scope_tree() -> Expression {
+  LogicalAnd {
+    left: Equals { left: ContextAccess { context: Github, path: ["event_name"] }, right: StringLiteral { value: github_event_name_schedule } },
+    right: Equals { left: ContextAccess { context: Github, path: ["ref"] }, right: StringLiteral { value: materialization_default_branch_ref } }
+  }
+}
+
+fn modelled_gate() -> Expression {
+  LogicalAnd {
+    left: LogicalAnd {
+      left: scope_tree(),
+      right: Equals { left: ContextAccess { context: Github, path: ["walk_outcome"] }, right: StringLiteral { value: "success" } }
+    },
+    right: NotEquals { left: ContextAccess { context: Github, path: ["digest"] }, right: StringLiteral { value: "" } }
+  }
+}
+
+fn plant_walk_clause_dropped() -> Expression {
+  LogicalAnd {
+    left: scope_tree(),
+    right: NotEquals { left: ContextAccess { context: Github, path: ["digest"] }, right: StringLiteral { value: "" } }
+  }
+}
+
+fn gate_value_under(tree: Expression, event: String, branch_ref: String, walk_outcome: String, digest: String) -> String {
+  match evaluate_expression(expression: tree, github_path: fn(path) {
+    match list_head(xs: path) {
+      Present { value: head } =>
+        if head == "event_name" { GithubPathValue { value: event } }
+        else {
+          if head == "ref" { GithubPathValue { value: branch_ref } }
+          else {
+            if head == "walk_outcome" { GithubPathValue { value: walk_outcome } }
+            else { if head == "digest" { GithubPathValue { value: digest } } else { GithubPathUnmodeled } }
+          }
+        }
+      Absent => GithubPathUnmodeled
+    }
+  }) {
+    ExpressionValue { value: v } => v
+    ExpressionEvaluationRefused { cause: _ } => "__guard_evaluation_refused__"
+  }
+}
+
+test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bool {
+  let main = materialization_default_branch_ref
+  let sched = github_event_name_schedule
+  (
+    (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest: "pop") == "true") == false
+      && (gate_value_under(tree: plant_walk_clause_dropped(), event: sched, branch_ref: main, walk_outcome: "skipped", digest: "pop") == "true")
+      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "failure", digest: "pop") == "true") == false
+      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest: "pop") == "true")
+      && (gate_value_under(tree: modelled_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest: "") == "true") == false
+      && (serialize_expression(expression: modelled_gate()) != serialize_expression(expression: plant_walk_clause_dropped()))
+  )
+}
