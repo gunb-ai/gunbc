@@ -69,10 +69,10 @@ fn twin_arm_manifest() -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
 }
 
-test fn two_coproducts_sharing_an_arm_name_owe_one_carrier() -> CompileFixtureRow {
+test fn an_arm_name_shared_by_two_coproducts_is_refused_before_the_fold() -> CompileFixtureRow {
   rows_all(rows: [
-    row_completed_emission(twin_arm_manifest()),
-    row_with_emitted_text(twin_arm_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], []),
-    row_count(twin_arm_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+    row_refused(twin_arm_manifest(), "src/esc_probe.rs"),
+    row_count(twin_arm_manifest(), selector_classes(["VariantCollision"], severity_either()), cmp_eq(), 1, measure: measure_occurrences()),
+    row_count(twin_arm_manifest(), selector_classes(["EmittedSymbolCollision"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
   ])
 }
