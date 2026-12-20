@@ -613,7 +613,7 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
             manifest: Box::new(manifest),
         },
         // A read never mutates the store: a refused entry is reported and rebuilt around, and
-        // only a protected writer (`writer_standing`) may remove or replace shared entries.
+        // only a protected writer may remove or replace shared entries.
         Err(cause) => Lookup::Refused { cause },
     }
 }
@@ -731,14 +731,6 @@ pub(super) fn record_outcome(
     {
         let _ = writeln!(f, "{line}");
     }
-}
-
-/// Publication standing: only the merge queue's composed-revision run may publish. Pull-request
-/// code can set any variable inside its own job, so this names the protected event and does not
-/// claim to stop hostile PR code on a shared filesystem; that boundary is the credential
-/// asymmetry of the shared R2 store (`gunbc.native_product_shared_store`).
-pub(super) fn writer_standing() -> bool {
-    event_may_publish(std::env::var("GITHUB_EVENT_NAME").ok().as_deref())
 }
 
 fn event_may_publish(event: Option<&str>) -> bool {

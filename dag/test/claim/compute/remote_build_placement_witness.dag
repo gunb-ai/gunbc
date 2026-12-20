@@ -23,7 +23,7 @@ import gunbc.compute.remote_build_wire {
 import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipal, remote_build_serve_principal_account_of }
 import gunbc.compute.remote_build_serve_front_door {
   RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild, remote_build_serve_front_door_turn,
-  RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull,
+  RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorAttemptNotTaken,
 }
 import gunbc.compute.remote_build {
   RemoteBuildCandidate, RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildAttempt,
@@ -60,7 +60,8 @@ fn w_door_probe(host: HostIdentity, admission: RemoteBuildDoorAdmission) -> Remo
     accept_instant: "1700000000",
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal(),
-    ask_admission: _ => admission,
+    ask_admission: (_, _) => admission,
+    open_attempt: (_, _) => DoorAttemptNotTaken { refusal: DoorPoolFull { held: 0, seats: 0 } },
   )
 }
 
@@ -78,7 +79,7 @@ fn w_surveyed_through_the_door(host: HostIdentity, admission: RemoteBuildDoorAdm
         CliWirePrintable { bytes, exit: _ } => remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
         CliWireUnprintable { cause } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: host, answer: HostCannotServe { detail: cause as String } } }
       }
-    FrontDoorHandOffToChild { hand_off: _ } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: host, answer: HostCannotServe { detail: "the probe was handed to a child" } } }
+    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: host, answer: HostCannotServe { detail: "the probe was handed to a child" } } }
   }
 }
 
@@ -140,7 +141,7 @@ type WSeatRow {
 }
 
 fn w_survey_rows(rows: List<WSeatRow>) -> List<RemoteBuildSurveyed> {
-  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorPoolFull { held: r.held, seats: r.seats } }))
+  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorNotAdmitted { refusal: DoorPoolFull { held: r.held, seats: r.seats } } }))
 }
 
 fn w_place_once(rows: List<WSeatRow>) -> List<WSeatRow> {
