@@ -290,6 +290,7 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
             ProgramEntry::Path(&pair[0]),
             &pair[1..],
             Some(&root),
+            &workspace,
         )
         .map_err(refused)?;
     }

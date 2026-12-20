@@ -3056,6 +3056,34 @@ mod cli_run_arg_channel_tests {
     }
 
     #[test]
+    fn int_parameter_requires_signed_decimal_in_range() {
+        let params = declared(&[("n", "Int")]);
+        let parse = |text: &str| bind("entry", &params, &[("n".into(), text.into())]);
+        for text in [
+            "",
+            "+",
+            "-",
+            " 1",
+            "1 ",
+            "0x10",
+            "1_0",
+            "１",
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert!(parse(text).is_err(), "{text:?}");
+        }
+        for (text, expected) in [
+            ("+01", 1),
+            ("-0", 0),
+            ("-9223372036854775808", i64::MIN),
+            ("9223372036854775807", i64::MAX),
+        ] {
+            assert!(matches!(parse(text).unwrap()[0].1, Value::Int(n) if n == expected));
+        }
+    }
+
+    #[test]
     fn unsupported_declared_type_refuses() {
         let err = bind(
             "entry",
@@ -5752,10 +5780,11 @@ mod run_route_path_admission_tests {
 
     fn refusal_of(source_roots: &[String], entry: &str) -> String {
         match load_entry_for_functions(
-            source_roots,
-            entry,
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry),
             &["probe"],
             v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
@@ -12780,11 +12809,6 @@ pub struct WholeTreeStrictSources {
     pub modules_excluded: usize,
 }
 
-pub fn closure_subject_for_entry(index: &MultiEntryIndex, entry: &str) -> Result<String, String> {
-    let sources = load_sources_for_entry_with_pool(index, entry)?;
-    Ok(subject_digest_for_closure(&sources))
-}
-
 /// The payload a panic carried, as text. `panic!("…")` and `panic!("{x}")` produce `&str` and
 /// `String` respectively and nothing else does in this crate; an unrecognised payload type is
 /// named as such rather than rendered as an empty message, because a blank detail field would
@@ -13498,18 +13522,6 @@ mod budget_completion_tests {
     }
 }
 
-pub fn run_value(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
-}
-
-/// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
-/// (env `GUNBC_FLATTEN_SITE_DUMP_SECS`) and once, deterministically, right
-/// after a `dag run` entry returns -- the periodic dump alone races the
-/// process's natural completion and under-reports on fast runs.
-
 /// Parse repeated `--arg name=value` into named text pairs.
 ///
 /// Named-only by construction: a `.dag` entry's parameters are named, so
@@ -13530,21 +13542,6 @@ pub fn parse_run_arg_specs(raw: &[String]) -> Result<Vec<(String, String)>, Stri
         .collect()
 }
 
-fn parse_cli_decimal_int(text: &str) -> Option<i64> {
-    if text.is_empty() {
-        return None;
-    }
-    let digits = match text.as_bytes() {
-        [b'-', rest @ ..] | [b'+', rest @ ..] => rest,
-        rest => rest,
-    };
-    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// Admission derived from a parameter's resolved type (or supplied in tests).
 #[derive(Clone, Debug)]
 pub enum CliArgAdmission {
     String,
@@ -13576,7 +13573,12 @@ pub fn bind_cli_arg_text(
 ) -> Result<v1_interpreter::Value, String> {
     match admission {
         CliArgAdmission::String => Ok(str_value(text)),
-        CliArgAdmission::Int => bind_cli_int(function, param, "Int", text),
+        CliArgAdmission::Int => text.parse::<i64>().map(Value::Int).map_err(|_| {
+            format!(
+                "--arg `{param}`: function `{function}` declares `{param}: Int`, \
+             but `{text}` is not a decimal integer"
+            )
+        }),
         CliArgAdmission::Bool => match text {
             "true" => Ok(Value::Bool(true)),
             "false" => Ok(Value::Bool(false)),
@@ -13611,21 +13613,6 @@ pub fn bind_cli_arg_text(
         CliArgAdmission::Unsupported { display } => {
             Err(cli_arg_no_inhabitance_route(function, param, display))
         }
-    }
-}
-
-fn bind_cli_int(
-    function: &str,
-    param: &str,
-    type_label: &str,
-    text: &str,
-) -> Result<v1_interpreter::Value, String> {
-    match parse_cli_decimal_int(text) {
-        Some(n) => Ok(Value::Int(n)),
-        None => Err(format!(
-            "--arg `{param}`: function `{function}` declares `{param}: {type_label}`, \
-             but `{text}` is not a decimal integer"
-        )),
     }
 }
 
@@ -13948,15 +13935,17 @@ pub fn resolved_program_store_beside_running_binary(
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
 #[allow(clippy::type_complexity)]
 pub fn load_entry_for_functions(
-    source_roots: &[String],
-    entry_file: &str,
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&std::path::Path>,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
     ),
     LoadEntryRefusal,
 > {
@@ -13966,10 +13955,11 @@ pub fn load_entry_for_functions(
     // entry or root in another tree otherwise reached the module-graph keying panic. For
     // `gunbc run` the root half is already decided by the bind and answers `None` here.
     let workspace = process_workspace_root();
+    let source_roots = session.source_roots;
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
-        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
+        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
     {
         return Err(LoadEntryRefusal::Resolve(
             EntryResolveRefusal::ResolveInfrastructure { message: refusal },
@@ -13979,13 +13969,13 @@ pub fn load_entry_for_functions(
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
-    let session = EntrySession::per_entry(source_roots);
     let load_started = std::time::Instant::now();
     let loaded = match load_program(
-        &session,
-        ProgramEntry::Path(entry_file),
+        session,
+        entry,
         &requested,
         resolved_program_store_root,
+        &workspace,
     ) {
         Ok(loaded) => loaded,
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
@@ -13994,7 +13984,9 @@ pub fn load_entry_for_functions(
         }
         Err(refusal) => return Err(refusal),
     };
-    Ok(enter_loaded_program(loaded, source_roots, execution_mode))
+    let subject = loaded.subject.clone();
+    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
+    Ok((graph, ctx, subject))
 }
 
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
@@ -14004,15 +13996,17 @@ fn enter_loaded_program(
     loaded: LoadedProgram,
     source_roots: &[String],
     execution_mode: v1_interpreter::ExecutionMode,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> (
     Rc<v1_compiler_compile::ResolvedGraph>,
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let ctx = make_eval_context(
+    let ctx = make_eval_context_with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
+        fixture_store,
     );
     match loaded.route {
         LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
@@ -14030,14 +14024,14 @@ fn enter_loaded_program(
 
 /// The demand-acquisition session a load resolves through: one a caller holds across several
 /// entries, or one built for a single entry when its program is not found in the store.
-pub(crate) struct EntrySession<'a> {
+pub struct EntrySession<'a> {
     source_roots: &'a [String],
     held: Option<&'a DemandAcquisition>,
     built: std::cell::OnceCell<DemandAcquisition>,
 }
 
 impl<'a> EntrySession<'a> {
-    pub(crate) fn per_entry(source_roots: &'a [String]) -> Self {
+    pub fn per_entry(source_roots: &'a [String]) -> Self {
         EntrySession {
             source_roots,
             held: None,
@@ -14098,7 +14092,7 @@ impl<'a> EntrySession<'a> {
 }
 
 /// The entry a load resolves: a path the caller names, or a source a selection already read.
-pub(crate) enum ProgramEntry<'a> {
+pub enum ProgramEntry<'a> {
     Path(&'a str),
     Read {
         module: &'a str,
@@ -14145,6 +14139,7 @@ pub(crate) fn load_program(
     entry: ProgramEntry<'_>,
     functions: &[String],
     resolved_program_store_root: Option<&std::path::Path>,
+    workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
     let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
@@ -14153,7 +14148,12 @@ pub(crate) fn load_program(
     // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
     // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
     // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
-    let workspace_root = workspace_root();
+    // THE ROOT IS THE CALLER'S, NOT ONE THIS FUNCTION DERIVES: `load_entry_for_functions` resolves
+    // it once (`process_workspace_root`) and hands it to admission, to the entry spelling and to
+    // the store scope below, so the three cannot disagree. It used to call `workspace_root()` here,
+    // which initialised a second OnceLock from the process cwd -- a third proxy for the same
+    // directory, and the reason a control had to arrange the cwd before loading.
+    let workspace_root = workspace_root.to_path_buf();
     // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
     // the fold of the build slice this image was compiled from and the toolchain that compiled it,
     // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
@@ -14356,6 +14356,7 @@ fn load_entry_from_binary_slice(
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
     ),
     LoadEntryRefusal,
 > {
@@ -14394,7 +14395,9 @@ fn load_entry_from_binary_slice(
                         lookup: resolve_started.elapsed(),
                     },
                 };
-                return Ok(enter_loaded_program(loaded, source_roots, execution_mode));
+                let subject = loaded.subject.clone();
+                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
+                return Ok((graph, ctx, subject));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(stored_entry_refusal(&entry, &cause));
@@ -14436,7 +14439,11 @@ fn load_entry_from_binary_slice(
     );
     resolved_program_store::remove_exported_slice(&exported);
     match resolved {
-        Ok(loaded) => Ok(enter_loaded_program(loaded, source_roots, execution_mode)),
+        Ok(loaded) => {
+            let subject = loaded.subject.clone();
+            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
+            Ok((graph, ctx, subject))
+        }
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
             report_pre_entry_phases(resolve_started.elapsed(), source_roots, None);
             Err(refusal)
@@ -14824,11 +14831,12 @@ fn run_bootstrap_dag_operation_from(
     };
     let loaded = match origin {
         BootstrapSourceOrigin::CallerWorktree => load_entry_for_functions(
-            source_roots,
-            entry_path,
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry_path),
             std::slice::from_ref(&qualified_declaration),
             v1_interpreter::ExecutionMode::Wet,
             store.as_deref(),
+            None,
         ),
         BootstrapSourceOrigin::RunningBinary => {
             let (repo, slice) = match running_binary_source_slice(seed_identity, source_roots) {
@@ -14854,7 +14862,7 @@ fn run_bootstrap_dag_operation_from(
         }
     };
     let ctx = match loaded {
-        Ok((_graph, ctx)) => ctx,
+        Ok((_graph, ctx, _subject)) => ctx,
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
@@ -16547,12 +16555,19 @@ struct WorkspaceRootRelativeEntry(&'static str);
 const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
-fn resolve_workspace_entry(
-    acquisition: &DemandAcquisition,
-    entry: WorkspaceRootRelativeEntry,
-) -> Result<demand_acquire::ResolvedEntry, EntryResolveRefusal> {
-    let anchored = process_workspace_root().join(entry.0);
-    acquisition.resolve_path(&anchored.to_string_lossy(), &FLOOR_DISCOVERY_FUNCTIONS)
+impl WorkspaceRootRelativeEntry {
+    /// THE anchoring rule for a workspace-root-relative entry spelling: the root is HANDED IN, the
+    /// spelling is joined to it, and nothing here reads the process cwd -- so "independent of where
+    /// the process happens to stand" is a property of this function's shape rather than a behaviour
+    /// a control has to arrange and hope nothing else disturbs. The caller supplies the root from
+    /// the same authority the one load route uses for its admission checks and its resolved-program
+    /// scope (`process_workspace_root`), so entry spelling, admission and reuse key cannot be
+    /// anchored to two different directories (gunbc.design_argument::single_authority: one fact, one
+    /// authority). Production discovery and the boundary control both go through here, so a control
+    /// cannot pass a spelling production would not produce.
+    fn anchored(&self, workspace_root: &std::path::Path) -> String {
+        workspace_root.join(self.0).to_string_lossy().to_string()
+    }
 }
 
 fn parse_reads_live_tree_disposition(
@@ -16898,22 +16913,32 @@ fn run_claims(
         .iter()
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
+    let session = EntrySession::shared(acquisition);
     let rows = {
-        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
-            .map_err(|e| {
-                format!(
-                    "floor discovery authority resolve: {}: {}",
-                    e.kind(),
-                    e.message()
-                )
-            })?;
-        let frame = make_eval_context(
-            &discovery.graph,
-            discovery.source_indices,
+        let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
+        let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
+            &session,
+            ProgramEntry::Path(&anchored),
+            &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-        );
-        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
-            .map_err(|refusal| refusal.rendered())?
+            None,
+            None,
+        )
+        .map_err(|refusal| {
+            let cause = match &refusal {
+                LoadEntryRefusal::Resolve(cause) => {
+                    format!("{}: {}", cause.kind(), cause.message())
+                }
+                other => other.to_string(),
+            };
+            format!("floor discovery authority resolve: {cause}")
+        })?;
+        floor_discovery_rows_over_sources(
+            &discovery_ctx,
+            acquisition,
+            selected.iter().map(|(_, sf)| sf),
+        )
+        .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
@@ -16939,7 +16964,6 @@ fn run_claims(
             _ => groups.push((module, source, vec![row.function])),
         }
     }
-    let session = EntrySession::shared(acquisition);
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {
         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
@@ -16952,14 +16976,16 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        let loaded = load_program(
+        let loaded = load_entry_for_functions(
             &session,
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
             },
             &functions,
+            execution_mode,
             resolved_program_store_root,
+            fixture_store.clone(),
         );
         match loaded {
             Err(refusal) => {
@@ -16981,21 +17007,9 @@ fn run_claims(
                     });
                 }
             }
-            Ok(loaded) => {
-                // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
-                // route's whole story: it could not run a wet or recorded claim, which is why
-                // `claim_batch` had to exist for those. The mode now arrives from the invocation
-                // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
-                // so an unspelled batch behaves exactly as before); a mode this route could not honour
-                // is refused at admission and never reaches here.
-                let ctx = make_eval_context_with_fixture_store(
-                    &loaded.graph,
-                    loaded.source_indices,
-                    execution_mode,
-                    fixture_store.clone(),
-                );
+            Ok((_, ctx, subject)) => {
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &loaded.subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &subject, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
@@ -18431,23 +18445,80 @@ mod construction_authority_graph_tests {
 
 #[cfg(test)]
 mod workspace_entry_boundary_tests {
+    /// THE POSITIVE CONTROL FOR THE ONE ANCHORING RULE: `gunbc run` and `gunbc test` resolve a
+    /// workspace-root-relative entry through `WorkspaceRootRelativeEntry::anchored`, which takes the
+    /// workspace root AS A PARAMETER and reads no cwd -- so independence from where the process
+    /// happens to stand is a property of the function's shape, not a behaviour a test has to arrange.
+    /// `run_claims` used to join the same path a second time itself, and the entry boundary resolved
+    /// path-shaped entries on its own; both copies are deleted, so exactly one place turns an entry
+    /// into something the one load route can consume.
+    ///
+    /// THE CONTROL MOVES NOTHING. It exercises the rule against a root that is not the process cwd
+    /// rather than by moving the process, so it holds no process-global state that a test running
+    /// beside it could read: no `set_current_dir`, and therefore no restore that a concurrent reader
+    /// could observe half-applied.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn workspace_entry_boundary_cwd_independence_positive_control() {
-        let ws = super::process_workspace_root();
-        let source_roots = vec![
-            ws.join("src/v2").to_string_lossy().into_owned(),
-            ws.join("dag").to_string_lossy().into_owned(),
-        ];
-        super::resolve_workspace_entry(
-            &super::DemandAcquisition::for_entry(
-                &source_roots,
-                super::demand_acquire::CustomRootDuplicate::Refuse,
-            )
-            .unwrap(),
-            super::FLOOR_DISCOVERY_PRODUCER_ENTRY,
-        )
-        .expect("typed workspace-relative entry must resolve independently of process cwd");
+        let entry = super::FLOOR_DISCOVERY_PRODUCER_ENTRY;
+        let handed = std::env::temp_dir();
+        let stood = std::env::current_dir()
+            .expect("the control reads the process cwd only to prove it is not the handed root");
+        // NON-VACUOUS BY CONSTRUCTION: the root handed to the rule is a different directory from the
+        // one the process stands in, so a rule that read the cwd would have to answer differently,
+        // and the two assertions below would disagree. If a harness ever runs this test with the
+        // process already standing in the handed root, the control says so instead of passing quietly.
+        assert_ne!(
+            stood.as_path(),
+            handed.as_path(),
+            "the process already stands in the root this control hands the rule, so the control could \
+             not tell an anchoring rule that reads the process cwd from one that does not"
+        );
+        // THE RULE USES WHAT IT WAS HANDED. Production discovery hands `anchored` the root from
+        // `process_workspace_root`, resolved here before any assertion so nothing in this test can
+        // initialise the checkout-root authority from anywhere else.
+        let root = super::process_workspace_root();
+        assert_eq!(
+            entry.anchored(&handed),
+            handed.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule did not join the root it was handed ({}) to the entry's own \
+             spelling ({}), so the entry is anchored on something other than its parameter",
+            handed.display(),
+            entry.0
+        );
+        // AND THE RED: a rule that read the process cwd would answer THIS instead, and the control
+        // fails with both spellings printed.
+        assert_ne!(
+            entry.anchored(&handed),
+            stood.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule answered as if it had read the process cwd ({}), which is the \
+             behaviour this control exists to retire",
+            stood.display()
+        );
+        assert_eq!(
+            entry.anchored(&root),
+            root.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule did not join the workspace root production discovery hands it ({}) \
+             to the entry's own spelling ({})",
+            root.display(),
+            entry.0
+        );
+        assert_eq!(
+            entry.0,
+            "src/v2/workflow/floor_discovery_source_authority.dag",
+            "the production entry behind this control is no longer the one the discovery call site \
+             anchors, so the control is no longer exercising the rule production uses"
+        );
+        // AND ITS NEGATIVE HALF: the boundary itself adds no anchoring. `ProgramEntry` is the whole
+        // boundary between a caller's spelling and the one route -- `load_entry_for_functions`
+        // destructures it and hands `spelling` to the resolver -- and a path-shaped entry is carried
+        // through unchanged, so the route is never handed a spelling the caller did not give it.
+        let outside = "/tmp/gunbc-outside-entry.dag";
+        assert_eq!(
+            super::ProgramEntry::Path(outside).spelling(),
+            outside,
+            "the entry boundary rewrote a caller's path-shaped spelling, so the one route would be \
+             handed an anchored path it was never given"
+        );
     }
 }
 
