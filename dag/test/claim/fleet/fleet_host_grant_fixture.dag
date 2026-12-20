@@ -1,14 +1,14 @@
 module test.claim.fleet.fleet_host_grant_fixture
 
 import std.types { String, List, NonEmptyStr }
-import product.host_identity { HostIdentity }
 import gunbc.executor_privileged_operation {
   executor_privileged_operation_sudoers_command,
   executor_privileged_operation_sudoers_line,
 }
 import gunbc.runner.runner_host_grants { runner_host_wide_refused_operations }
-import gunbc.runner.runner_host_deploy { RunnerHostSpecFound, RunnerHostSpecAbsent, runner_host_spec_for }
+import std.optional { Absent, Present }
 import gunbc.fleet.fleet_host_grant_coverage {
+  grant_spec_for_handle,
   HostGrantObservation,
   HostGrantDecisionRead,
   HostGrantPrincipalObserved,
@@ -21,17 +21,17 @@ import gunbc.fleet.fleet_converge_plan { fleet_converge_host_grant_queries, flee
 import extdeps.sudo.nopasswd_decision { SudoDecision, SudoDecisionAdmits, SudoDecisionNeedsPassword, SudoDecisionDenied, SudoDecisionUnobserved, SudoVersionObserved }
 
 fn witness_grant_rules(host: NonEmptyStr) -> List<String> {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: _ } => []
-    RunnerHostSpecFound { spec: spec } =>
+  match grant_spec_for_handle(raw: host) {
+    Absent => []
+    Present { value: spec } =>
       map(runner_host_wide_refused_operations(spec: spec), op => executor_privileged_operation_sudoers_command(op: op) as String)
   }
 }
 
 fn witness_grant_rendered_lines(host: NonEmptyStr) -> List<String> {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: _ } => []
-    RunnerHostSpecFound { spec: spec } =>
+  match grant_spec_for_handle(raw: host) {
+    Absent => []
+    Present { value: spec } =>
       map(runner_host_wide_refused_operations(spec: spec), op => executor_privileged_operation_sudoers_line(grantee: spec.job_user, op: op) as String)
   }
 }

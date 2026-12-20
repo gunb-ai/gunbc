@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_launch_deployment_cli
 
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import extdeps.github.auth { github_rest }
 import extdeps.units.iso8601_calendar { iso8601_utc_epoch_seconds }
 import std.types { String, Bool, NonEmptyStr, Int, List, FilePath, CommitSha }
@@ -152,7 +153,7 @@ fn rlm_workflow_file_path() -> String {
 data rlm1_merge_commit: String = "0beef8a2c1a035f4f1f0507e77075bdeaba74cba"
 data rlm1_contract_digest_frozen: String = "7bcb9aaf9a17d274"
 data rlm_dashboard_run_id_env_name: String = "RLM_DASHBOARD_RUN_ID"
-data rlm_receipt_host: String = "srv1"
+data rlm_receipt_host: HostIdentity = operator_host_srv1
 data rlm_receipt_vantage: String = "."
 data rlm_receipt_ssh_attempt_raw: String = "rlm-launch-deployment-receipt"
 data rlm_receipt_host_subdir: String = "launch-deployment"
@@ -237,7 +238,7 @@ fn window_snapshot(context: FleetSshExecutionContext, instance: HostDashboardIns
 {
   let tree = observe_deployed_tree_at(
     context: context,
-    target: fleet_locus_ssh_target(host: rlm_receipt_host as HostIdentity),
+    target: fleet_locus_ssh_target(host: rlm_receipt_host),
     repo: srv1_gunbc_repo_root as String as NonEmptyStr,
   )
   WindowSnapshot {
@@ -432,8 +433,8 @@ fn rlm_receipt_holder_admission(selected: ProdRoleDeployment) -> RlmReceiptHolde
     ProdRoleDeploymentHolderRowMismatch { holder, rostered } =>
       RlmReceiptHolderRefused { reason: join(["rlm_launch_deployment_receipt: ", prod_role_deployment_mismatch_detail(holder: holder, rostered: rostered)], "") }
     ProdRoleDeploymentSelected { deployment } =>
-      if (deployment.target.host.identity as String) != rlm_receipt_host {
-        RlmReceiptHolderRefused { reason: join(["rlm_launch_deployment_receipt: RlmHolderNotOnVantage — the prod-role holder deploys to ", deployment.target.host.identity as String, " but this receipt mode observes through the ", rlm_receipt_host, " ssh vantage and checkout"], "") }
+      if (deployment.target.host.identity as String) != (rlm_receipt_host as String) {
+        RlmReceiptHolderRefused { reason: join(["rlm_launch_deployment_receipt: RlmHolderNotOnVantage — the prod-role holder deploys to ", deployment.target.host.identity as String, " but this receipt mode observes through the ", rlm_receipt_host as String, " ssh vantage and checkout"], "") }
       } else {
         RlmReceiptHolderAdmitted { deployment: deployment }
       }
@@ -590,7 +591,7 @@ fn rlm_launch_deployment_receipt_bound(
     rlm1_contract_digest: rlm1_contract_digest_frozen,
     revision: revision,
     candidate_tree_oid: candidate_tree,
-    host: rlm_receipt_host,
+    host: rlm_receipt_host as String,
     active_instance: instance.instance_id as String,
     spawn_mode: dashboard_instance_spawn_mode(instance: instance),
     service_principal: spec.service.service_user as String,
@@ -622,7 +623,7 @@ fn rlm_launch_deployment_receipt_bound(
   }
   let tree = observe_deployed_tree_at(
     context: context,
-    target: fleet_locus_ssh_target(host: rlm_receipt_host as HostIdentity),
+    target: fleet_locus_ssh_target(host: rlm_receipt_host),
     repo: srv1_gunbc_repo_root as String as NonEmptyStr,
   )
   let healthz_routed = match routed_base {

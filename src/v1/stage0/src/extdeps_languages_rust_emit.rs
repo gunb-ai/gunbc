@@ -538,10 +538,88 @@ pub fn rust_lambda_template() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn rust_impl_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "impl ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_dyn_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "dyn ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_move_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "move ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_fn_trait_name() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Fn".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_fn_trait_signature(params: String, result: String) -> String {
+    v1_rt::concat(
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(rust_fn_trait_name(), "(".to_string()),
+                    params.clone(),
+                ),
+                ")".to_string(),
+            ),
+            rust_return_arrow(),
+        ),
+        result.clone(),
+    )
+}
+
+pub fn rust_callable_param_type(params: String, result: String, needs_static: bool) -> String {
+    {
+        let lifetime = if needs_static.clone() {
+            " + 'static".to_string()
+        } else {
+            "".to_string()
+        };
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(rust_impl_prefix(), rust_fn_trait_signature(params, result)),
+                " + Clone".to_string(),
+            ),
+            lifetime.clone(),
+        )
+    }
+}
+
+pub fn rust_callable_type_template() -> String {
+    thread_local! {
+        static CACHED: String = {
+            v1_rt::concat(v1_rt::concat(v1_rt::concat("Rc<".to_string(), rust_dyn_prefix()), rust_fn_trait_signature("{params}".to_string(), "{return}".to_string())), ">".to_string())
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn rust_callable_value_wrap_template() -> String {
     thread_local! {
         static CACHED: String = {
-            "Rc::new(move {0})".to_string()
+            v1_rt::concat(v1_rt::concat("Rc::new(".to_string(), rust_move_prefix()), "{0})".to_string())
         };
     }
     CACHED.with(|c: &String| c.clone())

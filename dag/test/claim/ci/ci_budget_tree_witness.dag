@@ -7,9 +7,7 @@ import gunbc.ci.ci_runner_target { FleetSelfHosted, ci_runner_target_ram_speed_b
 import gunbc.ci.ci_budget_tree {
   HostBudgetBytes, HostBudgetBytesDerived, HostBudgetBytesRefused,
   HostBudgetTreeStanding, HostBudgetTreeDerived, HostBudgetTreeRefused,
-  srv1_budget_tree,
-  srv2_budget_tree,
-  srv3_budget_tree,
+  host_budget_tree,
   srv1_gha_runner_pool_budget,
   srv1_dashboard_session_pool_budget,
   srv1_ci_run_container_hard_cap,
@@ -24,6 +22,7 @@ import gunbc.ci.ci_budget_tree {
   budget_tree_dashboard_session_pool_node,
   witness_floor_budget_equals_selected_target_budget,
 }
+import gunbc.hostname_allocation { fleet_machine_srv1, allocated_canonical_hostname }
 import product.budget_tree { BudgetNode, budget_child_named, node_conserves }
 import gunbc.ci.ci_fleet { srv1_offer, srv2_offer, srv3_offer, srv4_offer, supermicro_h11ssl_unit3_offer }
 import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_cgroup_memory_cap, gunbc_ci_runner_slot_memory_max_live }
@@ -83,15 +82,15 @@ fn oversized_slice() -> Int {
 }
 
 test fn witness_live_trees_conserve() -> Bool {
-  conserves(s: srv1_budget_tree)
-    && conserves(s: srv2_budget_tree)
-    && conserves(s: srv3_budget_tree)
+  conserves(s: host_budget_tree(offer: srv1_offer))
+    && conserves(s: host_budget_tree(offer: srv2_offer))
+    && conserves(s: host_budget_tree(offer: srv3_offer))
 }
 
 test fn witness_an_unestablished_overhead_refuses_the_tree_instead_of_charging_zero() -> Bool {
   overhead_of(r: host_overhead_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
     && bytes_of(b: host_allocatable_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
-    && (match host_budget_tree_at(name: "h11ssl-unit3", offer: supermicro_h11ssl_unit3_offer, session_slice: byte_size(0)) {
+    && (match host_budget_tree_at(offer: supermicro_h11ssl_unit3_offer, session_slice: byte_size(0)) {
       HostBudgetTreeRefused { reason: why } => string_contains(s: why, pattern: "host is not classified")
       HostBudgetTreeDerived { tree: _ } => false
     })
@@ -111,14 +110,14 @@ test fn witness_live_is_fail_closed() -> Bool {
 }
 
 test fn witness_measured_fixture_derives_positive_runner_pool() -> Bool {
-  let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
+  let tree = host_budget_tree_at(offer: srv1_offer, session_slice: byte_size(fitting_slice()))
   let runner_pool = gha_pool_of(s: tree)
   let expected = bytes_of(b: host_allocatable_bytes(offer: srv1_offer)) - fitting_slice()
   conserves(s: tree) && runner_pool > 0 && runner_pool == expected
 }
 
 test fn witness_overcommit_fails_conservation() -> Bool {
-  let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(oversized_slice()))
+  let tree = host_budget_tree_at(offer: srv1_offer, session_slice: byte_size(oversized_slice()))
   gha_pool_of(s: tree) == 0
     && (match tree {
       HostBudgetTreeDerived { tree: t } => !node_conserves(node: t)
@@ -134,11 +133,11 @@ test fn witness_three_way_conservation_live() -> Bool {
 }
 
 test fn witness_two_pools_present() -> Bool {
-  has_child(s: srv1_budget_tree, name: "gha_runner_pool") && has_child(s: srv1_budget_tree, name: "dashboard_session_pool")
+  has_child(s: host_budget_tree(offer: srv1_offer), name: "gha_runner_pool") && has_child(s: host_budget_tree(offer: srv1_offer), name: "dashboard_session_pool")
 }
 
 test fn witness_unknown_child_is_absent() -> Bool {
-  (match srv1_budget_tree {
+  (match host_budget_tree(offer: srv1_offer) {
     HostBudgetTreeDerived { tree: t } => match budget_child_named(node: t, name: "__no_such_child__") {
       BudgetChildFound { node: _ } => false
       BudgetChildMissing => true
@@ -164,8 +163,8 @@ test fn witness_floor_budget_equals_selected_target_budget_holds() -> Bool {
 }
 
 test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
-  let s1 = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
-  let s3 = host_budget_tree_at(name: "srv3", offer: srv3_offer, session_slice: byte_size(fitting_slice()))
+  let s1 = host_budget_tree_at(offer: srv1_offer, session_slice: byte_size(fitting_slice()))
+  let s3 = host_budget_tree_at(offer: srv3_offer, session_slice: byte_size(fitting_slice()))
   let p1 = gha_pool_of(s: s1)
   let p3 = gha_pool_of(s: s3)
   let gap = overhead_of(r: host_overhead_bytes(offer: srv1_offer)) - overhead_of(r: host_overhead_bytes(offer: srv3_offer))
@@ -174,8 +173,8 @@ test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
 }
 
 test fn witness_srv2_pool_follows_srv1s_rule_from_its_own_overhead() -> Bool {
-  let p1 = gha_pool_of(s: host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice())))
-  let p2 = gha_pool_of(s: host_budget_tree_at(name: "srv2", offer: srv2_offer, session_slice: byte_size(fitting_slice())))
+  let p1 = gha_pool_of(s: host_budget_tree_at(offer: srv1_offer, session_slice: byte_size(fitting_slice())))
+  let p2 = gha_pool_of(s: host_budget_tree_at(offer: srv2_offer, session_slice: byte_size(fitting_slice())))
   let ram_gap = byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_ram_of(offer: srv2_offer))
   let overhead_gap = overhead_of(r: host_overhead_bytes(offer: srv2_offer)) - overhead_of(r: host_overhead_bytes(offer: srv1_offer))
   p1 > 0 && p2 > 0 && (p1 - p2) == ram_gap + overhead_gap
@@ -187,4 +186,13 @@ test fn witness_managed_hosts_share_one_overhead_srv1_keeps_the_allowance_and_sr
   let managed3 = overhead_of(r: host_overhead_bytes(offer: srv3_offer))
   let managed4 = overhead_of(r: host_overhead_bytes(offer: srv4_offer))
   legacy1 == 17179869184 && reserved2 == 68719476736 && managed3 == managed4 && managed3 > 0 && legacy1 > managed3
+}
+
+test fn the_budget_root_names_the_machine_that_supplies_the_offer() -> Bool {
+  match host_budget_tree(offer: srv1_offer) {
+    HostBudgetTreeRefused { reason: _ } => false
+    HostBudgetTreeDerived { tree: t } =>
+      srv1_offer.supply.physical.identity == fleet_machine_srv1.fleet_slot
+        && t.name == (allocated_canonical_hostname(allocation: fleet_machine_srv1) as String)
+  }
 }

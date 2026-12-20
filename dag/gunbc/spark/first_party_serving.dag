@@ -30,7 +30,7 @@ import extdeps.vllm.usage_stats {
 import gunbc.spark.dgx_procurement { OperatorAllocation }
 import std.algebra { list_tail }
 import gunbc.fleet.fleet_physical_inventory { operator_site }
-import gunbc.fleet.fleet_host_identity { operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12 }
+import gunbc.spark.dgx_procurement { dgx_spark_reserved_identities }
 
 type RetiredServingEndpoint { endpoint: NonEmptyStr }
 
@@ -48,9 +48,8 @@ type SparkFleetSiteAllocation {
 
 data spark_fleet_site_allocation: SparkFleetSiteAllocation = SparkFleetSiteAllocation {
   site: operator_site,
-  units: [
-    operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12,
-  ],
+  units: filter(dgx_spark_reserved_identities(), host =>
+    any(fabric_lane_observations, lane => host_identity_eq(a: lane.host, b: host))),
   allocation: OperatorAllocation {
     decided_by: "operator (2026-09-11): 'srv5, 6, and all the sparks sit outside the rack right now, but in my NYC home'",
     decided_on: "2026-09-11",

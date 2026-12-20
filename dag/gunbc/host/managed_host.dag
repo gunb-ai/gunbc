@@ -23,7 +23,7 @@ import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_current_a
 import gunbc.machine_intake.mtcollins1_bmc_secure_observation {
   mtcollins1_bmc_secure_standing, mtcollins1_intake_subject,
 }
-import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
+import gunbc.fleet.fleet_machine_unit_binding { fleet_machine_unit_admission, machine_unit_standing_in }
 import gunbc.host.physical_machine_binding {
   PhysicalMachineAdmitted, physical_machine_admission,
 }
@@ -285,13 +285,6 @@ fn membership_host(membership: ManagedHostMembership) -> ManagedHost {
   }
 }
 
-fn membership_is_host(membership: ManagedHostMembership, host: HostIdentity) -> Bool {
-  match membership {
-    OrdinaryMember { host: h } => (h.host as String) == (host as String)
-    MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => (h.host as String) == (host as String)
-  }
-}
-
 fn mtcollins1_managed_host_admission() -> ManagedHostAdmission? {
   match mtcollins1_bmc_secure_standing() {
     Absent => none
@@ -302,7 +295,7 @@ fn mtcollins1_managed_host_admission() -> ManagedHostAdmission? {
           match access_controller_host(access: mtcollins1_current_access_standing) {
             Absent => none
             Present { value: access_host } =>
-              match machine_unit_standing(machine: operator_host_mtcollins1) {
+              match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
                 Absent => none
                 Present { value: unit_standing } =>
               match physical_machine_admission(
@@ -383,14 +376,12 @@ fn managed_host_memberships() -> List<ManagedHostMembership> {
 }
 
 fn managed_membership_for(host: HostIdentity) -> ManagedHostMembership? {
-  fold(
-    managed_host_memberships(),
-    init: none,
-    f: (acc, m) => match acc {
-      Present { value: _ } => acc
-      Absent => if membership_is_host(membership: m, host: host) { Present { value: m } } else { acc }
-    },
-  )
+  managed_membership_for_handle(raw: host as String)
+}
+
+fn managed_membership_for_handle(raw: String) -> ManagedHostMembership? {
+  let matches = filter(managed_host_memberships(), m => (membership_host(membership: m).host as String) == raw)
+  if count(matches) == 1 { matches.first() } else { none }
 }
 
 fn managed_hosts() -> List<ManagedHost> {
@@ -409,7 +400,7 @@ type ManagedHostLookup
   | ManagedHostNotManaged { host: NonEmptyStr }
 
 fn managed_host_binding_for(host: NonEmptyStr) -> ManagedHostLookup {
-  match managed_membership_for(host: host as HostIdentity) {
+  match managed_membership_for_handle(raw: host as String) {
     Absent => ManagedHostNotManaged { host: host }
     Present { value: m } =>
       match m {

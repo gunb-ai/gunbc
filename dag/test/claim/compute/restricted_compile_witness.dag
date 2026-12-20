@@ -1,142 +1,49 @@
 module test.claim.compute.restricted_compile_witness
 
-import std.types {String, Bool, Int, List, NonEmptyStr}
-import std.optional {Present, Absent}
-import std.algebra {string_contains, skip, take_prefix}
-import std.bytes {utf8_encode_bytes}
-import std.measure {
-  kibibyte_from_byte_size_floor, byte_size, byte_size_count, hardware_thread_count,
-  hardware_thread_count_value, HardwareThreadCount, kibibyte_count, Kibibyte, ByteSize, Memory, Kibi, hertz,
-  hertz_count, second, second_count
-}
-import std.nat {Nat, nat_range_inclusive, nat_to_decimal_string}
-import product.capacity.pool {Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused}
-import std.resource_release_law {FencedResource}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv14, operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b
-}
-import gunbc.live_deploy.serving_child_observations {serving_child_residency, user_work_serving_census_headroom, user_work_serving_door_residency}
-import gunbc.runner.runner_slot_desired {host_build_pool_reservation}
-import gunbc.compute.host_capacity {
-  restricted_compile_slots_for_host, restricted_compile_concurrency_for_host, host_capacity_build_seat,
-  build_pool_ruled_seat_count_for_host, host_capacity_home_for_host, HostCapacityHomeFound,
-  HostCapacityHomeUnknown, host_capacity_pool_appropriation_carrier, ComputeBuildPool,
-  user_work_slice_memory_max_for_host
-}
-import std.content_hash {Sha256Digest, sha256_hex_digest, content_hash_of_value}
-import gunbc.durable_cas_file_store {admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted}
-import std.durable_compare_and_set {
-  CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasReadableAbsent, CasReadablePresent,
-  CasSlotVersion, cas_generation_count
-}
-import extdeps.git.object_store {GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex}
-import product.host_identity {HostIdentity}
-import gunbc.compute.work_request {
-  WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted,
-  work_toolchain_observed, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain,
-  WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
-  WorkOutcome, WorkRefusedByInfrastructure, work_refusal_kind_word, work_refusal_build_environment_moved_word
-}
-import gunbc.compute.work_provider_local {compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed, ProvideFresh, provide_result_document}
-import gunbc.compute.remote_build_hosts {
-  remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile,
-  remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended,
-  RemoteBuildServingAccount
-}import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
-  restricted_compile_cpu_ceiling_of, restricted_compile_unit_texts, RestrictedCompileUnitsRendered,
-  RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering,
-  restricted_compile_command_line, restricted_compile_service_template_name,
-  restricted_compile_socket_unit_name, RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_standing_of, restricted_compile_start_step_names, restricted_compile_empty_root,
-  restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
-  restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name,
-  restricted_compile_command_seconds_maximum
-}
-import gunbc.compute.restricted_compile_capacity {
-  RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency,
-  restricted_compile_slice_bounds, restricted_compile_cpu_budget_for, restricted_compile_request_footprint,
-  restricted_compile_user_slice_memory, restricted_compile_approved_limits, RestrictedCompileMemoryLimit,
-  restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
-  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak
-}
-import extdeps.cpu.ampere {altra_max_m12830_catalog}
-import extdeps.cpu.amd {epyc_7702p_catalog}
-import extdeps.external_authority {CitedToAuthority}
-import gunbc.compute.restricted_compile_time_rule {
-  RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
-  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked,
-  RestrictedCompileSecondsAboveLeaseMaximum, restricted_compile_build_work, restricted_compile_seconds_at,
-  restricted_compile_slowest_clock, restricted_compile_slower, restricted_compile_host_clock,
-  restricted_compile_rated_base_clock, restricted_compile_build_seconds_for_host,
-  restricted_compile_request_seconds, restricted_compile_times_for_host, restricted_compile_times_of,
-  RestrictedCompileTimesDerived, RestrictedCompileTimesRefused, RestrictedCompileTimesMeasuring
-}
-import gunbc.compute.restricted_compile_source {
-  restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
-  restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
-  restricted_compile_archive_members, RestrictedCompileSourceFile
-}
-import extdeps.toolchain.types {TargetTriple, Aarch64, UnknownVendor, Linux, Gnu}
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_standing_for_host, restricted_compile_answer_reading, RestrictedCompileAnswered,
-  RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
-  restricted_unit_ending_wire, restricted_unit_over_memory_grant, restricted_compile_declared_files,
-  restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory,
-  CheckoutGitStep, RestrictedCompileDiskReading, restricted_compile_disk_admission,
-  RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
-  restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
-  restricted_compile_consumption_expectation, restricted_compile_reservation_reference,
-  restricted_compile_transfer_unit, restricted_compile_stored_result, restricted_compile_stored_consumption,
-  RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
-  restricted_compile_settled_result, RestrictedCompileSettled, restricted_compile_environment_standing,
-  RestrictedCompileEnvironmentStanding, EnvironmentUnchanged, EnvironmentMovedDuringBuild, EnvironmentUnreadAfterBuild,
-  RestrictedCompileEnvironmentRead, RestrictedCompileEnvironmentUnread,  restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
-  restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
-  restricted_compile_serving_program, RestrictedCompileServingProgramRead,
-  RestrictedCompileServingProgramUnread, restricted_compile_environment_preimage
-}
-import gunbc.compute.remote_build_serve {ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide}
-import product.fabric.isolation {IsolationProfile, FreshWritableRoot, DedicatedKernel}
-import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, remote_build_request_words, remote_build_source_ref,
-  remote_build_shared_os_isolation
-}
-import gunbc.compute.remote_build_wire {
-  RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape,
-  RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding,
-  ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully
-}
-import extdeps.systemd {MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent}
-import gunbc.owned_directory {OwnedDirectoryDeclared, ForeignOwnershipRefuses}
-import gunbc.managed_directory {DirectoryOwnerOnly, DirectoryOwnerAllEveryoneTraverse}
-import extdeps.posix.identity {PosixOwnerNames}
-import gunbc.resolved_program_store_root {resolved_program_store_root}
-import gunbc.compute.remote_build_serving_identity {remote_build_serving_instance}
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_home,
-  fleet_posix_restricted_compile_supplementary_groups
-}
-import gunbc.live_deploy.emit {user_work_slice_unit_file_for_host_ceiling}
-import gunbc.host.host_disk_observation {DiskObserved, DiskObservationRefused}
-import extdeps.access.posix {PosixUser, LoginShellUnobserved}import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, select_authorization_pattern, AuthorizationPatternSelection, PatternSelected,
-  ManualStepRequired, NoAdmissiblePattern, PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy,
-  PatternSelectionRefused, OperatorApprovedCapability, ApprovedRuleGrant, NoWitnessDischarge
-}
-import std.human_intervention {EveryOperatorRequest}
-import std.checked_arithmetic {checked_int_to_nat}
-import gunbc.compute.restricted_compile_setup_rendering {
-  RestrictedCompileFinding, RestrictedCompileSetupStep, restricted_compile_group_line_has_member,
-  restricted_compile_group_line_holds, restricted_compile_passwd_line_holds,
-  restricted_compile_reload_findings, restricted_compile_reload_subject,
-  restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
-  restricted_compile_setup_step_line, restricted_compile_slice_memory_finding,
-  restricted_compile_start_authorization, restricted_compile_start_privileged_effect,
-  restricted_compile_systemd_finding, serving_forced_command_line
-}
-import test.claim.compute.restricted_compile_units_fixture {line, w_bundle, w_command_seconds, w_times, w_units, w_units_for}
+import test.fixture.machine_identity { fixture_handle, SyntheticNotAFleetHost }
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains, skip, take_prefix }
+import std.bytes { utf8_encode_bytes }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount, kibibyte_count, Kibibyte, ByteSize, Memory, Kibi, hertz, hertz_count, second_count }
+import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
+import product.capacity.pool { Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused }
+import std.resource_release_law { FencedResource }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_serving_census_headroom, user_work_serving_door_residency }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation }
+import gunbc.compute.host_capacity { restricted_compile_slots_for_host, restricted_compile_concurrency_for_host, host_capacity_build_seat, build_pool_ruled_seat_count_for_host, host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown, host_capacity_pool_appropriation_carrier, ComputeBuildPool, user_work_slice_memory_max_for_host }
+import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
+import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted }
+import std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasReadableAbsent, CasReadablePresent, CasSlotVersion, cas_generation_count }
+import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex }
+import product.host_identity { HostIdentity }
+import gunbc.compute.work_request { WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted, work_toolchain_observed, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded, WorkOutcome, WorkRefusedByInfrastructure, work_refusal_kind_word, work_refusal_build_environment_moved_word }
+import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed, ProvideFresh, provide_result_document }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of, restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering, restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of, restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev, restricted_compile_unit_of_attribution, restricted_compile_command_seconds_maximum }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits, RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes, restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak }
+import extdeps.cpu.ampere { altra_max_m12830_catalog }
+import extdeps.cpu.amd { epyc_7702p_catalog }
+import extdeps.external_authority { CitedToAuthority }
+import gunbc.compute.restricted_compile_time_rule { RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost, RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum, restricted_compile_build_work, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower, restricted_compile_host_clock, restricted_compile_rated_base_clock, restricted_compile_build_seconds_for_host, restricted_compile_request_seconds, restricted_compile_times_for_host, restricted_compile_times_of, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused, RestrictedCompileTimesMeasuring }
+import gunbc.compute.restricted_compile_source { restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused, restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch, restricted_compile_archive_members, RestrictedCompileSourceFile }
+
+import gunbc.compute.restricted_compile_serve { restricted_compile_standing_for_host, restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded, restricted_unit_ending_wire, restricted_unit_over_memory_grant, restricted_compile_declared_files, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread, restricted_compile_failed_answer_text, restricted_compile_start_refusal_text, restricted_compile_consumption_expectation, restricted_compile_reservation_reference, restricted_compile_transfer_unit, restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit, restricted_compile_settled_result, RestrictedCompileSettled, restricted_compile_environment_standing, RestrictedCompileEnvironmentStanding, EnvironmentUnchanged, EnvironmentMovedDuringBuild, EnvironmentUnreadAfterBuild, RestrictedCompileEnvironmentRead, RestrictedCompileEnvironmentUnread, restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed, restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request, restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread, restricted_compile_environment_preimage }
+import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
+import gunbc.compute.remote_build { RemoteBuildWork, RemoteCompileEntry, remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation }
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully }
+import extdeps.systemd { MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent }
+
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_home }
+
+import gunbc.host.host_disk_observation { DiskObserved, DiskObservationRefused }
+import gunbc.auth.authorization_pattern_selection { PrivilegedEffect, select_authorization_pattern, PatternSelected, ManualStepRequired, NoAdmissiblePattern, PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused, OperatorApprovedCapability, ApprovedRuleGrant, NoWitnessDischarge }
+import std.human_intervention { EveryOperatorRequest }
+
+import gunbc.compute.restricted_compile_setup_rendering { restricted_compile_group_line_has_member, restricted_compile_group_line_holds, restricted_compile_passwd_line_holds, restricted_compile_reload_findings, restricted_compile_reload_subject, restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program, restricted_compile_slice_memory_finding, restricted_compile_start_authorization, restricted_compile_start_privileged_effect, restricted_compile_systemd_finding, serving_forced_command_line }
+import test.claim.compute.restricted_compile_units_fixture { line, w_bundle, w_command_seconds, w_times, w_units, w_units_for }
 
 fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> String {
   match units |> filter(u => u.name == name) |> first {
@@ -172,7 +79,7 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && w_budget_is(budget: b4, threads: 120)
     && w_budget_is(budget: b3, threads: 120)
     && w_budget_is(budget: restricted_compile_cpu_budget_for(host: operator_host_e2d4b7), threads: 120)
-    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && match restricted_compile_cpu_budget_for(host: fixture_handle(key: SyntheticNotAFleetHost)) { Absent => true  Present { value: _ } => false }
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
