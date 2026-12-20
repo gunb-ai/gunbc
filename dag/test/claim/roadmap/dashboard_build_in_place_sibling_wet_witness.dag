@@ -118,3 +118,79 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
   made_dirs && wrote_old && wrote_built && wrote_staged && built_sum != "" && switched && sibling_written && staging_consumed && removed.success
   }
 }
+
+test fn the_build_in_place_lane_never_writes_through_a_staged_symlink_and_refuses_a_directory_destination() -> Bool {
+  let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4a.XXXXXX")
+  let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4b.XXXXXX")
+  if !first.success || (first.path as String) == "" || !second.success || (second.path as String) == "" {
+    false
+  } else {
+  let root1 = first.path as String
+  let instance1 = isolated_instance(root: root1)
+  let serve1 = instance1.serve_binary as String
+  let target1 = serve_binary_build_target_dir_under(instance_root: root1)
+  let build1 = ServeBinaryBuild {
+    repo_root: join([root1, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target1,
+    install_path: serve1,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let old_bytes = "#!/bin/sh\necho the-previous-binary\n"
+  let evil_bytes = "the-pre-existing-executable-bytes"
+  let setup1 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance1))
+    && shell.Mkdir.Parents(path: join([target1, "/release"], "") as FilePath)
+    && shell.Mkdir.Parents(path: join([root1, "/bin"], "") as FilePath)
+    && Filesystem.Write(path: serve1, content: old_bytes).success
+    && Filesystem.Write(path: serve_binary_built_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_built_path(build: build1))
+    && Filesystem.Write(path: serve_binary_staged_path(build: build1), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build1))
+    && Filesystem.Write(path: join([root1, "/evil"], ""), content: evil_bytes).success
+    && sh_ok(script: "ln -s \"$1/evil\" \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root1)
+  let verdict1 = dashboard_rename_verified_serve_binary(
+    instance: instance1,
+    build: build1,
+    built_sum: sha256_first(serve_binary_built_path(build: build1)),
+  )
+  let one_ok = setup1 && verdict1.success
+    && Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve1)).content == minted_body(revision: rev_b(), digest: sha256_first(serve_binary_built_path(build: build1)))
+    && sh_ok(script: "test -f \"$1/bin/.gunbc-tree-receipt\" && test ! -L \"$1/bin/.gunbc-tree-receipt\"", arg: root1)
+    && Filesystem.Read(path: join([root1, "/evil"], "")).content == evil_bytes
+  let root2 = second.path as String
+  let instance2 = isolated_instance(root: root2)
+  let serve2 = instance2.serve_binary as String
+  let target2 = serve_binary_build_target_dir_under(instance_root: root2)
+  let build2 = ServeBinaryBuild {
+    repo_root: join([root2, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target2,
+    install_path: serve2,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let setup2 = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance2))
+    && shell.Mkdir.Parents(path: join([target2, "/release"], "") as FilePath)
+    && shell.Mkdir.Parents(path: join([root2, "/bin"], "") as FilePath)
+    && Filesystem.Write(path: serve2, content: old_bytes).success
+    && Filesystem.Write(path: serve_binary_built_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_built_path(build: build2))
+    && Filesystem.Write(path: serve_binary_staged_path(build: build2), content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: serve_binary_staged_path(build: build2))
+    && sh_ok(script: "mkdir \"$1/bin/.gunbc-tree-receipt\"", arg: root2)
+  let verdict2 = dashboard_rename_verified_serve_binary(
+    instance: instance2,
+    build: build2,
+    built_sum: sha256_first(serve_binary_built_path(build: build2)),
+  )
+  let two_ok = setup2 && !verdict2.success
+    && Filesystem.Read(path: serve2).content == old_bytes
+    && sh_ok(script: "test -d \"$1/bin/.gunbc-tree-receipt\"", arg: root2)
+    && sh_ok(script: "test -z \"$(ls -A \"$1/bin/.gunbc-tree-receipt\")\"", arg: root2)
+  let removed1 = shell.Remove.RecursiveForce(path: root1 as FilePath)
+  let removed2 = shell.Remove.RecursiveForce(path: root2 as FilePath)
+  one_ok && two_ok && removed1.success && removed2.success
+  }
+}

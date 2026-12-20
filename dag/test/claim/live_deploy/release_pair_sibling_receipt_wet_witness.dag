@@ -295,3 +295,31 @@ test fn the_switch_refuses_before_the_selector_moves_when_the_receipt_swap_is_re
   }
 }
 
+test fn the_swap_refuses_a_staged_symlink_holding_matching_bytes() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-f4.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let made = shell.Mkdir.Parents(path: root as FilePath)
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
+  let body = minted_body(revision: sha_head_b(), digest: hex64_a())
+  let planted = Filesystem.Write(path: join([root, "/own-bytes"], ""), content: body).success
+    && sh_ok(script: "ln -s \"$1/own-bytes\" \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root)
+  let refused = match exec_pair_receipt_swap_at(
+    boundary: HostLive {},
+    serve_binary: serve_binary,
+    head: head_b(),
+    expected_digest: hex64_a() as NonEmptyStr,
+  ) {
+    PlacementContinuationRefused { cause: _ } => true
+    PlacementDone {} => false
+  }
+  let destination_absent = !Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).success
+  let destination_is_not_a_link = sh_ok(script: "test ! -L \"$1/bin/.gunbc-tree-receipt\"", arg: root)
+  let target_bytes_intact = Filesystem.Read(path: join([root, "/own-bytes"], "")).content == body
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && planted && refused && destination_absent && destination_is_not_a_link && target_bytes_intact && removed.success
+  }
+}
