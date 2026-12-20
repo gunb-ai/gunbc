@@ -57,7 +57,6 @@ import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compil
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_render_entry, RemoteBuildEntryRendered, remote_build_forced_command_words }
 import gunbc.compute.remote_build { RemoteBuildCandidate }
-import extdeps.access.posix { file_mode_of_octal_text, FileMode }
 import extdeps.ssh.keys { authorized_key_entry_line }
 import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store, ComputeStore, compute_store_open, ComputeStoreOpen, ComputeStoreOpened, ComputeStoreOpenRefused, compute_store_unavailable_detail, compute_store_commit_refusal_detail }
 import std.materialization_provider { ArtifactRequest }
@@ -77,7 +76,8 @@ import gunbc.compute.restricted_compile_compiler_identity {
   restricted_compile_serve_binary_reuse, restricted_compile_serve_binary_address_text,
   restricted_compile_compiler_standing_of_subject
 }
-import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
+import gunbc.compute.restricted_compile_serve { restricted_compile_scratch_parent, restricted_compile_standing_for_host }
+import gunbc.compute.restricted_request_attempt { restricted_compile_records_root }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
@@ -86,7 +86,9 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under, restricted_compile_bundle_rustc,
+  restricted_compile_status_recorder_probe,
 }
+import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_reports }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_serve_hand_off }
@@ -875,6 +877,24 @@ fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, inst
   )
 }
 
+fn restricted_compile_status_recorder_finding(ran: ComputeExec) -> RestrictedCompileFinding {
+  let subject = concat("command status recorder ", gnu_time_program().invocation as String)
+  let probe = join(skip(xs: restricted_compile_status_recorder_probe(), n: 2), " ")
+  match ran {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["it could not run ", probe, " (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "") }
+    ComputeExecOk { stdout: _, stderr } =>
+      match gnu_time_verbose_reports(text: stderr) |> first {
+        Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "it ran, but wrote no -v report the build door can read" }
+        Present { value: r } =>
+          if r.command_line == probe && r.exit_status == 0 && (match r.terminating_signal { Absent => true  Present { value: _ } => false }) {
+            RestrictedCompileFinding { subject: subject, holds: true, detail: join(["it ran ", probe, " and its -v report reads exit status 0"], "") }
+          } else {
+            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["its -v report of ", probe, " reads command '", r.command_line, "', exit status ", to_string(value: r.exit_status)], "") }
+          }
+      }
+  }
+}
 fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
   join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
 }
@@ -944,6 +964,7 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
             restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: restricted_compile_approved_kernel_release()))),
             restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), read: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid)),
+            restricted_compile_status_recorder_finding(ran: rcs_run(argv: restricted_compile_status_recorder_probe())),
           ], standing))
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {

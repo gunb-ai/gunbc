@@ -856,34 +856,13 @@ pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
 }
 
 /// One cgroup control file as text for an observation line: the trimmed content, `absent` when the
-/// file does not exist, `unreadable(<kind>)` for any other failure. Unlike `read_cgroup_raw`, which
-/// folds both failures into `None`, this keeps them apart so a printed line never defaults a
-/// missing file to a number.
+/// file does not exist, and `unreadable(<kind>)` for any other failure.
 pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
     match std::fs::read_to_string(dir.join(file)) {
         Ok(body) => body.trim().to_string(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => "absent".to_string(),
         Err(error) => format!("unreadable({:?})", error.kind()),
     }
-}
-
-pub fn read_cgroup_raw(dir: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .map(|s| s.trim().to_string())
-}
-
-/// Total physical RAM in bytes from Darwin's `sysctl` MIB `hw.memsize`.
-///
-/// Authority: `dag/extdeps/darwin/sysctl.dag` (`HwMemsize`), cited to Apple's sysctl.3. Darwin's
-/// answer to `/proc/meminfo` MemTotal, denominated in BYTES where meminfo's fields are kibibytes
-/// — the detail a shared parser would get wrong by 1024x. Observed live on macOS 15:
-/// 17179869184 (exactly 16 GiB).
-///
-/// Exists because the governor previously had NO source on Darwin and fell back to the most
-/// permissive cap it could name; macOS's memory facts were never asked for.
-pub fn darwin_physical_memory_bytes() -> Option<u64> {
-    crate::v1_rt::host_budget_darwin_physical()
 }
 
 /// The bind request an executor may carry, read from `GUNBC_BIND_MEMORY_CGROUP_BYTES`.
@@ -1405,7 +1384,7 @@ mod tests {
     }
 
     /// Darwin's physical-memory read stays a source and stays DEGRADED, and it is the only
-    /// arm that is both. It is reachable only where `darwin_physical_memory_bytes` answers,
+    /// arm that is both. It is reachable only where the Darwin probe answers,
     /// i.e. only on a kernel with no cgroups — so a host-shared reading can serve as the
     /// budget exactly where no private bound could have been expressed, and nowhere else.
     #[test]
