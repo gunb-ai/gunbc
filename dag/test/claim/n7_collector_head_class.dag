@@ -28,20 +28,24 @@ fn nhc_site_head_binding(text: String, name: Symbol) -> Optional<SiteHeadBinding
   match tokenize_prepared(text: text, file: ^nhc_probe_file, prepared: dag_prepared_lex()) {
     Rejected { diagnostics: _ } => Absent
     Accepted { value: stream, diagnostics: _ } =>
-      match parse_module_prepared(tokens: stream, prepared: dag_prepared_grammar()) {
+      match dag_prepared_grammar() {
         Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } =>
-          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+        Accepted { value: grammar, diagnostics: _ } =>
+          match parse_module_prepared(tokens: stream, prepared: grammar) {
             Rejected { diagnostics: _ } => Absent
-            Accepted { value: scoped, diagnostics: _ } =>
-              fold_site_head_binding(
-                sites: collect_scoped_module_reference_sites(
-                  root: scoped.tree.root,
-                  imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
-                ).sites,
-                name: name,
-                found: Absent
-              )
+            Accepted { value: artifact, diagnostics: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: _ } => Absent
+                Accepted { value: scoped, diagnostics: _ } =>
+                  fold_site_head_binding(
+                    sites: collect_scoped_module_reference_sites(
+                      root: scoped.tree.root,
+                      imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                    ).sites,
+                    name: name,
+                    found: Absent
+                  )
+              }
           }
       }
   }
