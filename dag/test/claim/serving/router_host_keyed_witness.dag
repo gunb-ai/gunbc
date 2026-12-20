@@ -4,7 +4,7 @@ import std.nat { Nat }
 import std.types { Bool, Int, List, String }
 import std.optional { Optional, Present, Absent }
 import std.measure { token_count_value }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
+import gunbc.serving.serving_layout { ServingLayoutResult, host_6ce85c_layout, srv3_layout, srv4_layout, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
 import gunbc.serving.strata_names { srv4_strata_names, strata_card_group }
 import gunbc.serving.serving_replica_profile { srv3_qwen4_card_profile, srv_strata_profile_unread }
 import product.host_identity { HostIdentity }
@@ -16,6 +16,7 @@ import gunbc.serving.router_dev_policy {
   UpstreamHttps, AnchorStrataProfile, RouterDevReplicaAnchor,
   router_dev_first_party, router_dev_first_party_for_roster,
   router_dev_h11_namings, router_dev_srv3_namings, router_dev_srv4_namings,
+  router_dev_replica_projection, RouterDevReplicaProjected, RouterDevReplicaRefused,
 }
 
 data b4a_read_identity: HostIdentity = operator_host_srv2
@@ -82,6 +83,21 @@ fn row_cites_read_obligation(rows: List<RouterDevUpstream>, name: String) -> Boo
   }
 }
 
+fn host_rows(host: HostIdentity, layout: ServingLayoutResult, namings: List<RouterDevReplicaNaming>) -> List<RouterDevUpstream> {
+  match router_dev_replica_projection(host: host, layout: layout, namings: namings) {
+    RouterDevReplicaRefused { reason: _ } => []
+    RouterDevReplicaProjected { rows: rs } => rs
+  }
+}
+
+fn srv3_rows() -> List<RouterDevUpstream> {
+  host_rows(host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings())
+}
+
+fn srv4_rows() -> List<RouterDevUpstream> {
+  host_rows(host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings())
+}
+
 test fn witness_a_fourth_host_joins_the_first_party_router_as_a_data_row() -> Bool {
   match router_dev_first_party_for_roster(concat(base_roster(), [extra_read_host()])) {
     RouterDevFirstPartyRefused { reason: _ } => false
@@ -114,13 +130,16 @@ test fn witness_h11_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
 }
 
 test fn witness_srv4_card_rows_are_named_and_wait_out_of_service_on_a_policy_context_read() -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } =>
-      row_present(rs, "srv4-strata-0") && row_present(rs, "srv4-strata-1")
-      && !row_in_service(rs, "srv4-strata-0") && !row_in_service(rs, "srv4-strata-1")
-      && row_cites_read_obligation(rs, "srv4-strata-0") && row_cites_read_obligation(rs, "srv4-strata-1")
-  }
+  let rs = srv4_rows()
+  count(rs) == 2
+    && row_present(rs, "srv4-strata-0") && row_present(rs, "srv4-strata-1")
+    && !row_in_service(rs, "srv4-strata-0") && !row_in_service(rs, "srv4-strata-1")
+    && row_cites_read_obligation(rs, "srv4-strata-0") && row_cites_read_obligation(rs, "srv4-strata-1")
+}
+
+test fn witness_srv3_card_rows_serve_under_their_own_projection() -> Bool {
+  let rs = srv3_rows()
+  count(rs) == 2 && row_in_service(rs, "srv3-strata-0") && row_in_service(rs, "srv3-strata-1")
 }
 
 test fn witness_a_row_upstream_address_is_its_machine_tailnet_name() -> Bool {
@@ -134,29 +153,24 @@ test fn witness_a_row_upstream_address_is_its_machine_tailnet_name() -> Bool {
 }
 
 test fn witness_the_retired_single_engine_names_ride_card_zero_and_render_no_row() -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } =>
-      !row_present(rs, "srv3-strata") && !row_present(rs, "srv4-strata")
-      && match row_named(rs, "srv3-strata-0") { Present { value: u } => any(u.retiring_names, n => n == "srv3-strata") Absent => false }
-      && match row_named(rs, "srv4-strata-0") { Present { value: u } => any(u.retiring_names, n => n == "srv4-strata") Absent => false }
-  }
+  let rs = concat(srv3_rows(), srv4_rows())
+  count(rs) == 4
+    && !row_present(rs, "srv3-strata") && !row_present(rs, "srv4-strata")
+    && match row_named(rs, "srv3-strata-0") { Present { value: u } => any(u.retiring_names, n => n == "srv3-strata") Absent => false }
+    && match row_named(rs, "srv4-strata-0") { Present { value: u } => any(u.retiring_names, n => n == "srv4-strata") Absent => false }
 }
 
 test fn witness_each_card_row_serves_the_card_class_model_on_its_own_port() -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } =>
-      match row_named(rs, "srv3-strata-0") {
-        Present { value: a } => match row_named(rs, "srv3-strata-1") {
-          Present { value: b } =>
-            a.model == (rtx_2000_ada_sm89_card_class.launch.served_model_name as String)
-              && b.model == a.model
-              && a.port != b.port
-              && a.max_model_len == (token_count_value(t: rtx_2000_ada_sm89_card_class.launch.max_context) as Int)
-          Absent => false
-        }
-        Absent => false
-      }
+  let rs = srv3_rows()
+  match row_named(rs, "srv3-strata-0") {
+    Present { value: a } => match row_named(rs, "srv3-strata-1") {
+      Present { value: b } =>
+        a.model == (rtx_2000_ada_sm89_card_class.launch.served_model_name as String)
+          && b.model == a.model
+          && a.port != b.port
+          && a.max_model_len == (token_count_value(t: rtx_2000_ada_sm89_card_class.launch.max_context) as Int)
+      Absent => false
+    }
+    Absent => false
   }
 }
