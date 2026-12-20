@@ -4,7 +4,7 @@ import std.types { String, Bool, List, FilePath, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import std.content_hash { Sha256Digest }
-import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, TargetIsExecutingHost, ToolchainUnobserved, SubjectUnresolved, ComputeCapacityLedgerUnavailable, WorkSubject, GitTreeProvenance, work_default_build }
+import gunbc.compute.work_request { work_declared_source, WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, TargetIsExecutingHost, ToolchainUnobserved, SubjectUnresolved, ComputeCapacityLedgerUnavailable, WorkSubject, GitTreeProvenance, work_default_build }
 import test.claim.compute.attempt_discharge_wet_witness { fresh_root, subject_at, witness_appropriation, witness_request, supplied_host, record_of, dispatch_owner }
 import test.claim.compute.attempt_lifecycle_wet_witness { fixture_toolchain, reuse_store, reuse_tree }
 import gunbc.compute.host_capacity { compute_reserve_against, ComputeReserved, TermSeconds }
@@ -113,7 +113,7 @@ test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
     let repo = instance.repo_root as String
     let initialized = fixture_repository(instance: instance, root: root, repo: repo)
     let witnessed = if initialized {
-      match compute_directory_manifest(instance: instance, directory: repo) {
+      match compute_directory_manifest(instance: instance, directory: repo, composition: work_declared_source) {
         SubjectManifestRefused { detail: _ } => false
         SubjectManifestRead { manifest: _, build_manifest, files: _, toolchain_file: _ } =>
           match compute_layout(instance: instance, identity_hex: "checkout-witness") {
@@ -133,10 +133,10 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
     let instance = witness_instance(temp_root: root)
     let ready = fixture_repository(instance: instance, root: root, repo: instance.repo_root as String)
     let observed = if !ready { false } else {
-      match compute_prepare_subject(instance: instance, commit: "HEAD") {
+      match compute_prepare_subject(instance: instance, commit: "HEAD", composition: work_declared_source) {
         ComputeSubjectPreparationRefused { detail: _ } => false
         ComputeSubjectPrepared { checkout: first, subject, build_subject, toolchain_file: _ } =>
-          match compute_prepare_subject(instance: instance, commit: "HEAD") {
+          match compute_prepare_subject(instance: instance, commit: "HEAD", composition: work_declared_source) {
             ComputeSubjectPreparationRefused { detail: _ } => false
             ComputeSubjectPrepared { checkout: second, subject: second_subject, build_subject: _, toolchain_file: _ } =>
               match dashboard_instance_store_root(instance: instance) {

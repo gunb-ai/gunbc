@@ -23,7 +23,7 @@ import gunbc.command_runner { process_outcome_admitted, run_shell_command_captur
 import std.optional { Optional, Present, Absent }
 import std.list { list_member }
 import std.coercion { unicode_scalar_fold }
-import gunbc.live_deploy.spec { PairDelivery, PairDelivered, NotPairDelivered }
+import gunbc.live_deploy.spec { PairDelivery, deployment_pair_root }
 
 fn deployment_execution_lease_path(
   deployment_name: NonEmptyStr,
@@ -1296,9 +1296,9 @@ type DeploymentExecutionGateDecision
   | GateChildRefusedTerminal { cause: NonEmptyStr }
 
 fn deployment_execution_lease_gate_decision(marker: String?, mode: PairDelivery) -> DeploymentExecutionGateDecision {
-  match mode {
-    NotPairDelivered => GateProceedUnlocked {}
-    PairDelivered { base_root: _ } =>
+  match deployment_pair_root(mode: mode) {
+    Absent => GateProceedUnlocked {}
+    Present { value: _ } =>
       match marker {
         Absent => GateOuterWrap {}
         Present { value: value } =>
@@ -1329,10 +1329,10 @@ fn deployment_execution_lease_entry_gate(
     GateProceedUnlocked {} => ProceedUnlocked {}
     GateChildRefusedTerminal { cause: cause } => EntryRefused { cause: cause }
     GateAdmitChild {} =>
-      match mode {
-        NotPairDelivered =>
+      match deployment_pair_root(mode: mode) {
+        Absent =>
           EntryRefused { cause: "the gate decided child-admission while the mode carries no lease (the decision and the mode disagree — written down, unreachable by construction, never silently proceed)" as NonEmptyStr }
-        PairDelivered { base_root: base_root } =>
+        Present { value: base_root } =>
           match deployment_execution_lease_admit_child(
             lock_path: deployment_execution_lease_path(
               deployment_name: deployment_name,
@@ -1354,10 +1354,10 @@ fn deployment_execution_lease_entry_gate(
           }
       }
     GateOuterWrap {} =>
-      match mode {
-        NotPairDelivered =>
+      match deployment_pair_root(mode: mode) {
+        Absent =>
           EntryRefused { cause: "the gate decided outer-wrap while the mode carries no lease (the decision and the mode disagree — written down, unreachable by construction, never silently proceed)" as NonEmptyStr }
-        PairDelivered { base_root: base_root } => {
+        Present { value: base_root } => {
           let lock_path = deployment_execution_lease_path(
             deployment_name: deployment_name,
             instance_id: instance_id,

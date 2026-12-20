@@ -3,9 +3,10 @@
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use v1_compiler::cli_run::workspace_root;
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult, SourceFile};
+mod witness_closure;
+use v1_compiler::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult};
 use v1_compiler::v1_interpreter::{self, AuthResolution, ExecutionMode, InterpError};
+use witness_closure::resolve_imports_transitively;
 
 type WitnessCase = (&'static str, fn());
 
@@ -253,30 +254,6 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(1)
 }
 
-fn source_roots() -> [std::path::PathBuf; 2] {
-    let ws = workspace_root();
-    [ws.join("src/v1"), ws.join("dag")]
-}
-
-fn pool_root_strings() -> Vec<String> {
-    source_roots()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Compile-subject closure of a witness entry. Not an import-line BFS.
-fn resolve_imports_transitively(entry_path: &str, entry_content: &str) -> Vec<Rc<SourceFile>> {
-    v1_compiler::cli_run::resolve_seeded_compile_closure(
-        vec![Rc::new(SourceFile {
-            path: entry_path.to_string(),
-            content: entry_content.to_string(),
-        })],
-        &pool_root_strings(),
-    )
-    .unwrap_or_else(|e| panic!("witness compile-subject closure: {e}"))
-}
-
 // A hard error is what the diagnostic disposition authority says blocks the interpreter;
 // advisory-gate diagnostics in the imported closure are not this witness's subject.
 fn assert_resolved_no_hard_errors(result: &ResolvedPipelineResult) {
@@ -310,7 +287,7 @@ fn auth_declared_no_source_fails_closed_pre_send() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {
             assert!(
                 service.contains("unreachable.invalid.example"),
@@ -332,7 +309,7 @@ fn endpoint_by_reference_resolves_to_its_value() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {
             assert!(
                 service.contains("unreachable.invalid.example"),
@@ -357,7 +334,7 @@ fn endpoint_resolving_empty_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::ServiceConfigUnresolved { key, spelled }) => {
             assert_eq!(
                 key, "endpoint",
@@ -383,7 +360,7 @@ fn endpoint_resolving_non_string_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::ServiceConfigUnresolved { key, spelled }) => {
             assert_eq!(
                 key, "endpoint",
@@ -410,7 +387,7 @@ fn endpoint_absent_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::ServiceConfigMissing { key, service }) => {
             assert_eq!(
                 key, "endpoint",
@@ -436,7 +413,7 @@ fn auth_input_empty_fails_closed_pre_send() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe") {
+    match v1_interpreter::evaluate_entry(&ctx, "probe", &[]) {
         Err(InterpError::AuthDeclaredButUnwired { .. }) => {}
         other => panic!("expected AuthDeclaredButUnwired for empty auth_input, got {other:?}"),
     }
@@ -451,7 +428,7 @@ fn no_auth_declared_does_not_fire_guard() {
         ExecutionMode::Wet,
     );
     if let Err(InterpError::AuthDeclaredButUnwired { service, reason }) =
-        v1_interpreter::run_in_context(&ctx, "probe")
+        v1_interpreter::evaluate_entry(&ctx, "probe", &[])
     {
         panic!(
             "guard must NOT fire for a service with no auth declaration; \
@@ -474,7 +451,7 @@ fn resolve_auth_three_way_split_matches_dispatch_behavior() {
             resolved.source_indices.clone(),
             ExecutionMode::Wet,
         );
-        let result = v1_interpreter::run_in_context(&ctx, "probe");
+        let result = v1_interpreter::evaluate_entry(&ctx, "probe", &[]);
         let is_unwired = matches!(&result, Err(InterpError::AuthDeclaredButUnwired { .. }));
         assert_eq!(
             is_unwired, *expect_unwired,
@@ -513,7 +490,7 @@ fn empty_input_refuses_with_an_ambient_token_set() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    let result = v1_interpreter::run_in_context(&ctx, "probe");
+    let result = v1_interpreter::evaluate_entry(&ctx, "probe", &[]);
     std::env::remove_var("GITHUB_TOKEN");
     match result {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {

@@ -909,6 +909,7 @@ pub mod wt_b;
 pub mod wt_common;
 #[macro_use]
 pub mod v1_interpreter_dispatch_generated;
+pub mod citation_site_roster_seed_projection_generated;
 pub mod cli_run;
 pub mod closure_identity;
 pub mod codex_app_server_stdio_session;
@@ -923,6 +924,7 @@ pub mod native_route_seed_boundary_generated;
 pub mod process_group;
 pub mod recorded_fixture;
 pub mod release_locus_seed_constants_generated;
+pub mod source_layout_seed_projection_generated;
 pub mod std_logic;
 pub mod v1_interpreter;
 
