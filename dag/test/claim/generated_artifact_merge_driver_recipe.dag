@@ -5,6 +5,9 @@ import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge
 import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
 import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_repair_steps }
 import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_emit_dissolution_trigger }
+import gunbc.generated_artifact_merge_driver { heal_recipe_command }
+import gunbc.heal_check_command { heal_check_author_check_command, heal_check_author_repair_command }
+import std.host_text { replace }
 import gunbc.local_tidy_spec { generated_artifact_merge_driver_emit_scaffold }
 import std.dissolution { dissolution_description }
 import std.disposition { Disposition, Scaffold, RealizationDispatch }
@@ -59,11 +62,6 @@ fn exact_build_invocation() -> String {
   "cargo build --release --bin gunbc --target-dir target "
 }
 
-fn step_builds_into_the_exact_target_dir(step: String) -> Bool {
-  string_contains(s: step, pattern: exact_build_invocation())
-    && !string_contains(s: step, pattern: "--target-dir target-")
-}
-
 fn step_that_runs_gunbc_names_the_exact_checked_out_binary(step: String) -> Bool {
   if string_contains(s: step, pattern: "gunbc run") {
     string_contains(s: step, pattern: " target/release/gunbc run")
@@ -93,8 +91,24 @@ fn some_step_contains(steps: List<String>, pattern: String) -> Bool {
   fold(xs: steps, init: false, f: fn(acc, step) { acc || string_contains(s: step, pattern: pattern) })
 }
 
+fn some_step_ends_with(steps: List<String>, suffix: String) -> Bool {
+  fold(xs: steps, init: false, f: fn(acc, step) { acc || ends_with(s: step, suffix: suffix) })
+}
+
 fn every_step_holds(steps: List<String>, keeps: fn(String) -> Bool) -> Bool {
   fold(xs: steps, init: true, f: fn(acc, step) { acc && keeps(step) })
+}
+
+fn expected_regeneration_ending() -> String {
+  concat(" target/release/", generated_artifact_author_regen_command)
+}
+
+fn expected_mirror_installation_ending() -> String {
+  heal_recipe_command(command: heal_check_author_repair_command())
+}
+
+fn expected_mirror_check_ending() -> String {
+  heal_recipe_command(command: heal_check_author_check_command())
 }
 
 fn repair_recipe_is_ordered_and_exact(steps: List<String>) -> Bool {
@@ -102,8 +116,9 @@ fn repair_recipe_is_ordered_and_exact(steps: List<String>) -> Bool {
     && some_step_contains(steps: steps, pattern: exact_build_invocation())
     && some_step_contains(steps: steps, pattern: "--target-dir target-") == false
     && every_step_holds(steps: steps, keeps: step_that_runs_gunbc_names_the_exact_checked_out_binary)
-    && some_step_contains(steps: steps, pattern: " target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet")
-    && some_step_contains(steps: steps, pattern: " target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair")
+    && some_step_ends_with(steps: steps, suffix: expected_regeneration_ending())
+    && some_step_ends_with(steps: steps, suffix: expected_mirror_installation_ending())
+    && some_step_ends_with(steps: steps, suffix: expected_mirror_check_ending())
 }
 
 fn first_step_containing(steps: List<String>, marker: String) -> String {
@@ -140,23 +155,27 @@ fn fixture_with_regeneration_before_build(steps: List<String>) -> List<String> {
   })
 }
 
+fn real_build_step() -> String {
+  first_step_containing(steps: real_repair_steps(), marker: build_step_marker())
+}
+
+fn real_regeneration_step() -> String {
+  first_step_containing(steps: real_repair_steps(), marker: regeneration_step_marker())
+}
+
 fn mutated_build_step_target_other() -> String {
-  concat(
-    "2. build the MERGED binary INTO this checkout's own target directory: cargo build --release --bin gunbc --target-dir ",
-    concat(
-      "target-other (the flag, not the environment: a granted turn exports CARGO_TARGET_DIR and would land the build ",
-      "elsewhere, and a binary that does not arrive at target/release/gunbc is not the one step 3 can invoke)"
-    )
-  )
+  replace(s: real_build_step(), from: "--target-dir target ", to: "--target-dir target-other ")
 }
 
 fn mutated_regeneration_step_outside_the_checkout() -> String {
-  concat(
-    "3. regenerate the derived projections with THAT binary, never the gunbc on PATH: ",
-    concat(
-      "../old/target/release/gunbc run --source-root dag --source-root src/v2 --entry ",
-      "dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet"
-    )
+  replace(s: real_regeneration_step(), from: ": target/release/gunbc run", to: ": ../old/target/release/gunbc run")
+}
+
+fn mutated_regeneration_step_single_artifact() -> String {
+  replace(
+    s: real_regeneration_step(),
+    from: "--function main_wet",
+    to: "--function main_wet_one --arg path=.githooks/generated-artifact-merge"
   )
 }
 
@@ -166,8 +185,9 @@ fn real_repair_steps() -> List<String> {
 
 test fn repair_steps_build_into_the_checkout_and_invoke_only_the_checked_out_binary() -> Bool {
   repair_recipe_is_ordered_and_exact(steps: real_repair_steps())
-    && string_contains(s: emitted_driver_script(), pattern: "cargo build --release --bin gunbc --target-dir target ")
-    && string_contains(s: emitted_driver_script(), pattern: "3. regenerate the derived projections with THAT binary, never the gunbc on PATH: target/release/gunbc run --source-root dag")
+    && string_contains(s: emitted_driver_script(), pattern: exact_build_invocation())
+    && string_contains(s: emitted_driver_script(), pattern: real_regeneration_step())
+    && ends_with(s: real_regeneration_step(), suffix: expected_regeneration_ending())
 }
 
 test fn the_row_rejects_a_recipe_that_regenerates_before_building() -> Bool {
@@ -192,4 +212,22 @@ test fn the_row_rejects_a_recipe_that_invokes_a_binary_outside_the_checkout() ->
       replacement: mutated_regeneration_step_outside_the_checkout()
     )
   )
+}
+
+test fn the_row_rejects_a_recipe_that_regenerates_one_artifact_under_another_function() -> Bool {
+  let mutant = mutated_regeneration_step_single_artifact()
+  real_repair_steps() != fixture_with_step_replaced(
+    steps: real_repair_steps(),
+    marker: regeneration_step_marker(),
+    replacement: mutant
+  )
+    && string_contains(s: mutant, pattern: " target/release/gunbc run")
+    && string_contains(s: mutant, pattern: "--function main_wet_one --arg path=.githooks/generated-artifact-merge")
+    && !repair_recipe_is_ordered_and_exact(
+      steps: fixture_with_step_replaced(
+        steps: real_repair_steps(),
+        marker: regeneration_step_marker(),
+        replacement: mutant
+      )
+    )
 }
