@@ -160,3 +160,11 @@ test fn an_unbound_name_in_a_kinded_application_still_refuses() -> CompileFixtur
 test fn a_declared_type_of_the_wrong_kind_in_an_application_refuses() -> CompileFixtureRow {
   some_kind_refusal(declared_wrong_kind_argument_source())
 }
+
+fn field_access_same_kind_source() -> String {
+  return concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat("import std.types { Int, String }\n", "type Quantity { Seconds, Meters }\n"), "type Scale { One, Milli }\n"), "type Phantom { v: Int }\n"), "type Kinded<Q: Quantity> = Phantom\n"), "type Scaled<S: Scale> = Phantom\n"), "type Holder<Q: Quantity> {\n"), "  item: Kinded<Q>\n"), "}\n"), "type Wrapped<Q: Quantity> = Holder<Q>\n"), "fn read_wrapped<Q: Quantity>(w: Wrapped<Q>) -> Phantom {\n"), "  w.item\n"), "}\n"), "\n")
+}
+
+fn field_access_wrong_kind_source() -> String {
+  return concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat("import std.types { Int, String }\n", "type Quantity { Seconds, Meters }\n"), "type Scale { One, Milli }\n"), "type Phantom { v: Int }\n"), "type Kinded<Q: Quantity> = Phantom\n"), "type Scaled<S: Scale> = Phantom\n"), "type Holder<Q: Quantity> {\n"), "  item: Kinded<Q>\n"), "}\n"), "type Wrapped<S: Scale> = Holder<S>\n"), "fn read_wrapped<S: Scale>(w: Wrapped<S>) -> Phantom {\n"), "  w.item\n"), "}\n"), "\n")
+}
