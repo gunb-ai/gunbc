@@ -27,6 +27,7 @@ import gunbc.fleet.fleet_plan_bundle { fleet_plan_component_hash, fleet_plan_bun
 
 import extdeps.sudo.nopasswd_decision { SudoDecisionQuery }
 import gunbc.fleet.fleet_host_grant_coverage {
+  grant_spec_for_handle,
   HostGrantObservation,
   HostGrantRow,
   host_grant_rows,
@@ -239,10 +240,7 @@ import gunbc.runner.runner_host_deploy {
   RunnerHostDeployResolution,
   RunnerHostDeployZeroWidth,
   RunnerHostDeployUnmodeled,
-  RunnerHostSpecFound,
-  RunnerHostSpecAbsent,
   runner_host_deploy_for,
-  runner_host_spec_for,
   admit_runner_host,
 }
 import gunbc.runner.runner_service_activation {
@@ -2509,10 +2507,10 @@ fn fabric_cell_apply_lines(
 data host_wide_grant_apply_header: String = "# host-wide executor grants (gunbc.runner.runner_host_grants runner_host_wide_refused_operations) — resolved at plan time, authorized by this host's rendered sudoers"
 
 fn host_wide_grant_apply_lines(host: NonEmptyStr) -> List<String> {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: h } =>
-      [concat("# host-wide executor grants: no runner host spec for ", concat(h as String, " — no grants are declared for it, so none are applied"))]
-    RunnerHostSpecFound { spec: spec } =>
+  match grant_spec_for_handle(raw: host) {
+    Absent =>
+      [concat("# host-wide executor grants: no runner host spec for ", concat(host as String, " — no grants are declared for it, so none are applied"))]
+    Present { value: spec } =>
       concat(
         [host_wide_grant_apply_header],
         map(
@@ -2553,9 +2551,9 @@ fn fabric_cell_effect_apply_command_lines(
 data fabric_cell_apply_effects_header: String = "# fabric-cell effects (gunbc.fabric.fabric_cell_effect) — boundary first, then root-owned substrate, then delegated attempt root"
 
 fn fleet_converge_host_job_user(host: NonEmptyStr) -> NonEmptyStr? {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecFound { spec: s } => Present { value: s.job_user }
-    RunnerHostSpecAbsent { host: _ } => none
+  match grant_spec_for_handle(raw: host) {
+    Present { value: s } => Present { value: s.job_user }
+    Absent => none
   }
 }
 
