@@ -21,10 +21,9 @@ import v2.compiler.reference_site_collector {
   collect_scoped_module_reference_sites
 }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Cons, Empty, Symbol }
-import v2.std.text { String }
+import v2.std.node { Symbol }
+import std.algebra { Cons, Empty, FreeMonoid, list_map }
 import std.optional { Absent, Optional, Present }
-import std.types { FreeMonoid }
 
 data nhc_imported_constructor_source: String = "module m\nimport pkg.t { Conj }\nfn k() { Conj { a: 1 } }\n"
 
@@ -45,7 +44,10 @@ fn nhc_site_head_binding(text: String, name: Symbol) -> Optional<SiteHeadBinding
             Rejected { diagnostics: _ } => Absent
             Accepted { value: scoped, diagnostics: _ } =>
               fold_site_head_binding(
-                sites: collect_scoped_module_reference_sites(root: scoped.tree.root, imported: []).sites,
+                sites: collect_scoped_module_reference_sites(
+                  root: scoped.tree.root,
+                  imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                ).sites,
                 name: name,
                 found: Absent
               )
