@@ -5809,12 +5809,10 @@ fn unanimous_promotion_refusal(
         claim: promoted_claim,
         selected: classes.selected,
     };
-    // The unanimity arm pays for the probe only when BOTH readings refuse: the unbound reading
-    // must refuse AND the promoted reading must refuse (an either-one test would spend the probe
-    // on a batch that only half its readings condemn). The shared pure root check lives in
-    // `reading_outcome` alone (round 6, review P2-1): a blank spelled root is already refused by
-    // non-claim admission and by the claim branch of the very same enumeration, so a fallback
-    // here would be unreachable.
+    // When both readings refuse, the invocation refuses before the probe. Otherwise, promotion
+    // remains necessary. The shared pure root check lives in `reading_outcome` alone (round 6,
+    // review P2-1): a blank spelled root is already refused by non-claim admission and by the
+    // claim branch of the very same enumeration, so a fallback here would be unreachable.
     if reading_outcome(classes, options).is_none() {
         return None;
     }
