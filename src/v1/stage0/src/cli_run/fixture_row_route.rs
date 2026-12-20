@@ -1408,6 +1408,7 @@ fn observe(operand: &FixtureOperand) -> Observation {
     }
 }
 
+#[cfg(test)]
 /// THE CENSUS PROJECTION, kept so the unit controls and the readout share the exact diagnostic
 /// projection the runner uses. It folds through the same `observe`; the emission facts it drops are
 /// read by the positive-control arm via `observe` directly, never from here.

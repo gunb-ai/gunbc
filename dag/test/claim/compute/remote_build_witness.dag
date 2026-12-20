@@ -25,7 +25,7 @@ import gunbc.compute.remote_build { RemoteBuildSourceRef, RemoteBuildRequestDeco
   RemoteBuildHostWithoutStore, remote_build_host_standing, RemoteBuildCandidate, remote_build_candidates,
   HostWorkFailed, HostCapacityFull, HostUnreachable, HostRefusedRequest, RemoteBuildAttempt, RemoteBuildTryHost,
   RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
-  RemoteRunClaims, RemoteClaimModule, remote_build_work_operations,
+  RemoteRunClaims, RemoteRunDeclared, RemoteClaimModule, remote_build_work_operations,
   RequestClaimsNameNoFunction, RequestClaimsEntryNotAClaimModule, RequestClaimsFunctionUnnameable,
   RequestClaimsDuplicate, RequestClaimsOverLimit,
 }
@@ -82,6 +82,7 @@ test fn a_compile_request_reads_back_as_itself() -> Bool {
             && match work.operation {
               RemoteCompileEntry { entry } => entry as String == "dag/gunbc/compute/remote_build.dag"
               RemoteRunClaims { modules: _ } => false
+              RemoteRunDeclared { row: _ } => false
             }
       }
   }
