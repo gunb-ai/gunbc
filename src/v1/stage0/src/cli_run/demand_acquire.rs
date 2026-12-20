@@ -1377,7 +1377,7 @@ pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::
 /// Anchor a path at the given directory, then resolve it when it resolves.
 pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
     let anchored = workspace_anchored(anchored_at, path);
-    std::fs::canonicalize(&anchored).unwrap_or(anchored)
+    anchored
 }
 
 /// The one canonical form a source root is compared under, anchored at this run's workspace root.
