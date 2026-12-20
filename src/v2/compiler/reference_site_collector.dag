@@ -36,7 +36,7 @@ import std.occurrence_identity {
 }
 import v2.compiler.occurrence_role { reference_position_step }
 import v2.std.type_binder { type_decl_view, GenericTypeDecl, PlainTypeDecl, TypeAlias }
-import v2.compiler.lexical_scope {
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value,
   ChildSeesNoValues,
   ChildSeesParentValues,
   ChildSeesParentValuesAnd,
@@ -353,24 +353,26 @@ fn site_member_atom_names(member: Node, except: Symbol) -> List<Symbol> {
   })
 }
 
-fn site_decl_carries_computation(decl: Node) -> Bool {
-  fold_list(xs: node_subtree_nodes(root: decl), empty: false, cons: fn(acc, n) {
-    if acc {
-      true
-    } else {
-      match n.kind {
-        ComputationNode { behavior: _ } => true
-        _ => false
+fn site_root_binding_is_type_declaration(b: ModuleRootBinding) -> Bool {
+  if declaration_names_value(declaration: b.declaration) {
+    false
+  } else {
+    fold_list(xs: node_subtree_nodes(root: b.declaration), empty: true, cons: fn(acc, n) {
+      if acc {
+        match n.kind {
+          ComputationNode { behavior: _ } => false
+          _ => true
+        }
+      } else {
+        false
       }
-    }
-  })
+    })
+  }
 }
 
 fn module_root_constructor_names(root: Node) -> List<Symbol> {
   fold_list(xs: module_root_bindings(root: root), empty: [], cons: fn(acc, b) {
-    if site_decl_carries_computation(decl: b.declaration) {
-      acc
-    } else {
+    if site_root_binding_is_type_declaration(b: b) {
       match type_decl_view(target: b.declaration) {
         PlainTypeDecl { member: member } =>
           list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
@@ -380,6 +382,8 @@ fn module_root_constructor_names(root: Node) -> List<Symbol> {
           list_append(left: acc, right: site_member_atom_names(member: aliased, except: b.name))
         _ => acc
       }
+    } else {
+      acc
     }
   })
 }
