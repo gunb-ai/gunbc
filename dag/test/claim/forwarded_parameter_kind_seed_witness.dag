@@ -51,6 +51,10 @@ fn alias_rhs_same_kind_source() -> String {
   concat(concat("module fwdprobe.alias_rhs_same_kind\n\n", prelude()), "type Alias<Q: Quantity> = Kinded<Q>\n\n")
 }
 
+fn alias_rhs_wrong_kind_source() -> String {
+  concat(concat("module fwdprobe.alias_rhs_wrong_kind\n\n", prelude()), "type Alias<S: Scale> = Kinded<S>\n\n")
+}
+
 fn cast_target_same_kind_source() -> String {
   concat(concat("module fwdprobe.cast_target_same_kind\n\n", prelude()), "fn cast_slot<Q: Quantity>(slot: Kinded<Q>) -> Kinded<Q> {\n  slot as Kinded<Q>\n}\n\n")
 }
@@ -117,6 +121,10 @@ test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> CompileFixtureRow 
 
 test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> CompileFixtureRow {
   no_kind_refusal(alias_rhs_same_kind_source())
+}
+
+test fn a_wrong_kind_forwarder_on_an_alias_right_hand_side_refuses() -> CompileFixtureRow {
+  some_kind_refusal(alias_rhs_wrong_kind_source())
 }
 
 test fn a_same_kind_forwarder_in_a_cast_target_is_admitted() -> CompileFixtureRow {
