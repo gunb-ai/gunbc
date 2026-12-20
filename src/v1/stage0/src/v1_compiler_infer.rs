@@ -36313,17 +36313,49 @@ Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_
     }
 }
 
+pub fn annotation_field_type_channel(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    if ((node.children.clone().len() as i64) == 0) {
+        Rc::new(vec![])
+    } else {
+        annotation_type_expr_reference_errors(
+            census,
+            module_name,
+            crate::v1_std_core::field_node_type_expr(node.clone()),
+            source_indices,
+        )
+    }
+}
+
 pub fn annotation_node_reference_errors(
     census: Rc<HashMap<String, Rc<Node>>>,
     module_name: String,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    match item.type_annotation.clone() {
-        std::option::Option::None => Rc::new(vec![]),
-        Some(te) => {
-            annotation_type_expr_reference_errors(census, module_name, te.clone(), source_indices)
-        }
+    {
+        let direct = match item.type_annotation.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(te) => annotation_type_expr_reference_errors(
+                census.clone(),
+                module_name.clone(),
+                te.clone(),
+                source_indices.clone(),
+            ),
+        };
+        v1_rt::concat(
+            direct.clone(),
+            annotation_field_type_channel(
+                census.clone(),
+                module_name.clone(),
+                item.clone(),
+                source_indices.clone(),
+            ),
+        )
     }
 }
 
@@ -36389,13 +36421,23 @@ pub fn annotation_param_reference_errors(
         let nested = match param.type_annotation.clone() {
             std::option::Option::None => Rc::new(vec![]),
             Some(ann) => annotation_reference_errors(
-                census,
-                module_name,
-                crate::v1_std_core::authored_name_at(source_indices, ann.clone()),
+                census.clone(),
+                module_name.clone(),
+                crate::v1_std_core::authored_name_at(source_indices.clone(), ann.clone()),
                 ann.span.clone(),
             ),
         };
-        v1_rt::concat(Rc::new(vec![]), nested.clone())
+        let via_declared_type = if ((param.children.clone().len() as i64) == 0) {
+            Rc::new(vec![])
+        } else {
+            annotation_type_expr_reference_errors(
+                census.clone(),
+                module_name.clone(),
+                crate::v1_std_core::param_node_type_expr(param.clone()),
+                source_indices.clone(),
+            )
+        };
+        v1_rt::concat(nested.clone(), via_declared_type.clone())
     }
 }
 
