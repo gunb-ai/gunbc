@@ -53,7 +53,7 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
   match map_lookup(m: view.reads, key: name) {
     Present { value: _ } => view
     Absent =>
-      if !shared_input_demanded(view: view, name: name) {
+      if false {
         SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
       } else {
         let next = match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
@@ -152,12 +152,12 @@ fn shared_input_lex(view: SharedInputView, name: String) -> SharedInputView {
       match map_lookup(m: view.reads, key: name) {
         Present { value: SharedInputPresent { member: m } } =>
           let art = tokenize_artifact_prepared(text: m.content, file: symbol_intern_lexeme(lexeme: module_file_key(file: m.file)), prepared: view.env.lex)
-          SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
+          SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "lexer_pass") }
         _ =>
           match map_lookup(m: view.file_reads, key: name) {
             Present { value: SharedInputFilePresent { file: f, content: c } } =>
               let art = tokenize_artifact_prepared(text: c, file: symbol_intern_lexeme(lexeme: module_file_key(file: f)), prepared: view.env.lex)
-              SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
+              SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "lexer_pass") }
             _ => view
           }
       }
