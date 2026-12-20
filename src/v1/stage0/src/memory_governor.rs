@@ -919,19 +919,6 @@ pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupM
     }
 }
 
-/// Total physical RAM in bytes from Darwin's `sysctl` MIB `hw.memsize`.
-///
-/// Authority: `dag/extdeps/darwin/sysctl.dag` (`HwMemsize`), cited to Apple's sysctl.3. Darwin's
-/// answer to `/proc/meminfo` MemTotal, denominated in BYTES where meminfo's fields are kibibytes
-/// — the detail a shared parser would get wrong by 1024x. Observed live on macOS 15:
-/// 17179869184 (exactly 16 GiB).
-///
-/// Exists because the governor previously had NO source on Darwin and fell back to the most
-/// permissive cap it could name; macOS's memory facts were never asked for.
-pub fn darwin_physical_memory_bytes() -> Option<u64> {
-    crate::v1_rt::host_budget_darwin_physical()
-}
-
 /// The bind request an executor may carry, read from `GUNBC_BIND_MEMORY_CGROUP_BYTES`.
 ///
 /// DELIBERATELY NOT `GUNBC_MEMORY_BUDGET_BYTES`, and the separation is the point rather than
