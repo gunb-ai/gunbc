@@ -778,7 +778,9 @@ mod tests {
             workspace.join("dag").to_string_lossy().into_owned(),
             workspace.join("src/v2").to_string_lossy().into_owned(),
         ];
-        let entry = "dag/test/claim/host_text_crossing_entry_witness.dag";
+        // Keep the authored closure free of the compiler lens, which has its
+        // own v2.std.coercion module with the same basename as the provider.
+        let entry = "dag/test/fixture/host_text_crossing_only.dag";
         let request = CompileRequest::entry(
             &roots,
             entry,
@@ -790,12 +792,12 @@ mod tests {
             emission::prepare(&request, IndexResidency::SharedProcessPool)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
         };
-        let first = prepare();
+        let (first, reads) = super::super::demand_acquire::with_read_facts(prepare);
         let provider = first
             .sources
             .iter()
-            .find(|s| s.path.ends_with("coercion.dag"))
-            .unwrap();
+            .find(|s| s.content.lines().next() == Some("module std.coercion"))
+            .expect("the conversion requires std.coercion");
         assert!(
             override_file.ends_with(&provider.path),
             "first root should own std.coercion: {}",
@@ -803,6 +805,14 @@ mod tests {
         );
         let key = |sources: &[_]| derive_key(sources, entry, &workspace).unwrap();
         let before = key(&first.sources);
+        let store = scratch("provider-reads");
+        let scope = entry_scope(&store, &workspace, &roots, entry).unwrap();
+        let mut manifest = manifest_for(&before, b"product");
+        manifest.inputs = Some(
+            capture_entry_inputs(&store, &workspace, &roots, entry, &before, &first, &reads)
+                .expect("the generated provider is part of discovery"),
+        );
+        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_some());
 
         fs::write(
             fixture.join("elsewhere.dag"),
@@ -810,11 +820,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(before.digest, key(&prepare().sources).digest);
-        fs::write(
-            &override_file,
-            format!("{original}\n// changed provider snapshot\n"),
-        )
-        .unwrap();
+        fs::remove_file(fixture.join("elsewhere.dag")).unwrap();
+        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_some());
+        fs::write(&override_file, format!("{original}\n")).unwrap();
+        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_none());
+        fs::remove_dir_all(store).unwrap();
         let after = key(&prepare().sources);
         assert_eq!(before.digest, key(&first.sources).digest);
         let emission = first.emit();

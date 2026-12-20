@@ -2506,7 +2506,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
+    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_only` imports only
     /// `v2.std.text`, so its authored closure lacks the coercion route its text crossing demands;
     /// only the provider loop acquires it. RED: the unseeded authored closure (what the entry
     /// compile resolved over before it shared run's loop) is strictly smaller and lacks the route.
@@ -2514,7 +2514,7 @@ mod tests {
     fn an_entry_compile_acquires_the_generated_provider_a_crossing_demands() {
         let ws = crate::cli_run::process_workspace_root();
         let entry = ws
-            .join("dag/test/claim/host_text_crossing_entry_witness.dag")
+            .join("dag/test/fixture/host_text_crossing_only.dag")
             .to_string_lossy()
             .to_string();
         let roots = vec![
@@ -2551,7 +2551,7 @@ mod tests {
         )
         .expect("authored closure");
         let has_route = |v: &[Rc<v1_compiler_compile::SourceFile>]| {
-            v.iter().any(|s| s.path.ends_with("coercion.dag"))
+            v.iter().any(|s| s.path == "dag/std/coercion.dag")
         };
         assert!(
             !has_route(&unseeded),
