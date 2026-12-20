@@ -562,14 +562,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         entry: Option<String>,
         args: Vec<String>,
     ) -> ! {
-        run_verb(
-            &source_roots,
-            &functions,
-            entry.as_deref(),
-            self.dry_run,
-            &args,
+        gunbc_cli_dispatch_host_generated::run_verb_host_body(
+            self,
+            source_roots,
+            functions,
+            entry,
+            args,
         )
-        .apply()
     }
 
     fn invoke_bound_target_producer(
@@ -587,11 +586,17 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         // environment alone (`test_route`): a hermetic //test/claim request runs on a
         // remote-build serving host through the same operation `gunbc remote test` invokes,
         // and a remote refusal is the answer -- nothing falls back to this host.
+        // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
+        // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
+        // a service call, so a mocked request never leaves this host: `test_route` refuses it before
+        // `run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
+        // started.
         match test_route(
             &operands,
             local,
             wet,
             record,
+            self.dry_run,
             &fixture_store,
             &source_roots,
             &|name| std::env::var(name).ok(),
@@ -616,6 +621,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 fixture_store,
                 source_roots,
                 eval_step_standing,
+                dry_run: self.dry_run,
             },
         );
         Verdict {
@@ -652,13 +658,15 @@ const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 /// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
 /// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
 /// in its own slot envelope); or no operand under `//test/claim` (remote serves claims only).
-/// Otherwise remote, unless the request mixes claim and non-claim targets or names a corpus
-/// root the serving host does not read -- those refuse rather than run somewhere else.
+/// Otherwise remote, unless the request mixes claim and non-claim targets, names a corpus
+/// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
+/// somewhere else or make a service call the flag promised there would be none.
 fn test_route(
     operands: &[String],
     local: bool,
     wet: bool,
     record: bool,
+    dry_run: bool,
     fixture_store: &Option<String>,
     source_roots: &[String],
     env: &dyn Fn(&str) -> Option<String>,
@@ -701,6 +709,17 @@ fn test_route(
             "a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names {}; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it",
             unserved.join(", ")
         ));
+    }
+    // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
+    // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
+    // as a verdict, so the request refuses here -- before `run_test_remotely` is entered -- rather
+    // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
+    // this host makes no service call, and `execution_mode_for` gets the real flag.
+    if dry_run {
+        return TestRoute::Refused(
+            "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
+                .to_string(),
+        );
     }
     TestRoute::Remote
 }
@@ -754,15 +773,35 @@ mod test_route_tests {
         roots: &[&str],
         env: &[(&str, &str)],
     ) -> TestRoute {
+        route_dry(operands, local, wet, false, roots, env)
+    }
+
+    /// The same request with the global `--dry-run` spelled, which is what the verb kernel hands
+    /// `test_route` now instead of dropping the flag.
+    fn route_dry(
+        operands: &[&str],
+        local: bool,
+        wet: bool,
+        dry_run: bool,
+        roots: &[&str],
+        env: &[(&str, &str)],
+    ) -> TestRoute {
         let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
         let roots: Vec<String> = roots.iter().map(|s| s.to_string()).collect();
         let env: Vec<(String, String)> = env
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        test_route(&operands, local, wet, false, &None, &roots, &|name| {
-            env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
-        })
+        test_route(
+            &operands,
+            local,
+            wet,
+            false,
+            dry_run,
+            &None,
+            &roots,
+            &|name| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
+        )
     }
 
     #[test]
@@ -837,6 +876,58 @@ mod test_route_tests {
                 &[("GITHUB_ACTIONS", "false"), ("GUNBC_TEST_ROUTE", "remote")]
             ),
             TestRoute::Remote
+        );
+    }
+
+    /// THE DEFECT'S OWN CONTROL. `--dry-run` means "mock all service calls", and the remote dispatch
+    /// is one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as
+    /// a verdict. It refuses, naming the flag and the honoured spelling, instead of dispatching.
+    #[test]
+    fn a_mocked_dispatch_refuses_rather_than_becoming_the_service_call_it_mocked_away() {
+        match route_dry(
+            &["//test/claim/a_witness:all"],
+            false,
+            false,
+            true,
+            &[],
+            &[],
+        ) {
+            TestRoute::Refused(why) => {
+                assert!(why.contains("--dry-run"), "{why}");
+                assert!(why.contains("--local"), "{why}");
+            }
+            other => panic!("a mocked request must refuse the dispatch, not take it: {other:?}"),
+        }
+    }
+
+    /// Where the flag CAN be honoured it is: a batch asked to run here makes no service call, and the
+    /// same request without `--dry-run` takes the identical route. `--wet` is answered Local by this
+    /// function for the reason it always was (it reads this host) and is refused by the mode admission
+    /// before any producer is selected -- either way no dispatch happens.
+    #[test]
+    fn a_mocked_batch_asked_to_run_here_is_routed_here() {
+        assert_eq!(
+            route_dry(&["//test/claim/a_witness:all"], true, false, true, &[], &[]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&["//test/claim/a_witness:all"], true, false, &[], &[]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route_dry(&["//test/claim/a_witness:all"], false, true, true, &[], &[]),
+            TestRoute::Local
+        );
+    }
+
+    /// Remote serves claims only, so a batch with no claim was never a dispatch and the flag costs it
+    /// nothing here; the native/registry route is where `--dry-run` is refused, as a claim-route option
+    /// (`target_invocation_host`'s controls read that).
+    #[test]
+    fn a_mocked_batch_with_no_claim_to_dispatch_runs_here() {
+        assert_eq!(
+            route_dry(&["//gunbc/instruments:x"], false, false, true, &[], &[]),
+            TestRoute::Local
         );
     }
 }

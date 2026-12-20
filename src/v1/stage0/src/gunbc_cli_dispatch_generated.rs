@@ -139,7 +139,7 @@ pub enum Commands {
     /// the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test
     /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
     Remote {
-        /// compile | test
+        /// compile | test | cargo
         #[arg(value_name = "OPERATION")]
         operation: String,
         /// compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:
