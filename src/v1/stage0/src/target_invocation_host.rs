@@ -5752,9 +5752,8 @@ fn reading_outcome(
         // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
         // and never pays for the prelude. Walkability stays with the body, inside the envelope --
         // it reads the filesystem, which is what the envelope bounds.
-        if let Some(reason) = options.blank_source_root_refusal() {
-            return Some(root_refusal_outcome(reason));
-        }
+        // MUTATION STUB: the hoisted pure root check is gone; the body
+        // refuses only after the prelude, as the round-3 code did.
         return None;
     }
     if !reading.native.is_empty() {
