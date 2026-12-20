@@ -27,7 +27,7 @@ import gunbc.compute.restricted_compile_setup {
 import gunbc.compute.restricted_compile_setup_rendering {
   RestrictedCompileSetupStep, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
   SetupServeBinary, SetupServeBinaryCommit, SetupServeBinaryBuild, ServeBinaryFromApplyArgument,
-  ServeBinaryFromTheBuild, ServeBinaryFromTheStore
+  ServeBinaryFromTheBuild, ServeBinaryFromTheStore, restricted_compile_setup_step_line
 }
 import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileCompilerObservation, RestrictedCompileCompilerObservationRead, Read, ReadRefused,
@@ -367,6 +367,22 @@ test fn a_store_hit_installs_without_a_build_or_a_commit() -> Bool {
         && count(filter(w_step_tags(steps: steps), t => t == "build")) == 0
         && count(filter(w_step_tags(steps: steps), t => t == "commit")) == 0
         && count(filter(w_step_tags(steps: steps), t => t == "install")) == 1
+    }
+  }
+}
+
+test fn the_store_hit_install_line_names_the_store_and_the_byte_part() -> Bool {
+  match w_reuse_install() {
+    ReuseRefused { reason: _ } => false
+    ReuseMiss { plan: _ } => false
+    ReusedFromStore { install } => {
+      let lines = map(w_plan(build: ServeBinaryReusedFromStore { install: install }), st => restricted_compile_setup_step_line(step: st))
+      count(filter(lines, l => string_contains(s: l, pattern: ", copied from the private result store at address "))) == 1
+        && any(filter(lines, l => string_contains(s: l, pattern: "copied from ")), l =>
+          string_contains(s: l, pattern: install.address_text)
+            && string_contains(s: l, pattern: install.digest_text)
+            && !string_contains(s: l, pattern: "the apply's serve_binary argument")
+            && !string_contains(s: l, pattern: "the build's freshly compiled output"))
     }
   }
 }
