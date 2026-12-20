@@ -1,9 +1,10 @@
 module v1.compiler.infer
 
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
+import v1.compiler.lookup { BorrowedCensusDecl }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, CompilerDiagnostic, NonCallableDataValueApplied, SelectedCalleeKind, ModuleData, LocalBinding, ModuleItemDataValue }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -9323,6 +9324,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
                     emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: (match call_target {
                       LocallyBoundCallee { name: _, binding: _ } => LocalBinding
+                      SelectedNonCallableData { name: _, selected_decl: dd } => (if dd.module_item_kind == ModuleItemDataValue { ModuleData } else { LocalBinding})
                       _ => ModuleData
                     }), span: span }, module_name: scope.module_name)]))
                   }
@@ -9336,20 +9338,37 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   _ => global_bare_callable_node(type_env: scope.type_env, name: func_name)
                 }
               }
+              let bare_data_refusal = match global_bare_callable {
+                Present { value: gnode } =>
+                  if gnode.module_item_kind == ModuleItemDataValue {
+                    match data_declared_callability(type_env: scope.type_env, dvd: BorrowedCensusDecl { owner_module_path: scope.module_name, node: gnode }) {
+                      Present { value: _ } => none
+                      Absent => Present { value: true }
+                    }
+                  } else {
+                    none
+                  }
+                Absent => none
+              }
               let resolved_type = match type_match {
                 Present { value: tn } => tn
-                Absent => match global_bare_callable {
-                  Present { value: gnode } =>
-                    if (gnode.params |> count) > 0 { borrowed_callable_call_type(gnode: gnode, typed_args: typed_arg_nodes, scope: scope) }
-                    else { callable_return_type(n: gnode) }
-                  Absent => error_type
+                Absent => match bare_data_refusal {
+                  Present { value: _ } => error_type
+                  Absent => match global_bare_callable {
+                    Present { value: gnode } =>
+                      if (gnode.params |> count) > 0 { borrowed_callable_call_type(gnode: gnode, typed_args: typed_arg_nodes, scope: scope) }
+                      else { callable_return_type(n: gnode) }
+                    Absent => error_type
+                  }
                 }
               }
               let call_diags = match type_match {
                 Present { value: _ } => []
-                Absent => match global_bare_callable {
-                  Present { value: _ } => []
-                  Absent =>
+                Absent => match bare_data_refusal {
+                  Present { value: _ } => [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: ModuleData, span: span }, module_name: scope.module_name)]
+                  Absent => match global_bare_callable {
+                    Present { value: _ } => []
+                    Absent =>
                     let call_ambiguity_cands = global_bare_strict_ambiguity_candidates(env: scope.type_env, name: func_name)
                     if (call_ambiguity_cands |> count) > 0 {
                       [make_error_node(diagnostic: AmbiguousReference { name: func_name, candidates: call_ambiguity_cands, span: span }, module_name: scope.module_name)]
@@ -9365,6 +9384,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         )]
                       }
                     }
+                  }
                 }
               }
               InferResult {

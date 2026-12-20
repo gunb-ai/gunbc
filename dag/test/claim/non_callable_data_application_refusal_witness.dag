@@ -5,7 +5,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest,
   inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, selector_located,
+  row_count, selector_all_blocking, selector_located, selector_located_at,
   severity_blocking, cmp_eq, measure_occurrences,
 }
 
@@ -102,7 +102,7 @@ fn run_reader(reader_path: String, reader: String) -> RunnerFixtureManifest {
 test data a_bare_application_of_a_non_callable_data_value_refuses_at_its_own_occurrence: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_bare.dag", reader: reader_bare),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking(), at: Present { value: "ncfx_bare.dag:90-101" }, selected_kind: Present { value: "ModuleData" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data the_bare_refusal_is_the_whole_blocking_census: CompileFixtureRow =
@@ -114,7 +114,7 @@ test data the_bare_refusal_is_the_whole_blocking_census: CompileFixtureRow =
 test data a_nested_application_refuses_at_the_inner_application: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking(), at: Present { value: "ncfx_nested.dag:84-95" }, selected_kind: Present { value: "ModuleData" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data the_enclosing_call_row_is_the_internal_error_function_not_found_row: CompileFixtureRow =
@@ -174,7 +174,7 @@ test data an_incompatible_argument_to_a_stored_callable_is_not_named_by_this_cla
 test data a_non_callable_local_shadowing_a_callable_data_spelling_is_refused_at_the_local: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking(), at: Present { value: "ncfx_shadow.dag:102-112" }, selected_kind: Present { value: "LocalBinding" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data a_local_closure_applied_is_admitted: CompileFixtureRow =
@@ -200,7 +200,7 @@ test data a_genuine_nullary_imported_under_a_shadowing_data_spelling_is_admitted
 test data an_unimported_sibling_data_value_still_refuses: CompileFixtureRow =
   row_count(
     fixture: run_reader_sibling(reader: reader_unimported),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking(), at: Present { value: "ncfx_unimported.dag:111-123" }, selected_kind: Present { value: "ModuleData" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data an_alias_typed_data_value_application_is_not_named_by_this_class: CompileFixtureRow =
@@ -218,7 +218,7 @@ test data a_caller_local_alias_application_is_not_named_by_this_class: CompileFi
 test data a_non_callable_local_shadowing_non_callable_module_data_refuses_at_the_local: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_lsnc.dag", reader: reader_local_shadow_noncallable),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking(), at: Present { value: "ncfx_lsnc.dag:77-88" }, selected_kind: Present { value: "LocalBinding" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data a_callable_local_shadowing_non_callable_module_data_is_not_named_by_this_class: CompileFixtureRow =
@@ -236,7 +236,7 @@ test data a_genuine_nullary_under_a_shadowing_spelling_with_a_local_marker_is_ad
 test data a_same_module_data_application_refuses: CompileFixtureRow =
   row_count(
     fixture: run_solo(solo_data_applied),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking(), at: Present { value: "ncfx_solo.dag:106-118" }, selected_kind: Present { value: "ModuleData" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
@@ -248,7 +248,7 @@ test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtu
 test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
   row_count(
     fixture: run_solo(solo_bad_alias),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking()),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking(), at: Present { value: "ncfx_solo.dag:111-116" }, selected_kind: Present { value: "ModuleData" }),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 data fn_provider_a: String = "module ncfx_fn_a\n\nfn shadowed() -> Int {\n  1\n}\n"
@@ -276,3 +276,47 @@ test data a_caller_local_alias_homonym_does_not_defeat_callability: CompileFixtu
     fixture: run_reader(reader_path: "ncfx_homonym.dag", reader: reader_homonym),
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+data esc_home_a: String = "module esc_a\n\ndata pick: String = \"a-pick\"\n\ndata marker: String = \"a-marker\"\n"
+
+data esc_home_b: String = "module esc_b\n\nfn pick() -> Int {\n  41\n}\n\ndata marker_b: String = \"b-marker\"\n"
+
+data esc_reader_a_first: String = "module esc_r1\n\nimport esc_a { pick }\n\nimport esc_b { marker_b }\n\nfn use_pick() -> String {\n  let keep = marker_b\n  pick()\n}\n"
+
+data esc_reader_b_first: String = "module esc_r2\n\nimport esc_b { marker_b }\n\nimport esc_a { pick }\n\nfn use_pick() -> String {\n  let keep = marker_b\n  pick()\n}\n"
+
+data esc_reader_bare: String = "module esc_r3\n\nimport esc_a { marker }\n\nfn use_pick() -> String {\n  marker\n}\n\nfn use_bare_pick() -> String {\n  pick()\n}\n"
+
+data esc_reader_bare_b: String = "module esc_r4\n\nimport esc_b { marker_b }\n\nfn use_marker_b() -> String {\n  marker_b\n}\n\nfn use_bare_pick() -> Int {\n  pick()\n}\n"
+
+fn run_escape(reader_path: String, reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "esc_a.dag", content: esc_home_a),
+    inline_fixture_module_at(path: "esc_b.dag", content: esc_home_b),
+    inline_fixture_module_at(path: reader_path, content: reader)],
+    entry: reader_path)
+}
+
+test data r11_escape_a_first_import_order: CompileFixtureRow =
+  row_count(
+    fixture: run_escape(reader_path: "esc_r1.dag", reader: esc_reader_a_first),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking(), at: Present { value: "esc_r1.dag:72-78" }, selected_kind: Present { value: "ModuleData" }),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data r11_escape_b_first_import_order: CompileFixtureRow =
+  row_count(
+    fixture: run_escape(reader_path: "esc_r2.dag", reader: esc_reader_b_first),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking(), at: Present { value: "esc_r2.dag:72-78" }, selected_kind: Present { value: "ModuleData" }),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data r11_escape_bare_pick_a_home: CompileFixtureRow =
+  row_count(
+    fixture: run_escape(reader_path: "esc_r3.dag", reader: esc_reader_bare),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking(), at: Present { value: "esc_r3.dag:47-53" }, selected_kind: Present { value: "ModuleData" }),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data r11_escape_bare_pick_b_home: CompileFixtureRow =
+  row_count(
+    fixture: run_escape(reader_path: "esc_r4.dag", reader: esc_reader_bare_b),
+    selector: selector_located_at(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking(), at: Present { value: "esc_r4.dag:98-104" }, selected_kind: Present { value: "ModuleData" }),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())

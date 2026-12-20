@@ -131,6 +131,27 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
 ///
 /// INTERIM hand-Rust scaffold (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
 /// total match over `CompilerDiagnostic` variants — no silent widening.
+/// CENSUS LOCATION/KIND AXES for a diagnostic (P1-b): the rendered diagnostic span label and the
+/// selected callee kind a non-callable-application refusal names. Rows carry them so a witness can
+/// assert WHERE the diagnostic is and WHICH selection it names; every other class carries the
+/// neutral axes (`""`, `None`).
+pub fn compile_clean_diagnostic_census_axes(d: &Rc<ErrorNode>) -> (String, Option<String>) {
+    let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+    let span_label = format!("{}:{}-{}", span.file, span.start, span.end);
+    let kind = match &*d.diagnostic {
+        crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied {
+            selected_kind: crate::v1_std_core::SelectedCalleeKind::ModuleData,
+            ..
+        } => Some("ModuleData".to_string()),
+        crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied {
+            selected_kind: crate::v1_std_core::SelectedCalleeKind::LocalBinding,
+            ..
+        } => Some("LocalBinding".to_string()),
+        _ => None,
+    };
+    (span_label, kind)
+}
+
 pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, String) {
     use crate::v1_std_core::CompilerDiagnostic;
     let class = match d.diagnostic.as_ref() {

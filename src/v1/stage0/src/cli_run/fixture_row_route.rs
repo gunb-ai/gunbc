@@ -271,6 +271,9 @@ enum CensusSelector {
         class: String,
         subject: String,
         severity: Severity,
+        /// P1-b optional axes: when set, the row's span label / selected kind must equal these.
+        at: Option<String>,
+        selected_kind: Option<String>,
     },
     /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
     /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
@@ -589,6 +592,8 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 class: str_field(ctx, fields, "diagnostic_class")?,
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
+                at: parse_optional_str_field(ctx, fields, "at")?,
+                selected_kind: parse_optional_str_field(ctx, fields, "selected_kind")?,
             }),
             "NotLocated" => Ok(CensusSelector::NotLocated {
                 class: str_field(ctx, fields, "diagnostic_class")?,
@@ -606,6 +611,32 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
         },
         other => Err(format!(
             "`selector` is `{}`, expected a CensusSelector",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+/// An OPTIONAL String field of a row value: absent field or `Absent` reads as `None` (wildcard);
+/// `Present { value }` must carry a string. A malformed axis is a REFUSAL naming it, never a
+/// silent wildcard (a quietly dropped axis would report a wider census than the claim asked for).
+fn parse_optional_str_field(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+    name: &str,
+) -> Result<Option<String>, String> {
+    match ctx.field(fields, name) {
+        None => Ok(None),
+        Some(Value::Variant {
+            variant_name,
+            fields: inner,
+            ..
+        }) => match ctx.resolve(*variant_name).as_str() {
+            "Present" => Ok(Some(str_field(ctx, inner, "value")?)),
+            "Absent" => Ok(None),
+            other => Err(format!("`{name}` variant `{other}` is not an Option")),
+        },
+        Some(other) => Err(format!(
+            "`{name}` is `{}`, expected an Optional String",
             ctx.format_value(other)
         )),
     }
@@ -1880,12 +1911,15 @@ fn run_census_check(
                         r.subject_name.clone(),
                         r.blocking,
                         r.count,
+                        r.span_label.clone(),
+                        r.selected_kind.clone(),
                     )
                 })
                 .collect();
             let sum = census_count(selector, &triples, *measure);
             let detail = format!(
-                "arm=census count measure={measure:?} sum={sum} selector={selector:?} cmp={cmp:?} k={k}"
+                "arm=census count measure={measure:?} sum={sum} selector={selector:?} cmp={cmp:?} k={k} selected_rows={:?}",
+                triples.iter().filter(|row| census_row_selected(selector, row)).collect::<Vec<_>>(),
             );
             if census_count_holds(sum, cmp, *k) {
                 CheckVerdict::Held { detail }
@@ -1906,6 +1940,8 @@ fn run_census_check(
                         r.subject_name.clone(),
                         r.blocking,
                         r.count,
+                        r.span_label.clone(),
+                        r.selected_kind.clone(),
                     )
                 })
                 .collect();
@@ -2162,7 +2198,7 @@ fn module_count_holds(module_count: i64, cmp: &CensusCmp, k: i64) -> bool {
 fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 {
     rows.iter()
         .filter(|row| census_row_selected(selector, row))
-        .map(|(_, _, _, count)| *count)
+        .map(|(_, _, _, count, _, _)| *count)
         .sum()
 }
 
@@ -2188,7 +2224,7 @@ fn census_count(
 /// blocking)` satisfy the selector's axes. Extracted so the `Rows` measure cannot drift from the
 /// `Occurrences` sum on which population is counted.
 fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool {
-    let (class, subject, blocking, _) = row;
+    let (class, subject, blocking, _, row_at, row_kind) = row;
     match selector {
         CensusSelector::AllBlocking => *blocking,
         CensusSelector::AllRows => true,
@@ -2200,8 +2236,18 @@ fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool
             class: want_class,
             subject: want_subject,
             severity,
+            at,
+            selected_kind,
         } => {
-            severity_matches(severity, *blocking) && class == want_class && subject == want_subject
+            severity_matches(severity, *blocking)
+                && class == want_class
+                && subject == want_subject
+                && at.as_ref().map_or(true, |want_at| row_at == want_at)
+                && selected_kind.as_ref().map_or(true, |want_kind| {
+                    row_kind
+                        .as_ref()
+                        .map_or(false, |observed| observed == want_kind)
+                })
         }
         CensusSelector::NotLocated {
             class: want_class,
@@ -2365,13 +2411,17 @@ fn run_census_pair_check(
     }
 }
 
-type CensusRowTriple = (String, String, bool, i64);
+/// Observed census row: `(class, subject, blocking, count, span_label, selected_kind)`. The last
+/// two are the P1-b axes: the rendered diagnostic span label (`""` when the class renders no
+/// location) and the selected callee kind named by a non-callable-application refusal (`None` for
+/// every other class). Set by the emitter from `compile_clean_diagnostic_census_axes`.
+type CensusRowTriple = (String, String, bool, i64, String, Option<String>);
 type CensusKey = (String, String, bool);
 type CensusHist = std::collections::HashMap<CensusKey, i64>;
 
 fn census_histogram_map(rows: &[CensusRowTriple]) -> CensusHist {
     let mut hist: CensusHist = std::collections::HashMap::new();
-    for (class, subject, blocking, count) in rows {
+    for (class, subject, blocking, count, _, _) in rows {
         *hist
             .entry((class.clone(), subject.clone(), *blocking))
             .or_insert(0) += count;
@@ -2404,7 +2454,10 @@ fn census_pair_relation_holds(
         }
         CensusPairRelation::BlockingHistogramsEqual => {
             let blocking_only = |rows: &[CensusRowTriple]| -> Vec<CensusRowTriple> {
-                rows.iter().filter(|(_, _, blk, _)| *blk).cloned().collect()
+                rows.iter()
+                    .filter(|(_, _, blk, _, _, _)| *blk)
+                    .cloned()
+                    .collect()
             };
             census_histograms_equal_maps(
                 &census_histogram_map(&blocking_only(a)),
@@ -2876,46 +2929,67 @@ mod tests {
 
         // ---- HistogramsEqual ----
         let eq_rel = CensusPairRelation::HistogramsEqual;
-        let a = vec![row("TypeMismatch", "text_len", true, 1)];
+        let a = vec![row(
+            "TypeMismatch",
+            "text_len",
+            true,
+            1,
+            String::new(),
+            None,
+        )];
         assert!(census_pair_relation_holds(&a, &a.clone(), &eq_rel));
         // A count that moved is NOT equal -- a relation needs an independent referent, not a snapshot.
         assert!(!census_pair_relation_holds(
             &a,
-            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &vec![row(
+                "TypeMismatch",
+                "text_len",
+                true,
+                2,
+                String::new(),
+                None
+            )],
             &eq_rel
         ));
         // A key present on one side only is visible; an offsetting pair cannot hide.
         assert!(!census_pair_relation_holds(
             &a,
             &vec![
-                row("TypeMismatch", "text_len", true, 1),
-                row("UnresolvedType", "x", true, 1)
+                row("TypeMismatch", "text_len", true, 1, String::new(), None),
+                row("UnresolvedType", "x", true, 1, String::new(), None)
             ],
             &eq_rel
         ));
         // `blocking` is part of the key, so a class/subject that differs only on severity is NOT equal.
         assert!(!census_pair_relation_holds(
-            &vec![row("T", "s", true, 1)],
-            &vec![row("T", "s", false, 1)],
+            &vec![row("T", "s", true, 1, String::new(), None)],
+            &vec![row("T", "s", false, 1, String::new(), None)],
             &eq_rel
         ));
 
         // ---- BlockingHistogramsEqual: advisory rows are outside the relation ----
         let beq = CensusPairRelation::BlockingHistogramsEqual;
         let a2 = vec![
-            row("TypeMismatch", "text_len", true, 1),
-            row("Deprecation", "note", false, 5),
+            row("TypeMismatch", "text_len", true, 1, String::new(), None),
+            row("Deprecation", "note", false, 5, String::new(), None),
         ];
         let b2 = vec![
-            row("TypeMismatch", "text_len", true, 1),
-            row("Deprecation", "note", false, 9),
+            row("TypeMismatch", "text_len", true, 1, String::new(), None),
+            row("Deprecation", "note", false, 9, String::new(), None),
         ];
         // The advisory count differs but the blocking histogram is equal -> holds.
         assert!(census_pair_relation_holds(&a2, &b2, &beq));
         // A blocking difference is caught even though the advisory rows would have matched.
         assert!(!census_pair_relation_holds(
             &a2,
-            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &vec![row(
+                "TypeMismatch",
+                "text_len",
+                true,
+                2,
+                String::new(),
+                None
+            )],
             &beq
         ));
 
@@ -2925,36 +2999,36 @@ mod tests {
             subject: "text_len".to_string(),
         };
         let red = vec![
-            row("TypeMismatch", "text_len", true, 2),
-            row("UnresolvedType", "x", true, 1),
+            row("TypeMismatch", "text_len", true, 2, String::new(), None),
+            row("UnresolvedType", "x", true, 1, String::new(), None),
         ];
         let green = vec![
-            row("TypeMismatch", "text_len", true, 1),
-            row("UnresolvedType", "x", true, 1),
+            row("TypeMismatch", "text_len", true, 1, String::new(), None),
+            row("UnresolvedType", "x", true, 1, String::new(), None),
         ];
         assert!(census_pair_relation_holds(&red, &green, &diff));
         // TWO IDENTICAL CENSUSES do not witness a differential.
         assert!(!census_pair_relation_holds(&green, &green.clone(), &diff));
         // A SECOND differing key turns it red (a weakened relation must fail, not pass).
         let red_two = vec![
-            row("TypeMismatch", "text_len", true, 2),
-            row("UnresolvedType", "x", true, 2),
+            row("TypeMismatch", "text_len", true, 2, String::new(), None),
+            row("UnresolvedType", "x", true, 2, String::new(), None),
         ];
         let green_two = vec![
-            row("TypeMismatch", "text_len", true, 1),
-            row("UnresolvedType", "x", true, 1),
+            row("TypeMismatch", "text_len", true, 1, String::new(), None),
+            row("UnresolvedType", "x", true, 1, String::new(), None),
         ];
         assert!(!census_pair_relation_holds(&red_two, &green_two, &diff));
         // The target is forced to `blocking == true`: an ADVISORY movement at that class/subject is not
         // the blocking differential, so it must not read held.
         assert!(!census_pair_relation_holds(
             &vec![
-                row("TypeMismatch", "text_len", true, 1),
-                row("TypeMismatch", "text_len", false, 2),
+                row("TypeMismatch", "text_len", true, 1, String::new(), None),
+                row("TypeMismatch", "text_len", false, 2, String::new(), None),
             ],
             &vec![
-                row("TypeMismatch", "text_len", true, 1),
-                row("TypeMismatch", "text_len", false, 1),
+                row("TypeMismatch", "text_len", true, 1, String::new(), None),
+                row("TypeMismatch", "text_len", false, 1, String::new(), None),
             ],
             &diff
         ));
@@ -2965,10 +3039,17 @@ mod tests {
         };
         assert!(census_pair_relation_holds(
             &vec![
-                row("TypeMismatch", "text_len", true, 1),
-                row("NewWall", "y", true, 1),
+                row("TypeMismatch", "text_len", true, 1, String::new(), None),
+                row("NewWall", "y", true, 1, String::new(), None),
             ],
-            &vec![row("TypeMismatch", "text_len", true, 1)],
+            &vec![row(
+                "TypeMismatch",
+                "text_len",
+                true,
+                1,
+                String::new(),
+                None
+            )],
             &diff_newwall
         ));
     }
@@ -2986,10 +3067,24 @@ mod tests {
             (c.to_string(), s.to_string(), blk, n)
         };
         let rows = vec![
-            row("EqualityOnFunctionMember", "Broken", true, 1),
-            row("EqualityOnFunctionMember", "Other", true, 1),
-            row("OtherClass", "Broken", true, 1),
-            row("OtherClass", "Other", false, 1),
+            row(
+                "EqualityOnFunctionMember",
+                "Broken",
+                true,
+                1,
+                String::new(),
+                None,
+            ),
+            row(
+                "EqualityOnFunctionMember",
+                "Other",
+                true,
+                1,
+                String::new(),
+                None,
+            ),
+            row("OtherClass", "Broken", true, 1, String::new(), None),
+            row("OtherClass", "Other", false, 1, String::new(), None),
         ];
         // Located counts exactly the pinned key row.
         assert_eq!(
@@ -2998,6 +3093,8 @@ mod tests {
                     class: "EqualityOnFunctionMember".to_string(),
                     subject: "Broken".to_string(),
                     severity: Severity::Blocking,
+                    at: None,
+                    selected_kind: None,
                 },
                 &rows
             ),
@@ -3043,10 +3140,24 @@ mod tests {
             (c.to_string(), t.to_string(), blk, n)
         };
         let rows = vec![
-            row("EqualityOnFunctionMember", "Broken", true, 1),
-            row("EqualityOnFunctionMember", "Other", true, 1),
-            row("OtherClass", "Broken", true, 1),
-            row("OtherClass", "Other", false, 1),
+            row(
+                "EqualityOnFunctionMember",
+                "Broken",
+                true,
+                1,
+                String::new(),
+                None,
+            ),
+            row(
+                "EqualityOnFunctionMember",
+                "Other",
+                true,
+                1,
+                String::new(),
+                None,
+            ),
+            row("OtherClass", "Broken", true, 1, String::new(), None),
+            row("OtherClass", "Other", false, 1, String::new(), None),
         ];
         let filtered = |cf: ClassFilter, sf: SubjectFilter, sev: Severity| -> i64 {
             census_count_sum(
@@ -3101,6 +3212,8 @@ mod tests {
                     class: "EqualityOnFunctionMember".to_string(),
                     subject: "Broken".to_string(),
                     severity: Severity::Blocking,
+                    at: None,
+                    selected_kind: None,
                 },
                 &rows
             ),
@@ -3178,8 +3291,15 @@ mod tests {
         // A wanted class that exists ONLY at the key contributes nothing to the complement: this is the
         // list-element-only census that must read 0, not 1.
         let only_at_key = vec![
-            row("EqualityOnFunctionMember", "Broken", true, 3),
-            row("OtherClass", "Other", true, 1),
+            row(
+                "EqualityOnFunctionMember",
+                "Broken",
+                true,
+                3,
+                String::new(),
+                None,
+            ),
+            row("OtherClass", "Other", true, 1, String::new(), None),
         ];
         assert_eq!(
             census_count_sum(
@@ -3200,9 +3320,9 @@ mod tests {
             (c.to_string(), s.to_string(), blk, n)
         };
         let rows = vec![
-            row("TypeMismatch", "a", true, 2),
-            row("UnresolvedType", "b", true, 3),
-            row("Deprecation", "c", false, 7),
+            row("TypeMismatch", "a", true, 2, String::new(), None),
+            row("UnresolvedType", "b", true, 3, String::new(), None),
+            row("Deprecation", "c", false, 7, String::new(), None),
         ];
         // AllBlocking sums only the blocking rows (2 + 3), never the advisory 7.
         assert_eq!(census_count_sum(&CensusSelector::AllBlocking, &rows), 5);
@@ -3270,7 +3390,9 @@ mod tests {
                 &CensusSelector::Located {
                     class: "UnresolvedType".to_string(),
                     subject: "b".to_string(),
-                    severity: Severity::Blocking
+                    severity: Severity::Blocking,
+                    at: None,
+                    selected_kind: None,
                 },
                 &rows
             ),
@@ -3294,10 +3416,10 @@ mod tests {
         // fixtures are indistinguishable (2 == 2); on rows they are not (1 vs 2). This is exactly where
         // the seed route's `count(census_blocking_rows(..))` originals and its row-count sums parted
         // ways, so the axis must decide differently on the same selected population.
-        let one_row_count_two = vec![row("Wall", "subject", true, 2)];
+        let one_row_count_two = vec![row("Wall", "subject", true, 2, String::new(), None)];
         let two_rows_count_one = vec![
-            row("Wall", "subject", true, 1),
-            row("Wall", "other", true, 1),
+            row("Wall", "subject", true, 1, String::new(), None),
+            row("Wall", "other", true, 1, String::new(), None),
         ];
         let sel = CensusSelector::AllBlocking;
         assert_eq!(
@@ -3342,15 +3464,15 @@ mod tests {
             }
         };
         let all_blocking = CensusSelector::AllBlocking;
-        let baseline = vec![row("TypeMismatch", "a", true, 2)];
+        let baseline = vec![row("TypeMismatch", "a", true, 2, String::new(), None)];
         let red_plus1 = vec![
-            row("TypeMismatch", "a", true, 2),
-            row("NewWall", "b", true, 1),
+            row("TypeMismatch", "a", true, 2, String::new(), None),
+            row("NewWall", "b", true, 1, String::new(), None),
         ];
         let red_plus2 = vec![
-            row("TypeMismatch", "a", true, 2),
-            row("X", "b", true, 1),
-            row("Y", "c", true, 1),
+            row("TypeMismatch", "a", true, 2, String::new(), None),
+            row("X", "b", true, 1, String::new(), None),
+            row("Y", "c", true, 1, String::new(), None),
         ];
         // AtLeast with an EXACTLY-equal delta (1) and with a STRICTLY GREATER delta (2) both hold; equality
         // under AtLeast would break the strictly-greater assertion below.
@@ -3382,7 +3504,7 @@ mod tests {
             &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
         ));
         // THE not-positive (`AtMost { 0 }`) COMPARATOR. A delta may be NEGATIVE, so AtMost is not equality.
-        let red_fewer = vec![row("TypeMismatch", "a", true, 1)];
+        let red_fewer = vec![row("TypeMismatch", "a", true, 1, String::new(), None)];
         assert!(census_pair_relation_holds(
             &red_fewer,
             &baseline,
@@ -3402,11 +3524,25 @@ mod tests {
             classes: vec!["SoleConstructorViolation".to_string()],
             severity: Severity::Blocking,
         };
-        let control = vec![row("SoleConstructorViolation", "f", true, 1)];
+        let control = vec![row(
+            "SoleConstructorViolation",
+            "f",
+            true,
+            1,
+            String::new(),
+            None,
+        )];
         let scv_red = vec![
-            row("SoleConstructorViolation", "f", true, 2),
-            row("OtherWall", "g", true, 1),
-            row("OtherWall", "h", true, 1),
+            row(
+                "SoleConstructorViolation",
+                "f",
+                true,
+                2,
+                String::new(),
+                None,
+            ),
+            row("OtherWall", "g", true, 1, String::new(), None),
+            row("OtherWall", "h", true, 1, String::new(), None),
         ];
         assert!(census_pair_relation_holds(
             &scv_red,
@@ -3432,11 +3568,25 @@ mod tests {
         // so the selector is the only thing that can distinguish them -- a fixed-population delta cannot
         // produce two opposite signs from one pair.
         let opp_control = vec![
-            row("SoleConstructorViolation", "f", true, 1),
-            row("OtherWall", "g", true, 1),
-            row("OtherWall", "h", true, 1),
+            row(
+                "SoleConstructorViolation",
+                "f",
+                true,
+                1,
+                String::new(),
+                None,
+            ),
+            row("OtherWall", "g", true, 1, String::new(), None),
+            row("OtherWall", "h", true, 1, String::new(), None),
         ];
-        let opp_red = vec![row("SoleConstructorViolation", "f", true, 2)];
+        let opp_red = vec![row(
+            "SoleConstructorViolation",
+            "f",
+            true,
+            2,
+            String::new(),
+            None,
+        )];
         assert!(census_pair_relation_holds(
             &opp_red,
             &opp_control,
@@ -3450,10 +3600,10 @@ mod tests {
 
         // THE EITHER-SEVERITY CASE: an ADVISORY-only difference is invisible to a Blocking selector and
         // visible to an Either one. Blocking selector -> delta 0 -> AtLeast { 1 } false; Either -> delta 3.
-        let adv_control = vec![row("TypeMismatch", "a", true, 1)];
+        let adv_control = vec![row("TypeMismatch", "a", true, 1, String::new(), None)];
         let adv_red = vec![
-            row("TypeMismatch", "a", true, 1),
-            row("Deprecation", "note", false, 3),
+            row("TypeMismatch", "a", true, 1, String::new(), None),
+            row("Deprecation", "note", false, 3, String::new(), None),
         ];
         let dep_blocking = CensusSelector::Classes {
             classes: vec!["Deprecation".to_string()],
