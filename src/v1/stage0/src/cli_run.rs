@@ -12814,7 +12814,7 @@ fn enter_loaded_program(
         fixture_store,
     );
     match loaded.route {
-        LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
+        LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
             started.elapsed(),
             source_roots,
@@ -12915,8 +12915,13 @@ impl ProgramEntry<'_> {
 }
 
 pub(crate) enum LoadRoute {
-    Stored { lookup: std::time::Duration },
-    Resolved { resolve: std::time::Duration },
+    Stored {
+        lookup: std::time::Duration,
+        key: String,
+    },
+    Resolved {
+        resolve: std::time::Duration,
+    },
 }
 
 pub(crate) struct LoadedProgram {
@@ -12987,14 +12992,7 @@ pub(crate) fn load_program(
                     facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
-                let mut held = demand_acquire::AcquiredReads::default();
-                for fact in facts {
-                    if fact.kind == "dir" || fact.kind == "file" {
-                        held.observed
-                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
-                    }
-                    held.facts.insert((fact.kind, fact.path));
-                }
+                let held = resolved_program_store::acquired_reads(facts);
                 demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
@@ -13005,6 +13003,7 @@ pub(crate) fn load_program(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 });
             }
@@ -13198,6 +13197,7 @@ fn load_entry_from_binary_slice(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 };
                 let subject = loaded.subject.clone();

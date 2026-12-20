@@ -146,7 +146,9 @@ fn read_set_collecting() -> bool {
 /// Whether any consumer of the read-set receipt is listening: the `GUNBC_READ_SET_OUT` file or the
 /// in-process collection. A recording site that does extra work only for the receipt asks this.
 pub(crate) fn read_set_recording() -> bool {
-    std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty()) || read_set_collecting()
+    read_fact_frame_open()
+        || read_set_collecting()
+        || std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty())
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
@@ -2504,7 +2506,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
+    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_only` imports only
     /// `v2.std.text`, so its authored closure lacks the coercion route its text crossing demands;
     /// only the provider loop acquires it. RED: the unseeded authored closure (what the entry
     /// compile resolved over before it shared run's loop) is strictly smaller and lacks the route.
@@ -2512,7 +2514,7 @@ mod tests {
     fn an_entry_compile_acquires_the_generated_provider_a_crossing_demands() {
         let ws = crate::cli_run::process_workspace_root();
         let entry = ws
-            .join("dag/test/claim/host_text_crossing_entry_witness.dag")
+            .join("dag/test/fixture/host_text_crossing_only.dag")
             .to_string_lossy()
             .to_string();
         let roots = vec![
@@ -2549,7 +2551,7 @@ mod tests {
         )
         .expect("authored closure");
         let has_route = |v: &[Rc<v1_compiler_compile::SourceFile>]| {
-            v.iter().any(|s| s.path.ends_with("coercion.dag"))
+            v.iter().any(|s| s.path == "dag/std/coercion.dag")
         };
         assert!(
             !has_route(&unseeded),

@@ -2,10 +2,18 @@ module test.claim.live_deploy.agent_door_witness
 
 import std.types { Bool, String, NonEmptyStr, CommitSha, List }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import gunbc.live_deploy.apply_legs { DeployApplyLeg, ApplyLegEnsureDirectory }
+import gunbc.live_deploy.apply_legs {
+  DeployApplyLeg, ApplyLegHostProvision, ApplyLegEnsureDirectory, ApplyPlanReady, ApplyPlanRefused,
+  deploy_artifact_closure_gate, deploy_apply_leg_step,
+}
+import gunbc.live_deploy.provisioned_host_fact { HostOwnedDirectoryHolds }
+import gunbc.live_deploy.release_pair_launcher_cli { release_pair_launcher_interpreter_path }
+import gunbc.live_deploy.deploy_artifact_read_sets { dashboard_launcher_read_set }
+import gunbc.live_deploy.deploy_artifact_closure { Declared, DeclaredRead, FileContent }
+import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
 import gunbc.live_deploy.desired { deployment_spec_srv1, selected_deployment_spec, srv1_lab_desired_deployment }
 import gunbc.live_deploy.emit {
-  live_deploy_agent_door_unit_file,
+  live_deploy_agent_door_unit_file, live_deploy_agent_door_unit_file_for_closure,
   LiveDeployTailnetDoorUnitEmitted, LiveDeployTailnetDoorUnitNotDeployed,
   LiveDeployTailnetDoorUnitOidcReadbackRefused,
 }
@@ -44,8 +52,8 @@ test fn the_lab_deployment_derives_one_agent_door_unit_on_the_lab_socket() -> Bo
   let text = agent_door_unit_text(spec: lab)
   deployment_agent_door_socket_of(spec: lab) == Present { value: socket }
     && count(deployment_agent_door_steps(instance: srv1_lab_dashboard_instance(), names: lab.names)) == 1
-    && string_contains(s: text, pattern: join([" --arg listener=unix:", socket as String, " "], ""))
-    && string_contains(s: text, pattern: " --arg handler=roadmap_serve_handle_srv1_lab_agent_door ")
+    && string_contains(s: text, pattern: join(["\"--arg\" \"listener=unix:", socket as String, "\""], ""))
+    && string_contains(s: text, pattern: "\"--arg\" \"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
 }
 
 fn door_ensure_index_from(legs: List<DeployApplyLeg>, i: Int) -> Int {
@@ -53,7 +61,9 @@ fn door_ensure_index_from(legs: List<DeployApplyLeg>, i: Int) -> Int {
     Empty => 0 - 1
     Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegEnsureDirectory { target: t } => if owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
+        ApplyLegHostProvision {
+          fact: HostOwnedDirectoryHolds { target: expected }, leg: ApplyLegEnsureDirectory { target: t },
+        } => if expected == t && owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
         _ => door_ensure_index_from(legs: rest, i: i + 1)
       }
   }
@@ -74,8 +84,8 @@ test fn the_lab_apply_plan_installs_the_agent_door_unit_and_ensures_its_director
     && has_step(legs: legs, step: "agent-door-enable")
     && has_step(legs: legs, step: "agent-door-restart")
     && door_directory_ensured_before_unit(legs: legs)
-    && string_contains(s: payload, pattern: join([" --arg listener=unix:", socket as String, " "], ""))
-    && string_contains(s: payload, pattern: " --arg handler=roadmap_serve_handle_srv1_lab_agent_door ")
+    && string_contains(s: payload, pattern: join(["\"--arg\" \"listener=unix:", socket as String, "\""], ""))
+    && string_contains(s: payload, pattern: "\"--arg\" \"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
 }
 
 test fn a_spec_without_the_agent_door_directory_turns_the_apply_row_red() -> Bool {
@@ -106,4 +116,30 @@ test fn the_production_deployment_derives_no_agent_door() -> Bool {
 test fn the_agent_door_directory_refuses_foreign_ownership() -> Bool {
   let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
   any(lab.directories, d => owned_directory_is_agent_door(t: d) && owned_directory_group_adoption(t: d) == ForeignOwnershipRefuses)
+}
+
+test fn the_lab_launch_read_set_includes_the_interpreter_and_the_admission_binary() -> Bool {
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let file = live_deploy_agent_door_unit_file_for_closure(spec: lab, revision: agent_door_revision())
+  match dashboard_launcher_read_set(file: file, spec: lab, instance: srv1_lab_dashboard_instance()) {
+    Declared { reads } =>
+      all([release_pair_launcher_interpreter_path as String, fixed_serve_binary_path(binary: lab.service.serve_binary)], path =>
+        any(reads, read => read == DeclaredRead { path: path, kind: FileContent }))
+    _ => false
+  }
+}
+
+test fn both_launcher_checks_are_required_before_installation() -> Bool {
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let legs = agent_door_apply_legs(spec: lab)
+  let plan = deploy_witness_full_install_plan(spec: lab)
+  all(["pair-launcher-file", "pair-launcher-executable"], name =>
+    has_step(legs: legs, step: name)
+      && step_index(legs: legs, step: name) < step_index(legs: legs, step: "serve-unit")
+      && match deploy_artifact_closure_gate(
+        spec: lab, plan: plan, result: ApplyPlanReady { legs: filter(legs, leg => deploy_apply_leg_step(leg: leg) != name) },
+      ) {
+        ApplyPlanRefused { step, reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: release_pair_launcher_interpreter_path as String)
+        ApplyPlanReady { legs: _ } => false
+      })
 }
