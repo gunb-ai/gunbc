@@ -486,15 +486,31 @@ test fn the_literal_definition_refuses_an_ambiguous_declaration_in_either_order(
 }
 
 test fn the_literal_definition_fires_only_for_the_single_seam_row() -> Bool {
-  rust_seam_bridge_for_declaration_with_rows(
+  match rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: [string_contains_seam_row()]) != none
-    && rust_seam_bridge_for_declaration_with_rows(
+    projection_rows: [string_contains_seam_row()],
+  ) {
+    SeamRealized { bridge: bridge } =>
+      bridge.bridge_name == "string_contains"
+        && declaration_ref_eq(a: bridge.declaration, b: mixed_fidelity_declaration())
+    _ => false
+  }
+    && match rust_host_seam_bridge_decision(
       declaration: mixed_fidelity_declaration(),
-      projection_rows: only_the_modeled_row()) == none
-    && rust_seam_bridge_for_declaration_with_rows(
-      declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
-      projection_rows: [string_contains_seam_row()]) == none
+      projection_rows: only_the_modeled_row(),
+    ) {
+      NotAHostSeam { declaration: unrostered } =>
+        declaration_ref_eq(a: unrostered, b: mixed_fidelity_declaration())
+      SeamRealized { bridge: _ } => false
+      _ => false
+    }
+    && rust_host_seam_bridge_by_declaration(
+      declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains")) == none
+    && match rust_host_seam_bridge_by_declaration(
+      declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
+      Present { value: bridge } => bridge.bridge_name == "chars"
+      Absent => false
+    }
 }
 
 fn host_text_family_declaration(declaration: DeclarationRef) -> Bool {
