@@ -1345,14 +1345,9 @@ fn custom_root_census_walk(
                 // ONE FILE UNDER TWO SPELLINGS IS NOT A DUPLICATE: it is the same source reached through
                 // two roots that name one directory, so the first spelling this run reached it under is
                 // kept and the walk moves on. Only a DISTINCT second file is the duplicate refused below.
-                // The question is the one the whole-tree builders already ask -- `same_canonical_file`,
-                // the crate's single file-identity authority -- so the census cannot answer it a second,
-                // different way from the index the subject is discovered from. UNPINNED BY THIS PIECE, and
-                // said rather than implied: the red that replaces this test with a recorded-string
-                // comparison left every control ok, so no control here demonstrates the case this rule
-                // exists for, and no derivation is offered for why another step would cover it. It is kept
-                // because the census must not ask file identity a second way, not because a control holds
-                // it.
+                // File identity is asked once, through `same_canonical_file`, the crate's single
+                // authority for it, so the census cannot answer that question a second way from the
+                // index the subject is discovered from.
                 if super::same_canonical_file(&existing.path, &src.path) {
                     continue;
                 }
