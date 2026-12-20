@@ -1,0 +1,34 @@
+module gunbc.recurring_failure_mode.a_runners_collapsed_exit_status_is_answered_as_the_commands
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_runners_collapsed_exit_status_is_answered_as_the_commands: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_runners_collapsed_exit_status_is_answered_as_the_commands" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "a unit command line that runs a program directly, with no runner between the manager and the program, so the manager's main-process status IS the program's own status, SUFFICIENT FOR removing the recorder and the record parse while every command of every route that runs a unit still yields the program's own exit status or signal; until then every route that wraps a program in a runner must read the program's recorded ending and refuse a runner status it cannot attribute" } },
+
+  receipts: [
+    "INVALID STATE: the build unit runs each of its commands under xargs, and GNU xargs reduces any command exit from 1 to 125 to its own status 123. The door read that 123 as the compiler's verdict and answered WorkFailed with a hardcoded exit_code 1, so a compiler refusal, a compiler that exited without saying why, a gunbc test module that did not hold (1) and one that made no observation (2) all became the same answer, and the program's own status was unrecoverable from the unit's.",
+
+    "SPECIMEN (2026-12-17, butch, units 151, 155, 157 and 159): the journal shows 'Main process exited, code=exited, status=123/n/a' and Result exit-code for all four, no OOM, memory peaks 4.26, 4.29, 5.31 (at MemoryMax) and 4.28 GB; three were claim runs and one a compile. The client answer was 'work-failed', exit 1, with no diagnostic. Evidence: the forensic journal extract forensic-4aba5ec.log.",
+
+    "FALSIFIED FIRST READING: the remote compile route does carry a compiler refusal's text (receipts on srv3 and srv4 show 'gunbc compile: refused at emit: ...' and its error lines). The silent compile endings stop after '✓ compile.normalize', before any reconcile mark, so the compiler process ended inside reconcile without printing its verdict. Why it ends there is the next defect, not this row.",
+
+    "HARM: a compiler that dies, a claim that did not hold and a module that never compiled read as one failure with no cause, so the reader cannot tell a defect in the subject from a defect in the compiler or the host, and nothing records how much memory the dying process held.",
+
+    "REPAIR (this row's PR): extdeps.tools.findutils XargsExitStatus models GNU xargs's documented statuses; each command of the unit runs under GNU time -v (extdeps.tools.gnu_time), whose report states the program's own exit status, the signal that ended it and its peak resident set; the door reads that record per command and per claim module. A compile that exited with its own 'gunbc compile: ' verdict is WorkFailed with its real status; one that exited without a verdict is UnitCommandEndedWithoutVerdict; a signal is UnitCommandKilledBySignal; a gunbc test module that exited 2 with no claim line is ClaimModuleMadeNoObservation with its own output; any other xargs status is UnitCommandRunnerEnded. A module whose recorded status disagrees with its claim lines is no result.",
+
+    "RUNG: found below the ladder. The door's path is now mechanically preventable (test.claim.compute.restricted_unit_ending_witness, restricted_compile_claims_witness, remote_test_client_witness, and the wet restricted_compile_operation_lines_wet_witness that runs the real xargs and GNU time line). The ceiling is construction: a command line with no runner has no collapsed status to misread, and the trigger names that capability.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "extdeps.tools.findutils", decl_name: "XargsExitStatus"),
+    decl_ref(module_path: "extdeps.tools.gnu_time", decl_name: "gnu_time_verbose_reports"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_entry_failure"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_claim_module_reading"),
+  ],
+}

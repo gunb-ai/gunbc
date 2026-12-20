@@ -858,7 +858,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     placeholder: "OPERATION".to_string(),
     value: CliOperandValue::CliRemoteBuildRequestOperand {},
     arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: Rc::new(vec!["compile | test".to_string()]),
+    doc: Rc::new(vec!["compile | test | cargo".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOperandRow {
     field: "target".to_string(),

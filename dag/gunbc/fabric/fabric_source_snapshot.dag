@@ -92,6 +92,7 @@ type SourceComposition
   = PublicOnlyComposition { public_root: NonEmptyStr }
   | PublicAndPrivateComposition { public_root: NonEmptyStr, private_root: NonEmptyStr }
   | DeclaredRootsComposition { directory_roots: List<NonEmptyStr>, file_paths: List<NonEmptyStr> }
+  | CommitTreeComposition
 
 fn source_composition_wire(composition: SourceComposition) -> NonEmptyStr {
   match composition {
@@ -111,6 +112,8 @@ fn source_composition_wire(composition: SourceComposition) -> NonEmptyStr {
         ";declared-files=",
         declared_roots_wire(roots: f),
       ], "") as NonEmptyStr
+    CommitTreeComposition =>
+      "gunbc.fabric_source_snapshot.composition.v1;commit-tree" as NonEmptyStr
   }
 }
 
@@ -123,6 +126,7 @@ fn source_composition_roots(composition: SourceComposition) -> List<NonEmptyStr>
     PublicOnlyComposition { public_root: p } => [p]
     PublicAndPrivateComposition { public_root: p, private_root: q } => [p, q]
     DeclaredRootsComposition { directory_roots: d, file_paths: _ } => d
+    CommitTreeComposition => [] as List<NonEmptyStr>
   }
 }
 
@@ -139,6 +143,7 @@ fn snapshot_path_inside_composition(composition: SourceComposition, path: Relati
       any(f, file => (file as String) == (relative_source_path_text(path: path) as String))
     PublicOnlyComposition { public_root: _ } => false
     PublicAndPrivateComposition { public_root: _, private_root: _ } => false
+    CommitTreeComposition => true
   }
 }
 

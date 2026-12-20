@@ -4733,25 +4733,29 @@ fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to:
   }
 }
 
+fn roster_tag_ctx_atoms(node: Node, spans: SpanIndex) -> List<RosterAtomPair> {
+  fold_list(xs: node_subtree_nodes(root: node), empty: [], cons: fn(a2, x) {
+    match roster_tag_ctx_atom_symbol(node: x) {
+      Absent => a2
+      Present { value: sym } =>
+        match roster_tag_ctx_range(node: x, spans: spans) {
+          Absent => a2
+          Present { value: xr } =>
+            if fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
+              a2
+            } else {
+              list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+            }
+        }
+    }
+  })
+}
+
 fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
   match roster_tag_ctx_range(node: node, spans: spans) {
     Absent => Absent
     Present { value: nr } =>
-      let atoms = fold_list(xs: node_subtree_nodes(root: node), empty: [], cons: fn(a2, x) {
-        match roster_tag_ctx_atom_symbol(node: x) {
-          Absent => a2
-          Present { value: sym } =>
-            match roster_tag_ctx_range(node: x, spans: spans) {
-              Absent => a2
-              Present { value: xr } =>
-                if fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
-                  a2
-                } else {
-                  list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
-                }
-            }
-        }
-      })
+      let atoms = roster_tag_ctx_atoms(node: node, spans: spans)
       let count = fold_list(xs: atoms, empty: 0, cons: fn(n, _p) { n + 1 })
       match atoms {
         Cons { head: p, tail: _ } => if count == 1 && p.at == nr.start { Present { value: p.lex } } else { Absent }
