@@ -1684,7 +1684,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
             },
             FixtureCheckReadout::Compiled { files },
         ) => {
-            check_emitted_text("emitted_text", files, emitted_file, includes, excludes)
+            check_emitted_text("emitted_text", &files, emitted_file, includes, excludes)
         }
         (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
             let observed_full = observed.clone();
