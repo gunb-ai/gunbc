@@ -24,14 +24,6 @@ test fn witness_operator_is_manual_deploy_principal() -> Bool {
   deploy_name == "briansrls" && deploy_name == roster_name
 }
 
-// RETIRED (2026-12-20, still-cat-267): this claim's tailscale-side subject was retired when
-// dag/gunbc/tailscale_acl_phase2_credential.dag was deleted wholesale in 9eed5bd94d8
-// ("Tailnet converge: policy and device-tag plan/apply as fleet-converge modes", #17592); its
-// helpers tailscale_acl_operator_email() and operator_principal_member() have no successor (the
-// #17592 successors declare no operator email/member identities; verified by grep at HEAD).
-// The surviving fleet-side fact (operator principal name "briansrls") is asserted by
-// witness_operator_is_manual_deploy_principal above.
-
 test fn witness_declared_probe_names_principal() -> Bool {
   gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal())
     && gunbc.fleet.fleet_posix_accounts.posix_declared_probe_names_principal(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal())
@@ -89,13 +81,6 @@ test fn witness_gha_runner_context_is_not_os_account() -> Bool {
   extdeps.github.expressions.context_name(context: extdeps.github.expressions.Runner) == "runner"
     && !gunbc.fleet.fleet_posix_accounts.fleet_posix_account_exists(name: "runner" as std.types.NonEmptyStr)
 }
-
-// RETIRED (2026-12-20, still-cat-267): this claim's subject was retired with
-// dag/gunbc/tailscale_acl_phase2_credential.dag, deleted wholesale in 9eed5bd94d8
-// ("Tailnet converge: policy and device-tag plan/apply as fleet-converge modes", #17592);
-// operator_tailscale_acl_secret_bindings and operator_principal_member have no successor
-// (grep at HEAD: the #17592 successors declare no operator secret bindings or member identity).
-// The fleet-side fact fleet_operator_gcp_iam_member() remains live in fleet_posix_accounts.dag.
 
 fn srv1_host_observation() -> gunbc.ci.ci_deploy_target_host.DeployTargetHostObservation {
   gunbc.ci.ci_deploy_target_host.deploy_target_host_fixture_observation(
