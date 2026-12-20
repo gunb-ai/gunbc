@@ -5839,6 +5839,8 @@ fn callable_applied_arguments_disagree(formal: Node, actual: Node, env: TypeEnv,
                 let arity = owner.params |> count
                 if arity == 0 { false }
                 else if (declared.args |> count) != arity || (produced.args |> count) != arity { false }
+                else if !callable_applied_arguments_name_owner_types(args: declared.args, owner: owner, env: env, source_indices: source_indices)
+                  || !callable_applied_arguments_name_owner_types(args: produced.args, owner: owner, env: env, source_indices: source_indices) { false }
                 else { declared.args |> enumerate |> any(pair =>
                   match list_at_optional(xs: produced.args, index: pair.first) {
                     Present { value: other } =>
@@ -5854,6 +5856,25 @@ fn callable_applied_argument_disagrees(left: Node, right: Node, env: TypeEnv, so
   !is_unsolved_type_variable(n: left)
     && !is_unsolved_type_variable(n: right)
     && !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env })
+}
+
+fn callable_applied_arguments_name_owner_types(args: List<Node>, owner: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let binder_names = owner.params |> map(p => param_node_name_at(n: p, source_indices: source_indices))
+  args |> all(a => callable_applied_argument_names_owner_type(n: a, binder_names: binder_names, env: env, source_indices: source_indices))
+}
+
+fn callable_applied_argument_names_owner_type(n: Node, binder_names: List<String>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let is_owner_binder = binder_names |> any(b => b == authored_name_at(source_indices: source_indices, node: n))
+  if is_owner_binder { false }
+  else {
+    match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
+      Present { value: _ } => true
+      Absent => match kernel_settled_name(n: n, source_indices: source_indices, env: env, fuel: 16) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    }
+  }
 }
 
 fn callable_arrow_mismatch(formal: Node, actual: Node, subst: Map<String, Node>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {

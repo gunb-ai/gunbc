@@ -11950,6 +11950,20 @@ pub fn callable_applied_arguments_disagree(
                                 || ((produced.args.clone().len() as i64) != arity)
                             {
                                 false
+                            } else if !callable_applied_arguments_name_owner_types(
+                                declared.args.clone(),
+                                owner.clone(),
+                                env.clone(),
+                                source_indices.clone(),
+                            )
+                                || !callable_applied_arguments_name_owner_types(
+                                    produced.args.clone(),
+                                    owner.clone(),
+                                    env.clone(),
+                                    source_indices.clone(),
+                                )
+                            {
+                                false
                             } else {
                                 {
                                     let mut __found = false;
@@ -12008,6 +12022,63 @@ pub fn callable_applied_argument_disagrees(
             source_indices,
             Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
         )
+}
+
+pub fn callable_applied_arguments_name_owner_types(
+    args: Rc<Vec<Rc<Node>>>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    let binder_names: Vec<String> = owner
+        .params
+        .clone()
+        .iter()
+        .cloned()
+        .map(|p| crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone()))
+        .collect();
+    args.clone()
+        .iter()
+        .cloned()
+        .all(|a| {
+            callable_applied_argument_names_owner_type(
+                a.clone(),
+                binder_names.clone(),
+                env.clone(),
+                source_indices.clone(),
+            )
+        })
+}
+
+pub fn callable_applied_argument_names_owner_type(
+    n: Rc<Node>,
+    binder_names: Vec<String>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    let is_owner_binder = binder_names.clone().iter().cloned().any(|b| {
+        b == crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone())
+    });
+    if is_owner_binder {
+        false
+    } else {
+        match crate::v1_compiler_infer_env::type_reference_declaration_ref(
+            n.clone(),
+            source_indices.clone(),
+            env.clone(),
+        ) {
+            Some(_) => true,
+            std::option::Option::None => match crate::v1_compiler_infer_env::kernel_settled_name(
+                n.clone(),
+                source_indices.clone(),
+                env.clone(),
+                16,
+            ) {
+                Some(_) => true,
+                std::option::Option::None => false,
+            },
+        }
+    }
 }
 
 pub fn callable_arrow_mismatch(

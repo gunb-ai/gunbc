@@ -308,3 +308,13 @@ test data unresolved_formal_at_applied_position_accepted: CompileFixtureRow =
 
 test data applied_formal_other_head_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: applied_formal_other_head_source, produced: "Bag<Primitive(Int)>")
+
+data unsubstituted_owner_binder_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_rec) }\nfn take_rec(r: Rec<Int>) -> Int { r.payload }\n"
+
+test data unsubstituted_owner_binder_at_callable_formal_is_not_judged: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(unsubstituted_owner_binder_at_callable_formal_source)),
+    selector: selector_classes(["TypeMismatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
