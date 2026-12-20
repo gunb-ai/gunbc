@@ -1,6 +1,7 @@
 module gunbc.live_deploy.serve_binary_build
 
-import std.types { List, String, Int }
+import std.types { List, String, Int, Bool }
+import std.content_hash { lower_hex_64 }
 import std.algebra { trim, list_append }
 import std.measure { ByteSize, byte_size, byte_size_count, second, second_count }
 
@@ -67,7 +68,7 @@ fn serve_binary_build_argv(build: ServeBinaryBuild) -> List<String> {
       serve_binary_identity_env(build: build),
     ),
     [
-      build.cargo_path, "build", "--release", "--manifest-path", join([build.repo_root, "/Cargo.toml"], ""),
+      build.cargo_path, "build", "--locked", "--release", "--manifest-path", join([build.repo_root, "/Cargo.toml"], ""),
       "-p", "v1-compiler", "--bin", "gunbc",
     ],
   )
@@ -93,7 +94,7 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedHeadDriftAfter { found: String }
   | ServeBinaryRefusedDigestUnread
   | ServeBinaryRefusedInstalledDigestDiffers
-  | ServeBinaryRefusedVersionDoesNotNameRevision { version_text: String }
+  | ServeBinaryRefusedCompilerMismatch
   | ServeBinaryRefusedReceiptSwap { detail: String }
 
 fn serve_binary_stderr_tail(stderr: String) -> String {
@@ -139,19 +140,21 @@ fn serve_binary_digest_refusal(fault: ServeBinaryDigestFault) -> ServeBinaryBuil
   }
 }
 
-fn serve_binary_post_install_verdict(build: ServeBinaryBuild, built_sha256: String, installed_sha256: String, version_text: String) -> ServeBinaryBuildVerdict {
-  match serve_binary_digest_check(built_sha256: built_sha256, installed_sha256: installed_sha256) {
-    ServeBinaryDigestsAgree => serve_binary_version_verdict(build: build, version_text: version_text)
-    ServeBinaryDigestFaulted { fault: f } => serve_binary_digest_refusal(fault: f)
-  }
+fn serve_binary_compiler_argv(repo_root: String, rustc: String) -> List<String> {
+  ["stage0", "verify-compiler", repo_root, rustc]
 }
 
-fn serve_binary_version_verdict(build: ServeBinaryBuild, version_text: String) -> ServeBinaryBuildVerdict {
-  if !string_contains(s: version_text, pattern: build.revision)
-    || string_contains(s: version_text, pattern: join([build.revision, "-dirty"], "")) {
-    ServeBinaryRefusedVersionDoesNotNameRevision { version_text: version_text }
-  } else {
-    ServeBinaryBuilt { revision: build.revision }
+fn serve_binary_compiler_verified(success: Bool, stdout: String) -> Bool {
+  let stamp = trim(s: stdout)
+  success && starts_with(s: stamp, prefix: "sha256:") && string_length(s: stamp) == 71
+    && lower_hex_64(value: substring(s: stamp, start: 7, end: 71))
+}
+
+fn serve_binary_post_install_verdict(build: ServeBinaryBuild, built_sha256: String, installed_sha256: String, compiler_verified: Bool) -> ServeBinaryBuildVerdict {
+  match serve_binary_digest_check(built_sha256: built_sha256, installed_sha256: installed_sha256) {
+    ServeBinaryDigestsAgree =>
+      if compiler_verified { ServeBinaryBuilt { revision: build.revision } } else { ServeBinaryRefusedCompilerMismatch }
+    ServeBinaryDigestFaulted { fault: f } => serve_binary_digest_refusal(fault: f)
   }
 }
 
@@ -164,7 +167,7 @@ fn serve_binary_refusal_detail(verdict: ServeBinaryBuildVerdict) -> String {
     ServeBinaryRefusedHeadDriftAfter { found } => join(["serve build refused: HEAD moved to ", found, " during the build"], "")
     ServeBinaryRefusedDigestUnread => "serve build refused: a sha256 read failed, so the built and installed binaries cannot be compared"
     ServeBinaryRefusedInstalledDigestDiffers => "serve build refused: the installed binary's digest differs from the built one"
-    ServeBinaryRefusedVersionDoesNotNameRevision { version_text } => join(["serve build refused: --version does not name the admitted revision: ", version_text], "")
+    ServeBinaryRefusedCompilerMismatch => "the staged compiler did not verify the admitted build inputs and Rust toolchain"
     ServeBinaryRefusedReceiptSwap { detail } => join(["serve install refused: the pair receipt could not take its place beside the serve binary at the switch: ", detail], "")
   }
 }

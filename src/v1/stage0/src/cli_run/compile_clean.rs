@@ -72,11 +72,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
     .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-    match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "compile_clean_unlisted_import_use_blocks",
-        &[],
-    ) {
+    match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "compile_clean_unlisted_import_use_blocks returned `{}`, expected Bool",
@@ -127,441 +123,116 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
     }
 }
 
-/// `(class, name)` key for histogram aggregation over hard diagnostics.
-///
-/// INTERIM hand-Rust scaffold (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
-/// total match over `CompilerDiagnostic` variants — no silent widening.
-pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, String) {
+/// Keep the histogram and fixture labels in one exhaustive projection. The
+/// class is the DAG variant spelling. Only rendered type shapes form a pair
+/// (an arity also has expected and got fields, but those are counts).
+pub(crate) fn compile_clean_diagnostic_histogram_key(
+    d: &ErrorNode,
+) -> (String, String, Option<(&str, &str)>) {
     use crate::v1_std_core::CompilerDiagnostic;
-    let class = match d.diagnostic.as_ref() {
-        CompilerDiagnostic::UnresolvedImport { .. } => "UnresolvedImport",
-        CompilerDiagnostic::MissingExport { .. } => "MissingExport",
-        CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => {
-            "ImportShadowedByLocalDefinition"
-        }
-        CompilerDiagnostic::ImportCollidesWithKernelName { .. } => "ImportCollidesWithKernelName",
-        CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => {
-            "KernelMintDeclarationAmbiguousAtImport"
-        }
-        CompilerDiagnostic::UnresolvedType { .. } => "UnresolvedType",
-        CompilerDiagnostic::UnresolvedQualifiedReference { .. } => "UnresolvedQualifiedReference",
-        CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => {
-            "TypeRefMeasureBindingDisagreement"
-        }
-        CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => {
-            "UnitVariantPhantomIdentityEvidenceUnavailable"
-        }
-        CompilerDiagnostic::TypeMismatch { .. } => "TypeMismatch",
-        CompilerDiagnostic::ArityMismatch { .. } => "ArityMismatch",
-        CompilerDiagnostic::VariantNotFound { .. } => "VariantNotFound",
-        CompilerDiagnostic::FieldNotFound { .. } => "FieldNotFound",
-        CompilerDiagnostic::MethodNotFound { .. } => "MethodNotFound",
-        CompilerDiagnostic::MethodExistenceUndecided { .. } => "MethodExistenceUndecided",
-        CompilerDiagnostic::ReceiverTypeUnestablished { .. } => "ReceiverTypeUnestablished",
-        CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => {
-            "TextRepresentationUnidentifiedAtBoundary"
-        }
-        CompilerDiagnostic::TextCrossingHasNoImplicitRoute { .. } => {
-            "TextCrossingHasNoImplicitRoute"
-        }
-        CompilerDiagnostic::GeneratedProviderUnavailable { .. } => "GeneratedProviderUnavailable",
-        CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => {
-            "FrontierOccurrenceBudgetExceeded"
-        }
-        CompilerDiagnostic::TestCodeReferenced { .. } => "TestCodeReferenced",
-        CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => {
-            "MethodExistenceFrontierAdmitted"
-        }
-        CompilerDiagnostic::MissingField { .. } => "MissingField",
-        CompilerDiagnostic::NonExhaustiveMatch { .. } => "NonExhaustiveMatch",
-        CompilerDiagnostic::CircularDependency { .. } => "CircularDependency",
-        CompilerDiagnostic::DuplicateModule { .. } => "DuplicateModule",
-        CompilerDiagnostic::TypeAliasCycle { .. } => "TypeAliasCycle",
-        CompilerDiagnostic::DuplicateDeclaration { .. } => "DuplicateDeclaration",
-        CompilerDiagnostic::MissingAnnotation { .. } => "MissingAnnotation",
-        CompilerDiagnostic::ParseError { .. } => "ParseError",
-        CompilerDiagnostic::InternalError { .. } => "InternalError",
-        CompilerDiagnostic::ComplexityUnknown { .. } => "ComplexityUnknown",
-        CompilerDiagnostic::WhereRefinementUnenforced { .. } => "WhereRefinementUnenforced",
-        CompilerDiagnostic::VariantCollision { .. } => "VariantCollision",
-        CompilerDiagnostic::SoleConstructorViolation { .. } => "SoleConstructorViolation",
-        CompilerDiagnostic::KernelMintShapeMismatch { .. } => "KernelMintShapeMismatch",
-        CompilerDiagnostic::OptionalCastNotEliminated { .. } => "OptionalCastNotEliminated",
-        CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => {
-            "BareNoneNotAdmittedByFieldType"
-        }
-        CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => {
-            "ConstructorCallAdmissionRefused"
-        }
-        CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => "AdmitCallersEntryNotDeclRef",
-        CompilerDiagnostic::DeclaredTypeNotInhabited { .. } => "DeclaredTypeNotInhabited",
-        CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => {
-            "DeclaredTypeInhabitanceUnmodeled"
-        }
-        CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => "ArithmeticWithoutCarrier",
-        CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => "ArithmeticAmbiguousCarrier",
-        CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => "ArithmeticUndecidedCarrier",
-        CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => {
-            "DeclaredTypeInhabitanceUndecided"
-        }
-        CompilerDiagnostic::UnlistedImportUse { .. } => "UnlistedImportUse",
-        CompilerDiagnostic::AmbiguousReference { .. } => "AmbiguousReference",
-        CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => "SharedTypeSharingDisagreement",
-        CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => {
-            "AmbiguousAnonymousRecordLiteral"
-        }
-        CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => {
-            "EffectfulSelfRecursionUnrealized"
-        }
-        CompilerDiagnostic::ModuleFilenameCollision { .. } => "ModuleFilenameCollision",
-        CompilerDiagnostic::EmittedSymbolCollision { .. } => "EmittedSymbolCollision",
-        CompilerDiagnostic::NativeEffectRealizationRefused { .. } => {
-            "NativeEffectRealizationRefused"
-        }
-        CompilerDiagnostic::NativeIngressProgramRefused { .. } => "NativeIngressProgramRefused",
-        CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => {
-            "EffectSummaryIncompleteAtFunctionValue"
-        }
-        CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => {
-            "EffectSummaryIncompleteAtLocalBinding"
-        }
-        CompilerDiagnostic::CallArgumentNameUnknown { .. } => "CallArgumentNameUnknown",
-        CompilerDiagnostic::CallPositionalSurplus { .. } => "CallPositionalSurplus",
-        CompilerDiagnostic::CallPositionalDeficit { .. } => "CallPositionalDeficit",
-        CompilerDiagnostic::CallArgumentDuplicate { .. } => "CallArgumentDuplicate",
-        CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => "CallNamedArgOnFunctionValue",
-        CompilerDiagnostic::TypeArgumentArityMismatch { .. } => "TypeArgumentArityMismatch",
-        CompilerDiagnostic::TypeArgumentKindMismatch { .. } => "TypeArgumentKindMismatch",
-        CompilerDiagnostic::TypeParameterInValuePosition { .. } => "TypeParameterInValuePosition",
-        CompilerDiagnostic::EqualityOnFunctionMember { .. } => "EqualityOnFunctionMember",
-        CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => "EqualityMemberUnjudgeable",
-        CompilerDiagnostic::EqualityOnInadmissibleType { .. } => "EqualityOnInadmissibleType",
-        CompilerDiagnostic::EqualityOptionalityMismatch { .. } => "EqualityOptionalityMismatch",
-        CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => {
-            "EqualityInstantiationBlindGenericSite"
-        }
-        CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => {
-            "CollectionKeyReachesEqualityRoute"
-        }
-        CompilerDiagnostic::OccurrenceTransportViolation { .. } => "OccurrenceTransportViolation",
-        CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => "ContainerSpellingUnrecognized",
-        CompilerDiagnostic::TransportEmissionNotModeled { .. } => "TransportEmissionNotModeled",
-        CompilerDiagnostic::RefinementCastRefused { .. } => "RefinementCastRefused",
-        CompilerDiagnostic::CastRealizationRefused { .. } => "CastRealizationRefused",
-        CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => {
-            "ServiceConfigReferenceJudgmentDeferred"
-        }
-        CompilerDiagnostic::UnlistedVariantValueUse { .. } => "UnlistedVariantValueUse",
-        CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => {
-            "ReferenceDerivedImportProviderUnknown"
-        }
-        CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => {
-            "ReferenceDerivedImportExportUnproven"
-        }
-        CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => {
-            "AlgebraApplicationEvidenceUnavailable"
-        }
-        CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => {
-            "SiblingOperandEffectOrderUndetermined"
-        }
-        CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => {
-            "PresentArmScrutineeTypeUnresolved"
-        }
-        CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => {
-            "TypeNameCarriesNoRecordConstructor"
-        }
-        CompilerDiagnostic::DeclarationRealizationGap { .. } => "DeclarationRealizationGap",
-        CompilerDiagnostic::DeclarationRealizationProfile { .. } => "DeclarationRealizationProfile",
-    };
-    let name = match d.diagnostic.as_ref() {
-        CompilerDiagnostic::UnresolvedImport { module_path, .. } => module_path.clone(),
-        CompilerDiagnostic::MissingExport { name, .. } => name.clone(),
-        CompilerDiagnostic::ImportShadowedByLocalDefinition { name, .. } => name.clone(),
-        CompilerDiagnostic::ImportCollidesWithKernelName { name, .. } => name.clone(),
-        CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { name, .. } => name.clone(),
-        CompilerDiagnostic::UnresolvedType { name, .. } => name.clone(),
-        CompilerDiagnostic::UnresolvedQualifiedReference { path, .. } => path.clone(),
-        CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name, .. } => name.clone(),
-        CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => {
-            name.clone()
-        }
-        CompilerDiagnostic::TypeMismatch { got, .. } => got.clone(),
-        CompilerDiagnostic::ArityMismatch { name, .. } => name.clone(),
-        CompilerDiagnostic::VariantNotFound { variant, .. } => variant.clone(),
-        CompilerDiagnostic::FieldNotFound { field, .. } => field.clone(),
-        CompilerDiagnostic::MethodNotFound { method, .. } => method.clone(),
-        CompilerDiagnostic::MethodExistenceUndecided { method, .. } => method.clone(),
-        CompilerDiagnostic::MethodExistenceFrontierAdmitted { method, .. } => method.clone(),
-        CompilerDiagnostic::ReceiverTypeUnestablished { method, .. } => method.clone(),
-        CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { position, .. } => {
-            position.clone()
-        }
-        CompilerDiagnostic::TextCrossingHasNoImplicitRoute { route, .. } => route.clone(),
-        CompilerDiagnostic::GeneratedProviderUnavailable { declaration, .. } => {
-            format!("{}.{}", declaration.module_path, declaration.decl_name)
-        }
-        CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { method, .. } => method.clone(),
-        CompilerDiagnostic::TestCodeReferenced { referrer, .. } => referrer.clone(),
-        CompilerDiagnostic::MissingField { field, .. } => field.clone(),
-        CompilerDiagnostic::NonExhaustiveMatch { .. } => "(non-exhaustive)".to_string(),
-        CompilerDiagnostic::CircularDependency { .. } => "(cycle)".to_string(),
-        CompilerDiagnostic::DuplicateModule { name, .. } => name.clone(),
-        CompilerDiagnostic::TypeAliasCycle { .. } => "(alias cycle)".to_string(),
-        CompilerDiagnostic::DuplicateDeclaration { name, .. } => name.clone(),
-        CompilerDiagnostic::MissingAnnotation { fn_name, .. } => fn_name.clone(),
-        CompilerDiagnostic::ParseError { message, .. } => truncate_histogram_label(message, 80),
-        CompilerDiagnostic::InternalError { message, .. } => {
-            compile_clean_internal_error_histogram_name(message)
-        }
-        CompilerDiagnostic::ComplexityUnknown { func_name, .. } => func_name.clone(),
-        // The NAME joins the predicate AND the deferral reason, because the burn-down this
-        // histogram feeds is a list of deferral CLASSES to close and the reasons do not close
-        // together. "int predicate not implemented" fires both where a range's bounds are
-        // literals and evaluation still declined, and where no evaluator exists at all; keying
-        // on the predicate alone puts an evaluator that exists in the same row as one that does
-        // not, so closing either is invisible here. Keying on the reason alone would instead
-        // spread one deferral class across a row per predicate that happens to hit it.
-        CompilerDiagnostic::WhereRefinementUnenforced {
-            predicate, reason, ..
-        } => format!("{predicate}: {reason}"),
-        CompilerDiagnostic::VariantCollision { variant, .. } => variant.clone(),
-        CompilerDiagnostic::SoleConstructorViolation { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::KernelMintShapeMismatch {
-            declaration_name, ..
-        } => declaration_name.clone(),
-        CompilerDiagnostic::OptionalCastNotEliminated { source_type, .. } => source_type.clone(),
-        CompilerDiagnostic::BareNoneNotAdmittedByFieldType { field, .. } => field.clone(),
-        CompilerDiagnostic::ConstructorCallAdmissionRefused {
-            constructor_decl_name,
-            ..
-        } => constructor_decl_name.clone(),
-        CompilerDiagnostic::AdmitCallersEntryNotDeclRef {
-            constructor_decl_name,
-            ..
-        } => constructor_decl_name.clone(),
-        CompilerDiagnostic::DeclaredTypeNotInhabited { position, .. } => position.clone(),
-        CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { position, .. } => position.clone(),
-        CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { position, .. } => position.clone(),
-        CompilerDiagnostic::ArithmeticWithoutCarrier { operation, .. } => operation.clone(),
-        CompilerDiagnostic::ArithmeticAmbiguousCarrier { operation, .. } => operation.clone(),
-        CompilerDiagnostic::ArithmeticUndecidedCarrier { operation, .. } => operation.clone(),
-        CompilerDiagnostic::UnlistedImportUse { name, .. } => name.clone(),
-        CompilerDiagnostic::UnlistedVariantValueUse { name, .. } => name.clone(),
-        CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name, .. } => name.clone(),
-        CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name, .. } => name.clone(),
-        CompilerDiagnostic::AmbiguousReference { name, .. } => name.clone(),
-        CompilerDiagnostic::SharedTypeSharingDisagreement { name, .. } => name.clone(),
-        CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { candidates, .. } => {
-            candidates.iter().cloned().collect::<Vec<_>>().join("|")
-        }
-        CompilerDiagnostic::EffectfulSelfRecursionUnrealized { name, .. } => name.clone(),
-        CompilerDiagnostic::ModuleFilenameCollision { filename, .. } => filename.clone(),
-        CompilerDiagnostic::EmittedSymbolCollision { symbol, .. } => symbol.clone(),
-        CompilerDiagnostic::NativeEffectRealizationRefused {
-            entry, refusals, ..
-        } => format!(
-            "{entry}: {}",
-            refusals.iter().cloned().collect::<Vec<_>>().join("; ")
-        ),
-        CompilerDiagnostic::NativeIngressProgramRefused {
-            program, reasons, ..
-        } => format!(
-            "{program}: {}",
-            reasons.iter().cloned().collect::<Vec<_>>().join("; ")
-        ),
-        CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone(),
-        CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone(),
-        CompilerDiagnostic::CallArgumentNameUnknown { argument, .. } => argument.clone(),
-        CompilerDiagnostic::CallPositionalSurplus { callee, .. } => callee.clone(),
-        CompilerDiagnostic::CallPositionalDeficit { parameter, .. } => parameter.clone(),
-        CompilerDiagnostic::CallArgumentDuplicate { argument, .. } => argument.clone(),
-        CompilerDiagnostic::CallNamedArgOnFunctionValue { argument, .. } => argument.clone(),
-        CompilerDiagnostic::TypeArgumentArityMismatch { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::TypeArgumentKindMismatch { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::TypeParameterInValuePosition { name, .. } => name.clone(),
-        CompilerDiagnostic::EqualityOnFunctionMember { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::EqualityMemberUnjudgeable { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::EqualityOnInadmissibleType { type_name, .. } => type_name.clone(),
-        CompilerDiagnostic::EqualityOptionalityMismatch { optional_side, .. } => {
-            optional_side.clone()
-        }
-        CompilerDiagnostic::EqualityInstantiationBlindGenericSite { declaration, .. } => {
-            declaration.clone()
-        }
-        CompilerDiagnostic::CollectionKeyReachesEqualityRoute { declaration, .. } => {
-            declaration.clone()
-        }
-        CompilerDiagnostic::OccurrenceTransportViolation { .. } => {
-            "(occurrence-transport-refusal)".to_string()
-        }
-        // The NAME is the full spelling, not its container leaf: the burn-down this
-        // histogram feeds is a list of spellings to declare a row for, and every
-        // refusal of one leaf would otherwise aggregate into a single row.
-        CompilerDiagnostic::ContainerSpellingUnrecognized { name, .. } => name.clone(),
-        // The NAME is the qualified operation, not the transport kind: the burn-down this
-        // histogram feeds is the list of operations awaiting a realization handler, and keying
-        // on "file" would aggregate every one of them into a single row.
-        CompilerDiagnostic::TransportEmissionNotModeled {
-            service, operation, ..
-        } => format!("{service}.{operation}"),
-        // The NAME is the TARGET carrier: the burn-down this feeds is the list of refined Int carriers
-        // still awaiting a checked constructor, keyed by the carrier the author targeted.
-        CompilerDiagnostic::RefinementCastRefused { target, .. } => target.clone(),
-        // The NAME is the refusal fact, which names the uncastable pair: the burn-down is the
-        // list of cast routes awaiting a declaration or a realization.
-        CompilerDiagnostic::CastRealizationRefused {
-            missing_realization_fact,
-            ..
-        } => missing_realization_fact.clone(),
-        // The NAME is the config FIELD, not the referenced spelling: the burn-down this
-        // histogram feeds is the list of service-config fields still awaiting the reference
-        // judgment, and keying on the referenced name would spread one unjudged field across
-        // a row per service that happens to use a different word in it.
-        CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { field, .. } => field.clone(),
-        // The NAME is the RECEIVER TYPE, not the argument index: the histogram this feeds
-        // groups by the subject whose evidence is missing, and keying on the index would
-        // scatter one unresolvable receiver across a row per argument position it appears in.
-        CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => {
-            receiver_type.clone()
-        }
-        // THE SUBJECT IS THE CONSTRUCT WHOSE OPERAND LIST IS UNORDERED, not either operand.
-        // Keying on an operand would scatter one unordered call across a row per effectful
-        // argument, and the repair is per-construct: one `let` sequence fixes every sibling at
-        // once. Same reasoning as the receiver key above.
-        CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { construct, .. } => {
-            construct.clone()
-        }
-        // The subject is the arm's pattern name; the span locates the match.
-        CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone(),
-        // THE SUBJECT IS THE TYPE NAME WRITTEN AT THE LITERAL, not a field: the repair is one
-        // edit at one name (repoint it at a variant of that union), and keying on a field would
-        // scatter one authoring mistake across a row per field written under it.
-        CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name, .. } => {
-            type_name.clone()
-        }
-        // The declaration a read crossed out is the identity of a gap; the grain label is the
-        // identity of the single profile row a run emits.
-        CompilerDiagnostic::DeclarationRealizationGap { name, .. } => name.clone(),
-        CompilerDiagnostic::DeclarationRealizationProfile { grain, .. } => grain.clone(),
-    };
-    (class.to_string(), name)
-}
 
-/// THE RENDERED `(expected, got)` PAIR a single diagnostic carries, or `None` when its class
-/// carries none. INTERIM hand-Rust scaffold, one marker with `compile_clean_diagnostic_histogram_key`
-/// (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): a TOTAL match over
-/// `CompilerDiagnostic` — a variant gains a rendered pair only by its arm being written here, and
-/// the census fold reads this one extractor, never a per-consumer guess (gunbc.design_argument::single_authority). The pair TEXT is the
-/// STRINGS THE CHECK SITE ALREADY RENDERED (for the inhabitance pair, the output of the type-shape
-/// renderer `node_type_shape`, authority src/v1/04_types.dag); this projects those strings and never
-/// re-renders (gunbc.design_argument::how_to_work — the producer is named, its output is not re-derived here). An `i64` pair such as
-/// `ArityMismatch`'s is an arity count, not a rendered type shape: its arm is `None` like the
-/// pairless classes, and the census model's `Absent` is the ONLY honest non-pair reading.
-pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(String, String)> {
-    use crate::v1_std_core::CompilerDiagnostic;
-    match d.diagnostic.as_ref() {
-        CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => None,
-        CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => None,
-        CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => None,
-        CompilerDiagnostic::AmbiguousReference { .. } => None,
-        CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => None,
-        CompilerDiagnostic::ArityMismatch { .. } => None,
-        CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => None,
-        CompilerDiagnostic::CallArgumentDuplicate { .. } => None,
-        CompilerDiagnostic::CallArgumentNameUnknown { .. } => None,
-        CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => None,
-        CompilerDiagnostic::CallPositionalDeficit { .. } => None,
-        CompilerDiagnostic::CallPositionalSurplus { .. } => None,
-        // The refusal carries the target NAME and the missing realization FACT, not a rendered
-        // type-shape pair: like the pairless classes its arm is None, and the census model's
-        // `Absent` is the honest reading.
-        CompilerDiagnostic::RefinementCastRefused { .. } => None,
-        CompilerDiagnostic::CastRealizationRefused { .. } => None,
-        CompilerDiagnostic::CircularDependency { .. } => None,
-        CompilerDiagnostic::ComplexityUnknown { .. } => None,
-        CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => None,
-        CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => None,
-        CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => None,
-        CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => None,
-        CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => None,
-        CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => None,
-        CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => None,
-        CompilerDiagnostic::DeclaredTypeNotInhabited { expected, got, .. } => {
-            Some((expected.clone(), got.clone()))
-        }
-        CompilerDiagnostic::DuplicateDeclaration { .. } => None,
-        CompilerDiagnostic::DuplicateModule { .. } => None,
-        CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => None,
-        CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => None,
-        CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => None,
-        CompilerDiagnostic::EmittedSymbolCollision { .. } => None,
-        CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => None,
-        CompilerDiagnostic::EqualityOnFunctionMember { .. } => None,
-        CompilerDiagnostic::EqualityOnInadmissibleType { .. } => None,
-        CompilerDiagnostic::EqualityOptionalityMismatch { .. } => None,
-        CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => None,
-        CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => None,
-        CompilerDiagnostic::FieldNotFound { .. } => None,
-        CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => None,
-        CompilerDiagnostic::GeneratedProviderUnavailable { .. } => None,
-        CompilerDiagnostic::ImportCollidesWithKernelName { .. } => None,
-        CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => None,
-        CompilerDiagnostic::InternalError { .. } => None,
-        CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => None,
-        CompilerDiagnostic::KernelMintShapeMismatch { .. } => None,
-        CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => None,
-        CompilerDiagnostic::MethodExistenceUndecided { .. } => None,
-        CompilerDiagnostic::MethodNotFound { .. } => None,
-        CompilerDiagnostic::MissingAnnotation { .. } => None,
-        CompilerDiagnostic::MissingExport { .. } => None,
-        CompilerDiagnostic::MissingField { .. } => None,
-        CompilerDiagnostic::ModuleFilenameCollision { .. } => None,
-        CompilerDiagnostic::NativeEffectRealizationRefused { .. } => None,
-        CompilerDiagnostic::NativeIngressProgramRefused { .. } => None,
-        CompilerDiagnostic::NonExhaustiveMatch { .. } => None,
-        CompilerDiagnostic::OccurrenceTransportViolation { .. } => None,
-        CompilerDiagnostic::OptionalCastNotEliminated { .. } => None,
-        CompilerDiagnostic::ParseError { .. } => None,
-        CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => None,
-        CompilerDiagnostic::ReceiverTypeUnestablished { .. } => None,
-        CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => None,
-        CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => None,
-        CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => None,
-        CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => None,
-        CompilerDiagnostic::SoleConstructorViolation { .. } => None,
-        CompilerDiagnostic::TestCodeReferenced { .. } => None,
-        CompilerDiagnostic::TextCrossingHasNoImplicitRoute { expected, got, .. } => {
-            Some((expected.clone(), got.clone()))
-        }
-        CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => None,
-        CompilerDiagnostic::TransportEmissionNotModeled { .. } => None,
-        CompilerDiagnostic::TypeAliasCycle { .. } => None,
-        CompilerDiagnostic::TypeArgumentArityMismatch { .. } => None,
-        CompilerDiagnostic::TypeArgumentKindMismatch { .. } => None,
-        CompilerDiagnostic::TypeMismatch { expected, got, .. } => {
-            Some((expected.clone(), got.clone()))
-        }
-        CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => None,
-        CompilerDiagnostic::DeclarationRealizationGap { .. } => None,
-        CompilerDiagnostic::DeclarationRealizationProfile { .. } => None,
-        CompilerDiagnostic::TypeParameterInValuePosition { .. } => None,
-        // INTERIM hand-Rust scaffold, same marker as the pair above
-        // (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): the
-        // measure-vs-production disagreement carries a type-reference NAME and the
-        // production ROUTE that resolved it (its authority src/v1/00_core.dag
-        // render_diagnostic); neither is a rendered expected/got type shape, so the
-        // pairless reading is the honest one — the sibling reading `UnresolvedType`
-        // already gets. A pair is gained only by this arm being rewritten.
-        CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => None,
-        CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => None,
-        CompilerDiagnostic::UnlistedImportUse { .. } => None,
-        CompilerDiagnostic::UnlistedVariantValueUse { .. } => None,
-        CompilerDiagnostic::UnresolvedImport { .. } => None,
-        CompilerDiagnostic::UnresolvedType { .. } => None,
-        CompilerDiagnostic::UnresolvedQualifiedReference { .. } => None,
-        CompilerDiagnostic::VariantCollision { .. } => None,
-        CompilerDiagnostic::VariantNotFound { .. } => None,
-        CompilerDiagnostic::WhereRefinementUnenforced { .. } => None,
+    macro_rules! project {
+        ($($variant:ident { $($fields:tt)* } => $subject:expr, $pair:expr;)*) => {
+            match d.diagnostic.as_ref() {
+                $(CompilerDiagnostic::$variant { $($fields)* } =>
+                    (stringify!($variant).to_owned(), $subject, $pair),)*
+            }
+        };
+    }
+
+    project! {
+        UnresolvedImport { module_path, .. } => module_path.clone(), None;
+        MissingExport { name, .. } => name.clone(), None;
+        ImportShadowedByLocalDefinition { name, .. } => name.clone(), None;
+        ImportCollidesWithKernelName { name, .. } => name.clone(), None;
+        KernelMintDeclarationAmbiguousAtImport { name, .. } => name.clone(), None;
+        UnresolvedType { name, .. } => name.clone(), None;
+        UnresolvedQualifiedReference { path, .. } => path.clone(), None;
+        TypeRefMeasureBindingDisagreement { name, .. } => name.clone(), None;
+        UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => name.clone(), None;
+        TypeMismatch { expected, got, .. } => got.clone(), Some((expected.as_str(), got.as_str()));
+        ArityMismatch { name, .. } => name.clone(), None;
+        VariantNotFound { variant, .. } => variant.clone(), None;
+        FieldNotFound { field, .. } => field.clone(), None;
+        MethodNotFound { method, .. } => method.clone(), None;
+        MethodExistenceUndecided { method, .. } => method.clone(), None;
+        MethodExistenceFrontierAdmitted { method, .. } => method.clone(), None;
+        ReceiverTypeUnestablished { method, .. } => method.clone(), None;
+        TextRepresentationUnidentifiedAtBoundary { position, .. } => position.clone(), None;
+        TextCrossingHasNoImplicitRoute { route, expected, got, .. } =>
+            route.clone(), Some((expected.as_str(), got.as_str()));
+        GeneratedProviderUnavailable { declaration, .. } =>
+            format!("{}.{}", declaration.module_path, declaration.decl_name), None;
+        FrontierOccurrenceBudgetExceeded { method, .. } => method.clone(), None;
+        TestCodeReferenced { referrer, .. } => referrer.clone(), None;
+        MissingField { field, .. } => field.clone(), None;
+        NonExhaustiveMatch { .. } => "(non-exhaustive)".to_string(), None;
+        CircularDependency { .. } => "(cycle)".to_string(), None;
+        DuplicateModule { name, .. } => name.clone(), None;
+        TypeAliasCycle { .. } => "(alias cycle)".to_string(), None;
+        DuplicateDeclaration { name, .. } => name.clone(), None;
+        MissingAnnotation { fn_name, .. } => fn_name.clone(), None;
+        ParseError { message, .. } => truncate_histogram_label(message, 80), None;
+        InternalError { message, .. } => compile_clean_internal_error_histogram_name(message), None;
+        ComplexityUnknown { func_name, .. } => func_name.clone(), None;
+        WhereRefinementUnenforced { predicate, reason, .. } => format!("{predicate}: {reason}"), None;
+        VariantCollision { variant, .. } => variant.clone(), None;
+        SoleConstructorViolation { type_name, .. } => type_name.clone(), None;
+        KernelMintShapeMismatch { declaration_name, .. } => declaration_name.clone(), None;
+        OptionalCastNotEliminated { source_type, .. } => source_type.clone(), None;
+        BareNoneNotAdmittedByFieldType { field, .. } => field.clone(), None;
+        ConstructorCallAdmissionRefused { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
+        AdmitCallersEntryNotDeclRef { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
+        DeclaredTypeNotInhabited { position, expected, got, .. } =>
+            position.clone(), Some((expected.as_str(), got.as_str()));
+        DeclaredTypeInhabitanceUndecided { position, .. } => position.clone(), None;
+        DeclaredTypeInhabitanceUnmodeled { position, .. } => position.clone(), None;
+        ArithmeticWithoutCarrier { operation, .. } => operation.clone(), None;
+        ArithmeticAmbiguousCarrier { operation, .. } => operation.clone(), None;
+        ArithmeticUndecidedCarrier { operation, .. } => operation.clone(), None;
+        UnlistedImportUse { name, .. } => name.clone(), None;
+        UnlistedVariantValueUse { name, .. } => name.clone(), None;
+        ReferenceDerivedImportProviderUnknown { name, .. } => name.clone(), None;
+        ReferenceDerivedImportExportUnproven { name, .. } => name.clone(), None;
+        AmbiguousReference { name, .. } => name.clone(), None;
+        SharedTypeSharingDisagreement { name, .. } => name.clone(), None;
+        AmbiguousAnonymousRecordLiteral { candidates, .. } =>
+            candidates.iter().cloned().collect::<Vec<_>>().join("|"), None;
+        EffectfulSelfRecursionUnrealized { name, .. } => name.clone(), None;
+        ModuleFilenameCollision { filename, .. } => filename.clone(), None;
+        EmittedSymbolCollision { symbol, .. } => symbol.clone(), None;
+        NativeEffectRealizationRefused { entry, refusals, .. } =>
+            format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; ")), None;
+        NativeIngressProgramRefused { program, reasons, .. } =>
+            format!("{program}: {}", reasons.iter().cloned().collect::<Vec<_>>().join("; ")), None;
+        EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone(), None;
+        EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone(), None;
+        CallArgumentNameUnknown { argument, .. } => argument.clone(), None;
+        CallPositionalSurplus { callee, .. } => callee.clone(), None;
+        CallPositionalDeficit { parameter, .. } => parameter.clone(), None;
+        CallArgumentDuplicate { argument, .. } => argument.clone(), None;
+        CallNamedArgOnFunctionValue { argument, .. } => argument.clone(), None;
+        TypeArgumentArityMismatch { type_name, .. } => type_name.clone(), None;
+        TypeArgumentKindMismatch { type_name, .. } => type_name.clone(), None;
+        TypeParameterInValuePosition { name, .. } => name.clone(), None;
+        EqualityOnFunctionMember { type_name, .. } => type_name.clone(), None;
+        EqualityMemberUnjudgeable { type_name, .. } => type_name.clone(), None;
+        EqualityOnInadmissibleType { type_name, .. } => type_name.clone(), None;
+        EqualityOptionalityMismatch { optional_side, .. } => optional_side.clone(), None;
+        EqualityInstantiationBlindGenericSite { declaration, .. } => declaration.clone(), None;
+        CollectionKeyReachesEqualityRoute { declaration, .. } => declaration.clone(), None;
+        OccurrenceTransportViolation { .. } => "(occurrence-transport-refusal)".to_string(), None;
+        ContainerSpellingUnrecognized { name, .. } => name.clone(), None;
+        TransportEmissionNotModeled { service, operation, .. } => format!("{service}.{operation}"), None;
+        RefinementCastRefused { target, .. } => target.clone(), None;
+        CastRealizationRefused { missing_realization_fact, .. } => missing_realization_fact.clone(), None;
+        ServiceConfigReferenceJudgmentDeferred { field, .. } => field.clone(), None;
+        AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => receiver_type.clone(), None;
+        SiblingOperandEffectOrderUndetermined { construct, .. } => construct.clone(), None;
+        PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone(), None;
+        TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
+        DeclarationRealizationGap { name, .. } => name.clone(), None;
+        DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
     }
 }
 
@@ -638,6 +309,72 @@ pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
 #[cfg(test)]
 mod diagnostic_policy_tests {
     use super::*;
+
+    #[test]
+    fn census_counts_distinct_type_pairs_and_excludes_arity_counts() {
+        use crate::v1_std_core::{no_span, CompilerDiagnostic::*};
+        let mismatch = |expected: &str| TypeMismatch {
+            expected: expected.into(),
+            got: "Bool".into(),
+            span: no_span(),
+        };
+        let diagnostics = [
+            mismatch("Int"),
+            mismatch("Int"),
+            mismatch("String"),
+            DeclaredTypeNotInhabited {
+                position: "return".into(),
+                expected: "Int".into(),
+                got: "Int".into(),
+                span: no_span(),
+            },
+            TextCrossingHasNoImplicitRoute {
+                route: "text".into(),
+                expected: "String".into(),
+                got: "List".into(),
+                span: no_span(),
+            },
+            ArityMismatch {
+                name: "f".into(),
+                expected: 2,
+                got: 1,
+                span: no_span(),
+            },
+        ]
+        .into_iter()
+        .map(|diagnostic| {
+            Rc::new(ErrorNode {
+                diagnostic: Rc::new(diagnostic),
+                module_name: "fixture".into(),
+            })
+        })
+        .collect();
+        let rows = compile_diagnostic_census_rows(&diagnostics);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].diagnostic_class, "TypeMismatch");
+        assert_eq!(rows[0].subject_name, "Bool");
+        assert_eq!(rows[0].count, 3);
+        assert_eq!(
+            rows[0].rendered_pair,
+            Some(RenderedPair::Varied {
+                distinct_pair_count: 2
+            })
+        );
+        for (row, subject, expected, got) in [
+            (&rows[1], "return", "Int", "Int"),
+            (&rows[2], "text", "String", "List"),
+        ] {
+            assert_eq!(row.subject_name, subject);
+            assert_eq!(
+                row.rendered_pair,
+                Some(RenderedPair::Uniform {
+                    expected: expected.into(),
+                    got: got.into()
+                })
+            );
+        }
+        assert_eq!(rows[3].rendered_pair, None);
+    }
 
     #[test]
     fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {

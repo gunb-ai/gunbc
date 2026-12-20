@@ -518,7 +518,7 @@ fn path_kind(at: &Path) -> Result<String, String> {
 }
 
 /// The manifest's text: the header, the compiler and scope it belongs to, then one line per fact in order.
-fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
+pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
     let mut out = format!(
         "{MANIFEST_HEADER}\ncompiler {}\nscope {}\n",
         scope.compiler, scope.scope
@@ -543,7 +543,10 @@ pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     format!("{:x}", h.finalize())
 }
 
-fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>, String> {
+pub(super) fn parse_manifest(
+    text: &str,
+    scope: &ProgramScope,
+) -> Result<Vec<ObservedFact>, String> {
     let mut lines = text.lines();
     if lines.next() != Some(MANIFEST_HEADER) {
         return Err("the manifest header is not this format's".to_string());
@@ -632,9 +635,24 @@ pub(super) fn observe_read_set(
     Ok(facts)
 }
 
+pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
+    let mut held = super::demand_acquire::AcquiredReads::default();
+    for fact in facts {
+        if fact.kind == "dir" || fact.kind == "file" {
+            held.observed
+                .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
+        }
+        held.facts.insert((fact.kind, fact.path));
+    }
+    held
+}
+
 /// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
 /// miss for this manifest. `Err` when an observation cannot be made at all.
-fn manifest_holds(workspace_root: &Path, facts: &[ObservedFact]) -> Result<bool, String> {
+pub(super) fn manifest_holds(
+    workspace_root: &Path,
+    facts: &[ObservedFact],
+) -> Result<bool, String> {
     for f in facts {
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);

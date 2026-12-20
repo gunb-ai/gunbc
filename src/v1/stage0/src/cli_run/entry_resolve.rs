@@ -1542,18 +1542,20 @@ pub(crate) fn typed_module_content_key(
 /// An override takes precedence. An external executor gets the floor and an
 /// unreadable budget refuses. A declared-only or Darwin budget is degraded.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
-    if let Ok(raw) = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES") {
-        if let Ok(n) = raw.trim().parse::<usize>() {
-            if n > 0 {
-                return Ok((
-                    n.min(TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL),
-                    "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".to_string(),
-                    false,
-                ));
-            }
-            // Zero override is invalid — fall through to derived cap.
-        }
-        // Malformed override — fall through to derived cap (fail-closed).
+    use crate::gunbc_host_memory_policy as policy;
+
+    let requested = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .unwrap_or_default();
+    // Values above the signed DAG range are already above the entry ceiling.
+    let cap = policy::typed_cache_override(i64::try_from(requested).unwrap_or(i64::MAX));
+    if cap > 0 {
+        return Ok((
+            cap as usize,
+            "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".into(),
+            false,
+        ));
     }
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
@@ -1563,16 +1565,8 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             eprintln!(
                 "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
-            // WRAP STANDING, NOT AN ENV SUBSTITUTE FOR A CGROUP READ. The earlier comment
-            // said a BuildBuddy environment declaration cannot replace a missing observation.
-            // That still holds for bytes: this arm carries no number. What changed is that
-            // wrap already classified the process as ExternallyBoundedExecutor
-            // (`gunbc.compute.unit_bounds`); HostBudget records that standing instead of
-            // panicking HostBudgetUnreadable. CapEntriesExternallyBounded is the floor until
-            // the executor exposes a readable memory.max (`typed_module_cache_externally_bounded_dissolves_on`).
-            // SEED MIRROR of `gunbc.typed_module_cache_capacity` `CapEntriesExternallyBounded`
-            // (not `CapEntries`: that arm is a derived bound from observed/declared bytes).
-            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, source_label, false));
+            // External containment supplies no byte reading. Use the policy floor.
+            return Ok((policy::typed_cache_floor() as usize, source_label, false));
         }
         crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
             return Err(format!(
@@ -1595,11 +1589,8 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             requested_bytes, ..
         } => (*requested_bytes, true),
     };
-    let cap = ((budget_bytes / TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE) as usize).clamp(
-        TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR,
-        TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL,
-    );
-    Ok((cap, source_label, degraded))
+    let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
+    Ok((cap as usize, source_label, degraded))
 }
 
 /// The typed-cache cap for `index`, sampled exactly ONCE for this index's
