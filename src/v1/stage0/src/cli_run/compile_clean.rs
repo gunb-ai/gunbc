@@ -595,18 +595,22 @@ pub(crate) fn compile_clean_diags_from_resolved_stages(
     Rc::new(acc)
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_norm(path: &str) -> &str {
     path.strip_prefix("./").unwrap_or(path)
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_is_docs_only(path: &str) -> bool {
     compile_clean_touched_path_norm(path).starts_with("docs/")
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_is_dag_source(path: &str) -> bool {
     compile_clean_touched_path_norm(path).ends_with(".dag")
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) -> bool {
     !touched_paths.is_empty()
         && !touched_paths
@@ -617,6 +621,7 @@ pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) ->
             .any(|p| compile_clean_touched_path_is_dag_source(p))
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
     entry_path: &str,
     touched_paths: &[String],

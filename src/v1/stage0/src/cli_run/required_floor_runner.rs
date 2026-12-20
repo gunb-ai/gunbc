@@ -170,6 +170,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
 }
 
+#[cfg(test)]
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     let entry = "src/v2/workflow/floor_diff_observe.dag";
     let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
@@ -181,6 +182,7 @@ fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     ))
 }
 
+#[cfg(test)]
 /// Read the base, head and relation from the authored comparison-window observer.
 pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
     use v1_interpreter::Value;
@@ -302,6 +304,7 @@ pub(crate) fn floor_verbose() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 /// Wall-clock stamp `HH:MM:SS.mmm` (UTC) prefixed on the live floor lines so the stream reads as
 /// a timeline and correlates with CI's wall-clock log — dependency-free (no chrono): seconds
 /// since the epoch reduced to a 24h clock, plus millis.
