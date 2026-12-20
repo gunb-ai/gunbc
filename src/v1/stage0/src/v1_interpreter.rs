@@ -27006,9 +27006,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.string_length" { "string_length" } => {
                 let s = expect_value_str($positional.first().copied(), "string_length")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(
-                    &s,
-                )?))
+                Ok(Some(Value::Int(s.string_length())))
             },
 
             // THE NATIVE STRING-SPAN SCAN THE JSON GRAMMAR'S PRODUCTIONS USE (RFC 8259 string
