@@ -3,9 +3,10 @@ module extdeps.power.types
 import std.types { NonEmptyStr, Int }
 import std.measure { Volt, Ampere, Millimeter, RackUnit, Watt }
 import extdeps.power.eighty_plus { EfficiencyRating }
+import extdeps.cybenetics.psu_efficiency { CybeneticsEtaLevel, CybeneticsEtaInput }
 import extdeps.vendor { Vendor }
 import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 
@@ -44,5 +45,9 @@ type PowerSupplyCatalogRow {
   model: NonEmptyStr
   manufacturer: Vendor<Hardware>
   rated_output: Watt
-  efficiency: EfficiencyRating
+  efficiency: PsuEfficiencyCertification
 }
+
+type PsuEfficiencyCertification
+  = EightyPlusCertified { level: EfficiencyRating }
+  | CybeneticsEtaCertified { level: CybeneticsEtaLevel, input: CybeneticsEtaInput, standing: CitedFigureStanding }

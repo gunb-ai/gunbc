@@ -11,7 +11,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.external_authority { ExternalAuthority, CitedToAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.pci.identity { PciAddress }
-import extdeps.power.types { PowerSupplyCatalogRow }
+import extdeps.power.types { PowerSupplyCatalogRow, EightyPlusCertified }
 import extdeps.power.eighty_plus { Gold }
 import extdeps.vendor.asrock { asrock }
 import extdeps.linux.amdgpu_hwmon { Power1Cap }
@@ -211,7 +211,7 @@ fn known_host(host: HostIdentity, psu_rated: Nat, non_gpu: Nat) -> HostPowerCons
     host: host,
     psu: PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as PhysicalAssetIdentity,
-      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: Gold },
+      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: EightyPlusCertified { level: Gold } },
       catalog_source: decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: EfficiencyFloorStated { floor: percent(count: 90), standing: CitedToAuthority { authority: fixture_authority } },
     },
@@ -362,7 +362,7 @@ fn supplied_row(host: HostIdentity, psu_rated: Nat, non_gpu: Nat) -> HostPowerCo
     host: host,
     psu: PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as PhysicalAssetIdentity,
-      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: Gold },
+      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: EightyPlusCertified { level: Gold } },
       catalog_source: decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: EfficiencyFloorStated { floor: percent(count: 88), standing: CitedToAuthority { authority: fixture_authority } },
     },
