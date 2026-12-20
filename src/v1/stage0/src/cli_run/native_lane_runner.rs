@@ -1,5 +1,11 @@
-//! The v2-native ROUTE's host harness (route authority: `v2.workflow.v2_native_route`),
-//! reached as `claim_executor --v2-native-route`.
+//! The v2-native ROUTE's host harness (route authority: `v2.workflow.v2_native_route`).
+//!
+//! HOW IT IS REACHED, both ways, named where each lives: as the stage0 operation
+//! `v2-native-route` (`cli_run/stage0_command.rs` `native_route`), which passes no pattern and so
+//! adjudicates the whole planned universe; and as `gunbc test <operand>` for an operand inside that
+//! universe (`target_invocation_host.rs` `run_native_test_route`), which carries the operand's own
+//! pattern. `claim_executor` has no `--v2-native-route` flag and never spawned this harness, so an
+//! earlier sentence naming that as the route's entry was false and is corrected rather than softened.
 //!
 //! IT IS NOT A REQUIRED LANE, and the prefixes below say so. The required-v2-native CI job was
 //! deleted by the 2026-09-11 operator ruling (#11003) because its wall did not fit the acceptance
@@ -1634,96 +1640,23 @@ struct NativeTerminalMarker {
     /// `v2.workflow.native_frontier_ratchet` `native_frontier_verdict_word`, read verbatim. Empty on a
     /// census marker, which carries no population to judge; nothing reads it there.
     frontier: String,
-}
-
-/// `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, mirrored at the discriminant only.
-///
-/// The fold this feeds reads ONLY which arm a row carries, so the stage and diagnostics the real
-/// row also holds are deliberately not decoded here: decoding a payload nothing reads would be a
-/// second representation of the row, free to drift from the one the driver serialized.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NativeMemberVerdict {
-    Passed,
-    ReturnedFalse,
-    ReturnedOther,
-    Refused,
-    // Typed but not executed. The native test route stopped at typing
-    // (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12);
-    // no execution verdict was observed for this member. It is NOT a pass and NOT a refusal -- it
-    // reads as unobserved, mirroring v2.workflow.native_route_member_termination's NativeTestTyped arm.
-    Typed,
-}
-
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`'s result, mirrored.
-///
-/// Three arms rather than four: `InvocationRefused` is not reachable from a population fold, so an
-/// arm for it here would be a constructor nothing can build -- the decoration gunbc.design_argument::guarantee_ladder
-/// warns reads as coverage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeMemberTermination {
-    ObservationHeld,
-    ObservationDidNotHold,
-    SubjectUnreached,
-}
-
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`, mirrored arm for arm INCLUDING the
-/// precedence, which is the one decision in that fold that could have gone the other way.
-///
-/// A definite failure outranks an unobserved sibling; an unobserved member outranks the passes
-/// around it; and an EMPTY population is `SubjectUnreached`, never `ObservationHeld`, because
-/// "every row passed" is vacuously true of no rows and reporting that as a pass is the
-/// absence-is-not-success defect. The `.dag` witness carries a discriminating red for each of those
-/// three, so this mirror drifting from it is detectable there rather than only by reading.
-///
-/// COMPLETENESS IS PASSED IN, NOT ASSUMED. The rows are what the run PRINTED; the run also reports
-/// how many identities the selection held and how many sources it could not read at all. Folding
-/// the printed rows alone answered `ObservationHeld` for a selection where two tests passed and a
-/// third emitted no row because its file refused -- exit 0 beside a lane refusing
-/// `population_omissions_present` (review 70091). Both counts come off the same terminal marker
-/// this function's caller already logs, so nothing new is observed to close it.
-fn native_member_termination(
-    rows: &[NativeMemberVerdict],
-    universe: u64,
-    file_refusals: u64,
-) -> NativeMemberTermination {
-    let observed_failure = rows.iter().any(|v| {
-        matches!(
-            v,
-            NativeMemberVerdict::ReturnedFalse | NativeMemberVerdict::ReturnedOther
-        )
-    });
-    let unobserved = rows
-        .iter()
-        .any(|v| matches!(v, NativeMemberVerdict::Refused | NativeMemberVerdict::Typed));
-    // THE FOUR WAYS A SELECTION GOES UNOBSERVED ARE NAMED SEPARATELY AND THEN JOINED, rather than
-    // written as four `else if` arms returning the same value. They are four distinct facts and the
-    // `.dag` fold keeps them as four arms; here they collapse because Rust arms returning identical
-    // blocks are a clippy refusal (`if_same_then_else`) and this repository treats a warning as an
-    // error. Naming each condition keeps the reasons legible at the site -- which is what the arms
-    // were carrying -- without an `#[allow]`, and an escape hatch for a lint is the shape
-    // gunbc.design_argument::fail_closed refuses. The behaviour is identical and the witnesses that discriminate each reason
-    // are unchanged.
-    let a_member_was_not_observed = unobserved;
-    let the_population_is_short = rows.len() as u64 != universe;
-    let a_source_could_not_be_read = file_refusals != 0;
-    let nothing_was_selected = rows.is_empty();
-    if observed_failure {
-        NativeMemberTermination::ObservationDidNotHold
-    } else if a_member_was_not_observed
-        || the_population_is_short
-        || a_source_could_not_be_read
-        || nothing_was_selected
-    {
-        NativeMemberTermination::SubjectUnreached
-    } else {
-        NativeMemberTermination::ObservationHeld
-    }
+    /// `gunbc.invocation_termination` `invocation_termination_word`, read verbatim: the member fold's
+    /// answer over the population this run emitted, as `v2.workflow.native_route_member_termination`
+    /// `native_route_member_termination` decided it INSIDE the emitted binary. This host no longer
+    /// folds, so a marker without the word is a refusal rather than a stand-in. Empty on a census
+    /// marker, which carries no population to judge, and nothing reads it there.
+    member_termination: String,
+    /// The same word for the member fold under the lane's qualification, from
+    /// `native_route_termination_under_qualification`. THIS is the word `gunbc test <operand>` exits
+    /// on: the emitted binary holds both inputs -- the fold's answer and `native_route_admitted` --
+    /// so the clamp is applied where its operands are and no consumer re-derives it. Empty on a
+    /// census marker for the same reason as `member_termination`.
+    termination: String,
 }
 
 struct NativeRunOutput {
     file_refusals: Vec<NativeFileRefusalObserved>,
     advised_files: Vec<NativeFileAdvisoriesObserved>,
-    members: Vec<NativeMemberVerdict>,
     terminal: NativeTerminalMarker,
 }
 
@@ -1783,7 +1716,6 @@ fn advised_files_agree(reported: u64, rows: &[NativeFileAdvisoriesObserved]) -> 
 fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
     let mut file_refusals = Vec::new();
     let mut advised_files: Vec<NativeFileAdvisoriesObserved> = Vec::new();
-    let mut members: Vec<NativeMemberVerdict> = Vec::new();
     let mut terminal: Option<NativeTerminalMarker> = None;
     for line in stdout.lines() {
         if line.trim().is_empty() {
@@ -1843,9 +1775,13 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
                     admitted: false,
                     summary: String::new(),
                     frontier: String::new(),
+                    member_termination: String::new(),
+                    termination: String::new(),
                 },
                 "adjudicate" => NativeTerminalMarker {
                     frontier: need_str("frontier")?,
+                    member_termination: need_str("member_termination")?,
+                    termination: need_str("termination")?,
                     rows: need_u64("rows")?,
                     universe: need_u64("universe")?,
                     admitted: value
@@ -1925,36 +1861,24 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
         // undeclared drop of the rule the base states in as many words: the binary's stdout is a
         // receipt surface, and an unrecognized line on it is a harness defect, not noise.
         //
-        // A POPULATION ROW IS NOW DECODED AT ITS DISCRIMINANT, because a SECOND consumer wants a
-        // different fact from this surface than the marker carries. The marker answers the LANE'S
-        // whole-route qualification; `gunbc test <operand>` asks what the operator's own selection
-        // did, and only the per-identity verdicts answer that. Recognizing the row and dropping it
-        // was right while nothing asked; it would now be the absent member-scoped standing that
-        // made the verb consume the lane's bit instead.
+        // A POPULATION ROW IS RECOGNIZED AND ITS VERDICT IS NOT RE-DECODED HERE. The two facts this
+        // host needs from the population -- what the operator's selection did, and whether the lane
+        // qualified -- arrive on the terminal marker as words the .dag authorities minted inside the
+        // emitted binary, so a per-row mirror here was a second fold of rows the authority had
+        // already judged.
         //
-        // AN UNKNOWN VARIANT REFUSES RATHER THAN DEFAULTING. Mapping an unrecognized arm onto one
-        // of the four would be the absorbing fallback gunbc.design_argument::fail_closed forbids, and it would fail
-        // in the worst direction: a new verdict arm silently counted as a pass.
+        // THE ROW IS STILL REQUIRED TO CARRY A VERDICT, so dropping the arm decode does not drop the
+        // shape check: a population row without one is a malformed receipt and refuses, which is also
+        // how the persisted-receipt count filter below reads the same lines. WHAT A NEW VERDICT ARM
+        // MEANS IS NO LONGER DECIDED AT THIS BOUNDARY --
+        // `v2.workflow.native_route_member_termination` `native_route_termination_step` and the
+        // emitted main's operator-visible match are both exhaustive over
+        // `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, so a new arm refuses to BUILD
+        // rather than being defaulted by a host that had not heard of it.
         if value.get("identity").is_some() {
-            let variant = value
+            value
                 .get("verdict")
-                .and_then(|v| v.get("_variant"))
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| format!("population row carries no verdict._variant: {line}"))?;
-            members.push(match variant {
-                "NativeTestPassed" => NativeMemberVerdict::Passed,
-                "NativeTestReturnedFalse" => NativeMemberVerdict::ReturnedFalse,
-                "NativeTestReturnedOther" => NativeMemberVerdict::ReturnedOther,
-                "NativeTestRefused" => NativeMemberVerdict::Refused,
-                "NativeTestTyped" => NativeMemberVerdict::Typed,
-                other => {
-                    return Err(format!(
-                        "population row carries an unrecognized verdict variant {other:?} — the \
-                         host mirrors v2.compiler.native_test_vocabulary NativeTestVerdict and a \
-                         new arm must be mirrored rather than defaulted: {line}"
-                    ))
-                }
-            });
+                .ok_or_else(|| format!("population row carries no verdict: {line}"))?;
             continue;
         }
         return Err(format!(
@@ -1968,7 +1892,6 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
     Ok(NativeRunOutput {
         file_refusals,
         advised_files,
-        members,
         terminal,
     })
 }
@@ -4110,8 +4033,8 @@ fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
 
 /// Module `a.b.c` is stored at `<root(a)>/b/c.dag` (`gunbc.source_layout`: `v2` under `src/v2`,
 /// every other top-level namespace under `dag/`), so the name is read from the path, never from
-/// the file's text. Also read by `required_regen_host::edited_population_from_diff`, which names a
-/// departed module (no file left to read a module line from) by its path.
+/// the file's text. Its one consumer is `parse_compiler_import_sources` below, which names the
+/// module a declared `import` line points at from the path alone.
 pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
     let (prefix, rest) = match rel.strip_prefix("src/v2/") {
         Some(rest) => (Some("v2"), rest),
@@ -5127,21 +5050,28 @@ fn native_serve_start(
 #[derive(Debug)]
 /// TWO QUESTIONS, CARRIED SEPARATELY, BECAUSE TWO CONSUMERS ASK DIFFERENT ONES. The lane asks
 /// whether the ROUTE qualified; `gunbc test <operand>` asks what the operator's OWN SELECTION did.
-/// Both arms therefore carry `members`, the per-identity fold's answer, beside the lane summary --
-/// and neither consumer has to recover the other's fact from a value that does not hold it.
+/// Both arms therefore carry the two WORDS the emitted binary printed -- `member_termination`, the
+/// fold's answer over the population this run emitted, and `termination`, that answer under the
+/// lane's qualification -- beside the lane summary, and neither consumer has to recover the other's
+/// fact from a value that does not hold it. Both are read verbatim from
+/// `gunbc.invocation_termination` `invocation_termination_word`; this file holds no fold and no word list
+/// of its own, and the single match over the words is `target_invocation_host`
+/// `native_member_outcome`, which refuses a word it does not know.
 pub enum NativeRouteOutcome {
     /// The emitted binary adjudicated and the LANE'S QUALIFICATION held. Says nothing per target;
-    /// `members` is what does.
+    /// `member_termination` is what does.
     LaneQualificationHeld {
         summary: String,
-        members: NativeMemberTermination,
+        member_termination: String,
+        termination: String,
     },
     /// The emitted binary adjudicated and the LANE'S QUALIFICATION refused. The cause may be any
     /// of the route-integrity clauses and need not involve any selected test at all, which is
-    /// exactly why `members` is carried beside it rather than inferred from it.
+    /// exactly why the member word is carried beside it rather than inferred from it.
     LaneQualificationRefused {
         summary: String,
-        members: NativeMemberTermination,
+        member_termination: String,
+        termination: String,
     },
     /// No adjudication was produced, so there is no population to fold and no member standing.
     Unreached { cause: String },
@@ -5158,12 +5088,14 @@ pub fn run_required_v2_native(
             if admission.admitted {
                 NativeRouteOutcome::LaneQualificationHeld {
                     summary: admission.summary,
-                    members: admission.members,
+                    member_termination: admission.member_termination,
+                    termination: admission.termination,
                 }
             } else {
                 NativeRouteOutcome::LaneQualificationRefused {
                     summary: admission.summary,
-                    members: admission.members,
+                    member_termination: admission.member_termination,
+                    termination: admission.termination,
                 }
             }
         }
@@ -5195,7 +5127,8 @@ pub fn run_v2_native_frontier(source_roots: &[String]) -> Result<NativeFrontierR
 struct NativeRunAdmission {
     admitted: bool,
     summary: String,
-    members: NativeMemberTermination,
+    member_termination: String,
+    termination: String,
     frontier: String,
 }
 
@@ -5354,17 +5287,17 @@ fn run_required_v2_native_inner(
     // value inside the binary (`native_lane_run` derives the summary from the admission it
     // returns), so the terminal line and the admission cannot disagree about what was decided.
     eprintln!("v2-native-route: admission {}", run.terminal.summary);
-    // THE MEMBER FOLD IS APPLIED HERE, ON THE POPULATION THIS RUN ACTUALLY EMITTED, so the value
-    // that leaves this function already answers both questions and no consumer re-derives either.
+    // THE MEMBER FOLD IS APPLIED INSIDE THE EMITTED BINARY, over the population it actually
+    // emitted, by `v2.workflow.native_route_member_termination` `native_route_member_termination` and
+    // `native_route_termination_under_qualification`. This host carries those two words and decides
+    // nothing between them: the two inputs the clamp needs -- the fold and `native_route_admitted` --
+    // are both values the binary holds, so the clamp is applied where its operands are.
     Ok(NativeRunAdmission {
         frontier: run.terminal.frontier.clone(),
         admitted: run.terminal.admitted,
         summary: run.terminal.summary,
-        members: native_member_termination(
-            &run.members,
-            run.terminal.universe,
-            run.terminal.file_refusals,
-        ),
+        member_termination: run.terminal.member_termination.clone(),
+        termination: run.terminal.termination.clone(),
     })
 }
 
@@ -5585,128 +5518,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// THE MEMBER FOLD, HANDED REAL PRODUCER BYTES.
+    /// THE MARKER'S WORDS ARE CARRIED VERBATIM, NOT RE-DECIDED.
     ///
     /// This row is VERBATIM from an executed native run -- `session/sharp-bear-756` at
     /// `6032d50be7d`, where the emitted compiler built clean under `-D warnings`, adjudicated
     /// `universe=3992 population=3992`, and persisted 3,483,310 bytes of per-identity rows
     /// byte-for-byte verified. All 3992 carried `NativeTestRefused`. So this is a reading of the
     /// shape the real producer emits, not a hypothesis about it, and it needs no closure to run --
-    /// which is the point: a decoder over rows must be reddable by handing it rows.
+    /// which is the point: a decoder over a receipt surface must be reddable by handing it bytes.
+    /// What the ROW MEANS is no longer this host's question:
+    /// `v2.workflow.native_route_member_termination` `native_route_member_termination` decides it
+    /// inside the emitted binary, and `v2.test.claim.native_route_member_termination` carries the
+    /// discriminating rows (empty population, omitted identity, file refusals, a definite failure
+    /// outranking an unobserved sibling, a Typed member reading as unobserved). What is asserted
+    /// here is the boundary: the two words arrive, unchanged.
     const REAL_REFUSED_ROW: &str = r#"{"identity":{"module":"v2.test.v2_native_route","declaration":"a_divergence_is_refused"},"verdict":{"_variant":"NativeTestRefused","stage":{"_variant":"NativeTestStageContext"},"diagnostics":{"head":{"reason":"parse_g0_tokens_remain","at":{"_variant":"Textual","file":"src/v2/test/v2_native_route.dag","extent":{"_variant":"WholeFile"}},"correction":{"_variant":"Unavailable","reason":{"_variant":"UserInputBoundary"}}},"tail":[]}}}"#;
 
+    /// An adjudicate marker as the emitted main prints it. The two words are named per control
+    /// because WHICH word the authority minted is the fact under test; every other field is fixture.
+    fn adjudicate_marker(
+        rows: u64,
+        universe: u64,
+        file_refusals: u64,
+        admitted: bool,
+        summary: &str,
+        member_termination: &str,
+        termination: &str,
+    ) -> String {
+        format!(
+            "{{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":{rows},\"universe\":{universe},\"file_refusals\":{file_refusals},\"advised_files\":0,\"admitted\":{admitted},\"summary\":\"{summary}\",\"frontier\":\"held\",\"member_termination\":\"{member_termination}\",\"termination\":\"{termination}\"}}"
+        )
+    }
+
     #[test]
-    fn a_real_refused_row_decodes_and_folds_to_subject_unreached() {
+    fn a_real_refused_row_decodes_and_carries_the_authoritys_words() {
         let stdout = format!(
             "{REAL_REFUSED_ROW}\n{}\n",
-            "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":1,\"universe\":1,\
-             \"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}"
+            adjudicate_marker(
+                1,
+                1,
+                0,
+                false,
+                "s",
+                "subject_unreached",
+                "subject_unreached"
+            )
         );
         let out = parse_native_run_output(&stdout).expect("the real row must decode");
-        assert_eq!(out.members, vec![NativeMemberVerdict::Refused]);
-        assert_eq!(
-            native_member_termination(&out.members, 1, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
+        assert_eq!(out.terminal.member_termination, "subject_unreached");
+        assert_eq!(out.terminal.termination, "subject_unreached");
     }
 
-    /// THE EMPTY POPULATION IS NOT THE ALL-PASSED POPULATION. Vacuous truth reported as a pass is
-    /// the absence-is-not-success defect; this is the arm a reviewer will suggest collapsing.
+    /// AN ADJUDICATE MARKER WITHOUT EITHER WORD REFUSES. The emitted main always prints both --
+    /// `gunbc.invocation_termination` `invocation_termination_word` over the fold's answer, and over the
+    /// fold under the lane's qualification -- so a marker missing one is a binary this host was not
+    /// built against. Defaulting it would be the absorbing arm `gunbc.design_argument::fail_closed`
+    /// refuses, and here the direction is the expensive one: the word that is missing IS the
+    /// operand's exit status.
     #[test]
-    fn an_empty_population_is_unreached_not_held() {
-        assert_eq!(
-            native_member_termination(&[], 0, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
-        assert_eq!(
-            native_member_termination(&[NativeMemberVerdict::Passed], 1, 0),
-            NativeMemberTermination::ObservationHeld
-        );
+    fn an_adjudicate_marker_without_the_termination_words_refuses() {
+        for (dropped, expected) in [
+            ("member_termination", "carries no member_termination"),
+            ("termination", "carries no termination"),
+        ] {
+            let marker = adjudicate_marker(0, 0, 0, true, "s", "held", "held")
+                .replace(&format!(",\"{dropped}\":\"held\""), "");
+            let cause = match parse_native_run_output(&format!("{marker}\n")) {
+                Err(cause) => cause,
+                Ok(_) => panic!("a marker without {dropped} must refuse, not default"),
+            };
+            assert!(cause.contains(expected), "got: {cause}");
+        }
     }
 
-    /// THE REVIEWER'S CASE (review 70091), WHICH FAILED GREEN. Two tests pass and a third identity
-    /// of the selection emits NO ROW because its file refused. Folding the printed rows alone saw
-    /// two passes and answered held -- exit 0 -- beside a lane refusing population_omissions_present.
+    /// A POPULATION ROW MUST STILL CARRY A VERDICT. Dropping the arm decode must not drop the shape
+    /// check: a row with no verdict is a malformed receipt, and this is the same predicate the
+    /// persisted-receipt count reads over the same bytes. That a NEW verdict arm reads as unobserved
+    /// rather than as a pass is no longer decided here -- `native_route_termination_step` and the
+    /// emitted main's operator-visible match are both exhaustive over
+    /// `v2.compiler.native_test_vocabulary` `NativeTestVerdict`, so a new arm refuses to BUILD.
     #[test]
-    fn an_incompletely_observed_selection_cannot_hold() {
-        let two_passes = [NativeMemberVerdict::Passed, NativeMemberVerdict::Passed];
-        // universe of three, only two rows printed: one identity was never observed.
-        assert_eq!(
-            native_member_termination(&two_passes, 3, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
-        // counts agree but a source could not be read at all -- the real run's shape
-        // (universe=3992 population=3992 file_refusals=259).
-        assert_eq!(
-            native_member_termination(&two_passes, 2, 259),
-            NativeMemberTermination::SubjectUnreached
-        );
-        // complete and clean is the only way to hold.
-        assert_eq!(
-            native_member_termination(&two_passes, 2, 0),
-            NativeMemberTermination::ObservationHeld
-        );
-    }
-
-    /// THE PRECEDENCE, MIRRORED FROM THE `.dag` FOLD. A definite failure outranks an unobserved
-    /// sibling, and an unobserved member outranks the passes around it.
-    #[test]
-    fn the_precedence_matches_the_modeled_fold() {
-        assert_eq!(
-            native_member_termination(
-                &[
-                    NativeMemberVerdict::Refused,
-                    NativeMemberVerdict::ReturnedFalse
-                ],
-                2,
-                0
-            ),
-            NativeMemberTermination::ObservationDidNotHold
-        );
-        assert_eq!(
-            native_member_termination(
-                &[NativeMemberVerdict::Passed, NativeMemberVerdict::Refused],
-                2,
-                0
-            ),
-            NativeMemberTermination::SubjectUnreached
-        );
-        assert_eq!(
-            native_member_termination(&[NativeMemberVerdict::ReturnedOther], 1, 0),
-            NativeMemberTermination::ObservationDidNotHold
-        );
-        // TYPED reads as UNOBSERVED (the native test route stopped at typing, per the 12-12 ruling):
-        // a lone Typed member does NOT hold -- no execution verdict was observed -- and a definite
-        // failure still outranks it. Mirrors v2.workflow.native_route_member_termination's
-        // NativeTestTyped arm (unobserved, fail-closed).
-        assert_eq!(
-            native_member_termination(&[NativeMemberVerdict::Typed], 1, 0),
-            NativeMemberTermination::SubjectUnreached
-        );
-        assert_eq!(
-            native_member_termination(
-                &[
-                    NativeMemberVerdict::Typed,
-                    NativeMemberVerdict::ReturnedFalse
-                ],
-                2,
-                0
-            ),
-            NativeMemberTermination::ObservationDidNotHold
-        );
-    }
-
-    /// AN UNKNOWN VERDICT ARM REFUSES RATHER THAN DEFAULTING. A new arm upstream counted as a pass
-    /// is the failure direction that costs the most.
-    #[test]
-    fn an_unrecognized_verdict_variant_refuses() {
-        let stdout = "{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"},\
-                      \"verdict\":{\"_variant\":\"NativeTestSomethingNew\"}}\n";
-        let err = match parse_native_run_output(stdout) {
-            Ok(_) => panic!("an unknown verdict arm must refuse, not decode"),
-            Err(e) => e,
+    fn a_population_row_without_a_verdict_refuses() {
+        let stdout = "{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"}}\n";
+        let cause = match parse_native_run_output(stdout) {
+            Ok(_) => panic!("a population row without a verdict must refuse, not pass"),
+            Err(cause) => cause,
         };
-        assert!(err.contains("unrecognized verdict variant"), "{err}");
+        assert!(
+            cause.contains("population row carries no verdict"),
+            "{cause}"
+        );
     }
 
     /// STORAGE INTEGRITY, BOTH ARMS. The mutation is a SAME-COUNT substitution -- one verdict
@@ -5750,7 +5651,7 @@ mod tests {
     /// fire, which is the state this PR has already had to repair twice.
     #[test]
     fn a_nonzero_exit_claiming_admitted_is_refused() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"held\"}";
         let result = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 1")],
@@ -5770,7 +5671,7 @@ mod tests {
     /// discriminates on the disagreement rather than on the fixture.
     #[test]
     fn a_zero_exit_claiming_admitted_is_accepted() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":true,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"held\"}";
         let parsed = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 0")],
@@ -5784,7 +5685,7 @@ mod tests {
     /// carrying a REFUSED receipt is equally a disagreement between two observations of one run.
     #[test]
     fn a_zero_exit_claiming_refused_is_refused() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":0,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}";
         let result = run_native_binary(
             Path::new("/bin/sh"),
             &["-c".to_string(), format!("echo '{marker}'; exit 0")],
@@ -5831,7 +5732,7 @@ mod tests {
             "{\"file_refusal\":{\"path\":\"a.dag\",",
             "\"chain\":{\"head\":{\"reason\":\"f\",\"at\":{\"_variant\":\"FileRefusalAtWholeFile\"}},\"tail\":[]}}}\n",
             "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":3,\"universe\":3,",
-            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"REFUSED: population_omissions_present\",\"frontier\":\"held\"}\n"
+            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"REFUSED: population_omissions_present\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}\n"
         );
         let parsed = parse_native_run_output(stdout).expect("the marker parses");
         assert!(!parsed.terminal.admitted);
@@ -5849,7 +5750,7 @@ mod tests {
     /// head at an invariant port, the fatal at line 12 byte column 5.
     #[test]
     fn a_file_refusal_row_decodes_its_fatal_line_and_byte_column() {
-        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\"}";
+        let marker = "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":0,\"universe\":0,\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"s\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}";
         let located = format!(
             "{{\"file_refusal\":{{\"path\":\"a.dag\",\"module\":{{\"_variant\":\"Absent\"}},\"chain\":{{\"head\":{{\"reason\":\"advisory_head_x\",\"at\":{{\"_variant\":\"FileRefusalAtInvariant\",\"invariant\":\"grammar_choice_overlap\"}}}},\"tail\":[{{\"reason\":\"parse_g0_tokens_remain\",\"at\":{{\"_variant\":\"FileRefusalAtLine\",\"line\":12,\"byte_column\":{{\"value\":5}}}}}}]}}}}}}\n{marker}\n"
         );
