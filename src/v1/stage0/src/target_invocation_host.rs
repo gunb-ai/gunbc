@@ -4968,7 +4968,14 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     //     an ordinary invocation does not -- never runs outside the envelope this line would open.
     let classes = match classify_decidable(options) {
         Ok(classes) => classes,
-        Err(refused) => return refused,
+        // MUTATION STUB (red/18210-classification-discarded): the refusal is DISCARDED and the
+        // request pays the host prelude first, exactly as the round-2 code did.
+        Err(refused) => {
+            cli_run::user_work_scope::reexec_into_user_work_slice_if_owed();
+            let bind = crate::memory_governor::apply_memory_cgroup_bind();
+            eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
+            return refused;
+        }
     };
     if classes
         .exact
