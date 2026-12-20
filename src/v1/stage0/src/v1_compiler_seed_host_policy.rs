@@ -5,6 +5,10 @@ pub use crate::gunbc_host_memory_policy::{
     compile_budget_sufficient, foreign_demand_projection, memory_bind_check, stall_is_page_thrash,
     stall_window_open,
 };
+pub use crate::gunbc_test_admission::{
+    admit_resolvable_exact_targets, admit_test_execution_mode, admit_test_source_roots,
+    assess_binary_freshness, binary_freshness_rendered, test_selection_batch_route,
+};
 use crate::gunbc_test_operands::TestOperandFoldRefusal::{
     FoldPatternRefused, FoldSetFormOutsideEveryUniverse,
 };
