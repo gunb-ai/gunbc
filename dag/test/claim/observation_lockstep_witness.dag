@@ -1,6 +1,7 @@
 module test.claim.observation_lockstep_witness
 
-import extdeps.filesystem.filesystem_io
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { String, Bool }
 import std.observation { ObservationLaw, observation_laws, observation_heartbeat_period }
@@ -13,7 +14,7 @@ data heartbeat_source_path: String = "src/v1/stage0/src/cli_run.rs"
 data heartbeat_sampler_source_path: String = "src/v1/stage0/src/cli_run/required_floor_runner.rs"
 
 fn lockstep_source(path: String) -> String {
-  let r = filesystem_read(path: path)
+  let r = Filesystem.Read(path: path, expect: ExpectSuccess)
   r.content
 }
 

@@ -4,6 +4,7 @@ import std.types { Int, List, String, Bool, NonEmptyStr, Port }
 import std.optional { Optional, Present, Absent }
 import std.algebra { skip, list_append }
 import std.measure { byte_size, token_count }
+import std.decimal { fixed_point_trimmed_wire }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_object_members_named, json_field, FieldRead }
@@ -672,6 +673,45 @@ fn model_entries(models: String, model: String) -> List<JsonValue> {
 
 fn row_none() -> List<JsonValue> { [] }
 
+fn aq1_card_facts() -> String { ",\"hourly_usd\":3.6,\"billed_since_unix\":1700000000" }
+
+fn by_route_docs(text: String) -> List<JsonValue> { doc_members(v: body_doc(text: text, marker: "\"usage_all\""), key: "usage_by_route") }
+
+fn route_entries(text: String) -> List<JsonValue> {
+  fold(by_route_docs(text: text), init: row_none(), f: (acc, u) => fold(doc_members(v: u, key: "routes"), init: acc, f: (acc2, rs) => match rs {
+    JsonArray { elements } => list_append(left: acc2, right: elements)
+    _ => acc2
+  }))
+}
+
+fn route_named(text: String, name: String) -> List<JsonValue> {
+  filter(route_entries(text: text), e => member_is(v: e, key: "name", literal: concat(concat("\"", name), "\"")))
+}
+
+fn route_member_is(text: String, name: String, key: String, literal: String) -> Bool {
+  let es = route_named(text: text, name: name)
+  count(es) == 1 && all(es, e => member_is(v: e, key: key, literal: literal))
+}
+
+fn route_is(text: String, name: String, state: String) -> Bool { route_member_is(text: text, name: name, key: "state", literal: concat(concat("\"", state), "\"")) }
+
+fn int_member(v: JsonValue, key: String) -> Int {
+  fold(doc_members(v: v, key: key), init: -1, f: (acc, m) => match m {
+    JsonNumber { lexeme: _ } => match parse_int(s: serialize_json(v: m)) { Present { value: n } => n  Absent => -1 }
+    _ => -1
+  })
+}
+
+fn route_int(text: String, name: String, key: String) -> Int {
+  fold(route_named(text: text, name: name), init: -1, f: (acc, e) => int_member(v: e, key: key))
+}
+
+fn route_spend_holds(text: String, name: String, stop_key: String) -> Bool {
+  let stop = if stop_key == "now_unix" { fold(by_route_docs(text: text), init: -1, f: (acc, u) => int_member(v: u, key: "now_unix")) } else { route_int(text: text, name: name, key: stop_key) }
+  let since = route_int(text: text, name: name, key: "billed_since_unix")
+  (stop > since) && (since > 0) && route_member_is(text: text, name: name, key: "spend_usd", literal: fixed_point_trimmed_wire(value: (3600000 * (stop - since) + 1800) / 3600, decimals: 6))
+}
+
 fn price_matches(q: JsonValue, input: String, cached: String, output: String, as_of: String) -> Bool {
   member_is(v: q, key: "input", literal: input) && member_is(v: q, key: "cached", literal: cached) && member_is(v: q, key: "output", literal: output) && member_is(v: q, key: "as_of", literal: concat(concat("\"", as_of), "\"")) && member_is(v: q, key: "estimated", literal: "true")
 }
@@ -959,7 +999,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let reloaded_zero = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let reloaded_zero_models = await_models(mark: "4325", n: 20)
   let zero_pool_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w14 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", content: dev_upstreams_json_rented_admission(mark: "4327", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1")))
+  let w14 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", content: dev_upstreams_json_rented_admission(mark: "4327", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1")))
   let admission_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let admission_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let admission_models = await_models(mark: "4327", n: 20)
@@ -971,11 +1011,12 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let owned_room_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let owned_room_models = await_models(mark: "4329", n: 20)
   let owned_room_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w15 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", content: dev_upstreams_json_rented_admission(mark: "4328", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1,\"in_service\":false") + dev_aq_row(name: "aq2", extra: "")))
+  let w15 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", content: dev_upstreams_json_rented_admission(mark: "4328", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1,\"in_service\":false") + dev_aq_row(name: "aq2", extra: "")))
   let withdrawn_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
   let withdrawn_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
   let withdrawn_models = await_models(mark: "4328", n: 20)
   let resumed = dev_request(key: "ck-falsifier", session: "warm-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
+  let withdrawn_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
   let priced_turn = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: pq-1", "-d", model_body(model: "Qwen3.8-Flash-Next"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
   let unpriced_turn = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: pq-2", "-d", model_body(model: "m-a"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
   let trim_old_names = dev_request(key: "ck-falsifier", session: "t", body: "\{\}", path: "/router/trim-bindings")
@@ -1037,7 +1078,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "dev_red_wrong_client_key_answers_401", held: contains(s: dev_no_key, p: "\n401 exit=0"), observed: dev_no_key),
     case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { RetentionAdmitted { conversations: _ } => true NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
     case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match router_dev_retiring_name_conflict(rows: rs) { Absent => true Present { value: why } => false }) && match router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { Present { value: why } => string_contains(s: why, pattern: "live-two") Absent => false } && match router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { Present { value: why } => string_contains(s: why, pattern: "more than one row") Absent => false }, observed: ""),
-    case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
+    case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 + count(filter(route_entries(text: dev_stats), e => member_is(v: e, key: "billing", literal: "\"owned\""))) && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 + count(route_entries(text: dev_stats)) && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
     case_of(identity: "a_drained_upstream_answers_404_and_is_never_proxied", held: contains(s: drained, p: "\n404 exit=0") && contains(s: drained, p: "unknown model") && !contains(s: drained, p: "502"), observed: one_line(s: drained)),
     case_of(identity: "effort_translation_is_a_row_not_a_lua_literal", held: occurrences(s: dev_text(), needle: "ROUTER_EFFORT") >= 3 && contains(s: dev_text(), p: "chat_template_kwargs") && contains(s: dev_text(), p: "enable_thinking"), observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_EFFORT"))),
     case_of(identity: "comparison_pricing_arrives_as_cited_rows", held: occurrences(s: dev_text(), needle: "ROUTER_COMPARISON['") == 3 && contains(s: dev_text(), p: "reference_model") && contains(s: dev_text(), p: "read_on") && contains(s: dev_text(), p: "input_micro") && contains(s: dev_text(), p: "as_of") && contains(s: dev_text(), p: "X-Gunbc-Comparison-Estimated") && occurrences(s: dev_text(), needle: "0.15") == 0, observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_COMPARISON["))),
@@ -1073,6 +1114,21 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "dev_an_uncapped_rented_row_at_full_retention_is_demand", held: w20.success && uncapped_copy.exit_code == 0 && uncapped_reloaded.exit_code == 0 && contains(s: uncapped_models, p: "4333") && contains(s: unc_1, p: "auth=Bearer kaqu") && contains(s: unc_1, p: "\n200 exit=0") && contains(s: unc_2, p: "\n429 exit=0") && (rented_unplaceable_for(text: uncapped_stats, model: "m-q") == 2) && rented_asks(text: uncapped_stats, model: "m-q"), observed: concat(one_line(s: unc_2), one_line(s: uncapped_stats))),
     case_of(identity: "dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model", held: w21.success && alias_retry_copy.exit_code == 0 && alias_retry_reloaded.exit_code == 0 && contains(s: alias_retry_models, p: "4334") && contains(s: alias_retry, p: "auth=Bearer koq") && contains(s: alias_retry, p: "\n200 exit=0") && (rented_unplaceable_for(text: alias_retry_stats, model: "m-q") == 1) && contains(s: flexible_retry, p: "auth=Bearer koq") && contains(s: flexible_retry, p: "\n200 exit=0"), observed: concat(one_line(s: alias_retry), one_line(s: alias_retry_stats))),
     case_of(identity: "dev_a_retention_full_rented_row_is_demand_the_allocator_buys_for", held: w14.success && admission_copy.exit_code == 0 && admission_reloaded.exit_code == 0 && contains(s: admission_models, p: "4327") && contains(s: warm_1, p: "auth=Bearer kaq1") && contains(s: warm_1, p: "\n200 exit=0") && contains(s: warm_2, p: "\n429 exit=0") && contains(s: warm_stats, p: "\"full\":false") && (rented_unplaceable_for(text: warm_stats, model: "m-q") == 1) && rented_asks(text: warm_stats, model: "m-q"), observed: concat(one_line(s: warm_2), one_line(s: warm_stats))),
+    case_of(identity: "dev_usage_by_route_lists_every_known_row_with_the_card_facts_its_file_declares", held: route_is(text: dev_stats, name: "g1", state: "resting") && route_member_is(text: dev_stats, name: "g1", key: "requests", literal: "0")
+      && route_is(text: warm_stats, name: "aq1", state: "in_service") && route_member_is(text: warm_stats, name: "aq1", key: "billing", literal: "\"rented\"")
+      && route_member_is(text: warm_stats, name: "aq1", key: "hourly_usd", literal: "3.6") && route_member_is(text: warm_stats, name: "aq1", key: "billed_since_unix", literal: "1700000000")
+      && route_member_is(text: warm_stats, name: "aq1", key: "requests", literal: "1") && route_member_is(text: warm_stats, name: "aq1", key: "gone_unix", literal: "null")
+      && route_int(text: warm_stats, name: "aq1", key: "first_turn_unix") > 1700000000 && route_int(text: warm_stats, name: "aq1", key: "last_turn_unix") >= route_int(text: warm_stats, name: "aq1", key: "first_turn_unix")
+      && route_spend_holds(text: warm_stats, name: "aq1", stop_key: "now_unix")
+      && route_member_is(text: warm_stats, name: "a", key: "spend_usd", literal: "0") && route_member_is(text: warm_stats, name: "a", key: "hourly_usd", literal: "null")
+      && route_member_is(text: owned_room_stats, name: "aq1", key: "hourly_usd", literal: "null") && route_member_is(text: owned_room_stats, name: "aq1", key: "billed_since_unix", literal: "null") && route_member_is(text: owned_room_stats, name: "aq1", key: "spend_usd", literal: "null")
+      && route_is(text: withdrawn_stats, name: "aq1", state: "resting") && route_member_is(text: withdrawn_stats, name: "aq1", key: "cap", literal: "0") && route_spend_holds(text: withdrawn_stats, name: "aq1", stop_key: "now_unix")
+      && route_is(text: withdrawn_stats, name: "aq2", state: "in_service") && route_member_is(text: withdrawn_stats, name: "aq2", key: "spend_usd", literal: "null") && route_member_is(text: withdrawn_stats, name: "aq2", key: "hourly_usd", literal: "null")
+      && route_member_is(text: withdrawn_stats, name: "aq2", key: "comparison_value_usd", literal: "0")
+      && route_is(text: withdrawn_stats, name: "oq", state: "gone") && route_member_is(text: withdrawn_stats, name: "oq", key: "requests", literal: "0")
+      && route_is(text: bound_slot_stats, name: "aq1", state: "gone") && route_int(text: bound_slot_stats, name: "aq1", key: "gone_unix") > 1700000000 && route_member_is(text: bound_slot_stats, name: "aq1", key: "requests", literal: "1")
+      && route_member_is(text: bound_slot_stats, name: "aq1", key: "hourly_usd", literal: "3.6") && route_spend_holds(text: bound_slot_stats, name: "aq1", stop_key: "gone_unix"),
+      observed: concat(one_line(s: withdrawn_stats), concat(" | ", one_line(s: bound_slot_stats)))),
     case_of(identity: "dev_a_binding_to_an_out_of_service_rented_row_is_re_placed", held: w15.success && withdrawn_copy.exit_code == 0 && withdrawn_reloaded.exit_code == 0 && contains(s: withdrawn_models, p: "4328") && contains(s: resumed, p: "auth=Bearer kaq2") && contains(s: resumed, p: "\n200 exit=0"), observed: one_line(s: resumed)),
     case_of(identity: "dev_refused_turns_are_stranded_demand_cleared_on_success", held: contains(s: pending_stats, p: "\"m-r\":\{") && contains(s: pending_stats, p: "\"m-s\":\{") && contains(s: pending_stats, p: "\"oldest_s\"") && contains(s: own_after, p: "\n200 exit=0") && !contains(s: cleared_stats, p: "\"m-s\":\{") && contains(s: cleared_stats, p: "\"m-r\":\{"), observed: one_line(s: pending_stats)),
     case_of(identity: "dev_rented_turns_are_metered_and_the_rented_pool_reported", held: contains(s: rented_stats, p: "\"usage_all\"") && contains(s: rented_stats, p: "\"billing\":\"rented\"") && contains(s: rented_stats, p: "\"unmeasured_requests\":11") && contains(s: rented_stats, p: "\"rented\":\{") && contains(s: rented_stats, p: "\"full\":"), observed: one_line(s: rented_stats)),
@@ -1175,6 +1231,7 @@ fn falsifier_expected_identities() -> List<String> {
     "dev_a_waiter_held_for_its_engine_takes_that_slot_before_a_flexible_one",
     "dev_an_uncapped_rented_row_at_full_retention_is_demand",
     "dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model",
+    "dev_usage_by_route_lists_every_known_row_with_the_card_facts_its_file_declares",
     "dev_a_binding_to_an_out_of_service_rented_row_is_re_placed",
     "dev_refused_turns_are_stranded_demand_cleared_on_success",
     "dev_rented_turns_are_metered_and_the_rented_pool_reported",
