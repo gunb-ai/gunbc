@@ -20,8 +20,13 @@ import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_re
 import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace }
 import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of }
 import test.claim.roadmap.roadmap_standings_document_test {
-  forked_row, retired_row, plan_without_mercurial, plan_refused, witness_instance,
+  forked_row, retired_row, plan_refused, witness_instance,
 }
+import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
+import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows }
+import test.claim.roadmap.roadmap_node_fixture { fx_authored }
 import test.claim.roadmap.roadmap_work_item_projection_witness { envelope }
 
 data read_at: String = "2026-12-20T01:00:00Z"
@@ -123,16 +128,30 @@ test fn a_non_success_old_index_or_damaged_receipt_falls_back() -> Bool {
   }
 }
 
+fn projection_node(name: String) -> RoadmapNode {
+  fx_authored(identity: name, id: name, content: name)
+}
+
+fn projection_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+      title: "projection",
+      elements: [section_group(label: "", nodes: [projection_node(name: "first"), projection_node(name: "second")], edges: [])],
+    }] },
+    accepted: [], withheld: [], receipt_mismatched: [],
+  }
+}
+
 test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Bool {
   let instance = witness_instance()
-  let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_without_mercurial()), slots: SessionSlotsAbsent }
+  let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: projection_plan()), slots: SessionSlotsAbsent }
   let refused = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_refused()), slots: SessionSlotsAbsent }
-  let name = "2-scm-git-upstream-model"
+  let name = "first"
   (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: name) {
     NodeFound { node } => (node.node as String) == name
     _ => false
   })
-  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: "2-scm-mercurial-upstream-model") {
+  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: "omitted") {
     NodeMissing => true
     _ => false
   })
@@ -144,7 +163,7 @@ test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Boo
 
 test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
   let projection = daily_workspace_projection(
-    proj: plan_without_mercurial(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
+    proj: projection_plan(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
     launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [], memberships: [],
   )
   match issue_query_snapshot_for_workspace(projection: projection) {
@@ -167,4 +186,17 @@ test fn an_unavailable_plan_yields_no_issue_search_snapshot() -> Bool {
 test fn a_refused_slot_listing_cannot_default_a_worker_to_ordinal_zero() -> Bool {
   session_snapshot_worker_ordinal(snapshot: SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "n", attempt_key: "a") == none
     && session_snapshot_worker_ordinal(snapshot: SessionSlotsAbsent, host: "h", node_id: "n", attempt_key: "a") == Present { value: 0 }
+}
+
+test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -> Bool {
+  let node = "first"
+  let other = "second"
+  let rows = roadmap_standings_document_rows(
+    declared: [projection_node(name: node)],
+    rows: [forked_row(node: node), retired_row(node: other), retired_row(node: node), forked_row(node: other)],
+    plan: projection_plan(),
+  )
+  map(rows, r => r.node) == [node, other, other]
+    && map(rows, r => r.standing_key) == ["forked", "retired", "forked"]
+    && all(rows, r => r.issue_page)
 }
