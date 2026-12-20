@@ -82,7 +82,7 @@ pub fn dag_entry_rust_module(dag_path: &Path) -> Result<String, AssemblyError> {
             reason: "no module line".to_string(),
         })?;
     let qualified = line.trim_start_matches("module ").trim();
-    Ok(qualified.replace('.', "_"))
+    Ok(v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename(qualified.to_string()))
 }
 
 fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {

@@ -1134,10 +1134,6 @@ mod lane_resolution_join_tests {
     }
 }
 
-pub fn index_records(index: &DeclarationIndex) -> Vec<&ModuleDeclarationRecord> {
-    index.modules.values().collect()
-}
-
 pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation {
     let imported_modules: BTreeSet<String> = index
         .modules

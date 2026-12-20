@@ -10306,7 +10306,7 @@ fn needs_alias_field_expansion(n: Node, env: TypeEnv) -> Bool {
 data call_locals_shadow_note: String = "Body-scope binders shadow the fn-sig lookup in the ExprCall arm (nearest-first precedence: body locals > module fns > census global_bare). Without this gate a corpus-unique census homonym out-precedes a `let` callee: refinement.dag's `let classify = by.classify; match classify(base)` typed the scrutinee as a v2 lens test module's `fn classify -> Optional<Finding>`, refusing the match arms against the wrong enum (variant not found in Optional + non-exhaustive missing Absent/Present). The gate reads body_locals — the strict body-grain subset (let / match pattern / fn+lambda params) of scope.locals — because the module context pre-seeds locals with variant and service census bindings that must NOT eclipse fn sigs (an imported 0-arg fn would lose its sig to its own census row: html_fragment.dag's html_markup_medium() typed as an unresolved primitive). Absent sends the call down the local-callable path exactly as the pre-census seed did. Companion precedence law lives in func_sig_from_global_bare (infer_lookup): the census fallback never serves an algebra method-template name (filter/any/contains/…) — a whole-pool census entry for the UNLOADED std.algebra must not preempt the known-method bridge (main-parity: on main such free calls type through the bridge; a census-served sig typed filter(xs, f) as a plain call to a never-loaded module and the runtime died NoSuchFunction)."
 
 fn peel_alias_once_for_field_access(n: Node, env: TypeEnv, module_name: String) -> NodeResolveResult {
-  let once = resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: false)
+  let once = resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: false, binders: [])
   let resolved_once = once.resolved
   if (resolved_once.connective == Conj || resolved_once.connective == Disj) {
     once
@@ -16884,7 +16884,7 @@ fn build_item_info(item: Node, source_indices: Map<String, NewlineIndex>, module
 }
 
 fn analyze_item(item: Node, env: TypeEnv, module_name: String) -> ItemContribution {
-  let resolved = resolve_item_types(item: item, env: env, module_name: module_name)
+  let resolved = resolve_item_types(item: item, env: env, module_name: module_name, binders: [])
   let ritem = resolved.item
   let is_func = ritem.params |> count > 0
   let is_zero_arg_func = ritem.params |> count == 0 && ritem.inferred != none && ritem.body != none
@@ -19362,7 +19362,7 @@ fn topo_resolve_types(
       match map_get(env.bindings, ident) {
         Present { value: binding } =>
           let pre = binding.resolved
-          let result = resolve_node(n: pre, env: env, module_name: module_name)
+          let result = resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
           let resolved = preserve_nominal_brand_on_resolve(
             identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
           let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
@@ -19381,7 +19381,7 @@ fn topo_resolve_types(
     match map_get(env.bindings, ident) {
       Present { value: binding } =>
         let pre = binding.resolved
-        let result = resolve_node(n: pre, env: env, module_name: module_name)
+        let result = resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
         let resolved = preserve_nominal_brand_on_resolve(
           identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
         let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }

@@ -34,7 +34,7 @@ import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_dia
 import gunbc.remote_shell_command { ShellSimpleCommand, emit_remote_shell }
 import extdeps.systemd.systemctl {
   systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
-  systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
+  systemctl_start_argv, systemctl_enable_argv, systemctl_is_enabled_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
   systemctl_user_show_properties_for_uid_argv,
 }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty, systemd_run_transient_wait_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail }
@@ -65,6 +65,7 @@ import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
+  restricted_compile_socket_unit_name, restricted_compile_closed_gate_marker, restricted_compile_running_kernel_release,
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
@@ -113,6 +114,7 @@ type RestrictedCompileSetupStep
   | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
   | SetupSystemReload
+  | SetupUnitEnabled { unit: NonEmptyStr }
   | SetupLinger { account: NonEmptyStr }
   | SetupUserManager { uid: Int, slice_memory_max: ByteSize }
   | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
@@ -403,6 +405,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
                               ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
+                                SetupUnitEnabled { unit: restricted_compile_socket_unit_name },
                                 SetupLinger { account: account.user.name },
                                 SetupUserManager { uid: account.user.uid, slice_memory_max: slice_memory_max },
                                 SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
@@ -420,7 +423,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
 
 fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
   match c {
-    ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
+    ApprovedKernelRelease => join(["the running kernel release (", restricted_compile_running_kernel_release as String, ")"], "")
     ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
     ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
   }
@@ -447,7 +450,8 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
     SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
-    SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
+    SetupSystemReload => "systemctl daemon-reload (no unit is started)"
+    SetupUnitEnabled { unit } => join(["unit ", unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", restricted_compile_closed_gate_marker as String, " exists"], "")
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
     SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
@@ -481,7 +485,7 @@ fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBu
     ],
     steps,
   ), concat(
-    ["units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):"],
+    [join(["units (install under /etc/systemd/system, owner root, mode 0644; setup enables the socket for boot and starts nothing; while ", restricted_compile_closed_gate_marker as String, " exists the socket does not start):"], "")],
     map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
   )), "\n")
 }
@@ -629,7 +633,7 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
 fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> String? {
   match copy {
     ApprovedKernelRelease => {
-      let r = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+      let r = Filesystem.Read(path: restricted_compile_running_kernel_release as String)
       if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
     }
     ApprovedSystemdVersion =>
@@ -763,6 +767,14 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
         Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
       }
     SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: systemctl_daemon_reload_argv()), held: "reloaded")
+    SetupUnitEnabled { unit } =>
+      match rcs_ran(what: concat("enable ", unit as String), e: rcs_run(argv: systemctl_enable_argv(unit: unit)), held: "") {
+        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepHeld { detail: _ } => {
+          let f = restricted_compile_enablement_finding(unit: unit, read: restricted_compile_unit_enablement(unit: unit))
+          if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
+        }
+      }
     SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: loginctl_enable_linger_argv(subject: account)), held: "lingering")
     SetupUserManager { uid, slice_memory_max } => rcs_user_manager(uid: uid, slice_memory_max: slice_memory_max)
     SetupResolvedPrograms { account, home, workdir, store: _, runs } => rcs_resolved_programs(account: account, home: home, workdir: workdir, runs: runs)
@@ -939,6 +951,52 @@ fn restricted_compile_systemd_finding(running: String?, approved: String?) -> Re
   }
 }
 
+fn restricted_compile_unit_enablement(unit: NonEmptyStr) -> String? {
+  let out = match rcs_run(argv: systemctl_is_enabled_argv(unit: unit)) {
+    ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
+    ComputeExecFailed { exit_code: _, stdout, stderr: _ } => trim(s: stdout)
+  }
+  if out == "" { none } else { Present { value: out } }
+}
+
+fn restricted_compile_enablement_finding(unit: NonEmptyStr, read: String?) -> RestrictedCompileFinding {
+  let subject = concat(unit as String, " enablement")
+  match read {
+    Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "systemctl is-enabled reported nothing" }
+    Present { value: state } =>
+      if state == "enabled" { RestrictedCompileFinding { subject: subject, holds: true, detail: "enabled, so it starts at boot unless the closed gate is in place" } }
+      else { RestrictedCompileFinding { subject: subject, holds: false, detail: concat("not enabled, so the door stays off after a reboot: is-enabled reads ", state) } }
+  }
+}
+
+type RestrictedCompileKernelApproval
+  = KernelReleaseApproved
+  | KernelReleaseDiffersFromApproval { running: String, approved: String }
+  | KernelReleaseApprovalUnread
+  | KernelReleaseUnread
+
+fn restricted_compile_kernel_approval(running: String?, approved: String?) -> RestrictedCompileKernelApproval {
+  match approved {
+    Absent => KernelReleaseApprovalUnread
+    Present { value: a } =>
+      match running {
+        Absent => KernelReleaseUnread
+        Present { value: r } => if r == a { KernelReleaseApproved } else { KernelReleaseDiffersFromApproval { running: trim(s: r), approved: trim(s: a) } }
+      }
+  }
+}
+
+fn restricted_compile_kernel_finding(approval: RestrictedCompileKernelApproval) -> RestrictedCompileFinding {
+  let subject = "kernel release"
+  match approval {
+    KernelReleaseApproved => RestrictedCompileFinding { subject: subject, holds: true, detail: "the release setup approved" }
+    KernelReleaseApprovalUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("no approved kernel release was saved by setup at ", restricted_compile_approved_kernel_release()) }
+    KernelReleaseUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: "the running kernel release could not be read" }
+    KernelReleaseDiffersFromApproval { running, approved } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["the running kernel ", running, " is not the release setup approved, ", approved, ": every build refuses at its kernel-release start step until an operator accepts this kernel and re-runs setup apply, which records it"], "") }
+  }
+}
+
 fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
   join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
 }
@@ -1014,6 +1072,8 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
           ), concat([
             restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version())),
+            restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: restricted_compile_approved_kernel_release()))),
+            restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), read: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid)),
           ], standing))
           let text = restricted_compile_findings_text(findings: findings)

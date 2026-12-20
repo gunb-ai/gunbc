@@ -65,7 +65,7 @@ fn owned_provisioning_delivery(provisioning: OwnedProvisioning) -> OwnedOsDelive
 }
 
 type HostBacking
-  = OwnedMachine { provisioning: OwnedProvisioning, unit: UnitKeyStanding? }
+  = OwnedMachine { provisioning: OwnedProvisioning }
   | ProviderGuest { route: ProviderRoute, entitlement: GuestEntitlement, resource: ProviderResourceBinding }
 
 type ConvergeRealization
@@ -74,7 +74,7 @@ type ConvergeRealization
 
 fn backing_converge_realization(backing: HostBacking) -> ConvergeRealization {
   match backing {
-    OwnedMachine { provisioning: OwnedProvisioning { control: _, delivery: d }, unit: _ } => match d {
+    OwnedMachine { provisioning: OwnedProvisioning { control: _, delivery: d } } => match d {
       InstalledViaVirtualMedia => ConvergeApplied
       InstalledViaNetworkBoot => ConvergeApplied
       ApplianceImage => ConvergeApplied
@@ -100,9 +100,9 @@ type HostUnitAllocationStanding
     }
   | HostUnitNotOwned
 
-fn resolve_host_unit(backing: HostBacking) -> HostUnitAllocationStanding {
+fn resolve_host_unit(backing: HostBacking, unit_standing: UnitKeyStanding?) -> HostUnitAllocationStanding {
   match backing {
-    OwnedMachine { provisioning: _, unit: unit_standing } =>
+    OwnedMachine { provisioning: _ } =>
       match unit_standing {
         Absent => HostUnitUnobserved {
           trigger: climbs_when("read the owned host's board serial (SMBIOS type 2, or the FRU through its controller) and run bind_unit_key on it, as gunbc.machine_intake.arrival_converge identity_bind_provisional does for the enrolled machines that already have one"),
