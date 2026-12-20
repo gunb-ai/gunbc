@@ -175,9 +175,12 @@ fn compile_stage0(
     packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
     // This is the one emission whose population IS the stage0 seed, so the host shell's module
-    // roster is read from its lib.rs and the package graph from the emitted tree's own partition.
-    let declared_shell_modules = super::emitted_closure_compile_host::closure_modules(
-        &workspace_root().join("src/v1/stage0/src/lib.rs"),
+    // roster is derived from the candidate layout -- the same declared module list that renders
+    // the crate root -- and the package graph from the emitted tree's own partition. The crate
+    // root is one of THESE outputs; reading it off disk would make a clean checkout, where the
+    // root does not exist until this emission writes it, refuse before emitting anything.
+    let declared_shell_modules = super::emitted_closure_compile_host::closure_modules_from_layout(
+        &workspace_root().join("src/v1/stage0/src"),
     )?;
     // RESOLVED ONCE, AND THE ONLY READER OF THE PARTITION IN THIS ROUND. The same resolved packages
     // that admit the emission are the authority for which module owns which mirror name; the module

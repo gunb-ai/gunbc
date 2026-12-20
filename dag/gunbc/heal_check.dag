@@ -8,11 +8,13 @@ import std.optional { Optional, Present, Absent }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import gunbc.cli_invoke { NamedArgumentRequest }
+import gunbc.cli_invoke { NamedArgumentRequest, release_bin_rel_path_in, gunbc_bin_name }
+import extdeps.posix.test_utility { test_exists_command }
+import extdeps.rust.cargo { cargo_default_target_relative_segment }
 import gunbc.source_layout { layout_module_storage_path }
 import extdeps.exec.command { ArgvCommand, LocalExec }
 import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_run_command_with_arguments, admit_named_argument_requests }
+import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_run_command_with_arguments_in, admit_named_argument_requests }
 
 data heal_stage0_mirror_directory: String = "src/v1/stage0/src"
 
@@ -223,7 +225,7 @@ fn heal_fresh_process_command(module: String, function: String, arguments: List<
     Present { value: entry } =>
       match admit_named_argument_requests(requests: arguments) {
         Absent => Absent
-        Present { value: admitted } => Present { value: gunbc_run_command_with_arguments(entry: entry, functions: [function], arguments: admitted) }
+        Present { value: admitted } => Present { value: gunbc_run_command_with_arguments_in(target_dir: cargo_default_target_relative_segment, entry: entry, functions: [function], arguments: admitted) }
       }
   }
 }
@@ -261,8 +263,20 @@ fn heal_check() -> ProcessExit {
   heal_compared(function: "heal_check_emitted", arguments: [])
 }
 
+fn heal_head_binary_rel_path() -> String {
+  release_bin_rel_path_in(target_dir: cargo_default_target_relative_segment, bin_name: gunbc_bin_name)
+}
+
+fn heal_compiler_present() -> Bool {
+  heal_run_succeeded(run: heal_run(command: test_exists_command(path: heal_head_binary_rel_path())))
+}
+
 fn heal_repair_from(generation: Int) -> ProcessExit {
-  heal_compared(function: "heal_repair_emitted", arguments: [NamedArgumentRequest { name: "generation", value: to_string(generation) }])
+  if !heal_compiler_present() {
+    exit_failure(reason: concat("heal-repair: refused before any work: no compiler to run at ", concat(heal_head_binary_rel_path(), "; build it first (bash scripts/seed-bootstrap.sh . target)")))
+  } else {
+    heal_compared(function: "heal_repair_emitted", arguments: [NamedArgumentRequest { name: "generation", value: to_string(generation) }])
+  }
 }
 
 fn heal_repair() -> ProcessExit {

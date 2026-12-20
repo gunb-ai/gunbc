@@ -1,0 +1,29 @@
+module test.claim.seed_bootstrap_entry_witness
+
+
+import std.types { Bool, String }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
+import gunbc.repo.repo_self_build { seed_bootstrap_entry_script_relative_path }
+import gunbc.seed_build_artifact_emit { seed_bootstrap_entry_script_bytes }
+
+
+fn entry_script_source() -> String {
+  let read = Filesystem.Read(path: seed_bootstrap_entry_script_relative_path(), expect: ExpectSuccess)
+  if read.success { read.content } else { "" }
+}
+
+
+fn evidence_seed_bootstrap_entry_script_agrees_with_authority() -> ProcessExit {
+  let committed = entry_script_source()
+  if committed == "" {
+    ExitFailure { code: 1, reason: "scripts/seed-bootstrap.sh is missing or unreadable" }
+  } else {
+    if committed == seed_bootstrap_entry_script_bytes() {
+      ExitSuccess
+    } else {
+      ExitFailure { code: 1, reason: "the committed entry script is not byte-exact to its authority plus provenance header (seed_bootstrap_entry_script_bytes)" }
+    }
+  }
+}

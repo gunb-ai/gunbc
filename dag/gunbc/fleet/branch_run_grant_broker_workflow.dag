@@ -33,12 +33,13 @@ import gunbc.toolchain_home_standing {
 }
 import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step, toolchain_pin_rustup_default_step }
 import gunbc.witness.witness_floor_workflow { witness_floor_toolchain_step, witness_floor_build_step }
-import gunbc.repo.repo_self_build { repo_self_build_command }
+import gunbc.repo.repo_self_build { repo_self_bootstrap_build_command }
 import gunbc.auth.branch_dispatch_federation { branch_run_key_variable }
 import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { BranchRunGrantBrokerWorkflowYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, outcome_rejected, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
+
 
 data branch_run_grant_broker_workflow_name: String = "branch-run-grant-broker"
 
@@ -146,7 +147,7 @@ fn branch_run_grant_broker_bound_steps() -> List<BrokerBoundStep> {
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     BrokerBoundStep {
-      step: outcome_accepted(value: witness_floor_build_step(step_name: branch_run_grant_broker_build_step_name, build_script: repo_self_build_command(bins: branch_run_grant_broker_required_bins))),
+      step: outcome_accepted(value: witness_floor_build_step(step_name: branch_run_grant_broker_build_step_name, build_script: repo_self_bootstrap_build_command())),
       role: consumes_only(capabilities: [CargoCapability]),
       step_name: branch_run_grant_broker_build_step_name,
     },

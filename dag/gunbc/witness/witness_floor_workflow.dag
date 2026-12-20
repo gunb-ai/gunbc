@@ -16,7 +16,7 @@ import gunbc.roadmap.roadmap_execution_contract {
   CargoCapability, RustcCapability, RustfmtCapability, RustupCapability,
 }
 import gunbc.ci.ci_release_bins { ci_floor_invoked_bins }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_build_all_bins_command, repo_self_build_partition_crates_command, repo_self_clippy_command, repo_self_build_env_preamble }
+import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_build_all_bins_command, repo_self_build_partition_crates_command, repo_self_clippy_command, repo_self_build_env_preamble, repo_self_bootstrap_build_command }
 import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
 import gunbc.workflow_capability_closure {
   CapabilityAnnotatedStep,
@@ -127,6 +127,7 @@ import v2.workflow.required_ci_measurement_shell {
 }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, outcome_accepted_value, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, NonEmptyDiagnostics, diagnostics_reason_lexemes, bind_outcome, outcome_accepted }
 import std.types { Bool, List, String, Int, NonEmptyStr }
+
 
 data witness_floor_workflow_job_id: String = required_ci_context_name as String
 
@@ -411,12 +412,12 @@ fn witness_floor_toolchain_step() -> Step {
 }
 
 fn witness_floor_build_script() -> String {
-  repo_self_build_command(bins: witness_floor_required_bins)
+  repo_self_bootstrap_build_command()
 }
 
 fn build_lane_build_script() -> String {
   join(
-    [repo_self_build_all_bins_command(), repo_self_build_partition_crates_command()],
+    [repo_self_bootstrap_build_command(), repo_self_build_all_bins_command(), repo_self_build_partition_crates_command()],
     "\n"
   )
 }
@@ -816,6 +817,7 @@ fn heal_revalidation_preflight_bound_step() -> WitnessFloorBoundStep {
   }
 }
 
+
 fn prepared_bound_steps(build_script: String) -> Outcome<List<WitnessFloorBoundStep>> {
   bind_outcome(
     o: toolchain_home_isolation_step(),
@@ -1053,6 +1055,7 @@ fn witness_floor_capability_closure_holds() -> Bool {
   }
 }
 
+
 fn witness_floor_lane_needs() -> List<String> { [] }
 
 fn witness_floor_job() -> Outcome<Job> {
@@ -1078,6 +1081,7 @@ fn witness_floor_job() -> Outcome<Job> {
   )
 }
 
+
 data witness_floor_lane_timeout: Minute = minute(count: 180)
 
 data rust_clippy_all_targets_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: rust_clippy_all_targets_step -- hand-shell `run:` carrier for the one cargo clippy invocation gunbc.repo.repo_self_build repo_self_clippy_command names; the argv is modeled, the step body is a foreign-executor shell line. DISSOLVES WHEN the orchestration-to-shell bash emission (v2.workflow.ci_workflow_run_emit ci_workflow_run_emit_pipeline) renders a modeled cargo Pipeline step for this command, the same capability ci_pin_rustup_default_script waits on -- at which point this data row and the concat below delete together.")
@@ -1098,6 +1102,7 @@ fn rust_clippy_all_targets_step() -> Step {
     timeout_minutes: none
   }
 }
+
 
 
 fn build_lane_needs() -> List<String> { [] }
@@ -1124,6 +1129,7 @@ fn build_lane_job() -> Outcome<Job> {
     }
   )
 }
+
 
 fn required_lanes_aggregate_job_condition() -> String {
   "always()"
@@ -1348,6 +1354,7 @@ type WitnessFloorGenerationOutcome
   | WitnessFloorGenerationRefused { reason: String }
 
 data witness_floor_capability_closure_refusal_reason: String = "REFUSED gunbc.witness.witness_floor_workflow: a lane's capability closure does not hold, or the required-lanes gate is not renderable. No workflow yaml was emitted. Fix the step roles in the lane's annotations, or the order of the steps themselves."
+
 
 fn floor_attempt_production_wraps_are_renderable() -> Bool {
   wrap_command_is_renderable(command: witness_floor_build_script())

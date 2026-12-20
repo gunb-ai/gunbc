@@ -400,7 +400,7 @@ fn argv_command(program: ProgramIdentity, arguments: List<String>) -> ArgvComman
     decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "ln_symbolic_force_into_directory_command"),
     decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "rmdir_command"),
     decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_test_command"),
-    decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_run_command_with_arguments"),
+    decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_run_command_with_arguments_in"),
     decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_installed_run_with_named_arguments_command"),
     decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_test_batch_command"),
     decl_ref(module_path: "gunbc.gunbc_cli_command", decl_name: "gunbc_stage0_command"),
@@ -466,6 +466,7 @@ fn argv_words(command: ArgvCommand) -> List<String> {
   append([command.program.invocation as String], items: command.arguments)
 }
 
+
 type CommandTransport
   = LocalExec
   | SshExec { ssh_target: NonEmptyStr, interpretation: RemoteExecCommandInterpretation }
@@ -476,6 +477,7 @@ data sshpass_authority: ExternalAuthority = ExternalAuthority {
     locator: "sourceforge.net/projects/sshpass/"
   }
 }
+
 
 fn sshpass_program() -> ProgramIdentity = cataloged_program(invocation: "sshpass")
 
@@ -521,6 +523,7 @@ fn command_over_transport(command: ArgvCommand, transport: CommandTransport) -> 
   }
 }
 
+
 fn shell_quote(arg: String) -> String {
   posix_single_quote(spelling: arg)
 }
@@ -530,6 +533,7 @@ fn shell_command_render(command: ArgvCommand) -> String {
 }
 
 data program_spelling_is_an_observation_claim: String = "WHICH SPELLING OF A PROGRAM A BUILDER CARRIES IS A CLAIM, AND THE TWO FORMS ANSWER DIFFERENT QUESTIONS (still-seal-394, 2026-08-22 -- recorded here once rather than repeated at every row it governs). An ABSOLUTE PATH is a claim that this repository has OBSERVED the target's filesystem, and where that claim is true it is the STRONGER form and the one to prefer: it is what a sudoers NOPASSWD rule can name and what a preflight can test for. extdeps.tools.mkdir, extdeps.tools.chmod, extdeps.tools.stat, extdeps.tools.id, extdeps.tools.chown and extdeps.sudo.elevation carry absolute paths for exactly that reason, each with a consumer that needs the path. PATH RESOLUTION is correct where the host is UNOBSERVED -- a BMC, a fleet member, a runner image nobody has read -- because there an absolute path fabricates a host fact (gunbc.design_argument::fail_closed), and it is what the hand-spelled call sites this seal converted were already doing. THE RULE IS NOT 'BARE IS THE SAFE DEFAULT', and an earlier revision of this lane got that backwards in both directions within one afternoon: nine new rows were first written with invented absolute paths on the reasoning that a bare name declines to say which binary, then reverted wholesale on the reasoning that PATH is safer. Neither is the rule. Each row states which question it answers, and a row is only as good as the observation behind it. THE COUNTER-EXAMPLE THAT MAKES THIS LOAD-BEARING, and it is why a wrong absolute path is not merely cosmetic: gunbc.roadmap.roadmap_dashboard_instance_apply carried /usr/bin/chmod both as the program its install step execs and in the required-executable roster its preflight tests, while extdeps.tools.chmod records /bin/chmod for the same fleet -- so the preflight gated a path no sanctioned caller runs, and passed only because those hosts are usrmerged. NEXT-RUNG TRIGGER for every PATH-resolved row this lane landed: a real filesystem observation of the target -- a preflight receipt or a provisioning fact naming the binary -- at which point that row becomes an absolute path with the observation as its citation, and the class climbs from 'we did not look' to 'we looked and this is where it is'."
+
 
 fn env_cleared_command(command: ArgvCommand) -> ArgvCommand {
   argv_command(program: env_absolute_program(), arguments: concat([env_ignore_environment_flag as String], argv_words(command: command)))
