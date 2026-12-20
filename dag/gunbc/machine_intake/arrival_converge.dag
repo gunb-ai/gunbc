@@ -99,6 +99,7 @@ import gunbc.machine_intake.mtjade1_access_observation {
   SmbiosCaptureNotCommitted,
 }
 import gunbc.machine_intake.arrival_unit_captures {
+  arrival_step_subject,
   ArrivalUnitCaptureRow,
   mtjade1_arrival_capture_row,
   read_unit_manager_capture,
@@ -1282,7 +1283,7 @@ fn altrad8ud_identity_bind_inputs(unit: HostIdentity) -> IdentityBindInputs uses
 fn converge_arrival_unit_prefix(run: ConvergenceRunId, row: ArrivalUnitCaptureRow, prior_life: DryPriorLifeWorld) -> ArrivalPrefixVerdict uses fs: std.resources.Filesystem {
   converge_arrival_prefix(
     run: run,
-    subject: row.subject_key,
+    subject: arrival_step_subject(row: row),
     read: read_unit_manager_capture(row: row),
     inputs: unit_identity_bind_inputs(row: row),
     prior_life: DryWorld { platform: row.platform, world: prior_life },
@@ -1301,7 +1302,7 @@ fn converge_mtjade1_arrival_through_bmc_secure(run: ConvergenceRunId, prior_life
 fn converge_arrival_unit_through_bmc_secure(run: ConvergenceRunId, row: ArrivalUnitCaptureRow, prior_life: DryPriorLifeWorld, bmc: BmcSecureInputs) -> ArrivalPrefixVerdict uses fs: std.resources.Filesystem {
   converge_arrival_through_bmc_secure(
     run: run,
-    subject: row.subject_key,
+    subject: arrival_step_subject(row: row),
     read: read_unit_manager_capture(row: row),
     inputs: unit_identity_bind_inputs(row: row),
     prior_life: DryWorld { platform: row.platform, world: prior_life },
