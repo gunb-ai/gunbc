@@ -28,7 +28,7 @@ test fn retired_lane_observations_do_not_select_the_fabric() -> Bool {
     && !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "runner-7"))
 }
 
-test fn sold_handles_and_historical_spellings_refuse_both_reach_paths_and_dispatch() -> Bool {
+test fn sold_handles_refuse_both_reach_paths_and_dispatch() -> Bool {
   let sold = disposed_spark_identities(units: dgx_spark_disposed_units)
   count(sold) == 4
     && all(sold, host =>
@@ -36,12 +36,6 @@ test fn sold_handles_and_historical_spellings_refuse_both_reach_paths_and_dispat
         && registered_host_handle(raw: host as String) == Absent
         && spark_reach_endpoint(host: host, path: ReachFabricRail) == Absent
         && spark_reach_endpoint(host: host, path: ReachManagementLan) == Absent)
-    && all(dgx_spark_disposed_units, unit =>
-      all([unit.former_slot as String, unit.router_label as String], name =>
-        match fleet_probe_target_for(host: name) {
-          ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true
-          _ => false
-        }))
     && spark_reach_path_wire(p: ReachFabricRail) == "fabric-rail"
 }
 
@@ -74,4 +68,15 @@ test fn a_sold_units_allocated_name_and_tailnet_name_also_refuse() -> Bool {
         ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true
         _ => false
       }))
+}
+
+
+test fn historical_slots_and_router_labels_cannot_be_probed() -> Bool {
+  count(dgx_spark_disposed_units) == 8
+    && all(dgx_spark_disposed_units, unit =>
+      all([unit.former_slot as String, unit.router_label as String], name =>
+        match fleet_probe_target_for(host: name) {
+          ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true
+          _ => false
+        }))
 }

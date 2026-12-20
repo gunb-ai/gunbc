@@ -2,7 +2,7 @@ module gunbc.fleet.fleet_reach_endpoint
 
 import std.algebra { trim }
 import std.unicode.scalar { ascii_lowercase }
-import std.types { String, NonEmptyStr, Bool, List }
+import std.types { String, NonEmptyStr, Bool, List, Map }
 import gunbc.fleet.fleet_posix_accounts {
   FleetAutomationAllocationStanding, AutomationAllocationApplied, AutomationAllocationPending,
   fleet_automation_allocations, fleet_automation_user,
@@ -65,9 +65,21 @@ data disposed_probe_selectors: List<String> = concat(
       concat(allocation_reserved_forms(allocation: a), [tailnet_host_of_name(name: allocated_canonical_hostname(allocation: a)) as String])))),
 )
 
+data probe_selector_disposition: Map<String, Bool> = fold(
+  disposed_probe_selectors,
+  init: fold(fleet_machine_registry, init: empty_map(), f: (index, row) =>
+    map_insert(index, row.fleet_slot as String, false)),
+  f: (index, name) => map_insert(map_insert(index, name, true), concat(name, "."), true),
+)
+
 fn disposed_probe_selector(host: String) -> Bool {
-  let normalized = ascii_lowercase(s: trim(s: host))
-  any(disposed_probe_selectors, name => normalized == name || normalized == concat(name, "."))
+  match map_get(probe_selector_disposition, host) {
+    Present { value: disposed } => disposed
+    Absent => match map_get(probe_selector_disposition, ascii_lowercase(s: trim(s: host))) {
+      Present { value: disposed } => disposed
+      Absent => false
+    }
+  }
 }
 
 fn fleet_probe_endpoint_for(host: String) -> String {
