@@ -1,0 +1,23 @@
+module gunbc.planning.piece.rewrite_repository_imports
+
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, changes, seed_tests, native_tests }
+import gunbc.planning.result.repository_bindings_survive_import_removal { repository_bindings_survive_import_removal, repository_import_rewrite_witness_module }
+
+data rewrite_repository_imports: Piece = Piece {
+  id: pid(s: "rewrite-repository-imports"),
+  identity: minted(s: "rn_S79911AJDE7EJTJ7G57A4HXYSN"),
+  owner: NamespaceOwner,
+  name: "Rewrite cross-module uses and both roster writers across the repository",
+  produces: [
+    changes(module_path: "v1.compiler.infer", decl_name: "service_spine_projection"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "lookup_item_for_value_ref"),
+    changes(module_path: "v2.compiler.source_authority", decl_name: "derived_roster_text"),
+    creates(module_path: repository_import_rewrite_witness_module),
+  ],
+  delivers: [repository_bindings_survive_import_removal.id],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.derived_row_roster_full_path_row_witness", anchor: "an_untouched_bare_form_row_is_in_the_production_roster"),
+    native_tests(module_path: "v2.test.claim.derived_roster", anchor: "the_roster_text_is_the_seeds_rendering"),
+  ],
+}
