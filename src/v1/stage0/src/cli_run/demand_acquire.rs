@@ -1370,7 +1370,9 @@ pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::
     if path.is_absolute() {
         path.to_path_buf()
     } else {
-        anchored_at.join(path)
+        std::env::current_dir()
+            .unwrap_or_else(|_| anchored_at.to_path_buf())
+            .join(path)
     }
 }
 
