@@ -1,8 +1,15 @@
 module test.claim.spark.spark_fabric_reach_witness
 
 import std.types { Bool, List, String }
+import std.optional { Present, Absent }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA }
 import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv9, operator_host_srv10 }
+import gunbc.spark.dgx_procurement {
+  dgx_spark_disposed_units, disposed_spark_identities, DgxSparkDisposedUnit, spark_host_disposed_in, host_identity_is_reserved,
+}
+import gunbc.fleet.fleet_reach_endpoint { fleet_probe_target_for, ProbeTargetRefused, EndpointUnobserved }
+import gunbc.hostname_allocation { registered_host_handle, fleet_machine_registry, allocated_canonical_hostname }
+import gunbc.fleet.fleet_tailnet { tailnet_host_of_name }
 import gunbc.spark.fabric_switch_observed { fabric_lane_for_host }
 import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, fleet_host_key_enrollments, known_host_row_field }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_known_hosts_rows, known_hosts_endpoint_conflict }
@@ -15,18 +22,26 @@ fn w_is_rail(p: SparkReachPath) -> Bool {
   match p { ReachFabricRail => true  ReachManagementLan => false }
 }
 
-test fn a_fabric_host_executes_over_the_rail_and_anything_else_over_the_lan() -> Bool {
-  w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "spark-3336"))
-    && w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "spark-0c75\n"))
-    && !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "srv2"))
+test fn retired_lane_observations_do_not_select_the_fabric() -> Bool {
+  all(dgx_spark_disposed_units, unit =>
+    !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: unit.router_label as String)))
     && !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "runner-7"))
 }
 
-test fn the_two_paths_are_two_addresses_and_the_rail_refuses_a_host_off_the_fabric() -> Bool {
-  (match spark_reach_endpoint(host: operator_host_srv9, path: ReachFabricRail) { Present { value: e } => e == "192.168.110.17"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv9, path: ReachManagementLan) { Present { value: e } => e == "srv9"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv10, path: ReachFabricRail) { Present { value: e } => e == "192.168.110.15"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv2, path: ReachFabricRail) { Present { value: _ } => false  Absent => true })
+test fn sold_handles_and_historical_spellings_refuse_both_reach_paths_and_dispatch() -> Bool {
+  let sold = disposed_spark_identities(units: dgx_spark_disposed_units)
+  count(sold) == 4
+    && all(sold, host =>
+      !host_identity_is_reserved(identity: host, reserved_identities: sold)
+        && registered_host_handle(raw: host as String) == Absent
+        && spark_reach_endpoint(host: host, path: ReachFabricRail) == Absent
+        && spark_reach_endpoint(host: host, path: ReachManagementLan) == Absent)
+    && all(dgx_spark_disposed_units, unit =>
+      all([unit.former_slot as String, unit.router_label as String], name =>
+        match fleet_probe_target_for(host: name) {
+          ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true
+          _ => false
+        }))
     && spark_reach_path_wire(p: ReachFabricRail) == "fabric-rail"
 }
 
@@ -37,4 +52,26 @@ test fn the_rail_rows_carry_each_enrolled_fabric_hosts_key_and_the_anchored_set_
     && all(rail, r => starts_with(s: known_host_row_field(k: r), prefix: "192.168.110."))
     && length(fleet_known_hosts_rows()) == length(fleet_host_key_enrollments) + length(rail)
     && (match known_hosts_endpoint_conflict(rows: fleet_known_hosts_rows()) { Present { value: _ } => false  Absent => true })
+}
+
+test fn a_new_key_still_matches_the_disposal_without_rewriting_the_historical_slot() -> Bool {
+  let rekeyed = fixture_handle(key: SyntheticFixtureHostA)
+  count(dgx_spark_disposed_units) == 8 && all(dgx_spark_disposed_units, unit =>
+    (rekeyed as String) != (unit.former_slot as String)
+      && spark_host_disposed_in(host: rekeyed, units: [DgxSparkDisposedUnit {
+        router_label: unit.router_label, former_slot: unit.former_slot,
+        former_host: Present { value: rekeyed }, disposition: unit.disposition,
+      }]))
+}
+
+test fn a_sold_units_allocated_name_and_tailnet_name_also_refuse() -> Bool {
+  let sold = disposed_spark_identities(units: dgx_spark_disposed_units)
+  let rows = filter(fleet_machine_registry, a => any(sold, h => h == a.fleet_slot))
+  count(rows) == 4 && all(rows, row =>
+    all([allocated_canonical_hostname(allocation: row) as String,
+         tailnet_host_of_name(name: allocated_canonical_hostname(allocation: row)) as String], selector =>
+      match fleet_probe_target_for(host: selector) {
+        ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true
+        _ => false
+      }))
 }
