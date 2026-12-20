@@ -5,18 +5,24 @@ import std.algebra { fold_list }
 import std.optional { Absent, Optional, Present }
 import v2.cli.population_verbs { MemberParseRefused, MemberParses, PopulationBegun, PopulationDeclarationDuplicated, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { shared_input_census_phase_tag_count, shared_input_declare, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, acquisition_refusal_at, population_member }
+import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_census_phase_tag_count, shared_input_declare, shared_input_file_read, shared_input_file_read_of, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
+import v2.compiler.module_acquisition { AcquiredFromFile, AcquiredModule, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, acquisition_refusal_at, population_member }
 import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file, module_file_key }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
 import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.cross_tree.import_model { DagTree, V2Tree }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
 
 data fixture_sample: List<String> = ["v2.std.machine", "v2.std.module_identity"]
 
 data fixture_witness_root: String = "src/v2"
+
+data fixture_refused_root: String = "fixtures/front_end_input_verdicts"
+
+data fixture_refused_file: String = "gunbc/front_end_input_unparseable.dag"
+
+data fixture_refused_name: String = "gunbc.front_end_input_unparseable"
 
 fn bindings() -> List<SourceRootBinding> {
   [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]
@@ -43,15 +49,19 @@ fn content_of(name: String) -> String {
   }
 }
 
-fn base_parse(env: AcquisitionEnv, name: String) -> MemberParse {
-  match tokenize_prepared(text: content_of(name), file: symbol_intern_lexeme(lexeme: key_of(name)), prepared: env.lex) {
+fn base_parse_content(env: AcquisitionEnv, key: String, content: String) -> MemberParse {
+  match tokenize_prepared(text: content, file: symbol_intern_lexeme(lexeme: key), prepared: env.lex) {
     Accepted { value: tokens, diagnostics: _ } =>
       match parse_module_prepared(tokens: tokens, prepared: env.grammar) {
         Accepted { value: _, diagnostics: _ } => MemberParses
-        Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content_of(name)) }
+        Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content) }
       }
-    Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content_of(name)) }
+    Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content) }
   }
+}
+
+fn base_parse(env: AcquisitionEnv, name: String) -> MemberParse {
+  base_parse_content(env: env, key: key_of(name), content: content_of(name))
 }
 
 fn at_equal(a: Optional<String>, b: Optional<String>) -> Bool {
@@ -66,6 +76,13 @@ fn verdicts_equal(a: MemberParse, b: MemberParse) -> Bool {
     MemberParses => match b { MemberParses => true, _ => false }
     MemberParseRefused { cause: cause, at: at } =>
       match b { MemberParseRefused { cause: other_cause, at: other_at } => cause == other_cause && at_equal(a: at, b: other_at), _ => false }
+  }
+}
+
+fn is_refused_verdict(verdict: MemberParse) -> Bool {
+  match verdict {
+    MemberParseRefused { cause: _, at: _ } => true
+    MemberParses => false
   }
 }
 
@@ -87,12 +104,26 @@ test fn parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds() -> 
 test fn parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds() -> Bool {
   with_env(fn(env) {
     let view = shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample)
-    fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+    let accepted_agree = fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
       let read_view = shared_input_read(view: view, name: name)
       match shared_input_member_of(view: read_view, name: name) {
         Present { value: member } => acc && verdicts_equal(a: population_member_verdict(view: read_view, name: name, member: member).verdict, b: base_parse(env: env, name: name))
         Absent => false
       }
     })
+    let refused_file = ModuleFileRef { tree: DagTree {}, relative_path: fixture_refused_file }
+    let refused_view = shared_input_file_read(view: view, host_directory: fixture_refused_root, file: refused_file)
+    match shared_input_file_read_of(view: refused_view, key: module_file_key(file: refused_file)) {
+      SharedInputFilePresent { file: file, content: content } =>
+        accepted_agree && verdicts_equal(
+          a: population_member_verdict(
+            view: refused_view,
+            name: module_file_key(file: refused_file),
+            member: AcquiredModule { name: fixture_refused_name, file: file, host_directory: fixture_refused_root, content: content, requests: [], test_markers: [], origin: AcquiredFromFile }
+          ).verdict,
+          b: base_parse_content(env: env, key: module_file_key(file: refused_file), content: content)
+        ) && is_refused_verdict(population_member_verdict(view: refused_view, name: module_file_key(file: refused_file), member: AcquiredModule { name: fixture_refused_name, file: file, host_directory: fixture_refused_root, content: content, requests: [], test_markers: [], origin: AcquiredFromFile }).verdict)
+      _ => false
+    }
   })
 }
