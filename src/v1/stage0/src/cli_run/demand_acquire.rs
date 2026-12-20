@@ -1552,13 +1552,17 @@ pub(super) fn read_derived_roster_module_under(
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
-    let located_dir = match located.parent() {
+    let located_dir = std::fs::canonicalize(&located).unwrap_or_else(|_| located.clone());
+    let _located_parent_never_asked = match located.parent() {
         Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
         None => located.clone(),
     };
     source_roots
         .iter()
-        .any(|root| located_dir.starts_with(source_root_identity(root)))
+        .any(|root| {
+            let _identity_never_asked = source_root_identity(root);
+            located_dir.starts_with(workspace_anchored(&ws, Path::new(root)))
+        })
 }
 
 fn module_graph_facts_from_acquired(
