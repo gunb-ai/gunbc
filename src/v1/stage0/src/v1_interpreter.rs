@@ -18337,7 +18337,7 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
 // frame resolver (since replaced by the identity walk `resolve_key_identity_in_frames`),
 // which searches only EXISTING frames, so with the thread-local stack empty nothing resolved and
 // no entry was ever installed -- every demanded generic call stayed unjudged from the first hop.
-// These controls drive `run_in_context` -- the production entry through `eval_call_unshared`, the
+// These controls drive `evaluate_entry` -- the production entry through `eval_call_unshared`, the
 // one place that records the instantiation -- from an EMPTY stack over the real fixture, and the
 // nested-forwarding entry covers the generic-to-generic hop that depends on the first frame
 // existing. The answers are the same case-for-case assertions the native instrument makes; the
@@ -18574,7 +18574,7 @@ mod key_retention_call_entry_tests {
         );
         let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
         super::key_retention_probe_reset();
-        let value = run_in_context(&ctx, entry, false)
+        let value = super::evaluate_entry(&ctx, entry, &[])
             .unwrap_or_else(|e| panic!("kgr entry {entry} must evaluate: {e}"));
         assert_eq!(
             super::key_retention_frames_installed(),
@@ -18745,10 +18745,10 @@ mod key_retention_call_entry_tests {
         )
         .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
         let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-        let value = run_in_context(
+        let value = super::evaluate_entry(
             &ctx,
             "kgr_two_instantiations_one_call_site_distinct_results",
-            false,
+            &[],
         )
         .unwrap_or_else(|e| panic!("two-instantiations control must evaluate: {e}"));
         assert!(
