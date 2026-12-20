@@ -832,11 +832,6 @@ pub enum CompilerDiagnostic {
         provider_module: String,
         span: Rc<SourceSpan>,
     },
-    TypePositionReferenceUnresolved {
-        name: String,
-        referencing_module: String,
-        span: Rc<SourceSpan>,
-    },
     UnlistedVariantValueUse {
         name: String,
         span: Rc<SourceSpan>,
@@ -1215,9 +1210,6 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
             span: s,
             ..
         } => s.clone(),
-        crate::v1_std_core::CompilerDiagnostic::TypePositionReferenceUnresolved {
-            span: s, ..
-        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { span: s, .. } => {
             s.clone()
         }
@@ -1374,7 +1366,6 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted import use '".to_string(), n.clone()), "' (referenced but not in any import's name list)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name: n, referencing_module: rm, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no provider is present for '".to_string(), n.clone()), "', referenced by module '".to_string()), rm.clone()), "': the compile closure carries no module that declares the name, so no use-line can be synthesized and the emitted Rust references a name it never imported. The remedy is to AUTHOR AN IMPORT -- closure membership is driven by imports, so a name the module never imported is a name the closure was never asked to supply".to_string()),
     crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name: n, referencing_module: rm, provider_module: p, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the provider of '".to_string(), n.clone()), "' is present but its export could not be established: module '".to_string()), rm.clone()), "' references the name, the registry maps it to '".to_string()), p.clone()), "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold".to_string()),
-    crate::v1_std_core::CompilerDiagnostic::TypePositionReferenceUnresolved { name: n, referencing_module: rm, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type-position reference '".to_string(), n.clone()), "' in module '".to_string()), rm.clone()), "' reaches emission with no resolved declaration: the reference node carries no declaration identity and no candidate disposition answered it, so its use-line would be silently missing. Author the name by its full path so resolution stamps a declaration, or fix resolution for it; adding an import line is not the remedy".to_string()),
     crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted variant value use '".to_string(), n.clone()), "' (a coproduct arm referenced but not in any import's name list)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous reference '".to_string(), n.clone()), "': ".to_string()), ((cs.clone().len() as i64)).to_string()), " candidates: ".to_string()), cs.clone().join(&", ".to_string())), " — qualify by containment path, alias, or rename".to_string()),
     crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement { name: n, declarers: ds, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("declarers of '".to_string(), n.clone()), "' disagree on whether it is a shared (Rc-wrapped) type: ".to_string()), ds.clone().join(&", ".to_string())), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation".to_string()),
@@ -1667,10 +1658,6 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypePositionReferenceUnresolved { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,

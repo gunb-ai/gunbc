@@ -409,68 +409,6 @@ pub fn collect_type_node_import_surface_names(
     }))
 }
 
-pub fn collect_type_node_import_surface_nodes(
-    n: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Node>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let peeled = crate::v1_compiler_infer_types::normalize_access_type_node(n);
-        let name = crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone());
-        let is_tv = if (peeled.inferred.clone() != std::option::Option::None) {
-            is_type_variable(peeled.inferred.clone().clone().unwrap())
-        } else {
-            false
-        };
-        let own = if (((name.clone() != "".to_string()) && (name.clone() != "Dynamic".to_string()))
-            && !is_tv.clone())
-        {
-            Rc::new(vec![peeled.clone()])
-        } else {
-            Rc::new(vec![])
-        };
-        if (((peeled.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
-            && (peeled.connective.clone() != Connective::NoConnective))
-            && (name.clone() != "".to_string()))
-        {
-            return own.clone();
-        }
-        let children_are_applied_arguments = (((name.clone() != "".to_string())
-            && (peeled.connective.clone() == Connective::NoConnective))
-            && ((peeled.children.clone().len() as i64) > 0));
-        let child_nodes = Rc::new({
-            let mut __result = Vec::new();
-            for ch in peeled.children.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let walked = if children_are_applied_arguments.clone() {
-                            ch.clone()
-                        } else {
-                            crate::v1_compiler_infer_types::child_type_node(ch.clone())
-                        };
-                        collect_type_node_import_surface_nodes(
-                            walked.clone(),
-                            source_indices.clone(),
-                        )
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let inferred_nodes = match peeled.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                collect_type_node_import_surface_nodes(rt.clone(), source_indices.clone())
-            }
-            _ => Rc::new(vec![]),
-        };
-        v1_rt::concat(
-            own.clone(),
-            v1_rt::concat(child_nodes.clone(), inferred_nodes.clone()),
-        )
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DataVariantWireSpelling {

@@ -15,7 +15,7 @@ pub use crate::v1_compiler_infer_emit_info::{TypeSummary, TypeSummaryIndex, empt
 pub use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
 pub use crate::v1_std_core::{ErrorNode, no_span, diagnostic_to_message, is_error_diagnostic};
 pub use crate::v1_std_core::{FieldSummary, LeafOwner, NewlineIndex};
-use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateRegistryAbsent, CandidateExportProofFailed, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateLeafAmbiguous, CandidateTypeReferenceUnresolved};
+use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateRegistryAbsent, CandidateExportProofFailed, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateLeafAmbiguous};
 use crate::v1_compiler_infer_emit_info::TypeRepr::{EnumRepr};
 use crate::v1_compiler_infer_items::ItemKind::{FnItem};
 use crate::v1_std_core::LeafOwner::*;
@@ -72,7 +72,6 @@ pub fn fixture_disposition(
             crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
             v1_rt::rc_empty_map::<String, String>(),
             false,
-            v1_rt::rc_empty_map::<String, String>(),
         ),
     )
 }
@@ -114,7 +113,6 @@ pub fn cross_module_candidate_with_export_proof_survives() -> bool {
         crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
         v1_rt::rc_empty_map::<String, String>(),
         false,
-        v1_rt::rc_empty_map::<String, String>(),
     ) == Rc::new(ReferenceDerivedCandidateDisposition::CandidateSurvived {
         provider_module: "fixture.provider".to_string(),
     }))
@@ -165,43 +163,27 @@ pub fn census_counts_each_arm_separately() -> bool {
                     ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved,
                 ),
             }),
-            Rc::new(ReferenceDerivedCandidateRow {
-                module_name: "m".to_string(),
-                name: "g".to_string(),
-                disposition: Rc::new(
-                    ReferenceDerivedCandidateDisposition::CandidateTypeReferenceUnresolved {
-                        span: crate::v1_std_core::no_span(),
-                    },
-                ),
-            }),
         ]);
         let census = crate::v1_compiler_emit_rust::reference_derived_census(rows);
-        (((((((((census.candidates.clone() == 7) && (census.survived.clone() == 1))
+        ((((((((census.candidates.clone() == 6) && (census.survived.clone() == 1))
             && (census.own_module.clone() == 1))
             && (census.variant_delegated_to_parent.clone() == 1))
             && (census.variant_parent_unresolved.clone() == 1))
             && (census.registry_absent.clone() == 1))
             && (census.export_proof_failed.clone() == 1))
-            && (census.type_reference_unresolved.clone() == 1))
             && (census.candidates.clone()
                 == v1_rt::int_add(
                     v1_rt::int_add(
                         v1_rt::int_add(
                             v1_rt::int_add(
-                                v1_rt::int_add(
-                                    v1_rt::int_add(
-                                        census.survived.clone(),
-                                        census.own_module.clone(),
-                                    ),
-                                    census.variant_delegated_to_parent.clone(),
-                                ),
-                                census.variant_parent_unresolved.clone(),
+                                v1_rt::int_add(census.survived.clone(), census.own_module.clone()),
+                                census.variant_delegated_to_parent.clone(),
                             ),
-                            census.registry_absent.clone(),
+                            census.variant_parent_unresolved.clone(),
                         ),
-                        census.export_proof_failed.clone(),
+                        census.registry_absent.clone(),
                     ),
-                    census.type_reference_unresolved.clone(),
+                    census.export_proof_failed.clone(),
                 )))
     }
 }
@@ -249,7 +231,6 @@ pub fn known_variant_is_delegated_to_its_parent_not_registry_absent() -> bool {
             "fixture.E".to_string(),
         ),
         false,
-        v1_rt::rc_empty_map::<String, String>(),
     ) == Rc::new(
         ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent {
             parent_enum: "E".to_string(),
@@ -300,7 +281,6 @@ pub fn a_variant_whose_parent_is_ambiguous_is_not_delegated_to_nothing() -> bool
             "".to_string(),
         ),
         false,
-        v1_rt::rc_empty_map::<String, String>(),
     ) == Rc::new(ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved))
 }
 
@@ -325,7 +305,6 @@ pub fn a_known_variant_spelling_in_a_type_position_takes_the_registry_arm() -> b
                 "fixture.E".to_string(),
             ),
             true,
-            v1_rt::rc_empty_map::<String, String>(),
         ),
     ) == "registry-absent".to_string())
 }
@@ -357,7 +336,6 @@ pub fn non_variant_name_still_answers_registry_absent() -> bool {
                 "fixture.E".to_string(),
             ),
             false,
-            v1_rt::rc_empty_map::<String, String>(),
         ),
     ) == "registry-absent".to_string())
 }
@@ -548,181 +526,6 @@ pub fn a_leaf_naming_two_declarations_refuses_naming_both() -> bool {
                         "test.fixture.qualified_alias_homonym".to_string(),
                     ))
                 {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        })
-    }
-}
-
-pub fn resolved_identity_own_provider_is_own_module() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
-        crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
-            "PeerName".to_string(),
-            "fixture.consumer".to_string(),
-            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
-            Rc::new(vec![]),
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            crate::v1_compiler_emit_rust::build_module_index(
-                Rc::new(vec![]),
-                v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-            ),
-            crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
-            v1_rt::rc_empty_map::<String, String>(),
-            false,
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "PeerName".to_string(),
-                "fixture.consumer".to_string(),
-            ),
-        ),
-    ) == "own-module".to_string())
-}
-
-pub fn resolved_identity_survives_from_its_provider_without_any_leaf_lookup() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
-        crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
-            "PeerName".to_string(),
-            "fixture.consumer".to_string(),
-            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            fixture_export_sets("fixture.provider".to_string(), "PeerName".to_string()),
-            Rc::new(vec![]),
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            crate::v1_compiler_emit_rust::build_module_index(
-                Rc::new(vec![]),
-                v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-            ),
-            crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
-            v1_rt::rc_empty_map::<String, String>(),
-            false,
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "PeerName".to_string(),
-                "fixture.provider".to_string(),
-            ),
-        ),
-    ) == "survived".to_string())
-}
-
-pub fn resolved_identity_export_unproven_is_export_proof_failed_and_never_falls_through() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
-        crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
-            "PeerName".to_string(),
-            "fixture.consumer".to_string(),
-            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
-            Rc::new(vec![]),
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            crate::v1_compiler_emit_rust::build_module_index(
-                Rc::new(vec![]),
-                v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-            ),
-            crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
-            v1_rt::rc_empty_map::<String, String>(),
-            false,
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "PeerName".to_string(),
-                "fixture.provider".to_string(),
-            ),
-        ),
-    ) == "export-proof-failed".to_string())
-}
-
-pub fn disagreeing_resolved_providers_downgrade_to_the_leaf_lookup() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
-        crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
-            "PeerName".to_string(),
-            "fixture.consumer".to_string(),
-            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
-            Rc::new(vec![]),
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            crate::v1_compiler_emit_rust::build_module_index(
-                Rc::new(vec![]),
-                v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-            ),
-            crate::v1_compiler_infer_emit_info::empty_type_summary_index(),
-            v1_rt::rc_empty_map::<String, String>(),
-            false,
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "PeerName".to_string(),
-                "".to_string(),
-            ),
-        ),
-    ) == "registry-absent".to_string())
-}
-
-pub fn resolved_identity_does_not_override_the_variant_gate() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
-        crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
-            "V".to_string(),
-            "fixture.consumer".to_string(),
-            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
-            Rc::new(vec![]),
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            crate::v1_compiler_emit_rust::build_module_index(
-                Rc::new(vec![]),
-                v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-            ),
-            fixture_variant_type_summaries(),
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "V".to_string(),
-                "fixture.E".to_string(),
-            ),
-            false,
-            v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, String>(),
-                "V".to_string(),
-                "fixture.provider".to_string(),
-            ),
-        ),
-    ) == "variant-delegated-to-parent".to_string())
-}
-
-pub fn an_unresolved_type_reference_row_is_a_located_blocking_error() -> bool {
-    {
-        let rows = Rc::new(vec![Rc::new(ReferenceDerivedCandidateRow {
-            module_name: "m".to_string(),
-            name: "Compose".to_string(),
-            disposition: Rc::new(
-                ReferenceDerivedCandidateDisposition::CandidateTypeReferenceUnresolved {
-                    span: crate::v1_std_core::no_span(),
-                },
-            ),
-        })]);
-        let diags = crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
-            rows,
-            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
-            crate::v1_std_core::no_span(),
-        );
-        ((((diags.clone().len() as i64) == 1) && {
-            let mut __all = true;
-            for e in diags.iter().cloned() {
-                if !(crate::v1_std_core::is_error_diagnostic(e.diagnostic.clone())) {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        }) && {
-            let mut __all = true;
-            for e in diags.iter().cloned() {
-                if !(v1_rt::string_contains(
-                    &crate::v1_std_core::diagnostic_to_message(e.diagnostic.clone()),
-                    "no resolved declaration".to_string(),
-                )) {
                     __all = false;
                     break;
                 }
