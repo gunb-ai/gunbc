@@ -2,7 +2,8 @@ module extdeps.rust.cargo_build
 
 import extdeps.exec.program { ProgramIdentity }
 
-import std.types { Bool, FilePath, NonEmptyStr, Unit }
+import std.types { Bool, FilePath, NonEmptyStr, Unit, Int }
+import std.optional { Present, Absent }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.command { ArgvCommand, argv_command, env_prefixed_command_in }
@@ -28,9 +29,42 @@ fn cargo_clippy_command(extra_args: List<String>, lint_args: List<String>) -> Ar
   )
 }
 
+fn cargo_config_file_arguments(path: String) -> List<String> {
+  ["--config", path]
+}
+
+data cargo_exit_status_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "doc.rust-lang.org/cargo/commands/cargo.html#exit-status"
+  }
+}
+
+type CargoExitStatus
+  = CargoSucceeded
+  | CargoFailedToComplete
+  | CargoStatusUndocumented { status: Int }
+
+fn cargo_exit_status_code(s: CargoExitStatus) -> Int {
+  match s {
+    CargoSucceeded => 0
+    CargoFailedToComplete => 101
+    CargoStatusUndocumented { status } => status
+  }
+}
+
+fn cargo_exit_status_of(status: Int) -> CargoExitStatus {
+  match [CargoSucceeded, CargoFailedToComplete] |> filter(s => cargo_exit_status_code(s: s) == status) |> first {
+    Present { value: s } => s
+    Absent => CargoStatusUndocumented { status: status }
+  }
+}
+
+
+data cargo_locked_offline_flags: List<String> = ["--locked", "--offline"]
 
 fn cargo_build_release_bin_offline_command(package: String, bin: String) -> ArgvCommand {
-  argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline"])
+  argv_command(program: cargo_program(), arguments: concat(["build", "--release", "-p", package, "--bin", bin], cargo_locked_offline_flags))
 }
 
 fn cargo_build_release_bin_offline_into_command(package: String, bin: String, target_dir: String) -> ArgvCommand {
