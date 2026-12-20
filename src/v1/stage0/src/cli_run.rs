@@ -24927,19 +24927,14 @@ pub use partition_crate_boundary_host::{
     RenderedBoundaryFile,
 };
 
-/// The emitted-closure compile phase: one entry's closure emitted, written as a crate, and
-/// compiled — with the discriminating red the phase establishes on itself every run.
+/// The probe machinery the native route's emitted-build leg addresses: the per-job probe root
+/// and the cargo/mutation verdict types a build's receipt is written from.
 ///
-/// Re-exported here for the same reason the two above are: every required phase addresses its
-/// producer through one surface.
+/// Re-exported here rather than reached directly so the lane addresses the producer through one
+/// surface, the way the regen and partition-crate paths do.
 pub use emitted_closure_compile_host::{
-    cargo_verdict_stderr_tail, emit_compile_modules_reached, emit_compile_outcome_passed,
-    emit_compile_outcome_summary, emit_compile_report, emit_compile_selection,
-    emit_compile_selection_not_selected_digest, emit_compile_selection_selected_digest,
-    emit_compile_selection_universe_digest, lane_emit_compile_probe_root,
-    local_emit_compile_probe_root, required_ci_emit_compile_probe_root,
-    required_emit_compile_entries, retain_not_selected_identities, run_required_emit_compile,
-    CargoVerdict, EmitCompileOutcome, EmitCompileSelection, MutationVerdict, PrivateProbeRoot,
+    lane_emit_compile_probe_root, local_emit_compile_probe_root, CargoVerdict, MutationVerdict,
+    PrivateProbeRoot,
 };
 
 /// THE FIXTURE ROUTE IS TEST-FACING ONLY, AND THAT IS WHY IT HAS ITS OWN `use` RATHER THAN A LINE

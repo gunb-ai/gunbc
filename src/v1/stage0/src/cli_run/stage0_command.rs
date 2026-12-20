@@ -97,23 +97,6 @@ fn begin() -> Result<(), ExitCode> {
     Ok(())
 }
 
-fn resolve_roots(roots: Vec<String>) -> Result<Vec<String>, ExitCode> {
-    let roots = if roots.is_empty() {
-        crate::cli_run::witness_layer_roots()
-    } else {
-        roots
-    };
-    roots
-        .into_iter()
-        .map(|root| {
-            crate::cli_run::resolve_cli_path_arg("gunbc", "--source-root", &root).map_err(|error| {
-                eprintln!("{error}");
-                ExitCode::from(2)
-            })
-        })
-        .collect()
-}
-
 pub struct Stage0Request {
     pub operation_and_paths: Vec<String>,
     pub source_roots: Vec<String>,
@@ -237,13 +220,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         "emit-partition-crates" => return partition_boundary(request.wet),
         _ => {}
     }
-    let roots = resolve_roots(request.source_roots)?;
-    match op {
-        "required-emit-compile" => emit_compile(&roots),
-        "v2-native-route" => native_route(&roots),
-        "required-v2-emission" => v2_emission(&roots),
-        _ => usage(&format!("unknown stage0 operation {op}")),
-    }
+    usage(&format!("unknown stage0 operation {op}"))
 }
 
 /// Prepare single-function runs in one acquisition session. No entry is evaluated,
@@ -388,130 +365,6 @@ fn partition_boundary(emit_partition_crates_write: bool) -> Status {
             } else {
                 Err(ExitCode::from(1))
             }
-        }
-    }
-}
-
-fn emit_compile(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    let probe_root = match crate::cli_run::local_emit_compile_probe_root() {
-        Ok(root) => root,
-        Err(e) => {
-            eprintln!("required-emit-compile: probe root not created: {e}");
-            return Err(ExitCode::from(1));
-        }
-    };
-    match crate::cli_run::run_required_emit_compile(roots, &probe_root) {
-        Ok(outcomes) => {
-            let mut not_passed = 0usize;
-            for outcome in &outcomes {
-                eprintln!(
-                    "required-emit-compile: {}",
-                    crate::cli_run::emit_compile_outcome_summary(outcome)
-                );
-                if !crate::cli_run::emit_compile_outcome_passed(outcome) {
-                    not_passed += 1;
-                    if let crate::cli_run::EmitCompileOutcome::Measured { baseline, .. } = outcome {
-                        for line in crate::cli_run::cargo_verdict_stderr_tail(baseline).lines() {
-                            eprintln!("required-emit-compile: cargo| {line}");
-                        }
-                    }
-                }
-            }
-            let (report, retention_error) = crate::cli_run::emit_compile_report(
-                &outcomes,
-                roots,
-                &probe_root,
-                "required-emit-compile:",
-            );
-            for line in report {
-                eprintln!("{line}");
-            }
-            // The report printed this root and the retention file inside it, so it is kept
-            // for the reader rather than removed with the value.
-            let _ = probe_root.retain();
-            if not_passed == 0 && retention_error.is_none() {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        Err(e) => {
-            eprintln!("required-emit-compile: roster refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn native_route(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    eprintln!(
-            "v2-native-route: emitted-native compiler executes the derived native-lane universe (operator-invoked; not a required lane)"
-        );
-    // THE LANE ADJUDICATES ITS WHOLE UNIVERSE, so it passes no pattern: the emitted binary
-    // adjudicates by `gunbc.native_route_universe` `native_route_default_pattern`, read inside
-    // the compiler where it is declared, and this caller holds no spelling of it. A narrower
-    // pattern reaches the same runner through `gunbc test <operand>`.
-    match crate::cli_run::run_required_v2_native(roots, None) {
-        crate::cli_run::NativeRouteOutcome::LaneQualificationHeld { .. } => Ok(ExitCode::SUCCESS),
-        crate::cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, .. } => {
-            eprintln!("v2-native-route: refused: LaneQualificationRefused — {summary}");
-            Err(ExitCode::from(1))
-        }
-        crate::cli_run::NativeRouteOutcome::Unreached { cause } => {
-            eprintln!("v2-native-route: refused: {cause}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn v2_emission(source_roots: &[String]) -> Status {
-    let roots = source_roots;
-    match crate::cli_run::run_required_v2_emission(roots) {
-        Ok(runs) => {
-            let mut not_completed = 0usize;
-            for run in &runs {
-                // ONE SELF-DESCRIBING LINE. The disposition is ON the line, so a run
-                // that never reached the compiler cannot be read as a clean emission
-                // of nothing by anything that reads one line at a time.
-                eprintln!("{}", run.measurement_line("required-v2-emission"));
-                match &run.disposition {
-                    crate::cli_run::CompileDisposition::Completed { .. } => {}
-                    crate::cli_run::CompileDisposition::Refused { phase, cause } => {
-                        not_completed += 1;
-                        eprintln!(
-                            "required-v2-emission: EmissionRefused {} phase={phase} cause={cause}",
-                            run.subject.receipt()
-                        );
-                    }
-                    crate::cli_run::CompileDisposition::NotExecuted {
-                        earlier_phase,
-                        cause,
-                    } => {
-                        not_completed += 1;
-                        eprintln!(
-                                "required-v2-emission: EmissionNotExecuted {} earlier_phase={earlier_phase} cause={cause}",
-                                run.subject.receipt()
-                            );
-                    }
-                }
-            }
-            eprintln!(
-                "required-v2-emission: entries={} not_completed={}",
-                runs.len(),
-                not_completed
-            );
-            if not_completed == 0 {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        // The roster itself being unreadable is reported as itself: no entry ran, so
-        // there is no per-entry disposition to render.
-        Err(e) => {
-            eprintln!("required-v2-emission: EmissionNotExecuted earlier_phase=roster cause={e}");
-            Err(ExitCode::from(1))
         }
     }
 }
