@@ -8040,10 +8040,6 @@ impl InterpContext {
         self.mutation_counters.borrow().clone()
     }
 
-    pub fn interner_stats_snapshot(&self) -> InternStats {
-        self.symbols.borrow().stats()
-    }
-
     pub fn allocation_keyed_memo_tree_counts(
         &self,
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
@@ -8086,15 +8082,6 @@ impl InterpContext {
         execution_mode: ExecutionMode,
     ) -> Self {
         Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
-    }
-
-    pub fn with_fixture_store(
-        graph: &ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        execution_mode: ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, fixture_store, None)
     }
 
     pub fn with_runtime_options(
@@ -8426,10 +8413,6 @@ impl InterpContext {
         }
     }
 
-    pub fn set_witness_eval_budget(&self, budget_ms: Option<u64>) {
-        self.witness_eval_budget_ms.set(budget_ms);
-    }
-
     pub fn witness_eval_budget(&self) -> Option<u64> {
         self.witness_eval_budget_ms.get()
     }
@@ -8647,17 +8630,6 @@ impl InterpContext {
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
-    pub fn resolved_graph(&self) -> ResolvedGraph {
-        ResolvedGraph {
-            modules: self.modules.clone(),
-            item_registry: self.item_registry.clone(),
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
-                    self.item_registry.clone(),
-                ),
-            diagnostics: Rc::new(im::Vector::new()),
-        }
-    }
 
     /// Report identity from the exact fn_nodes entry used by lookup_fn. The
     /// module path comes from the existing collision-checked module index; this
@@ -8759,29 +8731,6 @@ pub fn declared_parameter_type_exprs(
             })
             .collect(),
     )
-}
-
-// Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
-// no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
-// ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
-// these helpers are asked by bare name with no referring file, so they still SELECT the node
-// through `lookup_fn`'s shared bare slot, whose owner for a colliding spelling is chosen by walk
-// order, not by declaration. For a data name that collides with a same-spelled item elsewhere they
-// can therefore still evaluate -- or, now consistently, decline -- the wrong declaration. That
-// residue is the shared-slot ambiguity the next layer refuses
-// (gunbc.recurring_failure_mode surface_shorthand_preempts_resolved_identity).
-pub fn eval_data_initializer_values(ctx: &InterpContext) -> InterpResult<Vec<Value>> {
-    let mut out = Vec::new();
-    for name in ctx.item_registry.keys() {
-        if let Some(node) = ctx.lookup_fn(name) {
-            if item_kind(node.clone()) == ItemKind::DataItem {
-                if let Some(ref body) = node.body {
-                    out.push(eval_expr(body, &Env::empty(), ctx)?);
-                }
-            }
-        }
-    }
-    Ok(out)
 }
 
 pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResult<Option<Value>> {
@@ -10611,11 +10560,6 @@ fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
         }
         _ => None,
     }
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn cross_family_content_hash_straddle_for_witness(a: &Value, b: &Value) -> Option<String> {
-    cross_family_content_hash_straddle(a, b)
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -19996,13 +19940,6 @@ fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usi
     }
 }
 
-/// Install the effect-stream policy the entry binary evaluated from
-/// `gunbc.output_policy.resolve_shell_trace_stream_policy`. Same lifecycle as
-/// `set_output_policy`: set once at startup, first install wins.
-pub fn set_effect_stream_policy(policy: InstalledEffectStreamPolicy) {
-    let _ = EFFECT_STREAM_POLICY.set(policy);
-}
-
 /// The installed disposition for an effect whose caller declared `expected` and
 /// whose observed exit is `exit_code`.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
@@ -22853,22 +22790,6 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
         type_name: ctx.sym("Fnv1a64Structural"),
         fields: Rc::new(sorted_fields(vec![(ctx.sym("digest"), str_value(digest))])),
     }
-}
-
-/// Witness export: lets the tests crate pin `rest_auth_identity_value`'s authenticated arm
-/// `==`-equal to a dag-authored `RestAuthenticated { scheme, digest: content_hash_atom(…) }`,
-/// so drift on either side (mint shape, hash family, preimage layout) goes red instead of
-/// silently failing every authenticated fixture match.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn rest_authenticated_identity_for_witness(token: &str, ctx: &InterpContext) -> Value {
-    rest_auth_identity_value(
-        &AuthResolution::Resolved {
-            header: "Authorization".to_string(),
-            token: token.to_string(),
-        },
-        None,
-        ctx,
-    )
 }
 
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
@@ -28188,12 +28109,6 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
         })
     };
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
-}
-
-/// The elements of a list value in either representation -- a kernel `List` or the structural
-/// `FreeMonoid` (`Cons`/`Empty`) that `std.algebra` folds return -- read in `ctx`.
-pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> {
-    with_active_ctx(ctx, || free_monoid_to_vec(val))
 }
 
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
