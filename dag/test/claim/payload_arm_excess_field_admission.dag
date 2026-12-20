@@ -1,6 +1,29 @@
 module test.claim.payload_arm_excess_field_admission
 
 import std.types { String, Int }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  census_relation_blocking_histograms_equal,
+  census_relation_count_delta,
+  census_relation_differ_by_exactly_key,
+  census_relation_histograms_equal,
+  cmp_eq,
+  delta_cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_census_pair,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  selector_all_rows,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  severity_either,
+  single_module_fixture,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -49,6 +72,15 @@ fn located_blocking_row(source: String, diagnostic_class: String, subject_name: 
   row_count(
     fixture: fx(source: source),
     selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: k,
+  measure: measure_occurrences())
+}
+
+fn blocking_total_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: fx(source: source),
+    selector: selector_all_blocking(),
     cmp: cmp_eq(),
     k: k,
   measure: measure_occurrences())
