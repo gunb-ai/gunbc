@@ -30,6 +30,13 @@
 // of witness selection, which is `gunbc.compute.test_selection`'s to own.
 
 use crate::cli_run;
+use std::rc::Rc;
+
+use crate::{
+    extdeps_bazel_label as labels, extdeps_bazel_target_pattern as patterns,
+    gunbc_test_operands as operands,
+};
+
 use crate::instrument_registry_generated::{
     claim_route_universe, emitted_crate_workspace_source_roots,
     heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
@@ -40,22 +47,6 @@ use crate::instrument_registry_generated::{
     CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
-/// The label subset `extdeps.bazel.label` admits, and its refusal vocabulary, mirrored.
-/// Every family that authority excludes is excluded here with the SAME named cause, because the
-/// remedies differ: a pattern means "name one target", a relative label "make it absolute". Main
-/// repository only, so no field can name another repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LabelRefusal {
-    RepositoryQualifiedLabel(String),
-    MissingRepositoryRootPrefix(String),
-    MultipleColonSeparators(String),
-    EmptyTargetName(String),
-    EmptyPackageSegment(String),
-    DotSegment(String),
-    TargetPattern(String),
-    TargetNameContainsSlash(String),
-}
-
 /// A label in the main repository: a package (the root package is its own state, the empty
 /// segment list) and a target name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,79 +55,45 @@ pub struct Label {
     pub target: String,
 }
 
-/// The structural inverse of `parse_label`, always the explicit colon form. This is the registry
-/// key, DERIVED on every call rather than stored, so a target cannot acquire a second identity.
-pub fn render_label(l: &Label) -> String {
-    format!("//{}:{}", l.package_segments.join("/"), l.target)
-}
-
-fn is_pattern_target_name(s: &str) -> bool {
-    matches!(s, "all" | "*" | "..." | "all-targets")
-}
-
-fn parse_target_name(text: &str) -> Result<String, LabelRefusal> {
-    if text.is_empty() {
-        Err(LabelRefusal::EmptyTargetName(text.to_string()))
-    } else if is_pattern_target_name(text) {
-        Err(LabelRefusal::TargetPattern(text.to_string()))
-    } else if text.contains('/') {
-        Err(LabelRefusal::TargetNameContainsSlash(text.to_string()))
+fn model_package(segments: &[String]) -> Rc<labels::PackageName> {
+    Rc::new(if segments.is_empty() {
+        labels::PackageName::RootPackage
     } else {
-        Ok(text.to_string())
-    }
-}
-
-fn parse_package_segments(package_text: &str) -> Result<Vec<String>, LabelRefusal> {
-    let raw: Vec<String> = package_text.split('/').map(|s| s.to_string()).collect();
-    // Leading `/`, trailing `/` and embedded `//` all yield an empty segment: one arm, three
-    // malformed shapes.
-    if raw.iter().any(|s| s.is_empty()) {
-        return Err(LabelRefusal::EmptyPackageSegment(package_text.to_string()));
-    }
-    if let Some(dotted) = raw.iter().find(|s| s.as_str() == "." || s.as_str() == "..") {
-        return Err(LabelRefusal::DotSegment(dotted.clone()));
-    }
-    if let Some(patterned) = raw.iter().find(|s| s.as_str() == "...") {
-        return Err(LabelRefusal::TargetPattern(patterned.clone()));
-    }
-    Ok(raw)
-}
-
-/// `//my/app/lib` IS `//my/app/lib:lib`: the shorthand is folded at parse time.
-pub fn parse_label(text: &str) -> Result<Label, LabelRefusal> {
-    if text.starts_with('@') {
-        return Err(LabelRefusal::RepositoryQualifiedLabel(text.to_string()));
-    }
-    let Some(body) = text.strip_prefix("//") else {
-        return Err(LabelRefusal::MissingRepositoryRootPrefix(text.to_string()));
-    };
-    let parts: Vec<&str> = body.split(':').collect();
-    if parts.len() > 2 {
-        return Err(LabelRefusal::MultipleColonSeparators(text.to_string()));
-    }
-    let package_text = parts.first().copied().unwrap_or("");
-    if package_text.is_empty() {
-        let target_text = if parts.len() == 2 { parts[1] } else { "" };
-        return Ok(Label {
-            package_segments: Vec::new(),
-            target: parse_target_name(target_text)?,
-        });
-    }
-    let segments = parse_package_segments(package_text)?;
-    let target_text = if parts.len() == 2 {
-        parts[1].to_string()
-    } else {
-        segments.last().cloned().unwrap_or_default()
-    };
-    Ok(Label {
-        package_segments: segments,
-        target: parse_target_name(&target_text)?,
+        labels::PackageName::PackagePath {
+            segments: Rc::new(segments.iter().cloned().collect()),
+        }
     })
 }
 
-/// `extdeps.bazel.target_pattern` `TargetPattern`, mirrored: a pattern denotes a SET, a label one
-/// target. The single-target arm delegates to the label grammar above so a target name is spelled
-/// and refused in exactly one place on this side of the seam as well.
+fn host_package(package: &Rc<labels::PackageName>) -> Vec<String> {
+    patterns::package_segments(package.clone())
+        .iter()
+        .cloned()
+        .collect()
+}
+
+impl Label {
+    fn model(&self) -> Rc<labels::Label> {
+        Rc::new(labels::Label {
+            package: model_package(&self.package_segments),
+            target: Rc::new(labels::TargetName {
+                name: self.target.clone(),
+            }),
+        })
+    }
+
+    fn from_model(label: &Rc<labels::Label>) -> Self {
+        Self {
+            package_segments: host_package(&label.package),
+            target: label.target.name.clone(),
+        }
+    }
+}
+
+pub fn render_label(l: &Label) -> String {
+    labels::render_label(l.model())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetPattern {
     SingleTarget(Label),
@@ -144,113 +101,41 @@ pub enum TargetPattern {
     SubtreeTargets(Vec<String>),
 }
 
-/// `extdeps.bazel.target_pattern` `TargetPatternRefusal`, mirrored arm for arm: the remedies
-/// differ (make it absolute; fix the package the label grammar refuses; fix the single target the
-/// label grammar refuses; `:all-targets` has no meaning over a corpus of test modules), so the
-/// causes are not collapsible into one malformed-operand bit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TargetPatternRefusal {
-    PatternNotAbsolute(String),
-    PatternPackageRefused(LabelRefusal),
-    PatternLabelRefused(LabelRefusal),
-    PatternAllTargetsUnsupported(String),
-}
+impl TargetPattern {
+    fn model(&self) -> Rc<patterns::TargetPattern> {
+        use patterns::TargetPattern as P;
+        Rc::new(match self {
+            Self::SingleTarget(label) => P::SingleTarget {
+                label: label.model(),
+            },
+            Self::PackageTargets(p) => P::PackageTargets {
+                package: model_package(p),
+            },
+            Self::SubtreeTargets(p) => P::SubtreeTargets {
+                package: model_package(p),
+            },
+        })
+    }
 
-/// `target_pattern_refusal_text`, mirrored.
-/// Mirrors `extdeps.bazel.label` `label_refusal_text`: each refusal renders its located cause.
-fn label_refusal_text(cause: &LabelRefusal) -> String {
-    match cause {
-        LabelRefusal::RepositoryQualifiedLabel(t) => {
-            format!("repository-qualified labels are outside the admitted subset: {t}")
-        }
-        LabelRefusal::MissingRepositoryRootPrefix(t) => {
-            format!("label is not absolute (expected a leading `//`): {t}")
-        }
-        LabelRefusal::MultipleColonSeparators(t) => {
-            format!("label carries more than one `:` separator: {t}")
-        }
-        LabelRefusal::EmptyTargetName(t) => format!("label names no target: {t}"),
-        LabelRefusal::EmptyPackageSegment(t) => {
-            format!("label carries an empty package segment: {t}")
-        }
-        LabelRefusal::DotSegment(s) => format!("label carries a dot package segment: {s}"),
-        LabelRefusal::TargetPattern(p) => {
-            format!("`{p}` is a target PATTERN where a single target was expected")
-        }
-        LabelRefusal::TargetNameContainsSlash(n) => {
-            format!("target name contains `/`, which this subset does not admit: {n}")
+    fn from_model(pattern: &Rc<patterns::TargetPattern>) -> Self {
+        use patterns::TargetPattern as P;
+        match pattern.as_ref() {
+            P::SingleTarget { label } => Self::SingleTarget(Label::from_model(label)),
+            P::PackageTargets { package } => Self::PackageTargets(host_package(package)),
+            P::SubtreeTargets { package } => Self::SubtreeTargets(host_package(package)),
         }
     }
 }
 
-fn target_pattern_refusal_text(cause: &TargetPatternRefusal) -> String {
-    match cause {
-        TargetPatternRefusal::PatternNotAbsolute(t) => {
-            format!("target pattern is not absolute (must start with //): {t}")
+pub fn parse_target_pattern(
+    text: &str,
+) -> Result<TargetPattern, Rc<patterns::TargetPatternRefusal>> {
+    match patterns::parse_target_pattern(text.to_owned()).as_ref() {
+        patterns::TargetPatternParse::TargetPatternParsed { pattern } => {
+            Ok(TargetPattern::from_model(pattern))
         }
-        TargetPatternRefusal::PatternPackageRefused(c) => format!(
-            "target pattern names a package the label grammar refuses: {}",
-            label_refusal_text(c)
-        ),
-        TargetPatternRefusal::PatternLabelRefused(c) => format!(
-            "target pattern names a single target the label grammar refuses: {}",
-            label_refusal_text(c)
-        ),
-        TargetPatternRefusal::PatternAllTargetsUnsupported(t) => {
-            format!(":all-targets has no meaning over a corpus of test modules: {t}")
-        }
+        patterns::TargetPatternParse::TargetPatternRefused { cause } => Err(cause.clone()),
     }
-}
-
-fn parse_pattern_package(package_text: &str) -> Result<Vec<String>, TargetPatternRefusal> {
-    if package_text.is_empty() {
-        Ok(Vec::new())
-    } else {
-        parse_package_segments(package_text).map_err(TargetPatternRefusal::PatternPackageRefused)
-    }
-}
-
-/// `parse_target_pattern`, mirrored. The branch order is the authority's: absolute prefix, the
-/// `:all-targets` exclusion, the subtree suffixes, the package-wide suffixes, and only then the
-/// single-target delegation — a different order would admit or refuse different texts.
-pub fn parse_target_pattern(text: &str) -> Result<TargetPattern, TargetPatternRefusal> {
-    if !text.starts_with("//") {
-        return Err(TargetPatternRefusal::PatternNotAbsolute(text.to_string()));
-    }
-    if text.ends_with(":all-targets") {
-        return Err(TargetPatternRefusal::PatternAllTargetsUnsupported(
-            text.to_string(),
-        ));
-    }
-    let body = &text[2..];
-    let subtree_body = if body.ends_with("/...:all") {
-        Some(&body[..body.len() - ":all".len()])
-    } else if body.ends_with("/...:*") {
-        Some(&body[..body.len() - ":*".len()])
-    } else if body.ends_with("/...") || body == "..." {
-        Some(body)
-    } else if body == "...:all" || body == "...:*" {
-        Some("...")
-    } else {
-        None
-    };
-    if let Some(stripped) = subtree_body {
-        let package_text = if stripped == "..." {
-            ""
-        } else {
-            &stripped[..stripped.len() - "/...".len()]
-        };
-        return parse_pattern_package(package_text).map(TargetPattern::SubtreeTargets);
-    }
-    if let Some(stripped) = body
-        .strip_suffix(":all")
-        .or_else(|| body.strip_suffix(":*"))
-    {
-        return parse_pattern_package(stripped).map(TargetPattern::PackageTargets);
-    }
-    parse_label(text)
-        .map(TargetPattern::SingleTarget)
-        .map_err(TargetPatternRefusal::PatternLabelRefused)
 }
 
 /// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
@@ -4556,7 +4441,7 @@ fn render_target_pattern(pattern: &TargetPattern) -> String {
 /// The universe the EMITTED binary adjudicates by default is the same declaration read inside the
 /// compiler (`v2.compiler.source_root_eval`, `adjudicate` without `--pattern`); the seed passes it a pattern
 /// only when the operator wrote one, so nothing here is handed to it as text.
-fn native_route_default_pattern() -> Result<TargetPattern, TargetPatternRefusal> {
+fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPatternRefusal>> {
     parse_target_pattern(crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN)
 }
 
@@ -4697,7 +4582,6 @@ fn native_termination_from_word(word: &str) -> Result<Termination, String> {
              gunbc.invocation_termination invocation_termination_word and this match must agree"
         )),
     }
-}
 }
 
 fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
@@ -6546,7 +6430,7 @@ fn classify_test_operands(
                     termination: Termination::Refused,
                     message: format!(
                     "gunbc test: operand is not an admitted target pattern: {operand}\n  cause: {}",
-                    target_pattern_refusal_text(&cause)
+                    patterns::target_pattern_refusal_text(&cause)
                 ),
                 })
             }
