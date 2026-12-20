@@ -6,6 +6,7 @@ import std.host_text { string_split_on }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
+import gunbc.repo.repo_self_emitted_build { repo_self_emitted_crate_build_command }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -13,15 +14,15 @@ data subject_fixture: String = "src/v2/test/fixture/native_test_realization_lite
 
 data red_removed_package: String = "psm"
 
-data demanded_carried_packages: List<String> = ["libc", "serde_json", "stacker"]
+data demanded_carried_packages: List<String> = ["libc", "serde_json", "stacker", "im"]
+
+data base_authority_path: String = "emitted-lock-authorities/base.Cargo.lock"
 
 data scratch_green: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/green"
 
 data scratch_red: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/red"
 
-data cargo_manifest_path: String = "Cargo.toml"
-
-data committed_lock_path: String = "Cargo.lock"
+data scratch_missing: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/missing"
 
 fn sh_success(command: String) -> Bool {
   shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: command as NonEmptyStr).success
@@ -53,17 +54,8 @@ fn gunbc_binary() -> String {
   join([checkout_root(), "/target/release/gunbc"], "")
 }
 
-fn committed_lock_text() -> String {
-  let read = Filesystem.Read(path: committed_lock_path)
-  if read.success {
-    read.content
-  } else {
-    ""
-  }
-}
-
-fn cargo_manifest_text() -> String {
-  let read = Filesystem.Read(path: cargo_manifest_path)
+fn base_authority_text() -> String {
+  let read = Filesystem.Read(path: base_authority_path)
   if read.success {
     read.content
   } else {
@@ -99,10 +91,10 @@ fn remove_committed_package_block(lock: String, name: String) -> String {
   )
 }
 
-fn prepare_scratch(scratch: String, lock: String) -> Bool {
+fn scratch_init(scratch: String) -> Bool {
   let root = checkout_root()
   sh_success(join(["rm -rf ", scratch], ""))
-    && sh_success(join(["mkdir -p ", scratch], ""))
+    && sh_success(join(["mkdir -p ", scratch, "/emitted-lock-authorities"], ""))
     && sh_success(join(["git init -q ", scratch], ""))
     && sh_success(
       join(
@@ -114,10 +106,17 @@ fn prepare_scratch(scratch: String, lock: String) -> Bool {
         ""
       )
     )
-    && Filesystem.Write(path: join([scratch, "/Cargo.toml"], ""), content: cargo_manifest_text()).success
-    && Filesystem.Write(path: join([scratch, "/Cargo.lock"], ""), content: lock).success
     && sh_success(join(["ln -sfn ", root, "/dag ", scratch, "/dag"], ""))
     && sh_success(join(["ln -sfn ", root, "/src ", scratch, "/src"], ""))
+}
+
+fn prepare_scratch(scratch: String, authority: String) -> Bool {
+  scratch_init(scratch: scratch)
+    && Filesystem.Write(
+      path: join([scratch, "/emitted-lock-authorities/base.Cargo.lock"], ""),
+      content: authority
+    )
+    .success
 }
 
 fn compile_command(scratch: String) -> String {
@@ -136,7 +135,7 @@ fn compile_command(scratch: String) -> String {
 }
 
 fn build_command(scratch: String) -> String {
-  join(["cd ", scratch, "/out && cargo build --release --offline --color never"], "")
+  join(["cd ", scratch, "/out && ", repo_self_emitted_crate_build_command(cargo: "cargo")], "")
 }
 
 fn tracked_tree_is_clean() -> Bool {
@@ -150,33 +149,44 @@ fn emitted_lock_carries(scratch: String, packages: List<String>) -> Bool {
     && for_all(xs: packages, predicate: fn(name) { declares_package(lock: read.content, name: name) })
 }
 
-fn compile_refuses_uncovered(scratch: String) -> Bool {
+fn compile_refuses(scratch: String, needles: List<String>) -> Bool {
   let door = shell.Sh.ReparseWith(
     shell: "sh" as NonEmptyStr,
     command: compile_command(scratch: scratch) as NonEmptyStr
   )
   let observed = join([door.stdout, "\n", door.stderr], "")
   !door.success
-    && string_contains(s: observed, pattern: "EmittedDependencyUnlocked")
-    && string_contains(s: observed, pattern: "the emitted crate demands")
-    && string_contains(s: observed, pattern: "neither the committed repository")
-    && string_contains(s: observed, pattern: red_removed_package)
+    && for_all(xs: needles, predicate: fn(needle) { string_contains(s: observed, pattern: needle) })
 }
 
 test fn the_emitted_crate_builds_from_the_projected_committed_lock() -> Bool {
-  prepare_scratch(scratch: scratch_green, lock: committed_lock_text())
+  let authority = base_authority_text()
+  declares_package(lock: authority, name: "stacker")
+    && prepare_scratch(scratch: scratch_green, authority: authority)
     && sh_success(compile_command(scratch: scratch_green))
     && emitted_lock_carries(scratch: scratch_green, packages: demanded_carried_packages)
     && sh_success(build_command(scratch: scratch_green))
     && tracked_tree_is_clean()
 }
 
-test fn an_uncovered_demand_is_refused_before_cargo_resolves() -> Bool {
-  let committed = committed_lock_text()
-  let red_lock = remove_committed_package_block(lock: committed, name: red_removed_package)
-  declares_package(lock: committed, name: red_removed_package)
-    && !declares_package(lock: red_lock, name: red_removed_package)
-    && prepare_scratch(scratch: scratch_red, lock: red_lock)
-    && compile_refuses_uncovered(scratch: scratch_red)
+test fn a_demanded_package_removed_from_the_authority_is_refused_before_cargo_resolves() -> Bool {
+  let authority = base_authority_text()
+  let red_authority = remove_committed_package_block(lock: authority, name: red_removed_package)
+  declares_package(lock: authority, name: red_removed_package)
+    && !declares_package(lock: red_authority, name: red_removed_package)
+    && prepare_scratch(scratch: scratch_red, authority: red_authority)
+    && compile_refuses(
+      scratch: scratch_red,
+      needles: ["EmittedDependencyUnlocked", red_removed_package, "the authority is incomplete"]
+    )
+    && tracked_tree_is_clean()
+}
+
+test fn a_configuration_whose_authority_is_absent_refuses_before_cargo_resolves() -> Bool {
+  scratch_init(scratch: scratch_missing)
+    && compile_refuses(
+      scratch: scratch_missing,
+      needles: ["EmittedLockAuthorityMissing", "no committed lock authority exists"]
+    )
     && tracked_tree_is_clean()
 }
