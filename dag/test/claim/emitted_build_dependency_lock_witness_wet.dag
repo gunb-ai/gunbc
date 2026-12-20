@@ -136,7 +136,17 @@ fn compile_command(scratch: String) -> String {
 }
 
 fn build_command(scratch: String) -> String {
-  join(["cd ", scratch, "/out && ", repo_self_emitted_crate_build_command(cargo: "cargo")], "")
+  join(
+    [
+      "cd ",
+      scratch,
+      "/out && CARGO_TARGET_DIR=",
+      scratch,
+      "/out/target ",
+      repo_self_emitted_crate_build_command(cargo: "cargo")
+    ],
+    ""
+  )
 }
 
 fn tracked_tree_is_clean() -> Bool {
