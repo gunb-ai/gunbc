@@ -41,7 +41,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use im::HashMap as HamtMap;
@@ -112,7 +111,6 @@ impl Hash for Symbol {
 #[derive(Debug, Default)]
 pub struct SymbolInterner {
     index: HashMap<String, Symbol>,
-    calls: u64,
 }
 
 const CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP: usize = 16 * 1024 * 1024;
@@ -209,43 +207,14 @@ mod selected_identity_path_tests {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct InternStats {
-    pub calls: u64,
-    pub distinct: u64,
-    pub hits: u64,
-    pub heap_bytes: u64,
-    pub canonical_entries: u64,
-    pub canonical_retained_spelling_bytes: u64,
-    pub canonical_spelling_cap_bytes: u64,
-}
-
 impl SymbolInterner {
     pub fn intern(&mut self, s: &str) -> Symbol {
-        self.calls += 1;
         if let Some(&symbol) = self.index.get(s) {
             return symbol;
         }
         let symbol = Symbol(canonical_symbol_spelling(s));
         self.index.insert(s.to_string(), symbol);
         symbol
-    }
-
-    pub fn stats(&self) -> InternStats {
-        let distinct = self.index.len() as u64;
-        let canonical = CANONICAL_SYMBOLS
-            .get_or_init(|| std::sync::Mutex::new(CanonicalSymbolTable::default()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        InternStats {
-            calls: self.calls,
-            distinct,
-            hits: self.calls.saturating_sub(distinct),
-            heap_bytes: self.heap_bytes(),
-            canonical_entries: canonical.spellings.len() as u64,
-            canonical_retained_spelling_bytes: canonical.retained_spelling_bytes as u64,
-            canonical_spelling_cap_bytes: CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP as u64,
-        }
     }
 
     pub fn resolve(&self, sym: Symbol) -> &str {
@@ -257,14 +226,6 @@ impl SymbolInterner {
     pub fn get(&self, s: &str) -> Option<Symbol> {
         self.index.get(s).copied()
     }
-
-    fn heap_bytes(&self) -> u64 {
-        let mut bytes = (self.index.len() * std::mem::size_of::<(String, Symbol)>()) as u64;
-        for key in self.index.keys() {
-            bytes += key.len() as u64;
-        }
-        bytes
-    }
 }
 
 thread_local! {
@@ -272,27 +233,6 @@ thread_local! {
         const { std::cell::Cell::new(None) };
     static LEXICAL_BASE_ENV: std::cell::RefCell<Option<Rc<Env>>> =
         const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-thread_local! {
-    static CALL_ENV_DEPTH_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Default-off: when `interp_test_witness` is compiled in, the hook is a guarded no-op (one
-/// relaxed atomic load per `eval_call`) until a test arms it.
-#[cfg(any(test, feature = "interp_test_witness"))]
-static CALL_ENV_DEPTH_WITNESS_ARMED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn call_env_depth_witness_enabled() -> bool {
-    CALL_ENV_DEPTH_WITNESS_ARMED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn arm_call_env_depth_witness_for_test() {
-    CALL_ENV_DEPTH_WITNESS_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
@@ -310,10 +250,6 @@ fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
             }
         }
         let _guard = LexicalBaseGuard { prev };
-        #[cfg(any(test, feature = "interp_test_witness"))]
-        if call_env_depth_witness_enabled() {
-            CALL_ENV_DEPTH_PEAK.with(|peak| peak.set(0));
-        }
         f()
     })
 }
@@ -324,20 +260,6 @@ fn lexical_base_env(caller_env: &Rc<Env>) -> Rc<Env> {
             .clone()
             .unwrap_or_else(|| Env::root(caller_env))
     })
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_env_depth(env: &Env) {
-    if !call_env_depth_witness_enabled() {
-        return;
-    }
-    let depth = env.chain_depth();
-    CALL_ENV_DEPTH_PEAK.with(|peak| {
-        let current = peak.get();
-        if depth > current {
-            peak.set(depth);
-        }
-    });
 }
 
 // ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
@@ -360,8 +282,8 @@ fn record_call_env_depth(env: &Env) {
 // survives with a non-zero count is a second answerer that has not been retired. (The tiers named
 // above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
 // `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
-// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.) Same default-off
-// discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
+// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.)
+// The ledger is compiled only under `interp_test_witness`, and at
 // run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
     match node.expr_data.as_ref() {
@@ -2049,15 +1971,6 @@ impl Env {
         }
         current
     }
-
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    pub fn chain_depth(&self) -> usize {
-        1 + self
-            .parent
-            .as_ref()
-            .map(|parent| parent.chain_depth())
-            .unwrap_or(0)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -3291,17 +3204,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
     })
 }
 
-thread_local! {
-    /// The most recent typed store refusal, retained for the warm path's line-stop message.
-    static CROSS_CLAIM_LAST_UNPORTABLE: RefCell<Option<(String, ServeCacheValueNotPortable)>> =
-        const { RefCell::new(None) };
-}
-
-/// The most recent typed store refusal `(producer bare name, refusal)`, taken (cleared).
-pub fn cross_claim_take_last_unportable() -> Option<(String, ServeCacheValueNotPortable)> {
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| c.borrow_mut().take())
-}
-
 #[derive(Default)]
 struct CrossClaimPureMemo {
     /// Hash-bucketed like the eval-frame memo, served ONLY after the stored argument row
@@ -3343,9 +3245,6 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
-    /// Stores refused because the value failed TOTAL reification (`ServeCacheValueNotPortable`).
-    /// Counted, and the most recent refusal is retained for the warm path's diagnostics.
-    unportable_refusals: u64,
 }
 
 /// One retained call: its argument row in portable form, each composite argument's content digest
@@ -3488,6 +3387,7 @@ fn cross_claim_entry_matches(
     Some(true)
 }
 
+#[cfg(test)]
 /// Composite-argument reifications performed by lookups so far (see `lookup_arg_reifies`).
 pub fn cross_claim_lookup_arg_reify_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().lookup_arg_reifies)
@@ -3564,26 +3464,6 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
     })
 }
 
-/// Observes cross-claim memo traffic for the floor's shared-fill ledger. Installed by
-/// required-floor preparation; `None` outside it. The interpreter nets fill CPU via
-/// `record_shared_artifact_fill_cpu_nanos`; the observer carries the ledger rows and wall
-/// clock, which live in `cli_run`.
-pub struct CrossClaimShareObserver {
-    /// Called when an admitted call MAY become a fill — before it computes. Paired with
-    /// exactly one `on_fill` or `on_fill_abandon`, so a nesting ledger on the other side
-    /// (the floor's shared-fill child stack) stays balanced.
-    pub on_fill_begin: Box<dyn Fn()>,
-    /// (producer name, inclusive fill wall nanos, SELF fill wall nanos — inclusive minus
-    /// stored descendants) — called once per store that landed. CPU is netted inside the
-    /// interpreter (`record_shared_artifact_fill_cpu_nanos`) and appears nowhere here.
-    pub on_fill: Box<dyn Fn(&str, u128, u128)>,
-    /// The admitted call computed but did not store (effects, unportable value, cap,
-    /// duplicate key) — closes the `on_fill_begin`.
-    pub on_fill_abandon: Box<dyn Fn()>,
-    /// producer name — called once per served hit.
-    pub on_hit: Box<dyn Fn(&str)>,
-}
-
 thread_local! {
     static CROSS_CLAIM_PURE_MEMO: RefCell<CrossClaimPureMemo> =
         RefCell::new(CrossClaimPureMemo::default());
@@ -3595,8 +3475,6 @@ thread_local! {
     /// fn in the subject). Nodes are kept alive by `CROSS_CLAIM_FN_KEEPALIVE` at install.
     static CROSS_CLAIM_PURE_ROSTER: RefCell<std::collections::HashSet<usize>> =
         RefCell::new(std::collections::HashSet::new());
-    static CROSS_CLAIM_SHARE_OBSERVER: RefCell<Option<CrossClaimShareObserver>> =
-        const { RefCell::new(None) };
     /// Producers admitted by the DERIVED share (`v2.workflow.floor_pure_producer_share`
     /// `derive_cross_claim_share`): fn nodes whose admission is not the producer but specific
     /// call sites of it, so a call from any other site -- whose argument row the derivation never
@@ -3626,6 +3504,7 @@ struct CrossClaimSiteSet {
 }
 
 impl CrossClaimSiteSet {
+    #[cfg(test)]
     fn from_sites(sites: std::collections::HashSet<(String, i64, i64)>) -> CrossClaimSiteSet {
         let mut by_span: std::collections::HashMap<(i64, i64), Vec<String>> =
             std::collections::HashMap::new();
@@ -3655,6 +3534,7 @@ impl CrossClaimSiteSet {
     }
 }
 
+#[cfg(test)]
 /// Clears stored values, roster and observer together: the tier's lifetime is ONE prepared
 /// execution frame (called from register/clear of the floor's prepared authority), and a
 /// roster outliving its subject would let a later, differently-prepared evaluation store
@@ -3669,22 +3549,11 @@ pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().clear());
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(0));
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(0));
-    CROSS_CLAIM_STORE_DECLINES.with(|d| d.borrow_mut().clear());
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(0));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = None);
-    // The prepared effect inputs are tier state too, and for the sharpest reason: a carry that
-    // outlived its subject would serve a later, differently-prepared evaluation a value acquired
-    // from ANOTHER COMMIT — a stale serve the key cannot catch, because the key represents the
-    // carried content and the carried content would be exactly what is wrong.
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow_mut().clear());
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(false));
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| m.borrow_mut().clear());
-    // The retained refusal is tier state too: leaving it across a reset is how a stale path
-    // outlives the store that produced it (review 57554).
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| *c.borrow_mut() = None);
 }
 
+#[cfg(test)]
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
 /// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
 /// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
@@ -3699,9 +3568,9 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
     }
 }
 
+#[cfg(test)]
 /// Install the DERIVED share: each producer node is admitted at the listed call sites only.
-/// Adds to whatever the roster install admitted (carried-input producers keep their own
-/// admission); the site set replaces any previous derivation's.
+/// Roster admissions survive replacement of the derived site set.
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
@@ -3709,6 +3578,7 @@ pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     install_cross_claim_derived_share_with_net_only(nodes, sites, std::collections::HashSet::new())
 }
 
+#[cfg(test)]
 /// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
 /// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
 pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
@@ -3725,7 +3595,7 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     let previous: Vec<usize> =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
     // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a carried-input producer on the roster, or the built-in `prepare_grammar`
+    // without a gate -- a producer on the roster, or the built-in `prepare_grammar`
     // arm admitted by name -- keeps every call site: gating it would withdraw an admission the
     // derivation never granted, which is how floor probe 37114012751 made 59 claims each
     // re-prepare the grammar.
@@ -3812,7 +3682,7 @@ fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
 
 /// Publish one completed admitted fill: retain it in the tier, or -- at a net-only site -- net its
 /// cost from the paying claim without retaining the value. The cost floor applies to both: a fill
-/// below it is neither retained nor netted. Every declined outcome is counted by producer.
+/// below it is neither retained nor netted.
 fn publish_cross_claim_fill(
     ctx: &InterpContext,
     call_node: &Node,
@@ -3827,10 +3697,6 @@ fn publish_cross_claim_fill(
         if let Some(guard) = fill_guard {
             if cross_claim_fill_below_cost_floor(guard) {
                 CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().below_cost_floor += 1);
-                note_cross_claim_store_outcome(
-                    func_name,
-                    &CrossClaimStoreOutcome::RefusedBelowCostFloor,
-                );
                 retire_cross_claim_site_below_cost_floor(fn_node, call_node);
             } else {
                 guard.mark_stored();
@@ -3839,51 +3705,18 @@ fn publish_cross_claim_fill(
         return;
     }
     let outcome = store_cross_claim_pure_memo(ctx, fn_node, func_name, args, value, fill_guard);
-    note_cross_claim_store_outcome(func_name, &outcome);
     if outcome == CrossClaimStoreOutcome::RefusedBelowCostFloor {
         retire_cross_claim_site_below_cost_floor(fn_node, call_node);
     }
 }
 
-/// Install the shared-fill observer for the cross-claim tier. `None` uninstalls.
-pub fn install_cross_claim_share_observer(observer: Option<CrossClaimShareObserver>) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = observer);
-}
-
-thread_local! {
-    /// Every store the tier DECLINED for an admitted fill, by (producer, cause): the fill ran and
-    /// was not retained, so its cost stayed on the paying claim. Counted here so a claim that pays
-    /// for an admitted identity is explained by the run's own log rather than inferred.
-    static CROSS_CLAIM_STORE_DECLINES: RefCell<std::collections::BTreeMap<(String, &'static str), u64>> =
-        const { RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-/// The declined stores of admitted fills on this thread, as (producer, cause, count).
-pub fn cross_claim_store_declines() -> Vec<(String, &'static str, u64)> {
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        d.borrow()
-            .iter()
-            .map(|((producer, cause), n)| (producer.clone(), *cause, *n))
-            .collect()
-    })
-}
-
-fn note_cross_claim_store_outcome(func_name: &str, outcome: &CrossClaimStoreOutcome) {
-    if outcome.is_servable() || matches!(outcome, CrossClaimStoreOutcome::NotAdmitted) {
-        return;
-    }
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        *d.borrow_mut()
-            .entry((func_name.to_string(), outcome.cause()))
-            .or_insert(0) += 1;
-    });
-}
-
+#[cfg(test)]
 /// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
 pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
+#[cfg(test)]
 /// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
@@ -3908,14 +3741,6 @@ fn cross_claim_pure_admitted(fn_node: &Rc<Node>, func_name: &str) -> bool {
         || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
 }
 
-fn cross_claim_observe_hit(func_name: &str) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-        if let Some(obs) = o.borrow().as_ref() {
-            (obs.on_hit)(func_name);
-        }
-    });
-}
-
 thread_local! {
     /// One accumulator per admitted fill in flight, innermost last, holding the inclusive CPU
     /// of STORED fills completed inside it. Enrolled producers compose (a full target model
@@ -3935,8 +3760,7 @@ struct CrossClaimFillFrame {
 }
 
 /// RAII scope for one admitted call that missed the cross-claim memo. Every path out of the
-/// call — store, non-store, error — runs `Drop`, which keeps the child stack and the
-/// observer's begin/record/abandon protocol balanced by construction.
+/// call runs Drop to keep the child stack balanced.
 struct CrossClaimFillGuard {
     func_name: String,
     cpu_started: u128,
@@ -3959,11 +3783,6 @@ impl CrossClaimFillGuard {
                 stored_children_wall: 0,
                 stored_children_steps: 0,
             })
-        });
-        CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-            if let Some(obs) = o.borrow().as_ref() {
-                (obs.on_fill_begin)();
-            }
         });
         CrossClaimFillGuard {
             func_name: func_name.to_string(),
@@ -4002,7 +3821,6 @@ impl Drop for CrossClaimFillGuard {
             // Net SELF time only: stored descendants already netted their own inclusive time.
             record_shared_artifact_fill_cpu_nanos(inclusive_cpu.saturating_sub(children_cpu));
             record_shared_artifact_fill_eval_steps(inclusive_steps.saturating_sub(children_steps));
-            let self_wall = inclusive_wall.saturating_sub(children_wall);
             CROSS_CLAIM_FILL_FRAMES.with(|s| {
                 if let Some(parent) = s.borrow_mut().last_mut() {
                     parent.stored_children_cpu =
@@ -4011,11 +3829,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(inclusive_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(inclusive_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill)(&self.func_name, inclusive_wall, self_wall);
                 }
             });
         } else {
@@ -4029,11 +3842,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(children_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(children_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill_abandon)();
                 }
             });
         }
@@ -4082,13 +3890,6 @@ fn try_cross_claim_pure_memo(
     if !cross_claim_pure_admitted(fn_node, func_name) {
         return None;
     }
-    // A nullary call of a producer bound to a carried input is keyed on that input's CONTENT,
-    // so the entry a claim serves is the one preparation stored for THIS carrier and no other.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let args_hash = cross_claim_args_hash(ctx, args)?;
     let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
     // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
@@ -4114,9 +3915,7 @@ fn try_cross_claim_pure_memo(
         Some(None)
     });
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += reifies);
-    let value = value.flatten()?;
-    cross_claim_observe_hit(func_name);
-    Some(value)
+    value.flatten()
 }
 
 /// Store a just-computed admitted call. Fill cost is recorded (netted from the paying claim,
@@ -4144,12 +3943,7 @@ pub enum CrossClaimStoreOutcome {
     RefusedArgsNotHashable,
     /// The argument row failed TOTAL reification.
     RefusedArgsNotPortable,
-    /// The VALUE failed TOTAL reification. THE LOCATED REFUSAL IS CARRIED ON THE VARIANT, not
-    /// a side channel: review 57554 found that reading `CROSS_CLAIM_LAST_UNPORTABLE` for EVERY
-    /// non-servable outcome decorated a byte-budget or entry-cap refusal with a stale path/kind
-    /// from an earlier producer (only this arm writes the slot, nothing clears it) — one cause
-    /// carrying another's evidence, the fabrication this type removes. Binding the detail to
-    /// its arm makes the mismatch UNCONSTRUCTIBLE, not guarded (gunbc.design_argument::fail_closed).
+    /// Only a portability refusal carries a path and kind.
     RefusedValueNotPortable(ServeCacheValueNotPortable),
     /// The key population is at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP`.
     RefusedEntryCap,
@@ -4161,6 +3955,7 @@ pub enum CrossClaimStoreOutcome {
 }
 
 impl CrossClaimStoreOutcome {
+    #[cfg(test)]
     /// Whether the value is retained and servable to later claims after this attempt —
     /// true for a fresh store AND for one that found its entry already present.
     pub fn is_servable(&self) -> bool {
@@ -4170,6 +3965,7 @@ impl CrossClaimStoreOutcome {
         )
     }
 
+    #[cfg(test)]
     /// The located detail for the ONE arm that has any, so a caller cannot pair a cause with
     /// another cause's evidence.
     pub fn not_portable_detail(&self) -> Option<&ServeCacheValueNotPortable> {
@@ -4217,13 +4013,6 @@ fn store_cross_claim_pure_memo(
             return CrossClaimStoreOutcome::RefusedBelowCostFloor;
         }
     }
-    // The same substitution the lookup makes, in the same place in the fold, so a warm and a
-    // serve cannot disagree about what the key represents.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
@@ -4233,21 +4022,9 @@ fn store_cross_claim_pure_memo(
     };
     let portable = match portable_value_from_ctx_at(ctx, result, &mut String::new()) {
         Ok(p) => p,
-        Err(refusal) => {
-            // TOTAL publication check: the first origin-bound child refuses the whole store,
-            // typed and located, and is retained so the warm path can stop the line with the
-            // exact path instead of a bare "not stored".
-            CROSS_CLAIM_LAST_UNPORTABLE
-                .with(|c| *c.borrow_mut() = Some((func_name.to_string(), refusal.clone())));
-            CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().unportable_refusals += 1);
-            return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal);
-        }
+        Err(refusal) => return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal),
     };
-    // The evaluated value's content identity, recorded for the caller BEFORE the presence
-    // check, so an `AlreadyPresent` warm still reports what THIS evaluation produced.
     let value_digest = portable_value_digest(&portable);
-    CROSS_CLAIM_LAST_STORE_DIGEST
-        .with(|d| *d.borrow_mut() = Some((func_name.to_string(), value_digest.clone())));
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
@@ -4314,57 +4091,6 @@ fn store_cross_claim_pure_memo(
         }
     }
     outcome
-}
-
-thread_local! {
-    static CROSS_CLAIM_LAST_STORE_DIGEST: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-}
-
-/// The portable-form digest of the value the most recent cross-claim store evaluated for
-/// `func_name`, taken (and cleared) so a later caller can never read an earlier producer's
-/// identity. `None` when that store refused before the value was reified.
-pub fn take_cross_claim_store_digest(func_name: &str) -> Option<String> {
-    CROSS_CLAIM_LAST_STORE_DIGEST.with(|d| match d.borrow_mut().take() {
-        Some((name, digest)) if name == func_name => Some(digest),
-        _ => None,
-    })
-}
-
-/// ONE PREPARED EFFECT INPUT, ACQUIRED ONCE AND CARRIED.
-///
-/// The floor acquires a committed carrier's content at PREPARATION and binds it for the
-/// prepared subject's lifetime, so the pure fold over it is a warm row: nullary from the row's
-/// point of view, because the input is bound before any claim runs. This is NOT a memo of an
-/// effect. Hermetic evaluation already classifies a readonly `Filesystem.Read`/`List` of a path
-/// `hermetic_checkout_input_disposition` confirms under the checkout root as INPUT ACCESS rather
-/// than a host effect, so the value is a function of the commit the run prepared and is constant
-/// across the whole subject; anything that wall cannot confirm is refused there and is therefore
-/// never carryable here.
-///
-/// `digest` is the carried CONTENT IDENTITY, minted through the same fnv1a64 structural family
-/// as `std.content_hash.content_hash_atom` (`v1_rt::atom_identity_hash` / `hash_combine`) — not
-/// a `DefaultHasher` hex wearing that carrier. `variant` is the outermost variant name when the
-/// carried value is one, carried for the floor's phase line so a run whose carrier REFUSED is
-/// diagnosable rather than silent: the floor never reads a domain type, but it can print which
-/// arm it carried, and "all seven claims refused identically" then reads as a carrier problem
-/// instead of a corpus one.
-#[derive(Clone)]
-pub struct PreparedEffectInputCarry {
-    pub identity: String,
-    pub digest: String,
-    pub variant: Option<String>,
-    value: Value,
-}
-
-impl PreparedEffectInputCarry {
-    /// The carried value's own disposition, for the receipt: the outermost variant name, or the
-    /// value's shape when it is not a variant. Never an interpretation of what the arm MEANS.
-    pub fn disposition(&self) -> String {
-        match &self.variant {
-            Some(v) => v.clone(),
-            None => "not-a-variant".to_string(),
-        }
-    }
 }
 
 /// A structural digest over the portable form — total, like the reification it walks, so no
@@ -4457,247 +4183,6 @@ fn portable_value_digest(v: &PortableValue) -> String {
                 ),
             ),
         }
-    })
-}
-
-thread_local! {
-    /// ACQUISITION fn node -> the value acquired once at preparation. A claim's call of that
-    /// declaration is served this value instead of re-dispatching the read. Keyed on RESOLVED
-    /// NODE IDENTITY like every other admission here, so a bare-name homonym in another module
-    /// is a different declaration and is never served.
-    static CROSS_CLAIM_PREPARED_INPUT: RefCell<HashMap<usize, Rc<PreparedEffectInputCarry>>> =
-        RefCell::new(HashMap::new());
-    /// Whether ANY prepared input is installed on this thread. `eval_call` consults the carry on
-    /// every nullary call, and a `RefCell` borrow plus a hash lookup per call is a cost-shape
-    /// defect on the interpreter's hottest path when the usual answer is "none installed" —
-    /// gunbc.design_argument::how_to_work's bare-minimum-cost rule, which is not priced per site. A `Cell<bool>`
-    /// read answers the common case without touching the map, and is set only where the map is.
-    static CROSS_CLAIM_PREPARED_INPUT_PRESENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// PRODUCER fn node -> the carried input its value depends on, for rows whose producer
-    /// reaches the acquisition INSIDE itself (`ImplicitAcquisition`). The carried content is
-    /// folded into the key on both the warm and the serve, so such an entry is content-keyed
-    /// exactly as a parameterised one is — an entry stored under the EMPTY argument row would
-    /// serve a stale value the moment the carrier changed, which is the defect this map exists
-    /// to make unwritable.
-    ///
-    /// IT HOLDS THE ACQUISITION NODE AND NOT THE CARRY, and the difference is a real stale serve
-    /// rather than a style preference: an earlier cut stored a CLONE of the carry here, so
-    /// re-binding the acquisition to a different content left this map pointing at the old value,
-    /// the key stayed the same, and the producer was SERVED a value derived from the PREVIOUS
-    /// carrier. Its own control caught it before this landed
-    /// (`a_changed_carrier_content_is_not_served_the_value_derived_from_the_old_one`). One
-    /// authority for the carried value — the acquisition's binding — read through at every key
-    /// derivation.
-    static CROSS_CLAIM_IMPLICIT_CARRY: RefCell<HashMap<usize, usize>> =
-        RefCell::new(HashMap::new());
-}
-
-/// Acquire one prepared effect input: evaluate the NULLARY acquisition once in `ctx`, reify its
-/// value totally, and return the carry. Every failure is typed and located and none of them has
-/// an empty default — an unreadable or absent carrier reaches this as an evaluation error or as
-/// the domain's OWN refusal arm, and in the second case the refusal is what gets carried, so
-/// every claim receives the identical typed value it would have computed for itself.
-pub fn acquire_prepared_effect_input(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-) -> Result<PreparedEffectInputCarry, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        if !fn_node.params.is_empty() {
-            return Err(format!(
-                "'{qualified_fn}' takes {} parameter(s): a prepared effect input must be NULLARY, \
-                 because a carried input WITH arguments is a different concept and must not \
-                 arrive under this one",
-                fn_node.params.len()
-            ));
-        }
-        let env = Env::empty();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &[], &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        // TOTAL reification is the portability check AND the identity walk in one pass: a value
-        // carrying any origin-bound child refuses here, located, rather than being discovered
-        // when a later claim is handed something frame-bound.
-        let portable =
-            portable_value_from_ctx_at(ctx, &value, &mut String::new()).map_err(|r| {
-                format!(
-                    "{qualified_fn}: the acquired value is not portable at path {} (kind {})",
-                    if r.path_into_value.is_empty() {
-                        "<root>".to_string()
-                    } else {
-                        r.path_into_value.clone()
-                    },
-                    r.encountered_kind
-                )
-            })?;
-        let variant = match &value {
-            Value::Variant { variant_name, .. } => Some(ctx.resolve(*variant_name).to_string()),
-            _ => None,
-        };
-        Ok(PreparedEffectInputCarry {
-            identity: qualified_fn.to_string(),
-            digest: portable_value_digest(&portable),
-            variant,
-            value,
-        })
-    })
-}
-
-/// Bind an acquired input to its acquisition node for the prepared subject's lifetime. Cleared
-/// with the tier by `clear_cross_claim_pure_memos`, because a carry outliving its subject would
-/// serve a later, differently-prepared evaluation a value acquired from another commit.
-pub fn install_prepared_effect_input(acquisition_node: &Rc<Node>, carry: PreparedEffectInputCarry) {
-    let carry = Rc::new(carry);
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| {
-        m.borrow_mut()
-            .insert(Rc::as_ptr(acquisition_node) as usize, carry);
-    });
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(true));
-    keep_cross_claim_fn(acquisition_node);
-}
-
-/// Declare that a producer's value depends on an already-installed carried input, for the
-/// `ImplicitAcquisition` shape.
-pub fn install_carried_input_producer(
-    producer_node: &Rc<Node>,
-    acquisition_node: &Rc<Node>,
-) -> Result<(), String> {
-    if !prepared_effect_input_is_bound(acquisition_node) {
-        return Err(
-            "the carried input named by this row is not installed; acquire it first".to_string(),
-        );
-    }
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| {
-        m.borrow_mut().insert(
-            Rc::as_ptr(producer_node) as usize,
-            Rc::as_ptr(acquisition_node) as usize,
-        );
-    });
-    keep_cross_claim_fn(producer_node);
-    keep_cross_claim_fn(acquisition_node);
-    Ok(())
-}
-
-/// Whether an acquisition node currently has a carried value bound. The tier's lifetime is one
-/// prepared subject, and this is how a caller (or a control) asks whether that is still true —
-/// the binding must be gone once the tier is cleared, or a later differently-prepared evaluation
-/// could be served a value acquired from another commit.
-pub fn prepared_effect_input_is_bound(acquisition_node: &Rc<Node>) -> bool {
-    prepared_input_for(acquisition_node).is_some()
-}
-
-fn prepared_input_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    if !CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.get()) {
-        return None;
-    }
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).cloned())
-}
-
-/// The CURRENT carried value a producer's key depends on, read through its acquisition's binding
-/// rather than from a snapshot taken at install.
-fn implicit_carry_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    let acquisition = CROSS_CLAIM_IMPLICIT_CARRY
-        .with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).copied())?;
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&acquisition).cloned())
-}
-
-/// The KEY ARGUMENT ROW for a call: the caller's own arguments, except that a nullary call of a
-/// producer declared to depend on a carried input is keyed on that input's CONTENT. The value
-/// passed to the call is untouched — the producer is nullary and stays nullary; only the key
-/// learns what the call read.
-fn cross_claim_key_args(
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-) -> Option<Vec<(Option<String>, Value)>> {
-    if !args.is_empty() {
-        return None;
-    }
-    implicit_carry_for(fn_node)
-        .map(|carry| vec![(Some(carry.identity.clone()), carry.value.clone())])
-}
-
-/// Evaluate one carried-input warm row at preparation and seed the tier under its content key.
-///
-/// THE EFFECT WALL, and it is the check that separates "its only input is this carrier" from
-/// "we hope its only input is this carrier": with the carry installed, an `ImplicitAcquisition`
-/// producer's warm must dispatch NO effect. One that still reaches the world has a second input
-/// the key does not represent, so a stored value would be servable under a key that cannot see
-/// what it depended on — the stale serve this row kind exists to make unwritable. The floor
-/// refuses the row rather than storing it.
-pub fn warm_cross_claim_carried_input_producer(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-    acquisition_fn: &str,
-    parameter: Option<&str>,
-) -> Result<CrossClaimStoreOutcome, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        let bare = qualified_fn.rsplit('.').next().unwrap_or(qualified_fn);
-        if !cross_claim_pure_admitted(&fn_node, bare) {
-            return Err(format!(
-                "'{qualified_fn}' did not resolve to an installed cross-claim roster identity"
-            ));
-        }
-        let acquisition_node = ctx
-            .lookup_fn(acquisition_fn)
-            .ok_or_else(|| format!("no declaration named '{acquisition_fn}' in this frame"))?
-            .clone();
-        let carry = prepared_input_for(&acquisition_node).ok_or_else(|| {
-            format!(
-                "'{acquisition_fn}' has no acquired value installed; a carried-input warm row \
-                 must be bound to its prepared input before it is warmed"
-            )
-        })?;
-        // THE TWO SHAPES DIFFER ONLY IN WHERE THE CONTENT ENTERS THE KEY, which is exactly the
-        // distinction the roster's `CarriedInputDependence` names. `BoundParameter` passes the
-        // carried value as the producer's own argument, so the ordinary key already represents
-        // it and a claim making the same call keys identically. `ImplicitAcquisition` calls the
-        // producer nullary and lets `cross_claim_key_args` fold the carried content into the key
-        // on the warm and on every serve — one substitution, made in one place, so a warm and a
-        // serve cannot disagree about what the key represents.
-        let call_args: Vec<(Option<String>, Value)> = match parameter {
-            Some(param) => vec![(Some(param.to_string()), carry.value.clone())],
-            None => {
-                if implicit_carry_for(&fn_node).is_none() {
-                    return Err(format!(
-                        "'{qualified_fn}' has no installed carried input; an \
-                         ImplicitAcquisition row must be bound to its prepared input before it \
-                         is warmed"
-                    ));
-                }
-                Vec::new()
-            }
-        };
-        let guard = CrossClaimFillGuard::enter(bare);
-        let env = Env::empty();
-        let effects_before = ctx.effect_observation_count.get();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &call_args, &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        let dispatched = ctx
-            .effect_observation_count
-            .get()
-            .saturating_sub(effects_before);
-        if dispatched != 0 {
-            return Err(format!(
-                "PreparedEffectInputProducerStillDispatchesEffect producer={qualified_fn} \
-                 effects={dispatched} — with its carried input installed this producer still \
-                 reached the world, so it has an input the stored key does not represent; the \
-                 row is refused rather than stored under a key that cannot see what it read"
-            ));
-        }
-        Ok(store_cross_claim_pure_memo(
-            ctx,
-            &fn_node,
-            bare,
-            &call_args,
-            &value,
-            Some(&guard),
-        ))
     })
 }
 
@@ -5104,7 +4589,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         let bare = eval("bare");
         let qualified = eval("qualified");
@@ -5132,7 +4617,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
@@ -5165,7 +4650,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("left_none"), eval("right_none"));
     }
@@ -5199,7 +4684,7 @@ mod cross_claim_memo_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e) => {
                 let msg = format!("{e}");
                 assert!(
@@ -5232,7 +4717,7 @@ mod cross_claim_memo_tests {
         ]));
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
                     operation.contains("ReadKey"),
@@ -5364,7 +4849,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
             }
@@ -5396,7 +4881,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
             }
@@ -5418,7 +4903,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
                 assert!(shown.contains(want), "position {want:?} not named: {shown}");
@@ -5476,7 +4961,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        let outcome = super::run_in_context(&ctx, "witness");
+        let outcome = super::run_in_context_with_args(&ctx, "witness", &[]);
         let request = server
             .join()
             .expect("stub thread")
@@ -6104,8 +5589,7 @@ mod cross_claim_memo_tests {
     // THE SITE GATE OF THE DERIVED SHARE. A derived producer is admitted at the call sites the
     // derivation judged closed and nowhere else: the same producer called from another site has an
     // argument row nobody judged, so it must stay outside the tier. The discriminating pair varies
-    // only the call site; the control is a producer admitted without a gate (a carried-input
-    // producer), which is unaffected by any site set.
+    // only the call site. A producer admitted by roster is unaffected by the site set.
     #[test]
     fn a_derived_producer_is_admitted_only_at_its_admitted_sites() {
         use super::{
@@ -6354,13 +5838,7 @@ mod cross_claim_memo_tests {
 
     // RED (review 57554): A CAUSE MUST NEVER CARRY ANOTHER CAUSE'S EVIDENCE. The located
     // path/kind lives on the RefusedValueNotPortable arm, so a later byte-budget or entry-cap
-    // refusal has nothing to borrow. `CROSS_CLAIM_LAST_UNPORTABLE` is written ONLY by the
-    // unportable arm and cleared by nothing, so a runner reading it for every non-servable
-    // outcome printed a stale `path=.produced_decl_support.render kind=OriginBoundNode` beside
-    // a ByteBudgetExceeded cause.
-    //
-    // ORDER is the discriminator: the unportable refusal happens FIRST and populates the slot;
-    // the budget refusal must still report no detail.
+    // refusal has nothing to borrow from the earlier failure.
     #[test]
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
@@ -6972,6 +6450,7 @@ pub fn eval_recompute_trace_enabled() -> bool {
     }
 }
 
+#[cfg(test)]
 /// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
 /// production initializes once per process; claim_executor's parallel tests set the env var
 /// after siblings may have latched tracing off (review 45756).
@@ -7020,33 +6499,13 @@ impl Default for EvalCallMemo {
 
 const EVAL_CALL_MEMO_ENTRY_CAP: usize = 1_000_000;
 
-// THE EVAL-FRAME MEMO'S PROCESS-WIDE HITS AND MISSES, for the required floor's receipt. The
-// per-context counters (eval_call_memo_counters) die with each context, and the floor runs many;
-// a process total is what a whole-floor before/after comparison reads. Maintained at the same two
-// points as the per-context counters, so the two cannot disagree about what a hit is.
-static EVAL_CALL_MEMO_PROCESS: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-/// Process-wide eval-frame memo (hits, misses) since start.
-pub fn eval_call_memo_process_counts() -> (u64, u64) {
-    (
-        EVAL_CALL_MEMO_PROCESS
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        EVAL_CALL_MEMO_PROCESS
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
 fn eval_call_memo_env_default() -> bool {
     std::env::var("GUNBC_EVAL_MEMO")
         .map(|v| v != "0")
         .unwrap_or(true)
 }
 
+#[cfg(test)]
 /// Realization switch, per ctx: an inner provider's by-execution receipt suite (e.g. the
 /// parse-table MemoTier's amortization tests) pins the eval-frame provider off so pass-2
 /// demands re-execute and the inner door's hit counters keep discriminating. Values are
@@ -7558,6 +7017,7 @@ impl Drop for DemandShareRoot<'_> {
     }
 }
 
+#[cfg(test)]
 /// The current root's counts for one producer (a source declaration's `owner.decl`, or a runtime
 /// primitive's name). They stay readable after the root closes, until the next root opens.
 pub fn demand_share_producer_counts(
@@ -7572,6 +7032,7 @@ pub fn demand_share_producer_counts(
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 /// How many effect dispatches and world observations this context has performed.
 pub fn effect_observations(ctx: &InterpContext) -> u64 {
     ctx.effect_observation_count.get()
@@ -7585,247 +7046,6 @@ fn note_effect_observation(ctx: &InterpContext) {
 #[derive(Default, Clone)]
 pub struct MutationCounters {
     pub map_insert_calls: u64,
-    pub map_merge_calls: u64,
-    pub list_push_calls: u64,
-    pub list_push_items_copied: u64,
-    pub list_concat_calls: u64,
-    pub list_concat_items_copied: u64,
-    pub set_insert_calls: u64,
-    pub set_insert_items_copied: u64,
-    pub set_union_calls: u64,
-    pub set_union_items_copied: u64,
-}
-
-impl fmt::Display for MutationCounters {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The map rows report calls only: no entries-copied quantity is incremented, and a
-        // literal 0 would read as a measurement. The quantity is well defined (rc_map_merge
-        // clones every overlay entry, so it is the overlay's size) but never computed.
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_insert", self.map_insert_calls
-        )?;
-        writeln!(
-            f,
-            "  {:<12} {:>12} calls",
-            "map_merge", self.map_merge_calls
-        )?;
-        let rows: [(&str, u64, u64); 4] = [
-            (
-                "list_push",
-                self.list_push_calls,
-                self.list_push_items_copied,
-            ),
-            (
-                "list_concat",
-                self.list_concat_calls,
-                self.list_concat_items_copied,
-            ),
-            (
-                "set_insert",
-                self.set_insert_calls,
-                self.set_insert_items_copied,
-            ),
-            (
-                "set_union",
-                self.set_union_calls,
-                self.set_union_items_copied,
-            ),
-        ];
-        for (name, calls, copied) in rows {
-            writeln!(
-                f,
-                "  {:<12} {:>12} calls  {:>16} entries copied  (avg {:.1}/call)",
-                name,
-                calls,
-                copied,
-                if calls == 0 {
-                    0.0
-                } else {
-                    copied as f64 / calls as f64
-                }
-            )?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default, Clone)]
-pub struct VariantAccounting {
-    pub occurrences: u64,
-    pub unique_allocations: u64,
-    pub shared_references: u64,
-    pub heap_bytes: u64,
-}
-
-#[derive(Default)]
-pub struct MemoryAccounting {
-    pub per_variant: std::collections::BTreeMap<&'static str, VariantAccounting>,
-    pub total_heap_bytes: u64,
-    pub total_unique_allocations: u64,
-    pub total_shared_references: u64,
-}
-
-impl fmt::Display for MemoryAccounting {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (label, v) in &self.per_variant {
-            writeln!(
-                f,
-                "  {:<10} {:>12} occurrences  {:>10} unique  {:>10} shared  {:>14} bytes",
-                label, v.occurrences, v.unique_allocations, v.shared_references, v.heap_bytes
-            )?;
-        }
-        writeln!(
-            f,
-            "  total: {} bytes across {} unique allocations ({} shared references)",
-            self.total_heap_bytes, self.total_unique_allocations, self.total_shared_references
-        )
-    }
-}
-
-impl MemoryAccounting {
-    fn variant(&mut self, label: &'static str) -> &mut VariantAccounting {
-        self.per_variant.entry(label).or_default()
-    }
-
-    fn add_unique(&mut self, label: &'static str, bytes: u64) {
-        let v = self.variant(label);
-        v.unique_allocations += 1;
-        v.heap_bytes += bytes;
-        self.total_unique_allocations += 1;
-        self.total_heap_bytes += bytes;
-    }
-
-    fn add_shared(&mut self, label: &'static str) {
-        self.variant(label).shared_references += 1;
-        self.total_shared_references += 1;
-    }
-}
-
-fn accounting_first_visit(
-    ptr: usize,
-    label: &'static str,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) -> bool {
-    if visited.insert(ptr) {
-        true
-    } else {
-        acc.add_shared(label);
-        false
-    }
-}
-
-fn account_env(
-    env: &Rc<Env>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(env) as usize, "(env)", visited, acc) {
-        return;
-    }
-    let mut bytes = (env.bindings.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique("(env)", bytes);
-    for value in env.bindings.values() {
-        account_value(value, visited, acc);
-    }
-    if let Some(parent) = &env.parent {
-        account_env(parent, visited, acc);
-    }
-}
-
-fn account_named_fields(
-    label: &'static str,
-    fields: &Rc<Vec<(Symbol, Value)>>,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(Rc::as_ptr(fields) as usize, label, visited, acc) {
-        return;
-    }
-    let bytes = (fields.len() * std::mem::size_of::<(Symbol, Value)>()) as u64;
-    acc.add_unique(label, bytes);
-    for (_, value) in fields.iter() {
-        account_value(value, visited, acc);
-    }
-}
-
-fn account_interner(
-    ctx_ptr: usize,
-    interner: &SymbolInterner,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(ctx_ptr, "(interner)", visited, acc) {
-        return;
-    }
-    acc.add_unique("(interner)", interner.heap_bytes());
-}
-
-fn account_value(
-    value: &Value,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    value_depth_guarded(|| {
-        let label = value.type_label();
-        acc.variant(label).occurrences += 1;
-        match value {
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Unit => {}
-            Value::Str(s) => acc.add_unique(label, s.len() as u64),
-            Value::List(items) => {
-                if !accounting_first_visit(Rc::as_ptr(items) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(label, (items.len() * std::mem::size_of::<Value>()) as u64);
-                for item in items.iter() {
-                    account_value(item, visited, acc);
-                }
-            }
-            Value::Map(entries) => {
-                if !accounting_first_visit(Rc::as_ptr(entries) as usize, label, visited, acc) {
-                    return;
-                }
-                acc.add_unique(
-                    label,
-                    (entries.len()
-                        * (std::mem::size_of::<CanonKey>() + std::mem::size_of::<Value>()))
-                        as u64,
-                );
-                for (k, v) in entries.iter() {
-                    account_value(&k.key, visited, acc);
-                    account_value(v, visited, acc);
-                }
-            }
-            Value::Set(members) => {
-                if !accounting_first_visit(Rc::as_ptr(members) as usize, label, visited, acc) {
-                    return;
-                }
-                let mut bytes = (members.len() * std::mem::size_of::<String>()) as u64;
-                for m in members.iter() {
-                    bytes += m.len() as u64;
-                }
-                acc.add_unique(label, bytes);
-            }
-            Value::Record { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Variant { fields, .. } => {
-                account_named_fields(label, fields, visited, acc);
-            }
-            Value::Closure {
-                params,
-                env,
-                body: _,
-            } => {
-                let bytes = (params.len() * std::mem::size_of::<Symbol>()) as u64;
-                acc.add_unique(label, bytes);
-                account_env(env, visited, acc);
-            }
-            Value::Fn { .. } => {}
-        }
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -8199,6 +7419,7 @@ impl PreparedScopeIndexes {
         }
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// DOES A BARE VALUE REFERENCE AT THIS SITE FALL THROUGH TO THE SHARED SLOT? The census's
     /// question and the wall's, answered by the resolution the interpreter performs rather than
     /// by a restatement of it.
@@ -8209,6 +7430,7 @@ impl PreparedScopeIndexes {
                 .is_none()
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// AND WHICH MODULE ANSWERED, when one did. The census's negative — a pair that has left the
     /// ambiguous-read list — proves only that the list moved; this says what the reference now
     /// resolves TO, which is what a qualification is actually for. Derived from the resolved
@@ -8274,21 +7496,6 @@ impl PreparedScopeIndexes {
     }
 }
 
-thread_local! {
-    /// How many times the immutable index set has been constructed. The acceptance bar is
-    /// `full interpreter index constructions <= distinct prepared scope identities`; this
-    /// counter makes the per-claim rebuild observable rather than inferred from a profile.
-    static SCOPE_INDEX_CONSTRUCTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-pub fn scope_index_construction_count() -> u64 {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.get())
-}
-
-pub fn reset_scope_index_construction_count() {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(0));
-}
-
 pub struct InterpContext {
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
@@ -8315,8 +7522,7 @@ pub struct InterpContext {
     // reintroducing the scan fails an assertion instead of surfacing as a slow witness nobody
     // attributes to it.
     typed_module_by_path_fills: std::cell::Cell<u64>,
-    // The same repair one layer down, for the two type-declaration lookups `decl_facts` reaches
-    // per DataItem row. See `data_initializer_identity::TypeDeclIndex` for what they cost before.
+    // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
     // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
@@ -8382,7 +7588,6 @@ pub struct InterpContext {
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
@@ -8428,6 +7633,7 @@ pub struct SelectedFunctionIdentity {
     pub bare_name_ambiguous: bool,
 }
 
+#[cfg(test)]
 /// The module path a source file authors, or `None` when the index cannot name exactly one.
 /// Public for the FLOOR2 qualified-witness lookup: under one shared prepared subject a witness
 /// is invoked by `module.function`, and re-deriving the mapping in the caller would fork this.
@@ -8491,6 +7697,7 @@ impl InterpContext {
         index.get(module_path).cloned()
     }
 
+    #[cfg(test)]
     /// Corpus walks performed by [`InterpContext::typed_module_for_authored_path`] on this ctx.
     /// Reading it is how a test tells an index apart from a scan.
     pub fn typed_module_by_path_fill_count(&self) -> u64 {
@@ -8546,6 +7753,7 @@ impl InterpContext {
         with_active_ctx(self, || format!("{}", val))
     }
 
+    #[cfg(test)]
     /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
     /// entry whose key address is no longer the stored allocation), stores, and the counted
     /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
@@ -8566,14 +7774,12 @@ impl InterpContext {
         )
     }
 
+    #[cfg(any(test, feature = "test_hooks"))]
     pub fn mutation_counters_snapshot(&self) -> MutationCounters {
         self.mutation_counters.borrow().clone()
     }
 
-    pub fn interner_stats_snapshot(&self) -> InternStats {
-        self.symbols.borrow().stats()
-    }
-
+    #[cfg(test)]
     pub fn allocation_keyed_memo_tree_counts(
         &self,
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
@@ -8581,6 +7787,7 @@ impl InterpContext {
         (m.refused_tree_payload, m.stores_by_qn.clone())
     }
 
+    #[cfg(test)]
     /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
     /// whose witnesses died can never serve, so every purged byte was pure dead weight.
     pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
@@ -8588,34 +7795,12 @@ impl InterpContext {
         (m.purged_entries, m.purged_bytes)
     }
 
-    pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
-        let mut visited = std::collections::HashSet::new();
-        let mut acc = MemoryAccounting::default();
-        account_interner(
-            self as *const Self as usize,
-            &self.symbols.borrow(),
-            &mut visited,
-            &mut acc,
-        );
-        for value in self.data_cache.borrow().values() {
-            account_value(value, &mut visited, &mut acc);
-        }
-        let memo = self.allocation_keyed_memo.borrow();
-        for entry in memo.map.values() {
-            account_value(&entry.result, &mut visited, &mut acc);
-        }
-        for value in extra_roots {
-            account_value(value, &mut visited, &mut acc);
-        }
-        acc
-    }
-
     pub fn new(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
     }
 
     pub fn with_fixture_store(
@@ -8624,21 +7809,10 @@ impl InterpContext {
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, fixture_store, None)
-    }
-
-    pub fn with_runtime_options(
-        graph: &ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        execution_mode: ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
-    ) -> Self {
         Self::over_scope_indexes(
             Self::build_scope_indexes(graph, source_indices),
             execution_mode,
             fixture_store,
-            whole_tree_published_keys,
         )
     }
 
@@ -8678,7 +7852,6 @@ impl InterpContext {
         module_order: Option<&[String]>,
         fragments: Option<&ScopeFragmentCache>,
     ) -> Rc<PreparedScopeIndexes> {
-        SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
         let first_write_wins = module_order.is_some();
         // Derive each module's authored entries once. Alias precedence is graph order even
         // when the caller supplies a different function order (or a subset of modules).
@@ -8817,7 +7990,6 @@ impl InterpContext {
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         InterpContext {
             modules: indexes.modules.clone(),
@@ -8861,7 +8033,6 @@ impl InterpContext {
                 interner
             }),
             published_mock_keys: RefCell::new(None),
-            whole_tree_published_keys,
             governed_services: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
@@ -8955,10 +8126,6 @@ impl InterpContext {
             prior_stride,
             prior_entry,
         }
-    }
-
-    pub fn set_witness_eval_budget(&self, budget_ms: Option<u64>) {
-        self.witness_eval_budget_ms.set(budget_ms);
     }
 
     pub fn witness_eval_budget(&self) -> Option<u64> {
@@ -9061,15 +8228,7 @@ impl InterpContext {
                 return Ok(keys.clone());
             }
         }
-        let keys = if let Some(seed) = self.whole_tree_published_keys.as_ref() {
-            if seed.is_empty() {
-                Rc::new(resolve_published_mock_keys(self)?)
-            } else {
-                seed.clone()
-            }
-        } else {
-            Rc::new(resolve_published_mock_keys(self)?)
-        };
+        let keys = Rc::new(resolve_published_mock_keys(self)?);
         *self.published_mock_keys.borrow_mut() = Some(keys.clone());
         Ok(keys)
     }
@@ -9178,18 +8337,8 @@ impl InterpContext {
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
-    pub fn resolved_graph(&self) -> ResolvedGraph {
-        ResolvedGraph {
-            modules: self.modules.clone(),
-            item_registry: self.item_registry.clone(),
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
-                    self.item_registry.clone(),
-                ),
-            diagnostics: Rc::new(im::Vector::new()),
-        }
-    }
 
+    #[cfg(test)]
     /// Report identity from the exact fn_nodes entry used by lookup_fn. The
     /// module path comes from the existing collision-checked module index; this
     /// accessor does not select, resolve, traverse the graph, or alter lookup.
@@ -9210,24 +8359,6 @@ impl InterpContext {
     }
 }
 
-pub fn run(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-) -> InterpResult<Value> {
-    run_with_options(graph, source_indices, entry_fn, ExecutionMode::Wet)
-}
-
-pub fn run_with_options(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-    execution_mode: ExecutionMode,
-) -> InterpResult<Value> {
-    let ctx = InterpContext::new(graph, source_indices, execution_mode);
-    run_in_context(&ctx, entry_fn)
-}
-
 pub fn evaluate_entry(
     ctx: &InterpContext,
     entry_fn: &str,
@@ -9237,11 +8368,7 @@ pub fn evaluate_entry(
     run_in_context_with_args(ctx, entry_fn, args)
 }
 
-pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value> {
-    run_in_context_with_args(ctx, entry_fn, &[])
-}
-
-pub fn run_in_context_with_args(
+fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
@@ -9290,36 +8417,6 @@ pub fn declared_parameter_type_exprs(
             })
             .collect(),
     )
-}
-
-/// Peak parent-chain depth observed across `call_function` frames in the last
-/// `run_in_context*` invocation (test witness for lexical-base scoping).
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn call_env_depth_peak_snapshot() -> usize {
-    CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
-}
-
-// Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
-// no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
-// ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
-// these helpers are asked by bare name with no referring file, so they still SELECT the node
-// through `lookup_fn`'s shared bare slot, whose owner for a colliding spelling is chosen by walk
-// order, not by declaration. For a data name that collides with a same-spelled item elsewhere they
-// can therefore still evaluate -- or, now consistently, decline -- the wrong declaration. That
-// residue is the shared-slot ambiguity the next layer refuses
-// (gunbc.recurring_failure_mode surface_shorthand_preempts_resolved_identity).
-pub fn eval_data_initializer_values(ctx: &InterpContext) -> InterpResult<Vec<Value>> {
-    let mut out = Vec::new();
-    for name in ctx.item_registry.keys() {
-        if let Some(node) = ctx.lookup_fn(name) {
-            if item_kind(node.clone()) == ItemKind::DataItem {
-                if let Some(ref body) = node.body {
-                    out.push(eval_expr(body, &Env::empty(), ctx)?);
-                }
-            }
-        }
-    }
-    Ok(out)
 }
 
 pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResult<Option<Value>> {
@@ -9418,7 +8515,7 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
     }
 }
 
-/// Take the raise path of the error that just escaped `run_in_context`, leaving none behind.
+/// Take the raise path of the error that just escaped `run_in_context_with_args`, leaving none behind.
 /// Call it immediately after the evaluation returns `Err`, on the same thread.
 pub fn take_raise_path() -> RaisePath {
     RAISE_PATH.with(|p| {
@@ -9623,31 +8720,8 @@ fn call_function_guarded(
     // Grow the host stack in slices so DEEP-but-bounded chains below the limit
     // never abort the process between guard checks.
     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-        call_function_dispatch(ctx, fn_node, args, env)
+        call_function_inner(ctx, fn_node, args, env)
     })
-}
-
-fn call_function_dispatch(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-    env: &Rc<Env>,
-) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return call_function_inner(ctx, fn_node, args, env);
-    }
-    let started = std::time::Instant::now();
-    DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().push(0));
-    let result = call_function_inner(ctx, fn_node, args, env);
-    let elapsed = started.elapsed().as_nanos() as u64;
-    let child_nanos = DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().pop().unwrap_or(0));
-    DAG_PROF_CHILD_STACK.with(|s| {
-        if let Some(parent) = s.borrow_mut().last_mut() {
-            *parent += elapsed;
-        }
-    });
-    record_dag_fn_self_time(&fn_node.name, elapsed.saturating_sub(child_nanos));
-    result
 }
 
 /// THE SCOPE A DEFAULT IS READ IN: the module that WROTE the declaration, never the module that is
@@ -10084,13 +9158,9 @@ fn call_function_inner(
             msg: format!("'{}' has no body", fn_node.name),
         })?;
 
-    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
-
     let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    record_call_env_depth(&call_env);
 
     demand_share_note_body_entry(ctx, fn_node);
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
@@ -10263,17 +9333,20 @@ thread_local! {
     static CROSS_CLAIM_COST_FLOOR_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
 /// Install the in-flight fill excusal: the outer hard cap and the nanoseconds-per-step ceiling.
 pub fn install_cross_claim_in_flight_wall_bound(cap_ms: u64, ns_per_step_ceiling: u64) {
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(u128::from(cap_ms) * 1_000_000));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(u128::from(ns_per_step_ceiling)));
 }
 
+#[cfg(test)]
 /// Install the derived share's cost floor (see `CROSS_CLAIM_COST_FLOOR_STEPS`).
 pub fn install_cross_claim_cost_floor_steps(steps: u64) {
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(steps));
 }
 
+#[cfg(test)]
 /// Install the CPU arm of the cost floor, in milliseconds (see `CROSS_CLAIM_COST_FLOOR_CPU_NANOS`).
 pub fn install_cross_claim_cost_floor_cpu_ms(cpu_ms: u64) {
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(u128::from(cpu_ms) * 1_000_000));
@@ -10566,30 +9639,9 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             }
         }
     }
-    if !eval_profile_enabled() {
-        return stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
-            eval_expr_inner(node, env, ctx)
-        });
-    }
-
-    let idx = expr_variant_index(&node.expr_data);
-    EVAL_COUNTS.with(|c| c.borrow_mut()[idx] += 1);
-    let saved_children = CHILD_NANOS.replace(0);
-    let start = Instant::now();
-    let result = stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
+    stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
         eval_expr_inner(node, env, ctx)
-    });
-    let gross = start.elapsed().as_nanos();
-    let children = CHILD_NANOS.get();
-    let self_time = gross.saturating_sub(children);
-    if let Some(subject) = ACTIVE_SUBJECT.with(|s| s.borrow().clone()) {
-        SUBJECT_SELF_NANOS.with(|m| {
-            *m.borrow_mut().entry(subject).or_insert(0) += self_time;
-        });
-    }
-    EVAL_SELF_NANOS.with(|c| c.borrow_mut()[idx] += self_time);
-    CHILD_NANOS.set(saved_children + gross);
-    result
+    })
 }
 
 fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -10936,11 +9988,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     }
 
     if matches!(op, BinOp::Add) {
-        let record_push = |copied: usize| {
-            let mut counters = ctx.mutation_counters.borrow_mut();
-            counters.list_push_calls += 1;
-            counters.list_push_items_copied += copied as u64;
-        };
         match (&left, &right) {
             (l, Value::Str(s)) => {
                 // String grounding: a string-like left operand concatenated with
@@ -10953,7 +10000,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(l, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     result.push(Value::Str(s.clone()));
                     return Ok(list_value((result)));
                 }
@@ -10966,7 +10012,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     if let Some(detail) = string_realization_straddle_detail(r, &result) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    record_push(result.len());
                     let mut out = vec![Value::Str(s.clone())];
                     out.extend(result);
                     return Ok(list_value((out)));
@@ -10974,14 +10019,10 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
             }
             _ => {
                 // A persistent RRB append, never an element copy: a `Value::List` operand is
-                // shared as-is and only a free-monoid chain is materialized (and charged).
-                if let (Some((a_items, a_copied)), Some((b_items, b_copied))) =
+                // shared as-is and only a free-monoid chain is materialized.
+                if let (Some(a_items), Some(b_items)) =
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
-                    let mut counters = ctx.mutation_counters.borrow_mut();
-                    counters.list_concat_calls += 1;
-                    counters.list_concat_items_copied += a_copied + b_copied;
-                    drop(counters);
                     let mut result = (*a_items).clone();
                     result.append((*b_items).clone());
                     return Ok(list_value(result));
@@ -11179,11 +10220,6 @@ fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
         }
         _ => None,
     }
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn cross_family_content_hash_straddle_for_witness(a: &Value, b: &Value) -> Option<String> {
-    cross_family_content_hash_straddle(a, b)
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -12225,18 +11261,16 @@ fn operation_declared_but_unloaded(
 ) -> bool {
     let si = &ctx.indexes.source_indices;
     ctx.indexes.modules.iter().any(|module| {
-        crate::v1_std_core::module_items(module.module.clone())
-            .iter()
-            .any(|item| {
-                item.span.file.as_ref() as &str == path
-                    && item_kind(item.clone()) == ItemKind::ServiceItem
-                    && (authored_name_at(si.clone(), item.clone()) == service
-                        || item.name == service)
-                    && item
-                        .children
-                        .iter()
-                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
-            })
+        module.items.iter().any(|item| {
+            item.span.file.as_ref() as &str == path
+                && item_kind(item.clone()) == ItemKind::ServiceItem
+                && (authored_name_at(si.clone(), item.clone()) == service
+                    || item.name == service)
+                && item
+                    .children
+                    .iter()
+                    .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+        })
     })
 }
 
@@ -13218,7 +12252,6 @@ fn match_pattern(
                                     let field_val = match field_name.as_str() {
                                         "head" => head.clone(),
                                         "tail" => {
-                                            record_list_cons_tail_split(items.len());
                                             let mut rest = (**items).clone();
                                             let tail = list_value(rest.split_off(1));
                                             // PRODUCER 2 OF THE CONTRACT — the front-drop a
@@ -13441,7 +12474,7 @@ fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value>
 fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let scalars = args
         .first()
-        .and_then(|(_, value)| free_monoid_items(value))
+        .and_then(|(_, value)| value_to_list_carrier(value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "text_of_chars expects Unicode scalars".into(),
         })?;
@@ -13481,7 +12514,7 @@ fn eval_host_text_concat_separated(
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let fields = formal_binding(&facts, &bindings, args, "fields")
-        .and_then(|value| free_monoid_items(&value))
+        .and_then(|value| value_to_list_carrier(&value))
         .ok_or_else(|| InterpError::TypeError {
             msg: "concat_separated expects a sequence of host text fields".into(),
         })?;
@@ -14072,7 +13105,7 @@ mod recorded_primitive_disposition_tests {
 
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
-    use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
+    use super::{run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
@@ -14091,6 +13124,7 @@ mod imported_seam_builtin_record_tests {
 
     fn tree_graph_and_context(
         entry_rel: &str,
+        functions: &[&str],
     ) -> (
         Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
         super::InterpContext,
@@ -14101,14 +13135,20 @@ mod imported_seam_builtin_record_tests {
             root.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = root.join(entry_rel).to_string_lossy().into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("the imported-seam fixture resolves");
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet);
+        let (graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            functions,
+            ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("the imported-seam fixture resolves");
         (graph, ctx)
     }
 
-    fn tree_context(entry_rel: &str) -> super::InterpContext {
-        tree_graph_and_context(entry_rel).1
+    fn tree_context(entry_rel: &str, functions: &[&str]) -> super::InterpContext {
+        tree_graph_and_context(entry_rel, functions).1
     }
 
     /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
@@ -14139,10 +13179,14 @@ mod imported_seam_builtin_record_tests {
     #[test]
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
-            let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
-            let through_data_item = run_in_context(
+            let ctx = tree_context(
+                IMPORTED_SEAM_FIXTURE,
+                &["chars_of_ab_count", "chars_of_cd_count"],
+            );
+            let through_data_item = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
+                &[],
             )
             .expect(
                 "the imported seam call must be REALIZED through the declaration the record names",
@@ -14153,9 +13197,12 @@ mod imported_seam_builtin_record_tests {
                 "the data item's `chars(text: \"ab\")` must produce two characters"
             );
 
-            let at_the_call_site =
-                run_in_context(&ctx, &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"))
-                    .expect("the same head written at the call site takes the same path");
+            let at_the_call_site = run_in_context_with_args(
+                &ctx,
+                &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
+                &[],
+            )
+            .expect("the same head written at the call site takes the same path");
             assert_eq!(
                 int_of(&at_the_call_site),
                 2,
@@ -14207,7 +13254,7 @@ mod imported_seam_builtin_record_tests {
             // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
             // answers the call, whenever that evaluation happens.
             super::arm_call_row_capture();
-            let ctx = tree_context(BARE_SEAM_FIXTURE);
+            let ctx = tree_context(BARE_SEAM_FIXTURE, &["bare_sha256_head"]);
             let value = match run_in_context_with_args(
                 &ctx,
                 &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
@@ -14289,15 +13336,8 @@ fn eval_data_declaration(
     body: &Rc<Node>,
 ) -> InterpResult<Value> {
     let key = Rc::as_ptr(fn_node) as usize;
-    let profile_on = eval_profile_enabled();
-    if profile_on {
-        DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-    }
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
-    }
-    if profile_on {
-        DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
     }
     let v = eval_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
@@ -14576,28 +13616,6 @@ fn eval_call_unshared(
         }
     };
 
-    // A PREPARED EFFECT INPUT IS SERVED BEFORE EVERY OTHER TIER, and it sits HERE rather than in
-    // `eval_pure_named_call` for a reason that decides correctness: a declaration that reaches the
-    // world may declare `uses`, and a fn with non-empty `uses` never reaches the pure path at all.
-    // Serving it one tier down would leave exactly the acquisitions this mechanism exists for
-    // re-dispatching their read per claim while the receipt said they were carried.
-    //
-    // It is deliberately NOT the pure memo: that tier refuses to store any call that dispatched an
-    // effect, which is correct and stays. This is a different admission — a roster-declared
-    // binding, resolved to a node, installed for one prepared subject — and what it serves is the
-    // value the run already acquired from a committed checkout input, so the claim receives
-    // exactly what its own read would have returned.
-    if args.is_empty() {
-        if let Some(carry) = prepared_input_for(&fn_node) {
-            // NAMED APART IN THE LEDGER, because it is a different mechanism from a share hit and
-            // a reader counting `cross_claim_pure_share` rows must not read a carried-input serve
-            // as a rostered producer's hit. The row is still RECORDED — a carry invisible to the
-            // receipt would be a mechanism nobody could measure.
-            cross_claim_observe_hit(&format!("prepared-effect-input/{func_name}"));
-            return Ok(carry.value.clone());
-        }
-    }
-
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
@@ -14806,10 +13824,6 @@ fn eval_fold_list_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list expects a list, got {}", xs.type_label()),
     })?;
-    if items.len() > 1000 {
-        record_big_fold_dag_site(cons, items.len());
-    }
-    record_fold_caller(items.len(), items.first(), "left");
     let mut acc = (*empty).clone();
     for item in items {
         acc = apply_closure(*cons, &[acc, item], env, ctx)?;
@@ -14834,20 +13848,11 @@ fn eval_fold_list_right_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list_right expects a list, got {}", xs.type_label()),
     })?;
-    record_fold_caller(items.len(), items.first(), "right");
     let mut acc = (*empty).clone();
     for item in items.into_iter().rev() {
         acc = apply_closure(*snoc, &[acc, item], env, ctx)?;
     }
     Ok(acc)
-}
-
-fn witness_violates(diagnostic: Value, ctx: &InterpContext) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("Witness"),
-        variant_name: ctx.sym("Violates"),
-        fields: Rc::new(vec![(ctx.sym("diagnostic"), diagnostic)]),
-    }
 }
 
 fn eval_recompute_str_hash(s: &str) -> u64 {
@@ -15164,12 +14169,14 @@ fn record_list_evidence_mixes(n: u64) {
     record_list_evidence_work(|w| w.evidence_mixes += n);
 }
 
+#[cfg(test)]
 /// Zero the odometer. The harness calls it between sizes, each of which also runs in a
 /// fresh `InterpContext`, so a figure belongs to one traversal of one size.
 pub fn reset_list_key_evidence_work() {
     record_list_evidence_work(|w| *w = ListKeyEvidenceWork::ZERO);
 }
 
+#[cfg(test)]
 /// Read the odometer: what this thread has produced and consumed since the last reset.
 pub fn list_key_evidence_work() -> ListKeyEvidenceWork {
     LIST_KEY_EVIDENCE_WORK.with(|c| c.get())
@@ -15389,6 +14396,7 @@ fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
     });
 }
 
+#[cfg(test)]
 /// Composite hashes carried for tier-served instances (the served-instance memo's population).
 pub fn cross_claim_served_hash_count() -> usize {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow().len())
@@ -16089,81 +15097,7 @@ fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
     format!("{}:{}", fn_node.span.file, fn_node.span.start)
 }
 
-/// Print the recompute-trace ledger to stderr. No-op unless GUNBC_RECOMPUTE_TRACE=1.
-/// Report-only: ranked re-evaluated pure calls (count >= 2), the unkeyed-coverage disclosure,
-/// and totals; never alters the run's outcome.
-pub fn print_eval_recompute_trace(ctx: &InterpContext) {
-    if !eval_recompute_trace_enabled() {
-        return;
-    }
-    let t = ctx.eval_recompute_trace.borrow();
-    let totals = trace_totals(&t);
-    let mut duplicated: Vec<(&EvalRecomputeEntry, u128)> = t
-        .map
-        .values()
-        .filter(|e| e.count >= 2)
-        .map(|e| (e, entry_wasted_ns(e)))
-        .collect();
-    duplicated.sort_by(|a, b| b.1.cmp(&a.1));
-    eprintln!(
-        "[recompute-trace] keyed_calls={} unkeyed_calls={} overflow_calls={} distinct_keys={} duplicated_keys={} wasted_ms={} (durations inclusive of callees)",
-        totals.keyed_calls,
-        totals.unkeyed_calls,
-        totals.overflow_calls,
-        totals.distinct_keys,
-        totals.duplicated_keys,
-        totals.wasted_ns_total / 1_000_000
-    );
-    eprintln!(
-        "[recompute-trace] gap: single_site_keys={} wasted_ms={} (same call expression re-hit — value-coincident/loop-borne, memoize/Share territory) | multi_site_keys={} wasted_ms={} (cross-site duplicate demand — static rewire candidates)",
-        totals.single_site_keys,
-        totals.wasted_ns_single_site / 1_000_000,
-        totals.multi_site_keys,
-        totals.wasted_ns_multi_site / 1_000_000
-    );
-    for (e, wasted_ns) in duplicated.iter().take(20) {
-        let site_labels: Vec<&str> = e
-            .sites
-            .iter()
-            .take(2)
-            .map(|(_, label)| label.as_str())
-            .collect();
-        eprintln!(
-            "[recompute-trace] dup fn={} count={} total_ms={} wasted_ms={} sites={}{} @{}",
-            e.fn_name,
-            e.count,
-            e.total_ns / 1_000_000,
-            wasted_ns / 1_000_000,
-            e.sites.len(),
-            if e.sites.len() >= EVAL_RECOMPUTE_SITE_CAP {
-                "+"
-            } else {
-                ""
-            },
-            site_labels.join(" @")
-        );
-    }
-    let mut unkeyed: Vec<(&EvalRecomputePartialKey, &(u64, u128, Rc<str>, String))> =
-        t.unkeyed_by_fn.iter().collect();
-    unkeyed.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
-    for (key, (count, ns, name, site)) in unkeyed.iter().take(10) {
-        eprintln!(
-            "[recompute-trace] partial fn={} calls={} total_ms={} unkeyable_positions={}/{} @{} (upper bound: rows agreeing on every KEYED position may still be distinct work)",
-            name,
-            count,
-            ns / 1_000_000,
-            key.unkeyable_positions,
-            key.args.len(),
-            site
-        );
-    }
-    let (hits, misses, overflow) = eval_call_memo_counters(ctx);
-    eprintln!(
-        "[recompute-trace] eval-memo: hits={} misses={} overflow={} (verified-hit serve; a hit still counts as a demand above)",
-        hits, misses, overflow
-    );
-}
-
+#[cfg(test)]
 // Everything a re-evaluated key cost beyond one evaluation's amortized share.
 fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
     e.total_ns - e.total_ns / u128::from(e.count)
@@ -16328,6 +15262,7 @@ pub struct CrossClaimDemandRow {
 }
 
 impl CrossClaimDemandRow {
+    #[cfg(test)]
     /// What a provider whose scope reached the RUN would have saved: everything beyond one
     /// evaluation's amortized share across the claims that demanded it. Zero for a producer
     /// demanded by exactly one claim, which is the point — a single-claim cost is a claim's own
@@ -16417,6 +15352,7 @@ thread_local! {
         RefCell::new(CrossClaimDemandCensus::default());
 }
 
+#[cfg(test)]
 fn cross_claim_demand_absorb_one(
     census: &mut CrossClaimDemandCensus,
     key: CrossClaimDemandKey,
@@ -16469,6 +15405,7 @@ fn cross_claim_demand_absorb_one(
     cell.total_ns += total_ns;
 }
 
+#[cfg(test)]
 /// Fold ONE finished claim's recompute ledger into the cross-claim census, before the claim's
 /// frame is dropped. Call it after the claim has run and before the next frame is built; a
 /// no-op unless `GUNBC_RECOMPUTE_TRACE=1`, which the floor sets for itself.
@@ -16548,6 +15485,7 @@ pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_pa
     });
 }
 
+#[cfg(test)]
 /// The census in deterministic identity order. EVERY retained row is returned,
 /// single-claim rows included — they rank at zero and they are the control population that makes
 /// `claims > 1` mean something, so filtering them here would leave an artifact in which every
@@ -16611,6 +15549,7 @@ pub struct CrossClaimDemandDisclosure {
     pub absorb_ns_max: u128,
 }
 
+#[cfg(test)]
 /// The census's own statement of what it did not retain and what it cost. Every consumer of the
 /// rows above must report this beside them.
 pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
@@ -16627,6 +15566,7 @@ pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
     })
 }
 
+#[cfg(test)]
 /// Reset — for tests, and for any caller that runs two independent floors in one process.
 pub fn clear_cross_claim_demand_census() {
     CROSS_CLAIM_DEMAND.with(|c| *c.borrow_mut() = CrossClaimDemandCensus::default());
@@ -16652,24 +15592,7 @@ pub struct EvalRecomputeTotals {
     pub memo_overflow: u64,
 }
 
-impl EvalRecomputeTotals {
-    pub fn absorb(&mut self, o: &EvalRecomputeTotals) {
-        self.keyed_calls += o.keyed_calls;
-        self.unkeyed_calls += o.unkeyed_calls;
-        self.overflow_calls += o.overflow_calls;
-        self.distinct_keys += o.distinct_keys;
-        self.duplicated_keys += o.duplicated_keys;
-        self.single_site_keys += o.single_site_keys;
-        self.multi_site_keys += o.multi_site_keys;
-        self.wasted_ns_total += o.wasted_ns_total;
-        self.wasted_ns_single_site += o.wasted_ns_single_site;
-        self.wasted_ns_multi_site += o.wasted_ns_multi_site;
-        self.memo_hits += o.memo_hits;
-        self.memo_misses += o.memo_misses;
-        self.memo_overflow += o.memo_overflow;
-    }
-}
-
+#[cfg(test)]
 fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
     let mut out = EvalRecomputeTotals {
         keyed_calls: t.keyed_calls,
@@ -16693,15 +15616,6 @@ fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
             out.wasted_ns_multi_site += w;
         }
     }
-    out
-}
-
-pub fn eval_recompute_totals(ctx: &InterpContext) -> EvalRecomputeTotals {
-    let mut out = trace_totals(&ctx.eval_recompute_trace.borrow());
-    let m = ctx.eval_call_memo.borrow();
-    out.memo_hits = m.hits;
-    out.memo_misses = m.misses;
-    out.memo_overflow = m.overflow;
     out
 }
 
@@ -16802,9 +15716,6 @@ fn eval_call_memo_get(
         for (stored_args, value) in bucket {
             if eval_call_memo_args_match(stored_args, args) {
                 mm.hits += 1;
-                EVAL_CALL_MEMO_PROCESS
-                    .0
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Some(value.clone());
             }
         }
@@ -16824,9 +15735,6 @@ fn eval_call_memo_put(
     // store is still a miss — overflow ⊆ misses, and hits + misses == keyed Ok-resulting calls
     // through the memo path, including under overflow. `misses` is NOT "entries stored".
     m.misses += 1;
-    EVAL_CALL_MEMO_PROCESS
-        .1
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if m.map.len() >= EVAL_CALL_MEMO_ENTRY_CAP && !m.map.contains_key(&key) {
         m.overflow += 1;
         return;
@@ -16836,6 +15744,7 @@ fn eval_call_memo_put(
     m.map.entry(key).or_default().push((stored_args, value));
 }
 
+#[cfg(test)]
 /// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
 /// diagnostics; the process receipt aggregates these via ctx Drop.
 pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
@@ -17515,9 +16424,6 @@ pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field:
 }
 
 fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
-    if eval_profile_enabled() {
-        TYPE_LOOKUP_CALLS.with(|c| c.set(c.get() + 1));
-    }
     ctx.indexes.type_items.get(type_name).cloned()
 }
 
@@ -17566,10 +16472,6 @@ mod cast_scope_index_tests {
     #[test]
     #[ignore = "real repository scope; run explicitly on a remote worker"]
     fn real_scope_cast_index_matches_the_retired_scan() {
-        use crate::cli_run::{
-            claim_scope_for, evaluation_frame, prepare_repository_closure,
-            process_shared_index_or_refuse, witness_exclusion_substrings,
-        };
         // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
         // relative compilation path, which is not a usable execution-time source root.
         let cwd = std::env::current_dir().expect("test working directory");
@@ -17588,16 +16490,19 @@ mod cast_scope_index_tests {
         let _restore = RestoreDirectory(cwd.clone());
         std::env::set_current_dir(root).expect("enter repository root");
         let roots = ["dag", "src/v2"].map(|path| root.join(path).to_string_lossy().into_owned());
-        let entry = "test.claim.compiler_frontend_program_status_witness".to_string();
-        let index = process_shared_index_or_refuse(&roots);
-        let (prepared, _) = prepare_repository_closure(
-            &roots,
-            &witness_exclusion_substrings(),
-            Some((&index, std::slice::from_ref(&entry), &[])),
+        let entry = root
+            .join("dag/test/claim/compiler_frontend_program_status_witness.dag")
+            .to_string_lossy()
+            .into_owned();
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_compiler_frontend_program_status_witness"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
         )
         .expect("real scope prepares strictly");
-        let scope = claim_scope_for(&prepared, &entry).expect("real scope exists");
-        let ctx = evaluation_frame(&scope, ExecutionMode::Hermetic, None, None);
         let mut legacy = HashMap::new();
         let mut visited = 0;
         let started = thread_cpu_nanos();
@@ -17748,9 +16653,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 }
 
 fn cast_target_underlying_kernel_uncached(ctx: &InterpContext, seed: String) -> String {
-    if eval_profile_enabled() {
-        CAST_KERNEL_CALLS.with(|c| c.set(c.get() + 1));
-    }
     let mut current = seed;
     let mut seen = BTreeSet::new();
 
@@ -18106,13 +17008,7 @@ fn eval_algebra_method(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_algebra_method_inner(method, receiver, args, env, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_algebra_method_inner(method, receiver, args, env, ctx);
-    record_builtin_time_inclusive(method, true, started.elapsed().as_nanos() as u64);
-    result
+    eval_algebra_method_inner(method, receiver, args, env, ctx)
 }
 
 /// Handler bodies for algebra method dispatch. Roster authority is
@@ -18235,11 +17131,7 @@ macro_rules! v1_algebra_method_arms {
                 }
                 let item = $args.first().cloned().unwrap_or(Value::Null);
                 match value_to_list_carrier(&$receiver) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back(item.clone());
                         let pushed = list_value(result);
@@ -18291,14 +17183,11 @@ macro_rules! v1_algebra_method_arms {
                         }
                     }
                     let mut result = (*items).clone();
-                    let mut merged_items = 0usize;
-                    let mut copied_items = 0usize;
                     // The one shape the concat producer can carry in O(1): a receiver joined to
                     // exactly one list argument, which is `list_concat` under the method spelling.
                     let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
                     // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
-                    // argument is a member append (the counters below already call that case
-                    // `list_push_calls`). Push is the contract's first producer, so the spelling
+                    // argument is a member append. Push is the contract's first producer, so the spelling
                     // advances the parent's evidence through the SAME elementary `pushed` step the
                     // free call and the interpreter's own constructor use - one derivation rule,
                     // not a second push leaf.
@@ -18311,9 +17200,7 @@ macro_rules! v1_algebra_method_arms {
                             }
                         } else {
                             match value_to_list_carrier(arg) {
-                                Some((other, copied)) => {
-                                    merged_items += other.len();
-                                    copied_items += copied as usize;
+                                Some(other) => {
                                     if $args.len() == 1 {
                                         concat_right = Some(Rc::clone(&other));
                                     }
@@ -18329,14 +17216,6 @@ macro_rules! v1_algebra_method_arms {
                             }
                         }
                     }
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    if merged_items > 0 {
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += copied_items as u64;
-                    } else {
-                        counters.list_push_calls += 1;
-                    }
-                    drop(counters);
                     let joined = list_value(result);
                     if let Some(right) = concat_right {
                         // PRODUCER 4 OF THE CONTRACT, method spelling.
@@ -18574,9 +17453,6 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.merge" { "merge" } => {
                 let base = expect_map(&$receiver, "merge")?;
                 let overlay = expect_map($args.first().unwrap_or(&Value::Null), "merge")?;
-                let mut counters = $ctx.mutation_counters.borrow_mut();
-                counters.map_merge_calls += 1;
-                drop(counters);
                 Ok(map_value((*overlay).clone().union((*base).clone())))
             },
 
@@ -20354,186 +19230,6 @@ fn namespace_structural_observation_admissions_value(
 /// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
 /// conflated with passing).
 
-fn occurrence_id_value(
-    id: crate::std_occurrence_identity::OccurrenceId,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceId"),
-        fields: Rc::new(sorted_fields(vec![(
-            ctx.sym("value"),
-            Value::Int(id.value),
-        )])),
-    }
-}
-
-fn authored_source_span_value(span: &crate::std_types::SourceSpan, ctx: &InterpContext) -> Value {
-    Value::Record {
-        type_name: ctx.sym("SourceSpan"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("file"), str_value(span.file.clone())),
-            (ctx.sym("start"), Value::Int(span.start)),
-            (ctx.sym("end"), Value::Int(span.end)),
-        ])),
-    }
-}
-
-fn occurrence_containment_path_value(
-    path: &crate::std_occurrence_identity::OccurrenceContainmentPath,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceContainmentPath"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("ancestors"),
-                list_value(
-                    path.ancestors
-                        .iter()
-                        .copied()
-                        .map(|id| occurrence_id_value(id, ctx))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (ctx.sym("terminal"), occurrence_id_value(path.terminal, ctx)),
-        ])),
-    }
-}
-
-fn occurrence_transport_value(
-    transport: &crate::std_occurrence_identity::OccurrenceTransport,
-    ctx: &InterpContext,
-) -> Value {
-    let projection = |p: &crate::std_occurrence_identity::OccurrenceProjection| Value::Record {
-        type_name: ctx.sym("OccurrenceProjection"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(p.occurrence, ctx),
-            ),
-            (ctx.sym("authored_name"), str_value(p.authored_name.clone())),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(p.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let index_entry = |e: &crate::std_occurrence_identity::OccurrenceIndexEntry| Value::Record {
-        type_name: ctx.sym("OccurrenceIndexEntry"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("projection"), projection(e.projection.as_ref())),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(e.containment.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let declaration = |d: &crate::std_occurrence_identity::DeclarationOccurrence| Value::Record {
-        type_name: ctx.sym("DeclarationOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(d.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(d.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&d.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(d.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let reference = |r: &crate::std_occurrence_identity::ReferenceOccurrence| Value::Record {
-        type_name: ctx.sym("ReferenceOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(r.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(r.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&r.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(r.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    Value::Record {
-        type_name: ctx.sym("OccurrenceTransport"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("index"),
-                Value::Record {
-                    type_name: ctx.sym("OccurrenceIndex"),
-                    fields: Rc::new(sorted_fields(vec![(
-                        ctx.sym("entries"),
-                        list_value(
-                            transport
-                                .index
-                                .entries
-                                .iter()
-                                .map(|e| index_entry(e.as_ref()))
-                                .collect::<Vec<_>>(),
-                        ),
-                    )])),
-                },
-            ),
-            (
-                ctx.sym("declarations"),
-                list_value(
-                    transport
-                        .declarations
-                        .iter()
-                        .map(|d| declaration(d.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                ctx.sym("references"),
-                list_value(
-                    transport
-                        .references
-                        .iter()
-                        .map(|r| reference(r.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-        ])),
-    }
-}
-
-fn occurrence_category_value(
-    category: &crate::std_occurrence_identity::OccurrenceCategory,
-    ctx: &InterpContext,
-) -> Value {
-    use crate::std_occurrence_identity::OccurrenceCategory;
-    Value::Variant {
-        type_name: ctx.sym("OccurrenceCategory"),
-        variant_name: ctx.sym(match category {
-            OccurrenceCategory::LexicalValueOccurrence => "LexicalValueOccurrence",
-            OccurrenceCategory::TypeOccurrence => "TypeOccurrence",
-            OccurrenceCategory::CallableOccurrence => "CallableOccurrence",
-            OccurrenceCategory::ConstructorOccurrence => "ConstructorOccurrence",
-            OccurrenceCategory::NamespaceSegmentOccurrence => "NamespaceSegmentOccurrence",
-            OccurrenceCategory::FieldOccurrence => "FieldOccurrence",
-            OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
-        }),
-        fields: Rc::new(vec![]),
-    }
-}
-
 fn argv_materialization_value(
     result: Result<Vec<String>, ArgvRefusalCause>,
     path: &str,
@@ -20607,46 +19303,6 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
     } else {
         text.to_string()
     }
-}
-
-/// CLI output verbosity. Seed realization of `gunbc.output_policy.Verbosity`
-/// (`dag/gunbc/output_policy.dag`); precedence mirrors `resolve_verbosity` (verbose wins over
-/// quiet, default Normal). Dissolves into consuming the .dag policy when the interpreter
-/// self-hosts.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Verbosity {
-    Quiet,
-    Normal,
-    Verbose,
-}
-
-/// Read the CLI verbosity once. The env-var names are the dispatch grounded by
-/// `gunbc.output_policy.env_var_for` (verbose=`GUNBC_VERBOSE`,
-/// quiet=`GUNBC_QUIET`); the precedence mirrors `resolve_verbosity`.
-pub fn cli_verbosity() -> Verbosity {
-    thread_local! {
-        static POLICY: Cell<Option<Verbosity>> = const { Cell::new(None) };
-    }
-    POLICY.with(|c| match c.get() {
-        Some(p) => p,
-        None => {
-            let p = if std::env::var("GUNBC_VERBOSE")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Verbose
-            } else if std::env::var("GUNBC_QUIET")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Quiet
-            } else {
-                Verbosity::Normal
-            };
-            c.set(Some(p));
-            p
-        }
-    })
 }
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
@@ -20947,13 +19603,6 @@ fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usi
     }
 }
 
-/// Install the effect-stream policy the entry binary evaluated from
-/// `gunbc.output_policy.resolve_shell_trace_stream_policy`. Same lifecycle as
-/// `set_output_policy`: set once at startup, first install wins.
-pub fn set_effect_stream_policy(policy: InstalledEffectStreamPolicy) {
-    let _ = EFFECT_STREAM_POLICY.set(policy);
-}
-
 /// The installed disposition for an effect whose caller declared `expected` and
 /// whose observed exit is `exit_code`.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
@@ -20979,65 +19628,6 @@ fn subject_line_guard() -> String {
 fn neutralize_workflow_commands(text: &str) -> String {
     let guard = subject_line_guard();
     format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
-}
-
-/// Carrier for `extdeps.render.surface.GroupSyntax` — the per-target group-marker strings the
-/// entry binary evaluated from `resolve_group_syntax(github_actions)`. `close_line` is `None`
-/// on a plain terminal (implicit close) and `Some("::endgroup::")` under GitHub Actions. The
-/// seed only TRANSPORTS these literals; syntax choice per target stays the .dag authority's.
-#[derive(Clone)]
-pub struct InstalledGroupSyntax {
-    pub open_prefix: String,
-    pub open_suffix: String,
-    pub close_line: Option<String>,
-}
-
-static GROUP_SYNTAX: std::sync::OnceLock<InstalledGroupSyntax> = std::sync::OnceLock::new();
-
-/// Install the group-marker syntax evaluated from the .dag authority. Set once at
-/// startup, before the parallel walk spawns. Without it, `group_begin`/`group_end`
-/// are no-ops (bins that don't opt in emit ungrouped, as before).
-pub fn set_group_syntax(syntax: InstalledGroupSyntax) {
-    let _ = GROUP_SYNTAX.set(syntax);
-}
-
-/// Whether grouping should bracket host-effect output: a syntax is installed AND at least one
-/// trace-bearing channel is visible. With every host-effect channel Suppressed (e.g. Quiet)
-/// there is nothing to group, so callers skip the brackets and leave no empty groups.
-pub fn host_trace_grouping_active() -> bool {
-    GROUP_SYNTAX.get().is_some()
-        && (output_decision(OutputChannel::ShellTrace) != OutputDecision::Suppressed
-            || output_decision(OutputChannel::Instrumentation) != OutputDecision::Suppressed)
-}
-
-/// Tracks an open host-effect group so `group_end` is idempotent — law 4 closes the
-/// group before an Anomaly shell failure, and the batch-end `group_end` must not emit
-/// a second `::endgroup::`.
-static GROUP_OPEN: AtomicBool = AtomicBool::new(false);
-
-/// Open a titled group on stderr — the host-effect trace stream, so the runner folds those
-/// lines under the marker. No-op without an installed syntax. Pair with `group_end`; keep the
-/// bracket tight (open → run+join the effectful work → close) and defer non-trace output
-/// (PASS/FAIL) until after `group_end` so it stays outside the collapsed section.
-pub fn group_begin(title: &str) {
-    if let Some(s) = GROUP_SYNTAX.get() {
-        eprintln!("{}{}{}", s.open_prefix, title, s.open_suffix);
-        GROUP_OPEN.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Close the current group. Emits the close line only when the target defines one
-/// (GitHub Actions) and a group is actually open. Idempotent: a second call is a
-/// no-op (law 4 may have already closed for an Anomaly).
-pub fn group_end() {
-    if !GROUP_OPEN.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    if let Some(s) = GROUP_SYNTAX.get() {
-        if let Some(close) = &s.close_line {
-            eprintln!("{close}");
-        }
-    }
 }
 
 /// Emit a host-effect trace line under its channel's installed decision:
@@ -21185,8 +19775,7 @@ fn render_shell_trace(intent: &str) {
 }
 
 /// Post-wait completion: Ambient Done via ShellTrace, or Anomaly Failed via
-/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed). Law 4:
-/// `group_end` before an Anomaly so it lands OutsideGroup.
+/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed).
 ///
 /// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
 /// stderr still surfaces via the Failed line alone.
@@ -21205,7 +19794,6 @@ fn render_shell_completion_trace(
     let collapsed = shell_argv_collapsed(argv);
 
     if disposition == StreamDisposition::SurfaceContent {
-        group_end();
         let code = if exit_code < 0 {
             exit_code.unsigned_abs() as u64
         } else {
@@ -21227,6 +19815,7 @@ fn render_shell_completion_trace(
     trace_emit(OutputChannel::ShellTrace, &line);
 }
 
+#[cfg(test)]
 /// Whether a SurfaceContent failure should emit a Failed observation line. Pure: disposition
 /// alone, never the ShellTrace channel. Empty stderr still returns true (the Failed line is
 /// the sole signal). RED control for the installed-policy path: pair with
@@ -21632,24 +20221,32 @@ fn dispatch_shell(
     }
 
     let stdout_policy = bounded_shell_host_drain::default_shell_stdout_capture_policy();
-    let stderr_complete_limit = match param_env.lookup(ctx.sym("stderr_capture")) {
+    let (stderr_policy, stderr_complete_limit) = match param_env.lookup(ctx.sym("stderr_capture")) {
         Some(Value::Variant {
             variant_name,
             fields: _,
             ..
         }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            Some(budget.ok_or_else(|| InterpError::TypeError {
+            let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
                 ),
-            })? as usize)
+            })? as usize;
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes },
+                Some(max_bytes),
+            )
         }
         Some(Value::Variant {
-            variant_name,
+            variant_name: name,
             fields,
             ..
-        }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
+        })
+        | Some(Value::Record {
+            type_name: name,
+            fields,
+        }) if ctx.resolve(*name).as_str() == "BoundedTail" => {
             let bytes = fields
                 .iter()
                 .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
@@ -21674,101 +20271,22 @@ fn dispatch_shell(
                         .to_string(),
                 });
             }
-            None
-        }
-        Some(Value::Record { type_name, fields })
-            if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-        {
-            let bytes = fields
-                .iter()
-                .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                .and_then(|(_, value)| match value {
-                    Value::Record { fields: mfields, .. } => {
-                        mfields.iter().find(|(mname, _)| ctx.resolve(*mname).as_str() == "count").and_then(
-                            |(_, mv)| match mv {
-                                Value::Int(n) => Some(*n),
-                                _ => None,
-                            },
-                        )
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)"
-                        .to_string(),
-                })?;
-            if bytes < 0 {
-                return Err(InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative"
-                        .to_string(),
-                });
-            }
-            None
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
+                    max_tail_bytes: bytes as usize,
+                },
+                None,
+            )
         }
         Some(other) => {
             return Err(InterpError::TypeError {
                 msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
             })
         }
-        None => None,
-    };
-    let stderr_policy = match stderr_complete_limit {
-        Some(max_bytes) => {
-            bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes }
-        }
-        None => match param_env.lookup(ctx.sym("stderr_capture")) {
-            Some(Value::Variant {
-                variant_name,
-                fields,
-                ..
-            }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            Some(Value::Record { type_name, fields })
-                if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-            {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            _ => bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-        },
+        None => (
+            bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
+        ),
     };
 
     // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
@@ -23240,6 +21758,41 @@ struct FileResult {
     content: String,
 }
 
+impl FileResult {
+    // Only successful writes report bytes. Keep the host error kind for callers
+    // distinguishing an existing path from a permission or cross-device error.
+    fn mutation(path: String, bytes: i64, result: std::io::Result<()>) -> Self {
+        let (success, byte_count, error, error_kind) = match result {
+            Ok(()) => (true, bytes, String::new(), String::new()),
+            Err(e) => (false, 0, e.to_string(), io_error_kind_name(&e)),
+        };
+        Self {
+            success,
+            byte_count,
+            path,
+            error,
+            error_kind,
+            content: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
+    let written = FileResult::mutation("p".into(), 12, Ok(()));
+    assert!(written.success && written.error_kind.is_empty() && written.error.is_empty());
+    assert_eq!(written.byte_count, 12);
+    let exists = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "taken");
+    let failed = FileResult::mutation("p".into(), 12, Err(exists));
+    assert!(!failed.success);
+    assert_eq!(failed.byte_count, 0);
+    assert_eq!(
+        (failed.error_kind.as_str(), failed.error.as_str()),
+        ("already_exists", "taken")
+    );
+}
+
 /// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
 /// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
 /// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
@@ -23348,24 +21901,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match std::fs::remove_file(&path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = std::fs::remove_file(&path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "list" => {
                 trace_emit(
@@ -23432,24 +21969,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_owner_only(&path, content.as_bytes()) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_owner_only(&path, content.as_bytes());
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             "link_create_new" => {
                 let source = match param_env.lookup(ctx.sym("source")) {
@@ -23476,24 +21997,8 @@ fn dispatch_file(
                 // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
                 // target answers already_exists and a source on another filesystem answers
                 // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
-                return match link_file_create_new(&source, &path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = link_file_create_new(&source, &path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "write_create_new" => {
                 let content = match param_env.lookup(ctx.sym("content")) {
@@ -23517,28 +22022,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), None) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    // The refusal carries the host's message verbatim in `error` and the host
-                    // error's KIND in `error_kind`, so "already existed" is classified by the host's
-                    // own io::ErrorKind -- never by matching the error TEXT, which would be a
-                    // heuristic standing in for an observation.
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), None);
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
             // difference is that the staged inode is given the caller's declared permission bits
@@ -23579,24 +22064,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), Some(mode)) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             other => {
                 return Err(InterpError::TypeError {
@@ -23635,24 +22104,8 @@ fn dispatch_file(
                 shell_obs_emoji(),
             ),
         );
-        match std::fs::write(&path, content.as_bytes()) {
-            Ok(()) => Ok(FileResult {
-                success: true,
-                byte_count,
-                path,
-                error: String::new(),
-                error_kind: String::new(),
-                content: String::new(),
-            }),
-            Err(e) => Ok(FileResult {
-                success: false,
-                byte_count: 0,
-                path,
-                error: format!("{}", e),
-                error_kind: io_error_kind_name(&e),
-                content: String::new(),
-            }),
-        }
+        let result = std::fs::write(&path, content.as_bytes());
+        Ok(FileResult::mutation(path, byte_count, result))
     } else {
         trace_emit(
             OutputChannel::Instrumentation,
@@ -24001,22 +22454,6 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
         type_name: ctx.sym("Fnv1a64Structural"),
         fields: Rc::new(sorted_fields(vec![(ctx.sym("digest"), str_value(digest))])),
     }
-}
-
-/// Witness export: lets the tests crate pin `rest_auth_identity_value`'s authenticated arm
-/// `==`-equal to a dag-authored `RestAuthenticated { scheme, digest: content_hash_atom(…) }`,
-/// so drift on either side (mint shape, hash family, preimage layout) goes red instead of
-/// silently failing every authenticated fixture match.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn rest_authenticated_identity_for_witness(token: &str, ctx: &InterpContext) -> Value {
-    rest_auth_identity_value(
-        &AuthResolution::Resolved {
-            header: "Authorization".to_string(),
-            token: token.to_string(),
-        },
-        None,
-        ctx,
-    )
 }
 
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
@@ -26594,6 +25031,149 @@ fn require_permitted_transport(
     }
 }
 
+fn emit_host_admitted_names(
+    operation: &str,
+    environment_arg: Option<&Value>,
+) -> InterpResult<Vec<String>> {
+    let val = environment_arg.ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
+        })?;
+    let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: environment must be a List<String> of admitted variable names"),
+    })?;
+    items
+        .iter()
+        .map(|v| {
+            free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
+                msg: format!("{operation}: environment entries must be Strings"),
+            })
+        })
+        .collect()
+}
+
+struct EmitHostProcess {
+    workspace_files: Vec<(String, String)>,
+    build_argvs: Vec<Vec<String>>,
+    run_argv: Vec<String>,
+}
+
+fn decode_emit_host_process(
+    operation: &str,
+    arguments: &str,
+    files_arg: Option<&Value>,
+    build_arg: Option<&Value>,
+    run_arg: Option<&Value>,
+    ctx: &InterpContext,
+) -> InterpResult<EmitHostProcess> {
+    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: files must be a List of {{path, text}} records"),
+    })?;
+    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
+    for f in &files {
+        match f {
+            Value::Record { fields, .. } => {
+                let path = ctx
+                    .field(fields, "path")
+                    .and_then(free_monoid_to_string)
+                    .ok_or_else(|| InterpError::TypeError {
+                        msg: format!("{operation}: workspace file missing String path"),
+                    })?;
+                let text = ctx
+                    .field(fields, "text")
+                    .and_then(free_monoid_to_string)
+                    .ok_or_else(|| InterpError::TypeError {
+                        msg: format!("{operation}: workspace file missing String text"),
+                    })?;
+                workspace_files.push((path, text));
+            }
+            other => {
+                return Err(InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: workspace entry must be a record, got {}",
+                        other.type_label()
+                    ),
+                })
+            }
+        }
+    }
+
+    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation} requires ({arguments}) arguments"),
+    })?;
+    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{operation}: build must be a List of argv Lists"),
+    })?;
+    let argv = |items: Vec<Value>, kind: &str| -> InterpResult<Vec<String>> {
+        if items.is_empty() {
+            return Err(InterpError::TypeError {
+                msg: format!("{operation}: empty {kind} argv"),
+            });
+        }
+        items
+            .iter()
+            .map(|item| {
+                free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "{operation}: {kind} argv element must be String, got {}",
+                        item.type_label()
+                    ),
+                })
+            })
+            .collect()
+    };
+    let mut build_argvs = Vec::with_capacity(build_lists.len());
+    for value in &build_lists {
+        let items = free_monoid_to_vec(value).ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation}: build argv must be a List<String>"),
+        })?;
+        build_argvs.push(argv(items, "build")?);
+    }
+    let items = run_arg
+        .and_then(free_monoid_to_vec)
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!("{operation}: run must be a List<String>"),
+        })?;
+    let run_argv = argv(items, "run")?;
+    Ok(EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    })
+}
+
+#[test]
+fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution() {
+    let ctx = witness_carrier::test_ctx();
+    let empty = list_value(Vec::new());
+    let run = list_value(vec![str_value("tool"), str_value("two words")]);
+    let build = list_value(vec![run.clone()]);
+    for op in ["emit_host_run_transport", "emit_host_run_transport_cached"] {
+        let decode = |build, run| {
+            decode_emit_host_process(
+                op,
+                "files, build, run",
+                Some(&empty),
+                Some(build),
+                Some(run),
+                &ctx,
+            )
+        };
+        let spec = decode(&build, &run).unwrap();
+        assert_eq!(spec.run_argv, ["tool", "two words"]);
+        assert_eq!(spec.build_argvs, [spec.run_argv]);
+        let bad_build = list_value(vec![empty.clone()]);
+        assert!(
+            matches!(decode(&bad_build,&run), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty build argv"))
+        );
+        assert!(
+            matches!(decode(&empty,&empty), Err(InterpError::TypeError{msg}) if msg == format!("{op}: empty run argv"))
+        );
+    }
+}
+
 fn eval_emit_host_run_transport_builtin(
     admission_arg: Option<&Value>,
     files_arg: Option<&Value>,
@@ -26605,112 +25185,21 @@ fn eval_emit_host_run_transport_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("emit_host_run_transport: environment entries must be Strings"),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
+    let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: files must be a List of {path, text} records".to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport requires (files, build, run) arguments".to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport: empty run argv".to_string(),
-        });
-    }
-
+    let EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    } = decode_emit_host_process(
+        "emit_host_run_transport",
+        "files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
+        ctx,
+    )?;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let workspace = std::env::temp_dir().join(format!(
@@ -26893,7 +25382,6 @@ mod native_cache_root_tests {
     }
 }
 
-/// Evict one native-cache workspace (the witness content-change/cold legs' evictor). Beside
 fn eval_emit_host_run_transport_cached_builtin(
     admission_arg: Option<&Value>,
     workspace_dir_arg: Option<&Value>,
@@ -26906,25 +25394,8 @@ fn eval_emit_host_run_transport_cached_builtin(
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport_cached")?;
-    let admitted_names: Vec<String> = {
-        let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
-        })?;
-        let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached: environment must be a List<String> of admitted variable names"),
-        })?;
-        items
-            .iter()
-            .map(|v| {
-                free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: environment entries must be Strings"
-                    ),
-                })
-            })
-            .collect::<InterpResult<Vec<String>>>()?
-    };
-
+    let admitted_names =
+        emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
     let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
         InterpError::TypeError {
             msg:
@@ -26936,136 +25407,24 @@ fn eval_emit_host_run_transport_cached_builtin(
         msg: "emit_host_run_transport_cached: workspace_dir must be String".to_string(),
     })?;
 
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: files must be a List of {path, text} records"
-            .to_string(),
-    })?;
-    let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
-        match f {
-            Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String path"
-                            .to_string(),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "emit_host_run_transport_cached: workspace file missing String text"
-                            .to_string(),
-                    })?;
-                workspace_files.push((path, text));
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "emit_host_run_transport_cached: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-            .to_string(),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: build must be a List of argv Lists".to_string(),
-    })?;
-    let mut build_argvs: Vec<Vec<String>> = Vec::with_capacity(build_lists.len());
-    for argv_val in &build_lists {
-        let argv_items = free_monoid_to_vec(argv_val).ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: build argv must be a List<String>".to_string(),
-        })?;
-        let mut argv: Vec<String> = Vec::with_capacity(argv_items.len());
-        for item in &argv_items {
-            let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: build argv element must be String, got {}",
-                    item.type_label()
-                ),
-            })?;
-            argv.push(s);
-        }
-        if argv.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: empty build argv".to_string(),
-            });
-        }
-        build_argvs.push(argv);
-    }
-
-    let run_arg_items =
-        run_arg
-            .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "emit_host_run_transport_cached: run must be a List<String>".to_string(),
-            })?;
-    let mut run_argv: Vec<String> = Vec::with_capacity(run_arg_items.len());
-    for item in &run_arg_items {
-        let s = free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport_cached: run argv element must be String, got {}",
-                item.type_label()
-            ),
-        })?;
-        run_argv.push(s);
-    }
-    if run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: empty run argv".to_string(),
-        });
-    }
-
+    let EmitHostProcess {
+        workspace_files,
+        build_argvs,
+        run_argv,
+    } = decode_emit_host_process(
+        "emit_host_run_transport_cached",
+        "workspace_dir, files, build, run",
+        files_arg,
+        build_arg,
+        run_arg,
+        ctx,
+    )?;
     run_cached_process_spec(
         ctx,
         workspace_dir,
         &workspace_files,
         &build_argvs,
         &run_argv,
-        false,
-        &admitted_names,
-    )
-}
-
-/// Native-bundle execution seam used by the production selector. The `.dag` selector owns
-/// the exact files and argv values; this seed helper only realizes that typed process spec
-/// through the same cache/toolchain identity path as `emit_host_run_transport_cached`.
-pub fn run_native_bundle_process_cached(
-    ctx: &InterpContext,
-    workspace_dir: String,
-    workspace_files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    admitted_names: &[String],
-) -> InterpResult<Value> {
-    if !ctx.execution_mode.is_wet_dispatch() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses outside Wet/Record execution mode".to_string(),
-        });
-    }
-    if build_argvs.iter().any(|argv| argv.is_empty()) || run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses an empty build/run argv".to_string(),
-        });
-    }
-    run_cached_process_spec(
-        ctx,
-        workspace_dir,
-        workspace_files,
-        build_argvs,
-        run_argv,
-        true,
         &admitted_names,
     )
 }
@@ -27076,7 +25435,6 @@ fn run_cached_process_spec(
     workspace_files: &[(String, String)],
     build_argvs: &[Vec<String>],
     run_argv: &[String],
-    require_transition_timing: bool,
     admitted_names: &[String],
 ) -> InterpResult<Value> {
     let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
@@ -27130,7 +25488,6 @@ fn run_cached_process_spec(
         &run_argv,
         &build_environment,
         ctx,
-        require_transition_timing,
     )
 }
 
@@ -27490,9 +25847,43 @@ pub(crate) fn emit_host_materialize_workspace_files_for_test(
     emit_host_materialize_workspace_files(workspace, files)
 }
 
+fn emit_host_command<'a>(
+    operation: &'static str,
+    workspace: &'a std::path::Path,
+    build_environment: &'a EmitHostBuildEnvironment,
+) -> impl Fn(&[String]) -> InterpResult<std::process::Output> + 'a {
+    let target_dir = workspace.join("target");
+    move |argv: &[String]| -> InterpResult<std::process::Output> {
+        let program = resolve_host_tool_program(&argv[0])?;
+        let mut command = std::process::Command::new(&program);
+        command.args(&argv[1..]).current_dir(workspace);
+        emit_host_apply_build_environment(&mut command, build_environment);
+        command.env("CARGO_TARGET_DIR", &target_dir);
+        command
+            .output()
+            .map_err(|e| host_tool_spawn_failure(operation, &argv[0], &program, &e))
+    }
+}
+
 fn emit_host_materialize_workspace_files(
     workspace: &std::path::Path,
     files: &[(String, String)],
+) -> InterpResult<()> {
+    materialize_emit_host_files(
+        workspace,
+        files,
+        "emit_host_run_transport_cached",
+        "emit_host_run_transport_cached: mkdir",
+        "emit_host_run_transport_cached: write",
+    )
+}
+
+fn materialize_emit_host_files(
+    workspace: &std::path::Path,
+    files: &[(String, String)],
+    operation: &str,
+    mkdir: &'static str,
+    write: &'static str,
 ) -> InterpResult<()> {
     use std::path::Component;
 
@@ -27500,20 +25891,14 @@ fn emit_host_materialize_workspace_files(
         let p = std::path::Path::new(rel);
         if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(InterpError::TypeError {
-                msg: format!(
-                    "emit_host_run_transport_cached: workspace path escapes workspace: {rel}"
-                ),
+                msg: format!("{operation}: workspace path escapes workspace: {rel}"),
             });
         }
         let full = workspace.join(p);
         if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                InterpError::host_io("emit_host_run_transport_cached: mkdir", parent, &e)
-            })?;
+            std::fs::create_dir_all(parent).map_err(|e| InterpError::host_io(mkdir, parent, &e))?;
         }
-        std::fs::write(&full, text).map_err(|e| {
-            InterpError::host_io("emit_host_run_transport_cached: write", &full, &e)
-        })?;
+        std::fs::write(&full, text).map_err(|e| InterpError::host_io(write, &full, &e))?;
     }
     Ok(())
 }
@@ -27525,7 +25910,6 @@ fn emit_host_run_transport_cached_in_workspace(
     run_argv: &[String],
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
-    require_transition_timing: bool,
 ) -> InterpResult<Value> {
     let ready_marker = workspace.join(".native_ready");
     let cold_compile_receipt = workspace.join(".native_cold_compile_nanos");
@@ -27535,11 +25919,10 @@ fn emit_host_run_transport_cached_in_workspace(
     let cold_control = std::env::var("GUNBC_CI_NATIVE_CACHE_COLD_CONTROL")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // An ABSENT receipt is the ordinary warm miss. Any other read failure is the host refusing,
-    // and is refused as such rather than absorbed into a rebuild that hides it.
-    let recorded_cold_compile_nanos = match std::fs::read_to_string(&cold_compile_receipt) {
-        Ok(s) => s.trim().parse::<u128>().ok().filter(|n| *n > 0),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+    // A missing receipt is allowed. Preserve other host read errors.
+    match std::fs::read_to_string(&cold_compile_receipt) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             return Err(InterpError::host_io(
                 "emit_host_run_transport_cached: read cold compile receipt",
@@ -27548,11 +25931,7 @@ fn emit_host_run_transport_cached_in_workspace(
             ))
         }
     };
-    // The timing receipt is part of readiness for the production transition: an old marker
-    // without its measured cold wall is a warm miss and widens to a rebuild, never a zero.
-    let compile_skipped = !cold_control
-        && ready_marker.exists()
-        && (!require_transition_timing || recorded_cold_compile_nanos.is_some());
+    let compile_skipped = !cold_control && ready_marker.exists();
     eprintln!(
         "[native-cache] key={} compile_skipped={} cold_control={}",
         workspace
@@ -27563,18 +25942,11 @@ fn emit_host_run_transport_cached_in_workspace(
         cold_control
     );
 
-    let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        command.args(&argv[1..]).current_dir(workspace);
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command.env("CARGO_TARGET_DIR", &target_dir);
-        command.output().map_err(|e| {
-            host_tool_spawn_failure("emit_host_run_transport_cached", &argv[0], &program, &e)
-        })
-    };
-
+    let run_command = emit_host_command(
+        "emit_host_run_transport_cached",
+        workspace,
+        build_environment,
+    );
     if !compile_skipped {
         emit_host_materialize_workspace_files(workspace, files)?;
 
@@ -27658,39 +26030,14 @@ fn emit_host_run_transport_in_workspace(
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    use std::path::Component;
-
-    for (rel, text) in files {
-        let p = std::path::Path::new(rel);
-        if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(InterpError::TypeError {
-                msg: format!("emit_host_run_transport: workspace path escapes workspace: {rel}"),
-            });
-        }
-        let full = workspace.join(p);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| InterpError::host_io("emit_host_run_transport: mkdir", parent, &e))?;
-        }
-        std::fs::write(&full, text)
-            .map_err(|e| InterpError::host_io("emit_host_run_transport: write", &full, &e))?;
-    }
-
-    let target_dir = workspace.join("target");
-    let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        // The uncached transport inherited the WHOLE ambient environment until gunbc#9727;
-        // it now receives exactly the declared admitted rows, as the cached transport does.
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command
-            .args(&argv[1..])
-            .current_dir(workspace)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .output()
-            .map_err(|e| host_tool_spawn_failure("emit_host_run_transport", &argv[0], &program, &e))
-    };
-
+    materialize_emit_host_files(
+        workspace,
+        files,
+        "emit_host_run_transport",
+        "emit_host_run_transport: mkdir",
+        "emit_host_run_transport: write",
+    )?;
+    let run_command = emit_host_command("emit_host_run_transport", workspace, build_environment);
     let mut build_log: Vec<Value> = Vec::new();
     for argv in build_argvs {
         let out = run_command(argv)?;
@@ -27741,15 +26088,7 @@ fn eval_builtin(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_builtin_inner(name, args, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_builtin_inner(name, args, ctx);
-    if matches!(result, Ok(Some(_))) {
-        record_builtin_time_inclusive(name, false, started.elapsed().as_nanos() as u64);
-    }
-    result
+    eval_builtin_inner(name, args, ctx)
 }
 
 /// Handler bodies for free-call builtin dispatch. Roster authority is
@@ -27840,7 +26179,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.chars_to_string" { "chars_to_string" } => {
                 let cps = match $positional.first().copied() {
-                    Some(v) => free_monoid_items(v).ok_or_else(|| InterpError::TypeError {
+                    Some(v) => value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
                         msg: "chars_to_string expects a list of code points".to_string(),
                     })?,
                     None => {
@@ -27929,16 +26268,10 @@ macro_rules! v1_builtin_arms {
                     }
                     return Ok(Some(str_value(result)));
                 }
-                let record_push = |copied: usize| {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.list_push_calls += 1;
-                    counters.list_push_items_copied += copied as u64;
-                };
                 match $positional.as_slice() {
                     [a, b] => match (a, b) {
                         (l, Value::Str(s)) => match free_monoid_to_vec(l) {
                             Some(mut result) => {
-                                record_push(result.len());
                                 result.push(Value::Str(s.clone()));
                                 Ok(Some(list_value((result))))
                             }
@@ -27946,7 +26279,6 @@ macro_rules! v1_builtin_arms {
                         },
                         (Value::Str(s), r) => match free_monoid_to_vec(r) {
                             Some(result) => {
-                                record_push(result.len());
                                 let mut out = vec![Value::Str(s.clone())];
                                 out.extend(result);
                                 Ok(Some(list_value((out))))
@@ -27954,11 +26286,7 @@ macro_rules! v1_builtin_arms {
                             None => Ok(None),
                         },
                         _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                            (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                                let mut counters = $ctx.mutation_counters.borrow_mut();
-                                counters.list_concat_calls += 1;
-                                counters.list_concat_items_copied += a_copied + b_copied;
-                                drop(counters);
+                            (Some(a_items), Some(b_items)) => {
                                 let mut result = (*a_items).clone();
                                 result.append((*b_items).clone());
                                 Ok(Some(list_value(result)))
@@ -28175,11 +26503,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_push" { "list_push" | "append" } => match $positional.as_slice() {
                 [list_val, item] if matches!(list_val, Value::Str(_)) => Ok(None),
                 [list_val, item] => match value_to_list_carrier(list_val) {
-                    Some((items, copied)) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_push_calls += 1;
-                        counters.list_push_items_copied += copied;
-                        drop(counters);
+                    Some(items) => {
                         let mut result = (*items).clone();
                         result.push_back((*item).clone());
                         let pushed = list_value(result);
@@ -28194,11 +26518,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.list_concat" { "list_concat" } => match $positional.as_slice() {
                 [a, b] if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) => Ok(None),
                 [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                    (Some((a_items, a_copied)), Some((b_items, b_copied))) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.list_concat_calls += 1;
-                        counters.list_concat_items_copied += a_copied + b_copied;
-                        drop(counters);
+                    (Some(a_items), Some(b_items)) => {
                         let mut result = (*a_items).clone();
                         result.append((*b_items).clone());
                         let joined = list_value(result);
@@ -28218,10 +26538,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_insert" { "set_insert" } => match $positional.as_slice() {
                 [Value::Set(s), Value::Str(k)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_insert_calls += 1;
-                    counters.set_insert_items_copied += s.len() as u64;
-                    drop(counters);
                     let mut result = s.as_ref().clone();
                     result.insert(k.to_string());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -28231,10 +26547,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.set_union" { "set_union" } => match $positional.as_slice() {
                 [Value::Set(a), Value::Set(b)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.set_union_calls += 1;
-                    counters.set_union_items_copied += (a.len() + b.len()) as u64;
-                    drop(counters);
                     let mut result = a.as_ref().clone();
                     result.extend(b.iter().cloned());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -28319,9 +26631,6 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_merge" { "map_merge" } => match $positional.as_slice() {
                 [Value::Map(base), Value::Map(overlay)] => {
-                    let mut counters = $ctx.mutation_counters.borrow_mut();
-                    counters.map_merge_calls += 1;
-                    drop(counters);
                     Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
                 }
                 _ => Ok(None),
@@ -28757,6 +27066,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(test)]
 /// Arm the recorder with the grounded surface. `None` DISARMS it, which is not the same fact as
 /// an empty surface: a disarmed recorder answers `SurfaceUnarmed` and a caller that cannot tell
 /// those apart would read "no opaque call reached" out of "nobody told me what opaque means".
@@ -29044,231 +27354,9 @@ thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Process-global (not thread-local): a background dump thread reads this
-/// concurrently with the interpreting thread, so this map must be visible
-/// across threads rather than per-thread like `FLATTEN_COUNTERS` above.
-static FLATTEN_BY_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<(&'static str, u32), (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
+#[cfg(test)]
 pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
-}
-
-/// Per-call-site attribution for the `free_monoid_to_vec` O(n) materialization cost, keyed by
-/// the immediate caller's `file:line` (`#[track_caller]`). Residual-hunt instrumentation for
-/// adhoc-c328b166-bca's follow-on (datetime.dag still DNF after the three parse-stage fixes)
-/// -- MEASURE FIRST before any cut.
-pub fn flatten_by_site_snapshot() -> Vec<(&'static str, u32, u64, u64)> {
-    let guard = FLATTEN_BY_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|((file, line), (calls, total))| (*file, *line, *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: `flatten_by_site_snapshot` attributes big materializations
-/// to the interpreter-internal call site, always `eval_fold_list_native` for the residual
-/// whale -- useless granularity. This keys the same signal by the fold closure's .dag source
-/// span, so the dump names the v2-level fold owning the cost.
-static BIG_FOLD_BY_DAG_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_big_fold_dag_site(closure: &Value, items: usize) {
-    let key = match closure {
-        Value::Closure { body, .. } => format!("{}:{}", body.span.file, body.span.start),
-        Value::Fn { node } => format!("fn@{}:{}", node.span.file, node.span.start),
-        other => format!("non-closure:{}", other.type_label()),
-    };
-    let mut guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-pub fn big_fold_by_dag_site_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(site, (calls, total))| (site.clone(), *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: inclusive wall-time per native builtin (function-style and
-/// method-style dispatch), to localize the residual whale in native code the fold counters
-/// cannot see (the medium-fixture run showed ~10 minutes of frozen fold counters and climbing
-/// RSS). Inclusive: a fold's time contains its closure applies.
-static BUILTIN_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_builtin_time_inclusive(name: &str, method_style: bool, nanos: u64) {
-    let key = if method_style {
-        format!("m:{}", name)
-    } else {
-        name.to_string()
-    };
-    let mut guard = BUILTIN_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += nanos;
-}
-
-pub fn builtin_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BUILTIN_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// adhoc-c328b166-bca follow-on: self-time profile per .dag function. The builtin-time table
-// showed native builtins near zero while wall-clock climbed, so the residual whale is
-// tree-walk residency inside .dag bodies; this names them. Self-time = inclusive minus child
-// call_function frames (closure applies inside a body attribute to that body).
-thread_local! {
-    static DAG_PROF_CHILD_STACK: std::cell::RefCell<Vec<u64>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-static DAG_FN_SELF_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_dag_fn_self_time(name: &str, self_nanos: u64) {
-    let mut guard = DAG_FN_SELF_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    if let Some(entry) = map.get_mut(name) {
-        entry.0 += 1;
-        entry.1 += self_nanos;
-    } else {
-        map.insert(name.to_string(), (1, self_nanos));
-    }
-}
-
-pub fn dag_fn_self_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = DAG_FN_SELF_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// SCAFFOLD (adhoc-c328b166-bca residual hunt, nimble-otter-476): the innermost `.dag`
-// function name, pushed on each `call_function` entry (RAII-popped). `fold_list` is a builtin
-// dispatched WITHOUT its own `call_function` frame, so the stack top names the `.dag`
-// function CONTAINING the fold_list call -- the O(n^2) re-fold caller the datetime DNF hunt
-// is chasing. Gated behind `GUNBC_FLATTEN_SITE_DUMP_SECS`; no push/pop otherwise.
-// dissolve-on: as the recorders above -- delete with the residual-hunt work item, not a
-// permanent profiler.
-thread_local! {
-    static CURRENT_DAG_FN: std::cell::RefCell<Vec<Rc<str>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-pub(crate) struct DagFnGuard(bool);
-impl DagFnGuard {
-    pub(crate) fn enter(name: &str) -> Self {
-        if residual_hunt_forensics_enabled() {
-            CURRENT_DAG_FN.with(|s| s.borrow_mut().push(Rc::from(name)));
-            DagFnGuard(true)
-        } else {
-            DagFnGuard(false)
-        }
-    }
-}
-impl Drop for DagFnGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            CURRENT_DAG_FN.with(|s| {
-                s.borrow_mut().pop();
-            });
-        }
-    }
-}
-
-fn current_dag_fn() -> String {
-    CURRENT_DAG_FN.with(|s| {
-        s.borrow()
-            .last()
-            .map(|r| r.to_string())
-            .unwrap_or_else(|| "<none>".to_string())
-    })
-}
-
-/// Caller attribution for LARGE left-folds (`eval_fold_list_native`, the datetime driver:
-/// ~5k-element lists folded thousands of times), keyed by the `.dag` function containing the
-/// `fold_list` call. Tuple = (calls, total_items, max_len, sample element `type_label`) --
-/// the element type answers clever-koi's deep-clone-vs-Rc-bump axis (Str => deep,
-/// Variant/List => Rc-bump).
-static FOLD_CALLER_STATS: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64, u64, &'static str)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_fold_caller(items_len: usize, sample_elem: Option<&Value>, kind: &'static str) {
-    if !residual_hunt_forensics_enabled() || items_len < 100 {
-        return;
-    }
-    let caller = format!("{} [{}]", current_dag_fn(), kind);
-    let tl = sample_elem
-        .map(|v| v.type_label_public())
-        .unwrap_or("<empty>");
-    let mut guard = FOLD_CALLER_STATS.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let e = m.entry(caller).or_insert((0, 0, 0, tl));
-    e.0 += 1;
-    e.1 += items_len as u64;
-    if items_len as u64 > e.2 {
-        e.2 = items_len as u64;
-    }
-    e.3 = tl;
-}
-
-pub fn fold_caller_snapshot() -> Vec<(String, u64, u64, u64, &'static str)> {
-    let guard = FOLD_CALLER_STATS.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(k, (c, t, mx, tl))| (k.clone(), *c, *t, *mx, *tl))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// SCAFFOLD (adhoc-c328b166-bca residual hunt): the recorders below are opt-in, gated on the
-/// dump's env var (`GUNBC_FLATTEN_SITE_DUMP_SECS`), read once via OnceLock so the unset
-/// production path pays one relaxed load per call, not a mutex lock or HashMap/HashSet write.
-/// dissolve-on: the residual-hunt work item closes (adhoc-c328b166-bca) -- delete these
-/// recorders and their call sites, not a permanent profiler.
-#[cfg(any(test, feature = "test_hooks"))]
-static FORCE_FORENSICS_FOR_TEST: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "test_hooks"))]
-pub fn set_call_frequency_forensics_for_test(enabled: bool) {
-    FORCE_FORENSICS_FOR_TEST.store(enabled, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn residual_hunt_forensics_enabled() -> bool {
-    #[cfg(any(test, feature = "test_hooks"))]
-    if FORCE_FORENSICS_FOR_TEST.load(std::sync::atomic::Ordering::Relaxed) {
-        return true;
-    }
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("GUNBC_FLATTEN_SITE_DUMP_SECS").is_ok())
 }
 
 fn record_flatten(items: usize) {
@@ -29278,171 +27366,8 @@ fn record_flatten(items: usize) {
     });
 }
 
-fn record_flatten_site(items: usize, loc: &'static std::panic::Location<'static>) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    let mut guard = FLATTEN_BY_SITE.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = m.entry((loc.file(), loc.line())).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-/// Hypothesis-B instrumentation (adhoc-c328b166-bca residual hunt): every `Cons { head, tail
-/// }` match against a native `Value::List` clones the receiver and `split_off(1)`s it for
-/// `tail`. `im::Vector` makes this O(log n) once tree-ified, not the O(n) `free_monoid_to_vec`
-/// disease -- but `list_tail`'s call volume across a memoized parse (one per position, via
-/// `parse_current_position`) could still sum superlinear. `calls` and `receiver_len_sum`
-/// answer that by execution instead of reading `im`'s source.
-static LIST_CONS_TAIL_SPLIT: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-fn record_list_cons_tail_split(receiver_len: usize) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    LIST_CONS_TAIL_SPLIT
-        .0
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    LIST_CONS_TAIL_SPLIT
-        .1
-        .fetch_add(receiver_len as u64, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn list_cons_tail_split_snapshot() -> (u64, u64) {
-    (
-        LIST_CONS_TAIL_SPLIT
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        LIST_CONS_TAIL_SPLIT
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-pub const EXPR_VARIANT_COUNT: usize = 23;
-
-fn expr_variant_index(d: &ExprData) -> usize {
-    match d {
-        ExprData::NoExprData => 0,
-        ExprData::ExprLiteral { .. } => 1,
-        ExprData::ExprError { .. } => 2,
-        ExprData::ExprVar { .. } => 3,
-        ExprData::ExprFieldAccess { .. } => 4,
-        ExprData::ExprCall { .. } => 5,
-        ExprData::ExprMethodCall { .. } => 6,
-        ExprData::ExprMatch => 7,
-        ExprData::ExprIf => 8,
-        ExprData::ExprLet => 9,
-        ExprData::ExprRecordLit { .. } => 10,
-        ExprData::ExprListLit => 11,
-        ExprData::ExprBinOp { .. } => 12,
-        ExprData::ExprUnaryOp { .. } => 13,
-        ExprData::ExprLambda => 14,
-        ExprData::ExprStringInterp => 15,
-        ExprData::ExprBlock => 16,
-        ExprData::ExprCast => 17,
-        ExprData::ExprForEach => 18,
-        ExprData::ExprIndex => 19,
-        ExprData::ExprSlice => 20,
-        ExprData::ExprReturn => 21,
-        ExprData::ExprElaboratedLiteral { .. } => 22,
-    }
-}
-
-pub fn expr_variant_name(i: usize) -> &'static str {
-    const NAMES: [&str; EXPR_VARIANT_COUNT] = [
-        "NoExprData",
-        "ExprLiteral",
-        "ExprError",
-        "ExprVar",
-        "ExprFieldAccess",
-        "ExprCall",
-        "ExprMethodCall",
-        "ExprMatch",
-        "ExprIf",
-        "ExprLet",
-        "ExprRecordLit",
-        "ExprListLit",
-        "ExprBinOp",
-        "ExprUnaryOp",
-        "ExprLambda",
-        "ExprStringInterp",
-        "ExprBlock",
-        "ExprCast",
-        "ExprForEach",
-        "ExprIndex",
-        "ExprSlice",
-        "ExprReturn",
-        "ExprElaboratedLiteral",
-    ];
-    NAMES.get(i).copied().unwrap_or("?")
-}
-
 thread_local! {
-    static EVAL_COUNTS: RefCell<[u64; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
-    static EVAL_SELF_NANOS: RefCell<[u128; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
-    static ACTIVE_SUBJECT: RefCell<Option<String>> = const { RefCell::new(None) };
-    static SUBJECT_SELF_NANOS: RefCell<HashMap<String, u128>> = RefCell::new(HashMap::new());
-    static CHILD_NANOS: Cell<u128> = const { Cell::new(0) };
-    static PROFILE_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
     static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
-    /// DIAGNOSTIC (2026-08-10 wedge RCA, behind GUNBC_INTERP_PROFILE=1 only). `ExprCast`
-    /// measured 72.9% of daily-page render self-time at ~38.5us/cast; suspected shape: a cast
-    /// resolves its target by SCANNING every item of every module, extracting source text per
-    /// item, once per alias-chain hop. These three counters make the multiplier observable:
-    /// kernel-walk calls, lookups it drives, items those lookups touch.
-    static CAST_KERNEL_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_ITEMS: Cell<u64> = const { Cell::new(0) };
-
-    /// DIAGNOSTIC (2026-09-05 floor-cost-w3 investigation, behind GUNBC_INTERP_PROFILE=1
-    /// only). SUSPECTED: `data` declarations are re-evaluated per claim because each fresh
-    /// `InterpContext` initialises an empty `data_cache` (`InterpContext::over_scope_indexes`,
-    /// field `data_cache: HashMap::new()`), and required-floor builds one `InterpContext` per
-    /// claim (noted "FRESH PER CLAIM" at the `InterpContext` allocation in
-    /// `required_floor_runner.rs`). The suspected shape: a claim whose call graph
-    /// reaches a `data` declaration pays the cost of evaluating its initialiser (List<String>
-    /// with 233 strings, a `phase_board_from_census_identities` fold over them, etc.) on the
-    /// first access, then caches it in the per-claim cache — only for the next claim to repeat
-    /// it. DATA_EVAL_LOOKUPS and DATA_EVAL_EVALS make the multiplier observable.
-    ///
-    /// NEGATIVE RESULT: #10544's after-artifact (run 33958329744 vs parent 33956318599) showed
-    /// the ~65ms floor in self_host_compile_phase_frontier_witness was the **type_index**, not
-    /// data_cache — module total went 2,140 -> 269 ms with these counters uninvolved. The
-    /// data_cache mechanism is real but was not the dominant cost in this module. A residual gap
-    /// in that same module (three claims at ~73ms on ~95k steps) and a 4.96ms probe scan vs
-    /// ~55ms observed floor on #10544 remain unassigned. These counters exist to settle that
-    /// class of question directly, not to establish a saving.
-    static DATA_EVAL_LOOKUPS: Cell<u64> = const { Cell::new(0) };
-    static DATA_EVAL_EVALS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Diagnostic counters for the cast cost center. Zero-cost when profiling is off.
-pub fn cast_lookup_counters() -> (u64, u64, u64) {
-    (
-        CAST_KERNEL_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_ITEMS.with(|c| c.get()),
-    )
-}
-
-/// Diagnostic counters for the data-eval cost center. One thread-local read and an Option match
-/// per data-declaration access when profiling is off — not compiled out, same cost pattern as
-/// the cast counters above (whose own "Zero-cost" doc comment is incorrect in the same way and
-/// is pre-existing; not corrected here).
-/// `(data_eval_lookups, data_eval_evals)` — the gap between lookups and evals is the
-/// per-cache-hit saving that would be lost per-claim if the cache were shared across frames.
-pub fn data_eval_counters() -> (u64, u64) {
-    (
-        DATA_EVAL_LOOKUPS.with(|c| c.get()),
-        DATA_EVAL_EVALS.with(|c| c.get()),
-    )
 }
 
 /// Verification mode for the pointer-keyed cast memo (see cast_target_names). Off by default;
@@ -29460,184 +27385,30 @@ fn memo_verify_enabled() -> bool {
     })
 }
 
-pub fn eval_profile_enabled() -> bool {
-    PROFILE_FLAG.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
-            let b = std::env::var("GUNBC_INTERP_PROFILE")
-                .map(|v| v == "1")
-                .unwrap_or(false);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceReceipt {
-    pub subject_key: String,
-    /// WHICH PREEMPTION POPULATION THIS CLAIM BELONGS TO, OBSERVED RATHER THAN ASSUMED.
-    ///
-    /// `v2.workflow.required_floor` classifies a completed-over-limit claim as
-    /// `CompletedPastSafetyLimit` carrying a `ClaimPreemptionReachability`, because completion is
-    /// evidence of safety ONLY for a claim the poll could have stopped. For a claim whose cost
-    /// accrued inside an opaque host call no stride point falls inside it, so it completes
-    /// however far over the ceiling and the limit observed nothing. Until this field the seed
-    /// could not tell the two apart: the reachability was hand-supplied in
-    /// `test.claim.preemption_reachability` and every real crossing arrived at the floor as one
-    /// undifferentiated bucket, which is why nobody could say how many crossings were missed
-    /// interrupts and how many were near-line overshoots.
-    ///
-    /// IT REPORTS; IT DOES NOT GATE. Blocking behaviour is unchanged by this field's presence.
-    pub opaque_host_call_reach: OpaqueHostCallReach,
-    pub work_shape: String,
     /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
     /// existing receipt column projects.
     pub wall_nanos: u128,
     /// Thread-CPU duration of the witness — the ENFORCEMENT basis the fast-lane cap compares
     /// against, in both the cooperative stride-poll (`EvalBudgetExceeded`) and the
     /// completion-side backstop (`BudgetKind::Cpu`).
-    ///
-    /// Beside `wall_nanos`, not replacing it: two clocks on one occurrence, neither
-    /// substitutes. Before this field the enforced quantity was computed, spent on the budget
-    /// decision, and dropped — no artifact recorded the number the cap reads, so a threshold
-    /// built on a cost receipt selected a different population than the cap kills.
-    ///
-    /// Recording both is correct; provisional is that this one names its clock only by its
-    /// NAME. See `WITNESS_COST_CLOCK_BASIS_NOTE` for the ruled replacement (a basis-carrying
-    /// measurement) and the dissolution trigger.
-    ///
-    /// Since eval is single-threaded, CPU <= wall: a wall UNDER the cap proves CPU under it, so
-    /// "lands under the fast-lane budget" triggers were always decidable from wall alone. Wall
-    /// cannot answer the other direction — how near the cap a row sits, or whether an over-cap
-    /// wall reflects CPU at all — the ranking question the per-witness cost-envelope lane needs.
     pub cpu_nanos: u128,
-    pub eval_self_nanos: u128,
-    /// THE THIRD BASIS, AND THE ONLY ONE THAT IS NOT A CLOCK: evaluator steps taken by this
-    /// witness, marginal of stored shared-artifact fills — the same netting rule `cpu_nanos`
-    /// carries, so the two quantities describe the same window.
-    ///
-    /// It is here BESIDE the clocks and replaces neither. A step count says how much evaluation
-    /// work the claim performed and says nothing about how long that took on this machine; the
-    /// clocks say the opposite. `gunbc.rung_drop` `floor_cost_claim_qualification_unavailable` is the row
-    /// this field answers to, and it is answered only in part: the field makes a deterministic
-    /// work measure EXIST and be RECORDED per claim. It is not yet compared against anything,
-    /// so no cost verdict rests on it and the row stays standing.
+    /// Evaluator steps taken by this witness, marginal of stored shared-artifact fills — the
+    /// same netting rule `cpu_nanos` carries, so the two quantities describe the same window.
     pub eval_steps: u64,
-    pub sample_count: u64,
 }
 
-pub const WITNESS_COST_CLOCK_BASIS_NOTE: &str = "\
-Witness cost carries TWO clocks and they are not interchangeable. wall is the measurement \
-basis; cpu is the enforcement basis (thread CPU, what the fast-lane cap is compared \
-against). Recording only wall meant the enforced quantity appeared in no artifact. Eval is \
-single-threaded, so cpu <= wall: a wall figure under the cap PROVES cpu under the cap \
-(firing direction, decidable), while an over-cap wall figure proves nothing about cpu \
-(ranking direction, blind). \
-\
-RECORDING BOTH CLOCKS IS CORRECT AND IS NOT THE DEFECT (operator ruling 2026-08-05). The \
-defect a second bare field would introduce is a duration whose meaning lives only in its \
-field NAME. The ruled model is that each observed duration CARRIES ITS OWN BASIS -- \
-ClockBasis = CpuClock | WallClock, a basis-carrying elapsed measurement, and a basis on the \
-TimedOut outcome so a crossing says which cap it crossed. Under that model a receipt may \
-legitimately hold both a cpu and a wall observation, because neither is relying on its name \
-to say what it is. \
-\
-SEED DISPOSITION: the two u128 fields below are seed instrumentation -- they carry their \
-basis in a field name, which is exactly what the ruled model replaces. They are retained because the enforced quantity had to stop being \
-dropped before the authority lands, and the seed is not where the authority belongs. \
-DISSOLVE-ON: ClockBasis lands in the std.observation authority and the declaration-grain \
-receipt projects cpu and wall through it; at that point these two bare fields are replaced \
-by basis-carrying measurements and the clock half of this note is deleted with them. \
-\
-`eval_steps` IS SEED INSTRUMENTATION TOO AND ITS DISPOSITION IS NOT THAT ONE. This paragraph \
-exists because the sentence above once said the two u128 fields were the ONLY reason this \
-note exists, and that stopped being true the moment a third bare field landed in the same \
-struct (codex review 58626, which caught it). The distinction is not cosmetic: `eval_steps` \
-is a COUNT, not a duration. It has no clock basis, so ClockBasis landing neither replaces it \
-nor says anything about it -- and retiring this note on the DISSOLVE-ON above would delete \
-the only disposition the field has while the field itself survives, which is a trigger \
-discharging more than it covers. \
-\
-ITS OWN DISSOLVE-ON, named at a row a reader can evaluate rather than at a judgment about \
-how far v2 has got: the roadmap row `v1-zero-hand-maintained-rust`, the v1-exit lane's \
-finish line whose acceptance condition is that no hand-maintained Rust remains in the seed. \
-This counter counts THIS evaluator's steps, so it lives wherever that evaluator lives; when \
-the seed evaluator is gone the counter goes with it, and while that row is unaccepted this \
-surface is still owed. EARLIER REMOVAL IS PERMITTED AND EXPECTED -- v2 projecting the \
-per-claim work measure from a modeled receipt subsumes this -- but that is not the trigger, \
-because a scaffold may always dissolve early and what a trigger fixes is the point by which \
-it MUST be gone. \
-\
-WHAT DOES NOT DISSOLVE WITH IT: `evaluator_step_work_measure_tests`. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) a \
-climb deletes the redundant lower-rung PRODUCTION handling and never the evidence -- the \
-envelope-invariance red, its size control and the fill-netting arm stay enrolled as the \
-executing proof that the measure is still invariant wherever it comes to be computed.";
-
-pub fn subject_self_nanos_snapshot() -> HashMap<String, u128> {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow().clone())
-}
-
-pub fn eval_subject_set(subject_key: String) {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = Some(subject_key));
-}
-
-pub fn eval_subject_clear() {
-    ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = None);
-}
-
-pub fn eval_subject_timing_reset() {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow_mut().clear());
-    CHILD_NANOS.set(0);
-}
-
-/// Both clocks are REQUIRED parameters. Defaulting `cpu_nanos` would reintroduce exactly
-/// the defect this field closes: a caller that forgot it would silently record zero for the
-/// enforced quantity, which reads as "measured, and free" rather than "not measured".
-///
-/// `eval_steps` is required for the same reason and one more: a defaulted zero on a work measure
-/// reads as "this claim evaluated nothing", which is a claim about the program rather than a
-/// gap in the instrument.
 pub fn performance_receipt_from_witness(
-    subject_key: String,
-    work_shape: &str,
     wall_nanos: u128,
     cpu_nanos: u128,
     eval_steps: u64,
 ) -> PerformanceReceipt {
-    let eval_self_nanos = SUBJECT_SELF_NANOS
-        .with(|m| m.borrow().get(&subject_key).copied())
-        .unwrap_or(0);
     PerformanceReceipt {
-        subject_key,
-        opaque_host_call_reach: opaque_host_call_reach(),
-        work_shape: work_shape.to_string(),
         wall_nanos,
         cpu_nanos,
-        eval_self_nanos,
         eval_steps,
-        sample_count: 1,
     }
-}
-
-#[derive(Clone)]
-pub struct EvalProfile {
-    pub counts: [u64; EXPR_VARIANT_COUNT],
-    pub self_nanos: [u128; EXPR_VARIANT_COUNT],
-}
-
-pub fn eval_profile_snapshot() -> EvalProfile {
-    EvalProfile {
-        counts: EVAL_COUNTS.with(|c| *c.borrow()),
-        self_nanos: EVAL_SELF_NANOS.with(|c| *c.borrow()),
-    }
-}
-
-pub fn eval_profile_reset() {
-    EVAL_COUNTS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
-    EVAL_SELF_NANOS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
-    eval_subject_timing_reset();
-    CHILD_NANOS.set(0);
 }
 
 /// O(1) length for values whose native realization tracks it, bypassing
@@ -29837,14 +27608,7 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
 }
 
-/// The elements of a list value in either representation -- a kernel `List` or the structural
-/// `FreeMonoid` (`Cons`/`Empty`) that `std.algebra` folds return -- read in `ctx`.
-pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> {
-    with_active_ctx(ctx, || free_monoid_to_vec(val))
-}
-
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
-    let site = std::panic::Location::caller();
     let mut out = Vec::new();
     let mut cur = val.clone();
     let monoid_syms = active_ctx().and_then(free_monoid_ctx_syms);
@@ -29853,13 +27617,11 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
             Value::List(items) => {
                 out.extend(items.iter().cloned());
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Str(s) => {
                 out.extend(s.chars().map(char_value));
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Variant {
@@ -29870,7 +27632,6 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
                 let (empty_sym, cons_sym, head_sym, tail_sym) = monoid_syms?;
                 if *variant_name == empty_sym {
                     record_flatten(out.len());
-                    record_flatten_site(out.len(), site);
                     return Some(out);
                 }
                 if *variant_name == cons_sym {
@@ -29960,21 +27721,11 @@ pub(crate) fn free_monoid_to_string(val: &Value) -> Option<String> {
     Some(out)
 }
 
-fn value_to_list_carrier(val: &Value) -> Option<(Rc<RrbVector<Value>>, u64)> {
-    match val {
-        Value::List(items) => Some((items.clone(), 0)),
-        _ => free_monoid_to_vec(val).map(|items| {
-            let copied = items.len() as u64;
-            (Rc::new(RrbVector::from(items)), copied)
-        }),
-    }
-}
-
 /// The members of a code-point (or any FreeMonoid) value as the persistent carrier, sharing a
 /// `Value::List`'s tree rather than flattening it. `free_monoid_to_vec` copies all n members, so a
 /// consumer that reads a slice through it pays O(n) per read and O(n^2) over a walk; this reads the
 /// list form in O(1) and flattens only the Str and Cons forms, which have no shared tree to borrow.
-fn free_monoid_items(val: &Value) -> Option<Rc<RrbVector<Value>>> {
+fn value_to_list_carrier(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     match val {
         Value::List(items) => Some(Rc::clone(items)),
         other => free_monoid_to_vec(other).map(|items| Rc::new(RrbVector::from(items))),
@@ -30134,12 +27885,12 @@ mod slice_cost_tests {
     fn reading_a_list_value_does_not_flatten_it() {
         let list = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
         let before = flatten_counters_snapshot();
-        let items = free_monoid_items(&list).expect("a list is a free monoid");
+        let items = value_to_list_carrier(&list).expect("a list is a free monoid");
         assert_eq!(items.len(), N);
         assert_eq!(
             flatten_counters_snapshot(),
             before,
-            "free_monoid_items flattened a Value::List"
+            "value_to_list_carrier flattened a Value::List"
         );
         // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
         free_monoid_to_vec(&list).expect("a list is a free monoid");
@@ -30477,39 +28228,6 @@ fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<Strin
     }
 }
 
-fn expect_str_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
-    let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{} requires a List<String> argument", context),
-        });
-    };
-    let Some(items) = free_monoid_to_vec(v) else {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a List<String> argument, got {}",
-                context,
-                v.type_label()
-            ),
-        });
-    };
-    let mut out: Vec<String> = Vec::new();
-    for item in items {
-        match item {
-            Value::Str(ref s) => out.push(s.to_string()),
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{} expects a List<String>, got element {}",
-                        context,
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-    Ok(out)
-}
-
 fn expect_int_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<i64>> {
     let Some(v) = val else {
         return Err(InterpError::TypeError {
@@ -30805,9 +28523,20 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
-            .expect("observation_seed_render resolves");
-        crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "seed_file_effect_begin_line",
+                "byte_size",
+                "file_mode_of_octal_text",
+            ],
+            super::ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("observation_seed_render resolves");
+        ctx
     }
 
     fn variant(
@@ -33558,7 +31287,7 @@ mod evaluator_step_work_measure_tests {
             ctx.arm_eval_deadline(ms);
         }
         let before = evaluator_steps();
-        let value = run_in_context(&ctx, &format!("fixture.{module}.total"))
+        let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
             .expect("fixture must evaluate");
         std::hint::black_box(value);
         evaluator_steps().wrapping_sub(before)
@@ -34276,11 +32005,10 @@ mod value_depth_walker_tests {
     use crate::v1_compiler_infer_items::ResolvedGraph;
 
     use super::{
-        account_value, cross_representation_numeric_straddle,
-        free_monoid_symbol_value_to_dotted_string, json_to_value, list_value, map_value,
-        optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
-        portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        ExecutionMode, InterpContext, MemoryAccounting, Value,
+        cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
+        json_to_value, list_value, map_value, optional_absent, portable_value_digest,
+        portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
+        value_from_portable_ctx, value_hash, CanonKey, ExecutionMode, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -35499,7 +33227,7 @@ mod demand_share_tests {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
                 let root = DemandShareRoot::enter(ctx, "all_have");
-                let value = run_in_context(ctx, "share_fix.all_have").expect("runs");
+                let value = run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
                 let counts = demand_share_producer_counts(ctx, "share_fix.roster");
@@ -35521,7 +33249,7 @@ mod demand_share_tests {
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "param_root");
-            let value = run_in_context(ctx, "share_fix.param_root").expect("runs");
+            let value = run_in_context_with_args(ctx, "share_fix.param_root", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
             assert_eq!(
@@ -35543,8 +33271,8 @@ mod demand_share_tests {
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "both");
-            let from_a = run_in_context(ctx, "share_a.twice").expect("a runs");
-            let from_b = run_in_context(ctx, "share_b.twice").expect("b runs");
+            let from_a = run_in_context_with_args(ctx, "share_a.twice", &[]).expect("a runs");
+            let from_b = run_in_context_with_args(ctx, "share_b.twice", &[]).expect("b runs");
             drop(root);
             assert_eq!(
                 ints(&from_a),
@@ -35586,7 +33314,7 @@ mod demand_share_tests {
             ] {
                 let before = effect_observations(ctx);
                 let root = DemandShareRoot::enter(ctx, entry);
-                run_in_context(ctx, entry).expect("runs");
+                run_in_context_with_args(ctx, entry, &[]).expect("runs");
                 drop(root);
                 assert_eq!(
                     effect_observations(ctx) - before,
@@ -35619,7 +33347,7 @@ mod demand_share_tests {
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
             let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
-            run_in_context(ctx, "share_order.ordered").expect("runs");
+            run_in_context_with_args(ctx, "share_order.ordered", &[]).expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
             assert_eq!(
@@ -35691,7 +33419,8 @@ mod demand_share_tests {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
                     let root = DemandShareRoot::enter(ctx, "inside_then_after");
                     let value =
-                        run_in_context(ctx, "frame_consumer.inside_then_after").expect("runs");
+                        run_in_context_with_args(ctx, "frame_consumer.inside_then_after", &[])
+                            .expect("runs");
                     drop(root);
                     let Value::List(items) = &value else {
                         panic!("not a list: {value:?}");
@@ -35735,7 +33464,8 @@ mod demand_share_tests {
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
             let root =
                 DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
-            let value = run_in_context(ctx, "share_reach.total_twice").expect("runs");
+            let value =
+                run_in_context_with_args(ctx, "share_reach.total_twice", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(4)), "got {value:?}");
             assert_eq!(
@@ -36631,7 +34361,7 @@ mod allocation_keyed_memo_test {
                 ix.fn_nodes.insert(qualified.to_string(), node.clone());
             }
         }
-        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None, None)
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
     fn record_arg(ctx: &InterpContext) -> Value {

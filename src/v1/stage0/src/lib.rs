@@ -37,6 +37,39 @@ pub use v1_stage0_v1_infer::*;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod extdeps_bazel_bazel;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_bazel_label;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_bazel_target_pattern;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_filesystem_rust_realization;
 #[allow(
     unused_imports,
@@ -137,6 +170,17 @@ pub mod gunbc_crate_partition;
     clippy::all
 )]
 pub mod gunbc_emitted_crate_workspace;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_host_memory_policy;
 #[allow(
     unused_imports,
     unused_variables,
@@ -258,6 +302,17 @@ pub mod gunbc_stage0_stage0_executable_assembly_generated;
     clippy::all
 )]
 pub mod gunbc_stage0_stage0_partition_package_graph;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_test_operands;
 #[allow(
     unused_imports,
     unused_variables,
@@ -544,6 +599,17 @@ pub mod v1_compiler_runtime_go;
     clippy::all
 )]
 pub mod v1_compiler_runtime_rust;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod v1_compiler_seed_host_policy;
 #[allow(
     unused_imports,
     unused_variables,
@@ -843,6 +909,7 @@ pub mod wt_b;
 pub mod wt_common;
 #[macro_use]
 pub mod v1_interpreter_dispatch_generated;
+pub mod citation_site_roster_seed_projection_generated;
 pub mod cli_run;
 pub mod closure_identity;
 pub mod codex_app_server_stdio_session;
@@ -857,6 +924,7 @@ pub mod native_route_seed_boundary_generated;
 pub mod process_group;
 pub mod recorded_fixture;
 pub mod release_locus_seed_constants_generated;
+pub mod source_layout_seed_projection_generated;
 pub mod std_logic;
 pub mod v1_interpreter;
 

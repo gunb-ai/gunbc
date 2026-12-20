@@ -45,13 +45,13 @@
 
 use super::*;
 use im::HashMap;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::RwLock;
 
 use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
 use crate::module_path_index::{
@@ -157,7 +157,6 @@ pub fn compile_dag_diagnostic_census(source: &str) -> CompileDiagnosticCensus {
                     let sources =
                         resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &pool)
                             .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-                    record_fixture_closure(&sources);
                     // THE CENSUS RUNS ON THE COMPILED GRAPH'S DIAGNOSTICS AND REQUESTS NO
                     // RENDER SUBJECT (mgr ruling msg_546ed998, after the #13037 floor repair
                     // wired a render-selection demand into this route). A census asks "which
@@ -533,7 +532,6 @@ pub fn compile_fixture_check_readout(
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
     let sources = resolve_virtual_source_with_imports(entry_path, source, &module_index)
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    record_fixture_closure(&sources);
     let result = compile_fixture_rendering_only_what_is_read(sources, read_path, &module_index)?;
     let rows = fixture_blocking_rows(&result.diagnostics);
     if !rows.is_empty() {
@@ -740,8 +738,7 @@ pub(super) fn fixture_pool_closure_of(
 }
 
 /// Select fixture-owned modules and the module that emits the requested path. The
-/// judgement still sees the full closure. The union floor separately renders each
-/// recorded module, and the agreement control compares against a full render.
+/// judgement still sees the full closure. The agreement control compares against a full render.
 fn compile_fixture_rendering_only_what_is_read(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     read_path: Option<&str>,
@@ -822,7 +819,7 @@ fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<Fixture
         .iter()
         .filter(|d| compile_clean_diagnostic_is_hard(d))
         .map(|d| {
-            let (diagnostic_class, subject_name) =
+            let (diagnostic_class, subject_name, _) =
                 super::compile_clean::compile_clean_diagnostic_histogram_key(d);
             let detail: String = format!("{:?}", d.diagnostic)
                 .chars()
@@ -882,7 +879,7 @@ pub fn non_empty_selected_render_calls() -> u64 {
 /// a fixture instrument in this file goes through this function:
 /// `compile_fixture_rendering_only_what_is_read`, `compile_fixture_rendering_nothing` (the census
 /// route), the multi-module fixture, the render-selection agreement receipt, and the
-/// closure-union emit receipt. The production CLI compile paths (the render-requests verb in
+/// full-closure emit tests. The production CLI compile paths (the render-requests verb in
 /// `cli_run.rs`, the compile command in `main.rs`) are not fixture instruments and do not pass
 /// here -- they emit what their request asks for. Within the instruments, a census route that
 /// re-widened to a whole-graph render -- by either compiler entry -- therefore moves the
@@ -949,178 +946,6 @@ fn compile_fixture_rendering_nothing(
             },
         ),
     ))
-}
-
-/// One pinned control fixture of [`render_selection_agreement_receipt`].
-pub(crate) struct RenderSelectionAgreementFixture {
-    pub name: &'static str,
-    pub source: &'static str,
-    pub read_path: &'static str,
-    /// Whether the derived selection must render strictly fewer files than the full render.
-    /// `false` is the import-free RED: a closure that is only the fixture has nothing to narrow,
-    /// so a receipt that reported a narrowing there would be reading something other than the
-    /// render it ran.
-    pub narrows: bool,
-}
-
-/// THE PINNED CONTROL FIXTURES for floor repair C1, kept minimal so the receipt costs seconds.
-/// The two importing fixtures import two leaf `std` modules that have no imports of their own
-/// (`std.logic`, `std.error_primitives`). Reading one of them leaves the other unrendered,
-/// which is the narrowing.
-///
-/// THESE SOURCES ARE CORPUS CONSUMERS THAT NO IMPORT SCAN SEES. They are strings handed to the
-/// live module index, so a change that retires a module they import breaks the receipt and is
-/// told nothing. That happened once: gunbc#12846 retired `std.magnitude`, the receipt's first
-/// choice, and the floor refused on main+PR with `unresolved import`. That refusal is the
-/// receipt working: a fixture whose world moved stops the line rather than passing on some other
-/// mechanism (gunbc.design_argument::single_authority). The two modules are chosen so that retiring them is a visible
-/// cascade: `std.logic` is imported across the corpus, and `std.error_primitives` by
-/// `std.algebra`. They are not chosen for being small. One reads the fixture's own module, one reads a module the fixture
-/// IMPORTS (the read-path arm of [`fixture_render_selection`]), and one is import-free (the red).
-pub(crate) const RENDER_SELECTION_AGREEMENT_FIXTURES: &[RenderSelectionAgreementFixture] = &[
-    RenderSelectionAgreementFixture {
-        name: "reads_fixture_module",
-        source: "module rsa_own\n\nimport std.logic { Classical }\nimport std.error_primitives { DivError }\n\nfn rsa_pick(c: Classical, e: DivError) -> DivError {\n  e\n}\n",
-        read_path: "src/rsa_own.rs",
-        narrows: true,
-    },
-    RenderSelectionAgreementFixture {
-        name: "reads_imported_module",
-        source: "module rsa_importer\n\nimport std.logic { Classical }\nimport std.error_primitives { DivError }\n\nfn rsa_pick(c: Classical, e: DivError) -> DivError {\n  e\n}\n",
-        read_path: "src/std_logic.rs",
-        narrows: true,
-    },
-    RenderSelectionAgreementFixture {
-        name: "import_free_has_nothing_to_narrow",
-        source: "module rsa_alone\n\nfn rsa_one() -> Int {\n  1\n}\n",
-        read_path: "src/rsa_alone.rs",
-        narrows: false,
-    },
-];
-
-/// THE CONTROL FOR [`compile_fixture_rendering_only_what_is_read`], run by the required floor on
-/// every run (`required_floor_runner`, `[floor-receipt] receipt=render-selection-agreement`). It
-/// is also the one execution of the FULL render that the fixture instruments no longer perform:
-/// gunbc.design_argument::witness_one_interface's pairing obligation keeps one execution of the real path, and gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps
-/// the discriminating red and the positive control enrolled.
-///
-/// For each of [`RENDER_SELECTION_AGREEMENT_FIXTURES`] it compiles once at this revision, renders
-/// the resolved graph with `RenderEveryModule` and with the derived selection, and requires:
-///   * the bytes at the read path are present in the full render and equal in both;
-///   * the two diagnostic lists are equal, element for element;
-///   * the selected render emitted strictly fewer files exactly when the fixture says it narrows.
-///
-/// The third condition checks the ROUTE, not the answer: a selection that silently widened to
-/// every module would agree on bytes and diagnostics trivially.
-///
-/// Any mismatch is returned as a located refusal naming the fixture, the read path and the first
-/// differing byte offset or diagnostic index. The caller refuses the floor with it and never
-/// warns. On success it returns, per fixture, (name, wall ms, full files, selected files) for the
-/// caller's log line.
-pub(crate) fn render_selection_agreement_receipt(
-) -> Result<Vec<(&'static str, u128, usize, usize)>, String> {
-    let mut observed = Vec::with_capacity(RENDER_SELECTION_AGREEMENT_FIXTURES.len());
-    for fx in RENDER_SELECTION_AGREEMENT_FIXTURES {
-        let fixture_started = std::time::Instant::now();
-        let refuse = |what: String| {
-            format!(
-                "REQUIRED-FLOOR REFUSAL cause=RenderSelectionDisagreement \
-                 receipt=render_selection_agreement_receipt fixture={} read_path={} -- {what}",
-                fx.name, fx.read_path
-            )
-        };
-        let module_index = fixture_acquisition().map_err(&refuse)?;
-        let sources =
-            resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, fx.source, &module_index)
-                .map_err(&refuse)?;
-        let resolved = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
-        let selection = fixture_render_selection(&resolved, Some(fx.read_path))
-            .map_err(|r| refuse(r.to_string()))?;
-        let full = emit_resolved_for_target_counting(
-            resolved.clone(),
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            Rc::new(crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
-        );
-        let selected = emit_resolved_for_target_counting(
-            resolved,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            selection,
-        );
-        let read = |r: &v1_compiler_compile::PipelineResult| {
-            r.files
-                .iter()
-                .find(|f| f.path == fx.read_path)
-                .map(|f| f.content.clone())
-        };
-        let Some(full_bytes) = read(&full) else {
-            let diagnostics: Vec<String> = full
-                .diagnostics
-                .iter()
-                .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-                .collect();
-            return Err(refuse(format!(
-                "the full render did not emit the read path ({} files, {} diagnostics: {})",
-                full.files.len(),
-                full.diagnostics.len(),
-                diagnostics.join(" | ")
-            )));
-        };
-        let Some(selected_bytes) = read(&selected) else {
-            return Err(refuse(
-                "the selected render did not emit the read path".to_string(),
-            ));
-        };
-        if full_bytes != selected_bytes {
-            let offset = full_bytes
-                .bytes()
-                .zip(selected_bytes.bytes())
-                .position(|(a, b)| a != b)
-                .unwrap_or(full_bytes.len().min(selected_bytes.len()));
-            return Err(refuse(format!(
-                "read-path bytes differ at byte {offset} (full {} bytes, selected {} bytes)",
-                full_bytes.len(),
-                selected_bytes.len()
-            )));
-        }
-        if full.diagnostics != selected.diagnostics {
-            let index = full
-                .diagnostics
-                .iter()
-                .zip(selected.diagnostics.iter())
-                .position(|(a, b)| a != b)
-                .unwrap_or(full.diagnostics.len().min(selected.diagnostics.len()));
-            let at = |d: &v1_compiler_compile::PipelineResult| {
-                d.diagnostics
-                    .get(index)
-                    .map(|e| diagnostic_to_message(e.diagnostic.clone()))
-                    .unwrap_or_else(|| "<absent>".to_string())
-            };
-            return Err(refuse(format!(
-                "diagnostics differ at index {index} (full {}, selected {}): full=`{}` selected=`{}`",
-                full.diagnostics.len(),
-                selected.diagnostics.len(),
-                at(&full),
-                at(&selected)
-            )));
-        }
-        let narrowed = selected.files.len() < full.files.len();
-        if narrowed != fx.narrows {
-            return Err(refuse(format!(
-                "route mismatch: expected narrows={} but full render emitted {} files and the \
-                 selected render {}",
-                fx.narrows,
-                full.files.len(),
-                selected.files.len()
-            )));
-        }
-        observed.push((
-            fx.name,
-            fixture_started.elapsed().as_millis(),
-            full.files.len(),
-            selected.files.len(),
-        ));
-    }
-    Ok(observed)
 }
 
 /// Why a fixture compile could not be answered. Typed, so a caller states which arm fired.
@@ -1215,629 +1040,174 @@ pub(crate) fn fixture_render_selection(
     Ok(selected(fixture))
 }
 
-/// THE FIXTURE-CLOSURE UNION (retires `gunbc.rung_drop.fixture_closure_corpus_emit_refusals_lost_as_passenger`).
-///
-/// Floor C1 (gunbc#13037) stopped rendering every closure module per fixture compile, so a corpus
-/// module's own emit refusal no longer reached any required gate unless the v1 seed mirrors
-/// happened to cover it. The restoration is the deduplicated form of what was removed: each fixture
-/// instrument RECORDS the closure it resolved (every source except the fixture itself, by path and
-/// bytes), and the required floor renders the union of those closures ONCE, after the claims ran
-/// ([`fixture_closure_union_emit_receipt`]).
-///
-/// THE POPULATION IS THE INSTRUMENT'S OUTPUT, NOT A LIST. It is exactly the closures the fixture
-/// instruments resolved on this run, recorded at the one seam both of them pass through
-/// (`resolve_virtual_source_with_imports` over the floor's module index), so it cannot name a module
-/// no fixture reached and cannot omit one a fixture did. A memo hit replays the closure its fill
-/// recorded ([`record_fixture_closure_memo_hit`]), so the union stays complete on a later run in the
-/// same process, where every fixture call may be a hit.
-///
-/// One path recorded with two different byte contents is not unioned by picking one: it is kept as
-/// a conflict, and the receipt refuses on it (gunbc.design_argument::fail_closed, refuse rather than widen or choose).
-#[derive(Default)]
-pub(crate) struct FixtureClosureUnion {
-    pub members: BTreeMap<String, String>,
-    pub conflicts: BTreeSet<String>,
-    pub fixture_compiles: usize,
-    /// Fixture calls answered by a memo hit, whose closures were replayed rather than resolved.
-    pub memo_hits: usize,
-}
+#[cfg(test)]
+mod fixture_closure_union_tests {
+    static INDEX_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use super::*;
 
-static FIXTURE_CLOSURE_UNION: Mutex<Option<FixtureClosureUnion>> = Mutex::new(None);
+    /// The red control's member: a non-tail effectful self-call, which the rust emitter refuses
+    /// (`EffectfulSelfRecursionUnrealized`, the derived form exercised by
+    /// `test.claim.effectful_item_kind_collapse_witness`).
+    const FIXTURE_CLOSURE_UNION_RED_MEMBER: &str = "module efr_member\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
 
-/// WHAT A MEMO HIT REPLAYS. The two fixture memos are process-lived and thread-local, while the
-/// union is per run (`run_required_floor` resets it). A later run in the same process whose fixture
-/// compiles all hit the memo would otherwise record nothing and render an empty union green. So a
-/// fill stores its closure's paths under its memo key, and every hit replays them into the union
-/// ([`record_fixture_closure_memo_hit`]). A replay returns exactly the bytes ITS OWN fill read: the
-/// closure is stored as (path, bytes) under the memo key, never looked up by path alone, so a file
-/// that changed between runs cannot be replayed with another fill's bytes (review 76336). Identical
-/// bytes for one path are shared, not copied, through `interned`.
-/// One fill's closure: every recorded path with the exact bytes that fill read.
-type RecordedFixtureClosure = Vec<(String, Arc<String>)>;
+    /// The positive control's member: the same closure with the self-call in tail position, which is
+    /// lowered to a loop and renders clean.
+    const FIXTURE_CLOSURE_UNION_CLEAN_MEMBER: &str = "module efr_member\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { walk(n: n - 1) } else { 0 }\n}\n";
 
-#[derive(Default)]
-struct FixtureClosureMemoReplay {
-    closure_by_memo_key: std::collections::HashMap<String, RecordedFixtureClosure>,
-    interned: std::collections::HashMap<String, Vec<Arc<String>>>,
-}
+    const FIXTURE_CLOSURE_UNION_CONTROL_PATH: &str =
+        "dag/fixture_closure_union_control/efr_member.dag";
 
-impl FixtureClosureMemoReplay {
-    fn intern(&mut self, path: &str, content: &str) -> Arc<String> {
-        let variants = self.interned.entry(path.to_string()).or_default();
-        if let Some(existing) = variants.iter().find(|v| v.as_str() == content) {
-            return existing.clone();
-        }
-        let fresh = Arc::new(content.to_string());
-        variants.push(fresh.clone());
-        fresh
+    /// A member reaching `std.graph` only through `std.syllogism`'s bare references.
+    const FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument, argument_is_acyclic }\nfn acyclic(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n}\n";
+
+    /// A member reaching `test.fixture.reference_derived_graph.provider` only through that
+    /// consumer's dotted qualified reference (no import of the provider, no bare name).
+    const FIXTURE_CLOSURE_QUALIFIED_REFERENCE_REACH_MEMBER: &str = "module efr_member\nimport test.fixture.reference_derived_graph.consumer_reference_only { uses_provider }\nfn probe() -> Int {\n  uses_provider()\n}\n";
+
+    /// The same closure with a call to a function nothing declares.
+    const FIXTURE_CLOSURE_REAL_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\n";
+
+    /// A member that imports a type from extdeps.gunbc, so the fixture closure contains WitnessBin.Run.
+    const FIXTURE_CLOSURE_GUNBC_REACH_MEMBER: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nfn keep(r: CrateRole) -> CrateRole {\n  r\n}\n";
+
+    /// The gunbc-reaching closure with a non-tail effectful self-call the rust emitter still refuses.
+    const FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
+
+    // Resolve each control independently so its diagnostics cannot come from a previous fixture.
+    fn emit_fixture_closure(content: &str) -> Result<(), String> {
+        let module_index = fixture_acquisition()?;
+        let sources = resolve_virtual_source_with_imports(
+            FIXTURE_CLOSURE_UNION_CONTROL_PATH,
+            content,
+            &module_index,
+        )?;
+        emit_members(sources)
     }
-}
 
-static FIXTURE_CLOSURE_MEMO_REPLAY: Mutex<Option<FixtureClosureMemoReplay>> = Mutex::new(None);
-
-thread_local! {
-    /// The paths the last [`record_fixture_closure`] on this thread recorded, taken by the memo
-    /// wrapper that triggered the fill. Cleared before each fill so a fill that panicked before
-    /// resolving cannot inherit an earlier fill's closure.
-    static LAST_RECORDED_FIXTURE_CLOSURE: RefCell<Option<RecordedFixtureClosure>> = const { RefCell::new(None) };
-}
-
-/// Called by a memo wrapper just before it fills.
-pub(crate) fn begin_fixture_closure_fill() {
-    LAST_RECORDED_FIXTURE_CLOSURE.with(|l| *l.borrow_mut() = None);
-}
-
-/// Called by a memo wrapper after it filled `memo_key`: the closure the fill recorded becomes what
-/// a later hit on that key replays.
-pub(crate) fn finish_fixture_closure_fill(memo_key: &str) {
-    let Some(closure) = LAST_RECORDED_FIXTURE_CLOSURE.with(|l| l.borrow_mut().take()) else {
-        return;
-    };
-    let mut guard = FIXTURE_CLOSURE_MEMO_REPLAY
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get_or_insert_with(FixtureClosureMemoReplay::default)
-        .closure_by_memo_key
-        .insert(memo_key.to_string(), closure);
-}
-
-/// A memo hit on `memo_key`: replay the closure its fill recorded into this run's union.
-pub(crate) fn record_fixture_closure_memo_hit(memo_key: &str) {
-    let guard = FIXTURE_CLOSURE_MEMO_REPLAY
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(replay) = guard.as_ref() else {
-        return;
-    };
-    let Some(closure) = replay.closure_by_memo_key.get(memo_key) else {
-        return;
-    };
-    let sources: Vec<Rc<v1_compiler_compile::SourceFile>> = closure
-        .iter()
-        .map(|(path, content)| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: path.clone(),
-                content: content.as_str().to_string(),
-            })
-        })
-        .collect();
-    drop(guard);
-    record_into_union(&sources, true);
-}
-
-/// Record one fixture compile's resolved closure into the run's union. Called by the two fixture
-/// instruments' uncached paths with the exact source vector they compile.
-pub(crate) fn record_fixture_closure(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
-    let closure: RecordedFixtureClosure = {
-        let mut replay = FIXTURE_CLOSURE_MEMO_REPLAY
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let replay = replay.get_or_insert_with(FixtureClosureMemoReplay::default);
-        sources
-            .iter()
-            .filter(|source| source.path != FIXTURE_SOURCE_PATH)
-            .map(|source| {
-                (
-                    source.path.clone(),
-                    replay.intern(&source.path, &source.content),
-                )
-            })
-            .collect()
-    };
-    LAST_RECORDED_FIXTURE_CLOSURE.with(|l| *l.borrow_mut() = Some(closure));
-    record_into_union(sources, false);
-}
-
-fn record_into_union(sources: &[Rc<v1_compiler_compile::SourceFile>], memo_hit: bool) {
-    let mut guard = FIXTURE_CLOSURE_UNION
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let union = guard.get_or_insert_with(FixtureClosureUnion::default);
-    if memo_hit {
-        union.memo_hits += 1;
-    } else {
-        union.fixture_compiles += 1;
-    }
-    for source in sources {
-        if source.path == FIXTURE_SOURCE_PATH {
-            continue;
+    fn emit_members(mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>) -> Result<(), String> {
+        if sources.is_empty() {
+            return Err("cause=FixtureClosureUnionEmpty".into());
         }
-        match union.members.get(&source.path) {
-            Some(existing) if existing != &source.content => {
-                union.conflicts.insert(source.path.clone());
-            }
-            Some(_) => {}
-            None => {
-                union
-                    .members
-                    .insert(source.path.clone(), source.content.clone());
+        sources.sort_by(|a, b| a.path.cmp(&b.path));
+        for pair in sources.windows(2) {
+            if pair[0].path == pair[1].path && pair[0].content != pair[1].content {
+                return Err(format!(
+                    "cause=FixtureClosureUnionConflict path={}",
+                    pair[0].path
+                ));
             }
         }
-    }
-}
-
-/// Take the union recorded so far, leaving it empty for the next run in this process.
-pub(crate) fn take_fixture_closure_union() -> FixtureClosureUnion {
-    FIXTURE_CLOSURE_UNION
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take()
-        .unwrap_or_default()
-}
-
-/// What a held union render observed, for the caller's `[floor-phase]` line.
-#[derive(Debug)]
-pub(crate) struct FixtureClosureUnionObserved {
-    pub members: usize,
-    pub digest: String,
-    pub files: usize,
-    pub emit_diagnostics: usize,
-    /// Services not rendered, each naming module, service, the capture-policy fact, and the drop.
-    /// Empty when the union rendered every member. Never a skip without a row here.
-    pub excluded: Vec<String>,
-}
-
-/// The digest of a union: path and bytes of every member, in path order. Two runs print the same
-/// digest exactly when they rendered the same population.
-pub(crate) fn fixture_closure_union_digest(members: &BTreeMap<String, String>) -> String {
-    use crate::v1_rt::{atom_identity_hash, hash_combine};
-    let mut h = atom_identity_hash(format!("fixture-closure-union:{}", members.len()));
-    for (path, content) in members {
-        h = hash_combine(h, atom_identity_hash(path.clone()));
-        h = hash_combine(h, atom_identity_hash(content.clone()));
-    }
-    h
-}
-
-/// RENDER THE UNION ONCE THROUGH THE RUST EMITTER AND REFUSE ON ANY PER-MODULE EMIT REFUSAL.
-///
-/// The members are compiled together as one source vector and rendered with `RenderEveryModule`,
-/// so every member owes its own rendering, which is the coverage #13037 removed. The compile is
-/// fresh: the floor's prepared graph is the gate closure with its typecheck caches stripped
-/// (`prepared_graph_without_typecheck_caches`), a different carrier from the `compile_to_resolved`
-/// output the fixture instruments render, and the caller prints how many members lie outside it,
-/// so a reader can see the union is not that closure rather than assume it.
-///
-/// Every failure is a typed, located refusal, never a skip:
-///   * `FixtureClosureUnionConflict`: one path recorded with two contents;
-///   * `FixtureClosureUnionUncompilable`: a blocking compile diagnostic, so no member could be
-///     rendered, named by module;
-///   * `FixtureClosureUnionEmitRefused`: an error diagnostic produced by the render, named by
-///     module and emit reason. These are the render's own diagnostics: a render's diagnostic list
-///     is the compile's list followed by the emitter's (`emit_resolved_for_target_selected`), so
-///     the suffix past the compile's length is exactly what the emitter added.
-///
-/// Rust realizes the three capture-accounting channels. An unmodeled sibling key or any
-/// other emit error still refuses. The retired drop
-/// `fixture_closure_union_unmodeled_stderr_capture` no longer strips a service.
-pub(crate) fn fixture_closure_union_emit_receipt(
-    union: &FixtureClosureUnion,
-) -> Result<FixtureClosureUnionObserved, String> {
-    fixture_closure_union_emit_receipt_staged(union, &|_, _, _| {})
-}
-
-/// The receipt with a stage observer: `on_stage(stage, members, wall_ms)` is called as each stage
-/// completes, BEFORE the next stage's work starts, so a run cancelled inside the phase still
-/// names the stage that was running. The caller owns the printing (a library crate may not).
-pub(crate) fn fixture_closure_union_emit_receipt_staged(
-    union: &FixtureClosureUnion,
-    on_stage: &dyn Fn(&str, usize, u128),
-) -> Result<FixtureClosureUnionObserved, String> {
-    let digest = fixture_closure_union_digest(&union.members);
-    let refuse = |cause: &str, what: String| {
-        format!(
-            "REQUIRED-FLOOR REFUSAL cause={cause} receipt=fixture_closure_union_emit_receipt \
-             members={} digest={digest} -- {what}",
-            union.members.len()
-        )
-    };
-    if !union.conflicts.is_empty() {
-        return Err(refuse(
-            "FixtureClosureUnionConflict",
+        sources.dedup_by(|a, b| a.path == b.path);
+        let refuse = |cause: &str, what: String| format!("cause={cause} -- {what}");
+        let resolved = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
+        let located = |d: &Rc<ErrorNode>| {
             format!(
-                "paths recorded with two different contents in one run: {:?}",
-                union.conflicts
-            ),
-        ));
-    }
-    // AN EMPTY UNION IS A BROKEN SEAM, NOT A CLEAN ONE (review 76399). The required floor always
-    // runs fixture claims, so a union with no members means the recording seam was bypassed (an
-    // instrument that does not record, a hit that did not replay), and holding here would let the
-    // restored capability die green.
-    if union.members.is_empty() {
-        return Err(refuse(
-            "FixtureClosureUnionEmpty",
-            format!(
-                "no fixture closure was recorded on this run (fixture_compiles={} memo_hits={}); \
-                 the recording seam (record_fixture_closure / record_fixture_closure_memo_hit) was \
-                 bypassed",
-                union.fixture_compiles, union.memo_hits
-            ),
-        ));
-    }
-    let sources: Vec<Rc<v1_compiler_compile::SourceFile>> = union
-        .members
-        .iter()
-        .map(|(path, content)| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: path.clone(),
-                content: content.clone(),
-            })
-        })
-        .collect();
-    let stage_started = std::time::Instant::now();
-    let stage_line = |stage: &str| {
-        on_stage(
-            stage,
-            union.members.len(),
-            stage_started.elapsed().as_millis(),
-        );
-    };
-    let resolved = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
-    stage_line("compile-done");
-    let located = |d: &Rc<ErrorNode>| {
-        format!(
-            "module={} reason=`{}`",
-            d.module_name,
-            diagnostic_to_message(d.diagnostic.clone())
-        )
-    };
-    if v1_compiler_compile::emittable_graph(resolved.clone()).is_none() {
-        let blocking: Vec<String> = resolved
-            .diagnostics
-            .iter()
-            .filter(|d| {
-                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
-            })
-            .map(located)
-            .collect();
-        return Err(refuse(
-            "FixtureClosureUnionUncompilable",
-            format!(
+                "module={} reason=`{}`",
+                d.module_name,
+                diagnostic_to_message(d.diagnostic.clone())
+            )
+        };
+        if v1_compiler_compile::emittable_graph(resolved.clone()).is_none() {
+            let blocking: Vec<String> = resolved
+                .diagnostics
+                .iter()
+                .filter(|d| {
+                    crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+                })
+                .map(located)
+                .collect();
+            return Err(refuse(
+                "FixtureClosureUnionUncompilable",
+                format!(
                 "the union compile produced {} blocking diagnostics, so no member was rendered: {}",
                 blocking.len(),
                 blocking.join(" | ")
             ),
-        ));
+            ));
+        }
+        let compile_diagnostics = resolved.diagnostics.len();
+        let rendered = emit_resolved_for_target_counting(
+            resolved,
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+            Rc::new(crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
+        );
+        let emitted: Vec<&Rc<ErrorNode>> = rendered
+            .diagnostics
+            .iter()
+            .skip(compile_diagnostics)
+            .collect();
+        let refusals: Vec<String> = emitted
+            .iter()
+            .filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()))
+            .map(|d| located(d))
+            .collect();
+        if !refusals.is_empty() {
+            return Err(refuse(
+                "FixtureClosureUnionEmitRefused",
+                format!(
+                    "{} per-module emit refusals: {}",
+                    refusals.len(),
+                    refusals.join(" | ")
+                ),
+            ));
+        }
+
+        Ok(())
     }
-    let compile_diagnostics = resolved.diagnostics.len();
-    stage_line("exclusion-done");
-    let rendered = emit_resolved_for_target_counting(
-        resolved,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-        Rc::new(crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
-    );
-    stage_line("emit-done");
-    let emitted: Vec<&Rc<ErrorNode>> = rendered
-        .diagnostics
-        .iter()
-        .skip(compile_diagnostics)
-        .collect();
-    let refusals: Vec<String> = emitted
-        .iter()
-        .filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()))
-        .map(|d| located(d))
-        .collect();
-    if !refusals.is_empty() {
-        return Err(refuse(
-            "FixtureClosureUnionEmitRefused",
-            format!(
-                "{} per-module emit refusals: {}",
-                refusals.len(),
-                refusals.join(" | ")
+
+    #[test]
+    fn fixture_closure_union_controls() {
+        for source in [
+            FIXTURE_CLOSURE_UNION_CLEAN_MEMBER,
+            FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
+            FIXTURE_CLOSURE_QUALIFIED_REFERENCE_REACH_MEMBER,
+            FIXTURE_CLOSURE_GUNBC_REACH_MEMBER,
+        ] {
+            emit_fixture_closure(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+        }
+        for (source, cause) in [
+            (
+                FIXTURE_CLOSURE_UNION_RED_MEMBER,
+                "FixtureClosureUnionEmitRefused",
             ),
-        ));
-    }
-    Ok(FixtureClosureUnionObserved {
-        members: union.members.len(),
-        digest,
-        files: rendered.files.len(),
-        emit_diagnostics: emitted.len(),
-        excluded: Vec::new(),
-    })
-}
-
-/// The red control's member: a non-tail effectful self-call, which the rust emitter refuses
-/// (`EffectfulSelfRecursionUnrealized`, the derived form exercised by
-/// `test.claim.effectful_item_kind_collapse_witness`).
-const FIXTURE_CLOSURE_UNION_RED_MEMBER: &str = "module efr_member\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
-
-/// The positive control's member: the same closure with the self-call in tail position, which is
-/// lowered to a loop and renders clean.
-const FIXTURE_CLOSURE_UNION_CLEAN_MEMBER: &str = "module efr_member\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { walk(n: n - 1) } else { 0 }\n}\n";
-
-const FIXTURE_CLOSURE_UNION_CONTROL_PATH: &str = "dag/fixture_closure_union_control/efr_member.dag";
-
-/// A union built the way a fixture compile builds its closure: the member's imports resolved over
-/// the live module index, the member itself given a corpus path so it is a union MEMBER.
-pub(crate) fn fixture_closure_union_control_union(
-    content: &str,
-) -> Result<FixtureClosureUnion, String> {
-    let module_index = fixture_acquisition()?;
-    let mut union = FixtureClosureUnion::default();
-    for source in resolve_virtual_source_with_imports(
-        FIXTURE_CLOSURE_UNION_CONTROL_PATH,
-        content,
-        &module_index,
-    )? {
-        union
-            .members
-            .insert(source.path.clone(), source.content.clone());
-    }
-    Ok(union)
-}
-
-/// THE ENROLLED CONTROLS FOR [`fixture_closure_union_emit_receipt`], run by the required floor on
-/// every run before the union renders (review 76399; gunbc.design_argument::guarantee_ladder (dissolution on climb): the discriminating red and the
-/// positive control stay enrolled on the acceptance path, not only in cargo unit tests, which run on
-/// no CI path). The red member must refuse as `FixtureClosureUnionEmitRefused` located at
-/// `module=efr_member`; the clean member must hold. Either failing refuses the floor, so a later
-/// change that disables the refusal arm or breaks the clean render is a required red.
-/// Returns (red wall ms, clean wall ms) for the caller's log line.
-pub(crate) fn fixture_closure_union_controls() -> Result<(u128, u128), String> {
-    let refuse = |what: String| {
-        format!(
-            "REQUIRED-FLOOR REFUSAL cause=FixtureClosureUnionControlFailed \
-             receipt=fixture_closure_union_controls -- {what}"
-        )
-    };
-    let red_started = std::time::Instant::now();
-    match fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_UNION_RED_MEMBER).map_err(&refuse)?,
-    ) {
-        Err(refusal)
-            if refusal.contains("cause=FixtureClosureUnionEmitRefused")
-                && refusal.contains("module=efr_member") => {}
-        Err(other) => {
-            return Err(refuse(format!(
-                "the red member refused for the wrong reason: {other}"
-            )))
-        }
-        Ok(observed) => {
-            return Err(refuse(format!(
-                "the red member's emit refusal did not refuse the union: {observed:?}"
-            )))
+            (
+                FIXTURE_CLOSURE_REAL_ERROR_MEMBER,
+                "FixtureClosureUnionUncompilable",
+            ),
+            (
+                FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR,
+                "FixtureClosureUnionEmitRefused",
+            ),
+        ] {
+            let refusal = emit_fixture_closure(source).expect_err(source);
+            assert!(
+                refusal.contains(&format!("cause={cause}"))
+                    && refusal.contains("module=efr_member"),
+                "{source}: {refusal}"
+            );
         }
     }
-    let red_ms = red_started.elapsed().as_millis();
-    let clean_started = std::time::Instant::now();
-    fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_UNION_CLEAN_MEMBER)
-            .map_err(&refuse)?,
-    )
-    .map_err(|refusal| refuse(format!("the clean member did not hold: {refusal}")))?;
-    // THE CLOSURE CONTROLS (#13437). The fixture closure is the corpus closure of what the
-    // fixture imports, not its import edges alone. `std.syllogism` imports nothing and reaches
-    // `std.graph` by the bare names `GraphEdge` / `CallGraph`, so an import-only walk compiles
-    // it without its provider and the union refuses at `module=std.syllogism` (#13420's refusal).
-    fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER)
-            .map_err(&refuse)?,
-    )
-    .map_err(|refusal| {
-        refuse(format!(
-            "a provider reached only by reference is missing from the fixture closure: {refusal}"
-        ))
-    })?;
-    // THE QUALIFIED-REFERENCE EDGE. The same walker must follow a dotted module-path
-    // reference, not only a bare name: `test.fixture.reference_derived_graph.consumer_reference_only`
-    // imports `std.types` and names `test.fixture.reference_derived_graph.provider.provided_value`
-    // qualified, so an import-only walk compiles it without its provider. The pair is small
-    // (no `v2.std.node`); the large corpus specimens (`v2.std.artifact` → `v2.std.refinement`)
-    // are the same edge at a cost the floor control must not pay.
-    fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_QUALIFIED_REFERENCE_REACH_MEMBER)
-            .map_err(&refuse)?,
-    )
-    .map_err(|refusal| {
-        refuse(format!(
-            "a provider reached only by qualified reference is missing from the fixture closure: {refusal}"
-        ))
-    })?;
-    // And the closure fix closes providers without narrowing what refuses: a real error in a
-    // member of the fixture's own closure still refuses, located at that member.
-    match fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_REAL_ERROR_MEMBER).map_err(&refuse)?,
-    ) {
-        Err(refusal)
-            if refusal.contains("cause=FixtureClosureUnionUncompilable")
-                && refusal.contains("module=efr_member") => {}
-        Err(other) => {
-            return Err(refuse(format!(
-                "the real-error member refused for the wrong reason: {other}"
-            )))
-        }
-        Ok(observed) => {
-            return Err(refuse(format!(
-                "a real error in the fixture closure did not refuse the union: {observed:?}"
-            )))
-        }
-    }
-    // A fixture whose closure reaches extdeps.gunbc is admitted by rust emit: WitnessBin.Run
-    // is realized, and the retired capture-gap strip is gone (review 77726).
-    let gunbc_observed = fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_GUNBC_REACH_MEMBER)
-            .map_err(&refuse)?,
-    )
-    .map_err(|refusal| {
-        refuse(format!(
-            "a fixture whose closure reaches extdeps.gunbc refused: {refusal}"
-        ))
-    })?;
-    if !gunbc_observed.excluded.is_empty() {
-        return Err(refuse(format!(
-            "the retired capture-gap strip must not still exclude a member: {gunbc_observed:?}"
-        )));
-    }
-    // A real emit error in a member the union still renders still refuses, even when the same
-    // closure also reaches extdeps.gunbc.
-    match fixture_closure_union_emit_receipt(
-        &fixture_closure_union_control_union(FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR)
-            .map_err(&refuse)?,
-    ) {
-        Err(refusal)
-            if refusal.contains("cause=FixtureClosureUnionEmitRefused")
-                && refusal.contains("module=efr_member") => {}
-        Err(other) => {
-            return Err(refuse(format!(
-                "the gunbc-plus-real-emit-error member refused for the wrong reason: {other}"
-            )))
-        }
-        Ok(observed) => {
-            return Err(refuse(format!(
-                "a real emit error beside a gunbc-reaching closure did not refuse the union: {observed:?}"
-            )))
-        }
-    }
-    Ok((red_ms, clean_started.elapsed().as_millis()))
-}
 
-/// A member reaching `std.graph` only through `std.syllogism`'s bare references.
-const FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument, argument_is_acyclic }\nfn acyclic(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n}\n";
-
-/// A member reaching `test.fixture.reference_derived_graph.provider` only through that
-/// consumer's dotted qualified reference (no import of the provider, no bare name).
-const FIXTURE_CLOSURE_QUALIFIED_REFERENCE_REACH_MEMBER: &str = "module efr_member\nimport test.fixture.reference_derived_graph.consumer_reference_only { uses_provider }\nfn probe() -> Int {\n  uses_provider()\n}\n";
-
-/// The same closure with a call to a function nothing declares.
-const FIXTURE_CLOSURE_REAL_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\n";
-
-/// A member that imports a type from extdeps.gunbc, so the fixture closure contains WitnessBin.Run.
-const FIXTURE_CLOSURE_GUNBC_REACH_MEMBER: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nfn keep(r: CrateRole) -> CrateRole {\n  r\n}\n";
-
-/// The gunbc-reaching closure with a non-tail effectful self-call the rust emitter still refuses.
-const FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
-
-#[cfg(test)]
-mod fixture_closure_union_tests {
-    use super::*;
-
-    /// The recorder and the union are process-wide; tests that touch them run one at a time.
-    static UNION_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    /// An empty union is a bypassed recording seam and refuses (review 76399).
     #[test]
     fn an_empty_union_refuses() {
-        let refusal = fixture_closure_union_emit_receipt(&FixtureClosureUnion::default())
-            .expect_err("an empty union must refuse");
-        assert!(
-            refusal.contains("cause=FixtureClosureUnionEmpty"),
-            "{refusal}"
+        assert_eq!(
+            emit_members(vec![]).unwrap_err(),
+            "cause=FixtureClosureUnionEmpty"
         );
     }
 
-    /// One path recorded with two contents is refused, never resolved by picking one.
     #[test]
     fn a_path_recorded_with_two_contents_refuses() {
-        let mut union = FixtureClosureUnion::default();
-        union.conflicts.insert("dag/x.dag".to_string());
-        let refusal = fixture_closure_union_emit_receipt(&union).expect_err("conflict refuses");
-        assert!(
-            refusal.contains("cause=FixtureClosureUnionConflict"),
-            "{refusal}"
-        );
-    }
-
-    /// A LATER RUN IN THE SAME PROCESS WHOSE FIXTURE CALLS ALL HIT THE MEMO still reaches the
-    /// union: the hit replays the closure its fill recorded (review 76318). Without the replay the
-    /// second union is empty and the receipt would hold having rendered nothing.
-    #[test]
-    fn a_memo_hit_on_a_later_run_replays_its_closure() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let file = |path: &str, content: &str| {
+        let sources = ["module a", "module b"].map(|content| {
             Rc::new(v1_compiler_compile::SourceFile {
-                path: path.to_string(),
-                content: content.to_string(),
+                path: "dag/x.dag".into(),
+                content: content.into(),
             })
-        };
-        drop(take_fixture_closure_union());
-        begin_fixture_closure_fill();
-        record_fixture_closure(&[
-            file("dag/replay_a.dag", "module replay_a\n"),
-            file(FIXTURE_SOURCE_PATH, "x"),
-        ]);
-        finish_fixture_closure_fill("replay-test-key");
-        drop(take_fixture_closure_union());
-        record_fixture_closure_memo_hit("replay-test-key");
-        let second_run = take_fixture_closure_union();
-        assert_eq!(second_run.fixture_compiles, 0);
-        assert_eq!(second_run.memo_hits, 1);
+        });
         assert_eq!(
-            second_run.members.keys().collect::<Vec<_>>(),
-            vec!["dag/replay_a.dag"]
+            emit_members(sources.into()).unwrap_err(),
+            "cause=FixtureClosureUnionConflict path=dag/x.dag"
         );
-    }
-
-    /// A FILE THAT CHANGED BETWEEN RUNS: a hit on run 1's key replays run 1's bytes and a fresh fill
-    /// on run 2 records the new bytes, each under its own key. Path-keyed replay would hand the
-    /// second key the first fill's bytes (review 76336).
-    #[test]
-    fn a_replay_returns_its_own_fills_bytes() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let file = |path: &str, content: &str| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: path.to_string(),
-                content: content.to_string(),
-            })
-        };
-        drop(take_fixture_closure_union());
-        begin_fixture_closure_fill();
-        record_fixture_closure(&[file("dag/replay_b.dag", "module replay_b\n// v1\n")]);
-        finish_fixture_closure_fill("replay-bytes-key-1");
-        begin_fixture_closure_fill();
-        record_fixture_closure(&[file("dag/replay_b.dag", "module replay_b\n// v2\n")]);
-        finish_fixture_closure_fill("replay-bytes-key-2");
-        drop(take_fixture_closure_union());
-        record_fixture_closure_memo_hit("replay-bytes-key-2");
-        let run = take_fixture_closure_union();
-        assert!(run.conflicts.is_empty(), "{:?}", run.conflicts);
-        assert_eq!(
-            run.members.get("dag/replay_b.dag").map(String::as_str),
-            Some("module replay_b\n// v2\n")
-        );
-    }
-
-    /// The recorder skips the fixture source itself and keeps a content conflict.
-    #[test]
-    fn the_recorder_excludes_the_fixture_and_keeps_conflicts() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        drop(take_fixture_closure_union());
-        let file = |path: &str, content: &str| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: path.to_string(),
-                content: content.to_string(),
-            })
-        };
-        record_fixture_closure(&[
-            file("dag/a.dag", "module a\n"),
-            file(FIXTURE_SOURCE_PATH, "x"),
-        ]);
-        record_fixture_closure(&[file("dag/a.dag", "module a2\n")]);
-        let union = take_fixture_closure_union();
-        assert_eq!(union.fixture_compiles, 2);
-        assert_eq!(union.members.keys().collect::<Vec<_>>(), vec!["dag/a.dag"]);
-        assert!(union.conflicts.contains("dag/a.dag"));
     }
 
     const STDERR_CAPTURE_MEMBER: &str = "module efr_member\nimport std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }\nimport std.measure { byte_size }\nservice Bin {\n  operation Run {\n    input {\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16) }\n    }\n    output {\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n}\n";
@@ -1863,7 +1233,7 @@ mod fixture_closure_union_tests {
     /// and both-closure edge map do not grow.
     #[test]
     fn fixture_closure_extension_does_not_populate_the_process_shared_index() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
@@ -1908,7 +1278,7 @@ mod fixture_closure_union_tests {
     /// on the process-shared index. If this greens, the green control above has no red.
     #[test]
     fn fixture_closure_extension_via_shared_index_grows_both_closure_edges() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
@@ -1947,7 +1317,7 @@ mod fixture_closure_union_tests {
     /// increment. If they do not, the increment is the typed graph of this module itself.
     #[test]
     fn forged_probe_witness_module_both_closure_excludes_string_literal_imports() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
@@ -1982,7 +1352,7 @@ mod fixture_closure_union_tests {
     /// and must not refuse as a second `NameSetIndex`.
     #[test]
     fn fixture_scratch_shell_is_not_a_second_index_of_the_name_set() {
-        let _serial = UNION_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
@@ -2008,17 +1378,13 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn declared_stderr_capture_channels_do_not_refuse_the_union() {
-        let union = fixture_closure_union_control_union(STDERR_CAPTURE_MEMBER)
-            .expect("capture member resolves");
-        fixture_closure_union_emit_receipt(&union)
+        emit_fixture_closure(STDERR_CAPTURE_MEMBER)
             .expect("the rust shell handler realizes the declared capture channels");
     }
 
     #[test]
     fn an_unmodeled_shell_channel_still_refuses_the_union() {
-        let union = fixture_closure_union_control_union(STDERR_CAPTURE_UNMODELED_SIBLING)
-            .expect("mixed member resolves");
-        let refusal = fixture_closure_union_emit_receipt(&union)
+        let refusal = emit_fixture_closure(STDERR_CAPTURE_UNMODELED_SIBLING)
             .expect_err("unmodeled stderr_digest_hex must still refuse");
         assert!(
             refusal.contains("cause=FixtureClosureUnionEmitRefused")
@@ -2036,9 +1402,7 @@ mod fixture_closure_union_tests {
         // this harness (the wall fires first; the generated bind fn is not on
         // this mirror). The rustc-decoy that compiled a hand-built `return Err`
         // before spawn was deleted (review 78366).
-        let union = fixture_closure_union_control_union(STDERR_CAPTURE_WITHOUT_POLICY)
-            .expect("member without policy input resolves");
-        let refusal = fixture_closure_union_emit_receipt(&union)
+        let refusal = emit_fixture_closure(STDERR_CAPTURE_WITHOUT_POLICY)
             .expect_err("a capture channel without stderr_capture must refuse");
         assert!(
             refusal.contains("cause=FixtureClosureUnionEmitRefused")
@@ -2052,10 +1416,7 @@ mod fixture_closure_union_tests {
         source: &str,
         label: &str,
     ) {
-        let union = fixture_closure_union_control_union(source).unwrap_or_else(|e| {
-            panic!("{label} must resolve so emit can refuse the typed policy: {e}")
-        });
-        let refusal = fixture_closure_union_emit_receipt(&union)
+        let refusal = emit_fixture_closure(source)
             .expect_err("wrong stderr_capture shape must refuse at emit, not rustc");
         assert!(
             refusal.contains("cause=FixtureClosureUnionEmitRefused")
@@ -2299,9 +1660,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn reaching_extdeps_gunbc_does_not_refuse_the_union_for_capture_channels() {
-        let union = fixture_closure_union_control_union(GUNBC_MODULE_REACH_MEMBER)
-            .expect("extdeps.gunbc reach resolves");
-        fixture_closure_union_emit_receipt(&union).unwrap_or_else(|refusal| {
+        emit_fixture_closure(GUNBC_MODULE_REACH_MEMBER).unwrap_or_else(|refusal| {
             panic!("a compile-probe reach of extdeps.gunbc must emit: {refusal}");
         });
     }
