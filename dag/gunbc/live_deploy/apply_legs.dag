@@ -9,6 +9,9 @@ import gunbc.fleet.fleet_host_identity { HostIdentity }
 import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_rows }
 import gunbc.live_deploy.spec { deployment_owned_steps, DeploymentArtifactStep }
 import extdeps.exec.command { ArgvCommand }
+import extdeps.posix.test_utility { test_regular_file_command, test_executable_command }
+import gunbc.live_deploy.release_pair_launcher_cli { release_pair_launcher_interpreter_path }
+import gunbc.live_deploy.spec { deployment_pair_root }
 import extdeps.tools.findutils { find_owned_regular_files_exec_command }
 import extdeps.tools.chmod { chmod_binary_path }
 import extdeps.tailscale.serve { ScopedRemovalSupported, ScopedRemovalUnsupported, ScopedRemovalUnobserved }
@@ -679,8 +682,28 @@ fn deploy_apply_broker_state_directories_plan(spec: DeploymentSpec, plan: Releas
   }
 }
 
-fn deploy_apply_object_source_plan() -> DeployApplyPlan {
-  ApplyPlanReady { legs: [ApplyLegObjectSource] }
+fn deploy_apply_preflight_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
+  let interpreter = release_pair_launcher_interpreter_path as String
+  match deployment_pair_root(mode: spec.service.pair_delivery) {
+    Absent => [ApplyLegObjectSource]
+    Present { value: _ } => [
+      ApplyLegObjectSource,
+      ApplyLegCommand { step: "pair-launcher-file", command: test_regular_file_command(path: interpreter) },
+      ApplyLegCommand { step: "pair-launcher-executable", command: test_executable_command(path: interpreter) },
+    ]
+  }
+}
+
+fn checked_pair_interpreter(spec: DeploymentSpec, legs: List<DeployApplyLeg>) -> List<OwnedArtifact> {
+  match deployment_pair_root(mode: spec.service.pair_delivery) {
+    Absent => []
+    Present { value: _ } => {
+      let preflight = deploy_apply_preflight_legs(spec: spec)
+      if legs.take(n: count(preflight)) == preflight {
+        [OwnedArtifact { path: release_pair_launcher_interpreter_path as String, kind: FileContent }]
+      } else { [] }
+    }
+  }
 }
 
 fn apply_root_leg(step: String, argv: List<String>) -> DeployApplyLeg {
@@ -1626,7 +1649,7 @@ fn deploy_apply_steps_plan(steps: List<DeploymentStep>, effects: List<MemberEffe
 
 fn deploy_apply_family_plans(spec: DeploymentSpec, effects: List<MemberEffect<DeploymentStep>>, plan: ReleaseEffectPlan, source_root: String, oidc_now: Second?) -> DeployApplyPlan {
   deploy_apply_chain(
-    first: deploy_apply_object_source_plan(),
+    first: ApplyPlanReady { legs: deploy_apply_preflight_legs(spec: spec) },
     rest: deploy_apply_chain(
     first: deploy_apply_directories_plan(spec: spec, plan: plan),
     rest: deploy_apply_chain(
@@ -1807,7 +1830,10 @@ fn deploy_artifact_closure_gate(spec: DeploymentSpec, plan: ReleaseEffectPlan, r
               ApplyPlanRefused { step: "deploy-artifact-gate", reason: join(["live-deploy apply refused: ", render_deploy_halt_cause(cause: ConvergerKindUnknown { unit: unit }), "; the plan is refused before any enable leg runs"], "") }
             ConvergerKindKnown { kind: kind } =>
               let owned: List<OwnedArtifact> = list_append(
-                left: deploy_gate_installed_paths(legs: legs, broker_base_root: spec.approval_broker.repo_root as String),
+                left: list_append(
+                  left: checked_pair_interpreter(spec: spec, legs: legs),
+                  right: deploy_gate_installed_paths(legs: legs, broker_base_root: spec.approval_broker.repo_root as String),
+                ),
                 right: list_append(
                   left: if converger_brought_up(legs: legs, unit: spec.names.tree_sync_unit_name, kind: kind) { [OwnedArtifact { path: instance.repo_root as String, kind: TreeContent }] } else { [] },
                   right: list_append(
