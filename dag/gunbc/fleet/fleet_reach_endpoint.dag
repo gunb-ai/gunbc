@@ -1,6 +1,8 @@
 module gunbc.fleet.fleet_reach_endpoint
 
-import std.types { String, NonEmptyStr, Bool, List }
+import std.algebra { trim }
+import std.unicode.scalar { ascii_lowercase }
+import std.types { String, NonEmptyStr, Bool, List, Map }
 import gunbc.fleet.fleet_posix_accounts {
   FleetAutomationAllocationStanding, AutomationAllocationApplied, AutomationAllocationPending,
   fleet_automation_allocations, fleet_automation_user,
@@ -12,18 +14,20 @@ import gunbc.spark.dgx_procurement {
   SlotUnassigned,
   router_binding_identity,
   dgx_spark_router_bindings,
-  dgx_spark_disposed_units,
+  dgx_spark_disposed_units, dgx_spark_host_disposed, disposed_spark_identities,
 }
-import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.hostname_allocation { fleet_machine_registry }
+import gunbc.fleet.fleet_tailnet { tailnet_host_from, tailnet_host_of_name }
+import gunbc.hostname_allocation { fleet_machine_registry, allocation_reserved_forms, allocated_canonical_hostname }
 import extdeps.network.ipv4 { render_ipv4_address }
 import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f }
 
 fn spark_endpoint_for_binding(binding: DgxSparkRouterBinding) -> String? {
   match binding {
-    SlotAssigned { identity: _, reservation: r, allocation: _ } =>
-      Present { value: render_ipv4_address(addr: r.ipv4_address) as String }
+    SlotAssigned { identity: host, reservation: r, allocation: _ } =>
+      if dgx_spark_host_disposed(host: host) { none } else {
+        Present { value: render_ipv4_address(addr: r.ipv4_address) as String }
+      }
     SlotUnassigned { identity: _ } => none
   }
 }
@@ -54,41 +58,72 @@ fn provider_guest_endpoint_for(host: String) -> String? {
   }
 }
 
+data disposed_probe_selectors: List<String> = concat(
+  flat_map(dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String]),
+  flat_map(disposed_spark_identities(units: dgx_spark_disposed_units), host =>
+    concat([host as String], flat_map(filter(fleet_machine_registry, a => a.fleet_slot == host), a =>
+      concat(allocation_reserved_forms(allocation: a), [tailnet_host_of_name(name: allocated_canonical_hostname(allocation: a)) as String])))),
+)
+
+data probe_selector_disposition: Map<String, Bool> = fold(
+  disposed_probe_selectors,
+  init: fold(fleet_machine_registry, init: empty_map(), f: (index, row) =>
+    map_insert(index, row.fleet_slot as String, false)),
+  f: (index, name) => map_insert(map_insert(index, name, true), concat(name, "."), true),
+)
+
+fn disposed_probe_selector(host: String) -> Bool {
+  match map_get(probe_selector_disposition, host) {
+    Present { value: disposed } => disposed
+    Absent => match map_get(probe_selector_disposition, ascii_lowercase(s: trim(s: host))) {
+      Present { value: disposed } => disposed
+      Absent => false
+    }
+  }
+}
+
 fn fleet_probe_endpoint_for(host: String) -> String {
-  match provider_guest_endpoint_for(host: host) {
-    Present { value: ip } => ip
-    Absent => fleet_owned_probe_endpoint_for(host: host)
+  if disposed_probe_selector(host: host) {
+    ""
+  } else {
+    match provider_guest_endpoint_for(host: host) {
+      Present { value: ip } => ip
+      Absent => fleet_owned_probe_endpoint_for(host: host)
+    }
   }
 }
 
 fn fleet_owned_probe_endpoint_for(host: String) -> String {
-  match filter(dgx_spark_disposed_units, u => (u.former_slot as String) == host).first() {
-    Present { value: _ } => host
-    Absent => fold(dgx_spark_router_bindings, init: fleet_allocated_endpoint_or_host(host: host), f: fn(acc, b) {
-      if (router_binding_identity(binding: b) as String) == host {
-        match spark_endpoint_for_binding(binding: b) {
-          Absent => acc
-          Present { value: endpoint } => endpoint
-        }
-      } else {
-        acc
+  let bindings = filter(dgx_spark_router_bindings, b => (router_binding_identity(binding: b) as String) == host)
+  if count(bindings) > 1 {
+    ""
+  } else {
+    match bindings.first() {
+      Absent => fleet_allocated_endpoint_or_host(host: host)
+      Present { value: b } => match spark_endpoint_for_binding(binding: b) {
+        Absent => ""
+        Present { value: endpoint } => endpoint
       }
-    })
+    }
   }
 }
 
 fn fleet_allocated_endpoint_or_host(host: String) -> String {
-  match filter(fleet_machine_registry, a => (a.fleet_slot as String) == host).first() {
-    Absent => host
-    Present { value: a } =>
-      match tailnet_host_from(machine: a.fleet_slot) {
-        Absent => host
-        Present { value: name } => name as String
-      }
+  if disposed_probe_selector(host: host) {
+    ""
+  } else {
+    match filter(fleet_machine_registry, a => (a.fleet_slot as String) == host).first() {
+      Absent => host
+      Present { value: a } =>
+        match tailnet_host_from(machine: a.fleet_slot) {
+          Absent => host
+          Present { value: name } => name as String
+        }
+    }
   }
 }
 
-data fleet_reach_probe_targets: List<HostIdentity> = map(fleet_enrollments, e => e.host)
+data fleet_reach_probe_targets: List<HostIdentity> = map(filter(fleet_enrollments, e => !dgx_spark_host_disposed(host: e.host)), e => e.host)
 
 type FleetProbePrincipal
   = ProbeUserKnown { user: String }
@@ -129,13 +164,18 @@ type FleetProbeTarget
   | ProbeTargetRefused { host: String, cause: ProbeTargetRefusalCause }
 
 fn fleet_probe_target_for(host: String) -> FleetProbeTarget {
-  match fleet_probe_remote_user_for(host: host) {
-    ProbeUserKnown { user: u } =>
-      ProbeTargetReady { host: host, endpoint: fleet_probe_endpoint_for(host: host), remote_principal: u }
-    PrincipalAllocationPending { allocated: u, note: _ } =>
-      ProbeTargetReady { host: host, endpoint: fleet_probe_endpoint_for(host: host), remote_principal: u }
-    ProbeUserPending { note: n } =>
-      ProbeTargetRefused { host: host, cause: PrincipalUnobserved { note: n } }
+  let endpoint = fleet_probe_endpoint_for(host: host)
+  if endpoint == "" {
+    ProbeTargetRefused { host: host, cause: EndpointUnobserved { note: "no unambiguous live endpoint for this selector" } }
+  } else {
+    match fleet_probe_remote_user_for(host: host) {
+      ProbeUserKnown { user: u } =>
+        ProbeTargetReady { host: host, endpoint: endpoint, remote_principal: u }
+      PrincipalAllocationPending { allocated: u, note: _ } =>
+        ProbeTargetReady { host: host, endpoint: endpoint, remote_principal: u }
+      ProbeUserPending { note: n } =>
+        ProbeTargetRefused { host: host, cause: PrincipalUnobserved { note: n } }
+    }
   }
 }
 

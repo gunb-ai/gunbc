@@ -1,11 +1,11 @@
 module test.claim.fleet.administrator_access_read_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticHostUnallocated, SyntheticHostUnanchored }
 import std.types { Bool, List, NonEmptyStr, String, Int }
 import std.optional { Present, Absent }
 import std.algebra { list_append }
 import std.host_text { replace }
 import extdeps.ssh.openssh_server_commands { SshConnectionEnvironment, ssh_connection_environment_of }
-import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_6ce85c }
 import extdeps.access.posix { PosixUser, LoginShellUnobserved }
 import extdeps.ssh.keys { SshPublicKey, ssh_public_key_line }
@@ -100,7 +100,7 @@ test fn population_drift_is_reported_before_the_login_posture() -> Bool {
 test fn an_unallocated_administrator_does_not_ground() -> Bool {
   host_access_outcome_wire(outcome: ground_host_access(
     intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
-    standing: host_administrator_allocation_standing(host: "host-unallocated" as HostIdentity),
+    standing: host_administrator_allocation_standing(host: fixture_handle(key: SyntheticHostUnallocated)),
     access: access(keys: admin_roster(), pw_refused: true, priv_ok: true),
   )) == "account-not-grounded"
 }
@@ -234,7 +234,7 @@ test fn the_read_refuses_what_it_cannot_see() -> Bool {
 }
 
 test fn an_unanchored_subject_refuses_before_any_leg() -> Bool {
-  match administrator_access_read_for_subject(host: "host-unanchored" as HostIdentity) {
+  match administrator_access_read_for_subject(host: fixture_handle(key: SyntheticHostUnanchored)) {
     AdministratorSubjectUnresolved { reason: _ } => false
     AdministratorAccessRefused { host: _, reason: why } => contains(s: why, p: "no anchored ssh target")
     AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: _, read_at: _ } => false

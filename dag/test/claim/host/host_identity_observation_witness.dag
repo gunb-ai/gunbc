@@ -1,5 +1,6 @@
 module test.claim.host.host_identity_observation_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvUnallocatedProbe }
 import extdeps.dns.domain_name { DnsLabel, parse_dns_label_raw }
 import extdeps.tools.hostname { hostname_set_argv }
 import gunbc.ci.ci_deploy_access { deploy_access_unprivileged_fixture_actor }
@@ -256,7 +257,7 @@ test fn witness_unallocated_fleet_slot_has_no_hostname() -> Bool {
   if any(map(fleet_machine_registry, r => (r.fleet_slot as String) == "srv-unallocated-probe"), b => b) {
     false
   } else {
-    match canonical_hostname_for_fleet_slot(fleet_slot: "srv-unallocated-probe" as HostIdentity) {
+    match canonical_hostname_for_fleet_slot(fleet_slot: fixture_handle(key: SyntheticSrvUnallocatedProbe)) {
       Absent => true
       Present { value: _ } => false
     }
