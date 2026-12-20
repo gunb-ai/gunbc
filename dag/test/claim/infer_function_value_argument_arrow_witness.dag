@@ -3,7 +3,7 @@ module test.claim.infer_function_value_argument_arrow_witness
 import std.types { Bool, Int, String }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, row_count, selector_all_blocking, selector_classes, severity_either, single_module_fixture, measure_occurrences,
-  selector_filtered, class_is, subject_contains, severity_blocking,
+  selector_filtered, class_is, subject_contains, severity_blocking, rows_all,
 }
 
 data mismatched_parameter_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn convert(s: String) -> String { s }\nfn apply(f: fn(Int) -> Int) -> Int { f(1) }\nfn host() -> Int { apply(f: convert) }\n"
@@ -209,26 +209,70 @@ test data qualified_mismatched_parameter_refuses: CompileFixtureRow =
 
 data aliased_applied_formal_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn take_int(r: IntRec) -> Int { r.payload }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: take_int) }\n"
 
-data aliased_applied_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn take_str(r: Rec<String>) -> Int { 0 }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: take_str) }\n"
-
-data direct_applied_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\nfn take_str(r: Rec<String>) -> Int { 0 }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: Rec<Int>) -> Int { apply_cb(x: x, f: take_str) }\n"
-
-data nested_applied_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn supply(f: fn(Rec<String>) -> Int) -> Int { 0 }\nfn outer(g: fn(fn(IntRec) -> Int) -> Int) -> Int { 0 }\nfn host() -> Int { outer(g: supply) }\n"
-
 data nested_applied_formal_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn supply(f: fn(IntRec) -> Int) -> Int { 0 }\nfn outer(g: fn(fn(IntRec) -> Int) -> Int) -> Int { 0 }\nfn host() -> Int { outer(g: supply) }\n"
 
 data callback_owner_generic_at_applied_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn echo_rec<T>(r: Rec<T>) -> Int { r.payload }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: echo_rec) }\n"
 
+data unresolved_formal_at_applied_position_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn take_any<T>(r: Rec<T>) -> Int { 0 }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: take_any) }\n"
+
+data concrete_callable_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\nfn take_str(r: Rec<String>) -> Int { 0 }\nfn apply_plain(f: fn(Rec<Int>) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_str) }\n"
+
+data aliased_callable_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn take_str(r: Rec<String>) -> Int { 0 }\nfn apply_plain(f: fn(IntRec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_str) }\n"
+
+data both_sides_aliased_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\ntype StrRec = Rec<String>\nfn take_str(r: StrRec) -> Int { 0 }\nfn apply_plain(f: fn(IntRec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_str) }\n"
+
+data nested_callable_formal_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn supply(f: fn(Rec<String>) -> Int) -> Int { 0 }\nfn outer(g: fn(fn(IntRec) -> Int) -> Int) -> Int { 0 }\nfn host() -> Int { outer(g: supply) }\n"
+
+data matching_concrete_callable_formals_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\nfn take_int(r: Rec<Int>) -> Int { r.payload }\nfn apply_plain(f: fn(Rec<Int>) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_int) }\n"
+
+data matching_aliased_callable_formals_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype IntRec = Rec<Int>\nfn take_int(r: IntRec) -> Int { r.payload }\nfn apply_plain(f: fn(IntRec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_int) }\n"
+
 data applied_formal_other_head_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype Bag<T> { item: T }\ntype IntRec = Rec<Int>\nfn take_bag(b: Bag<Int>) -> Int { 0 }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: take_bag) }\n"
 
 fn refuses_naming_the_produced_instantiation(source: String, produced: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(source)),
-    selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains(produced), severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1,
-  measure: measure_occurrences())
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(source)),
+      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains(produced), severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+    measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+    measure: measure_occurrences()),
+  ])
 }
+
+test data concrete_callable_formal_other_instantiation_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: concrete_callable_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
+
+test data aliased_callable_formal_other_instantiation_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: aliased_callable_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
+
+test data both_sides_aliased_callable_formal_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: both_sides_aliased_callable_formal_source, produced: "StrRec")
+
+test data nested_callable_formal_other_instantiation_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: nested_callable_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
+
+test data matching_concrete_callable_formals_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(matching_concrete_callable_formals_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+
+test data matching_aliased_callable_formals_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(matching_aliased_callable_formals_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
 
 test data aliased_applied_formal_matching_accepted: CompileFixtureRow =
   row_count(
@@ -254,14 +298,13 @@ test data callback_owner_generic_at_applied_formal_accepted: CompileFixtureRow =
     k: 0,
   measure: measure_occurrences())
 
-test data aliased_applied_formal_other_instantiation_refuses: CompileFixtureRow =
-  refuses_naming_the_produced_instantiation(source: aliased_applied_formal_other_instantiation_source, produced: "StrRec")
-
-test data direct_applied_formal_other_instantiation_refuses: CompileFixtureRow =
-  refuses_naming_the_produced_instantiation(source: direct_applied_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
-
-test data nested_applied_formal_other_instantiation_refuses: CompileFixtureRow =
-  refuses_naming_the_produced_instantiation(source: nested_applied_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
+test data unresolved_formal_at_applied_position_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(unresolved_formal_at_applied_position_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
 
 test data applied_formal_other_head_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: applied_formal_other_head_source, produced: "Bag<Primitive(Int)>")

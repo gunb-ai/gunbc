@@ -357,10 +357,10 @@ pub use crate::v1_compiler_infer_sigs::{
 use crate::v1_compiler_infer_types::TextJudgment::{TextJudgedIn, TextNotAsked};
 use crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedInVariantFieldSummary;
 pub use crate::v1_compiler_infer_types::{
-    alias_identity_in_judgment, alias_names_identity_in_judgment, apply_type_substitution,
-    arithmetic_carrier_selection, arithmetic_requirement, bare_map_node, bare_set_node,
-    build_type_substitution, callable_inferred, callable_parameters_agree, callable_return_type,
-    canonical_template_name, child_type_node, collection_carrier_node,
+    alias_identity_in_judgment, alias_names_identity_in_judgment, applied_argument_agrees,
+    apply_type_substitution, arithmetic_carrier_selection, arithmetic_requirement, bare_map_node,
+    bare_set_node, build_type_substitution, callable_inferred, callable_parameters_agree,
+    callable_return_type, canonical_template_name, child_type_node, collection_carrier_node,
     container_alias_canonical_spelling, declaration_carried_through_resolution,
     declaration_is_std_optional, emit_map_has, extract_optional_inner_node,
     for_each_element_type_node, infer_arithmetic_binop_type_node, infer_binop_type_node,
@@ -11891,11 +11891,22 @@ pub fn callable_component_ground_mismatch(
                                     (settled_product_declaration(formal_part.clone(), env.clone())
                                         != std::option::Option::None)
                                 } else {
-                                    (product_declarations_agree(
+                                    match product_declarations_agree(
                                         formal_part.clone(),
                                         instantiated.clone(),
                                         env.clone(),
-                                    ) == Some(false))
+                                    ) {
+                                        Some(heads_agree) => {
+                                            (!heads_agree.clone()
+                                                || callable_applied_arguments_disagree(
+                                                    formal_part.clone(),
+                                                    instantiated.clone(),
+                                                    env.clone(),
+                                                    source_indices.clone(),
+                                                ))
+                                        }
+                                        std::option::Option::None => false,
+                                    }
                                 }
                             }
                         }
@@ -11903,6 +11914,50 @@ pub fn callable_component_ground_mismatch(
                 }
             }
         }
+    }
+}
+
+pub fn callable_applied_arguments_disagree(
+    formal: Rc<Node>,
+    actual: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match crate::v1_compiler_infer_env::settled_type(
+        formal.clone(),
+        source_indices.clone(),
+        env.clone(),
+        16,
+    ) {
+        Some(declared) => match crate::v1_compiler_infer_env::settled_type(
+            actual.clone(),
+            source_indices.clone(),
+            env.clone(),
+            16,
+        ) {
+            Some(produced) => {
+                crate::std_decl_ref::declaration_ref_eq(
+                    declared.head.clone(),
+                    produced.head.clone(),
+                ) && !crate::v1_compiler_infer_env::settled_types_agree(
+                    declared.clone(),
+                    produced.clone(),
+                    env.clone(),
+                    |left, right| {
+                        crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
+                            || crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone())
+                            || crate::v1_compiler_infer_types::node_type_compatible(
+                                left,
+                                right,
+                                source_indices.clone(),
+                                Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+                            )
+                    },
+                )
+            }
+            std::option::Option::None => false,
+        },
+        std::option::Option::None => false,
     }
 }
 
