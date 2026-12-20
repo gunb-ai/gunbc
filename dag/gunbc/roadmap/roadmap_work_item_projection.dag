@@ -662,11 +662,14 @@ fn roadmap_projection_document_for_read_in(
     ProjectionRowBuilt { row: _, day_priors: p } => p
     ProjectionRowRefused { refusal: _ } => [] as List<Int>
   })
-  let claims = map(nodes, n => projection_item_claims_in(
-    pieces: indexed_node_rows(index: pieces_by_node, node_id: n as String),
-    envs: indexed_node_rows(index: events_by_node, node_id: n as String),
-    item: n, read_on: read_on_date,
-  ))
+  let claims = map(nodes, n => {
+    let node_pieces = indexed_node_rows(index: pieces_by_node, node_id: n as String)
+    projection_item_claims_in(
+      pieces: node_pieces,
+      envs: flat_map(projection_identities_of(pieces: node_pieces, node: n), id => indexed_node_rows(index: events_by_identity, node_id: id as String)),
+      item: n, read_on: read_on_date,
+    )
+  })
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,
