@@ -24,7 +24,7 @@ import gunbc.host.host_kernel_dependency_wire { kernel_dependency_field, host_ke
 import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
 import gunbc.runner.runner_microvm_network_sanitation_observe { slot_network_tun_queue_requirement }
 import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_slot_population_census { census_unit_name_is_slot, unit_is_owned_by_host }
 import gunbc.runner.runner_slot_retirement {
   observe_slot_cgroup_occupancy, CgroupAbsent, CgroupObservedEmpty,
@@ -141,7 +141,7 @@ fn kernel_maintenance_apply_observed(plan: HostKernelDependencyPlan, current: Ho
     } else {
       let slots = filter(workspace_execution_slot_identities(), slot => slot.host == plan.host)
       let quiet = all(slots, slot => kernel_maintenance_unit_quiet(
-        unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: slot) as String), require_mask: false))
+        unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: slot) as String), require_mask: false))
       if !quiet { kernel_maintenance_refused(reason: "workspace controller is active or its workload is unreadable") }
       else if (action == KernelInstall) { match current.remedy {
         ActivateInstalledKernel => kernel_maintenance_report(text: "kernel-maintenance: exact kernel and boot artifacts already installed; activation pending")
