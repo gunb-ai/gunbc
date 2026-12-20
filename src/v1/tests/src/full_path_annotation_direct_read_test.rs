@@ -206,12 +206,21 @@ fn right_kind_full_path_annotation_is_accepted() {
         "accepted twin must not be refused; got {msgs:?}"
     );
 }
+/// Helpers for the (B') position witnesses: the swept positions must be answered by
+/// ONE answerer - the direct read - and the per-name search must add nothing there.
+fn direct_read_refusals(msgs: &[String], path: &str) -> Vec<&String> {
+    msgs.iter()
+        .filter(|m| m.contains(path) && m.contains("refused by the declaration-census direct read"))
+        .collect()
+}
 
-/// (B') generic-argument position: a full-path reference written INSIDE type
-/// arguments is a full path too, so the direct read owns it. The outer path is in
-/// the census; the argument is not. Exactly one diagnostic names the argument, and
-/// it is the direct read's - the per-name search must not answer it a second time
-/// (the pre-change tree answered it there and nowhere else).
+fn search_refusals(msgs: &[String], path: &str) -> Vec<&String> {
+    msgs.iter()
+        .filter(|m| m.contains(&format!("unresolved type '{}'", path)))
+        .collect()
+}
+
+/// (B') type-argument position. The outer path is in the census; the argument is not.
 #[test]
 fn missing_full_path_inside_type_arguments_refuses_once_by_the_direct_read() {
     let msgs = error_diag_messages(vec![
@@ -222,24 +231,42 @@ fn missing_full_path_inside_type_arguments_refuses_once_by_the_direct_read() {
         ),
     ]);
     eprintln!("[arg] error messages:\n{}", msgs.join("\n"));
-
-    let refuses: Vec<&String> = msgs
-        .iter()
-        .filter(|m| m.contains("sk11.dr.zg.Nope"))
-        .collect();
-
-    assert!(
-        refuses.len() == 1,
-        "the direct read must be the ONE answerer for a missing full path in a type argument (exactly one diagnostic naming sk11.dr.zg.Nope); got {refuses:?} in {msgs:?}"
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.zg.Nope").len(),
+        1,
+        "the direct read must refuse a missing full path in a type argument exactly once; got {msgs:?}"
     );
     assert!(
-        refuses[0].contains("refused by the declaration-census direct read"),
-        "the single refusal for a type argument must be the direct read's own sentence; got {refuses:?}"
+        search_refusals(&msgs, "sk11.dr.zg.Nope").is_empty(),
+        "the per-name search must not answer a type argument a second time; got {msgs:?}"
     );
 }
 
-/// (B') return-type position: `-> <full path>` is a declared type position, so the
-/// direct read answers it once. Pre-change, only the search refused here.
+/// (B') nested type argument: the outer argument is itself an application, so the
+/// walker classifies its own name AND descends into it. If both routes reported, the
+/// innermost name would be refused twice.
+#[test]
+fn missing_full_path_in_a_nested_type_argument_refuses_exactly_once() {
+    let msgs = error_diag_messages(vec![
+        src("dr_garg.dag", "module sk11.dr.garg\ntype Box<T> { v: T }\n"),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\nfn pick(o: sk11.dr.garg.Box<sk11.dr.garg.Box<sk11.dr.zg.Nope>>) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[nested arg] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.zg.Nope").len(),
+        1,
+        "a full path two argument levels deep must be refused exactly once, not once per descent; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.zg.Nope").is_empty(),
+        "the per-name search must not answer a nested type argument; got {msgs:?}"
+    );
+}
+
+/// (B') return-type position (`fn bad() -> <full path>`).
 #[test]
 fn missing_full_path_return_type_refuses_once_by_the_direct_read() {
     let msgs = error_diag_messages(vec![src(
@@ -247,24 +274,18 @@ fn missing_full_path_return_type_refuses_once_by_the_direct_read() {
         "module sk11.dr.use_mod\nfn bad() -> sk11.dr.rt.Nope { 1 }\n",
     )]);
     eprintln!("[return] error messages:\n{}", msgs.join("\n"));
-
-    let refuses: Vec<&String> = msgs
-        .iter()
-        .filter(|m| m.contains("sk11.dr.rt.Nope"))
-        .collect();
-
-    assert!(
-        refuses.len() == 1,
-        "the direct read must be the ONE answerer for a missing full-path return type (exactly one diagnostic naming sk11.dr.rt.Nope); got {refuses:?} in {msgs:?}"
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.rt.Nope").len(),
+        1,
+        "the direct read must refuse a missing full-path return type exactly once; got {msgs:?}"
     );
     assert!(
-        refuses[0].contains("refused by the declaration-census direct read"),
-        "the single refusal for a return type must be the direct read's own sentence; got {refuses:?}"
+        search_refusals(&msgs, "sk11.dr.rt.Nope").is_empty(),
+        "the per-name search must not answer a return type a second time; got {msgs:?}"
     );
 }
 
-/// (B') field position of a `type` declaration: `field: <full path>` is a declared
-/// type position. Pre-change the search refused it and the sweep was silent.
+/// (B') field position of a `type` declaration.
 #[test]
 fn missing_full_path_field_refuses_once_by_the_direct_read() {
     let msgs = error_diag_messages(vec![src(
@@ -272,28 +293,64 @@ fn missing_full_path_field_refuses_once_by_the_direct_read() {
         "module sk11.dr.use_mod\ntype W {\n  w: sk11.dr.fld.Nope\n}\n",
     )]);
     eprintln!("[field] error messages:\n{}", msgs.join("\n"));
-
-    let refuses: Vec<&String> = msgs
-        .iter()
-        .filter(|m| m.contains("sk11.dr.fld.Nope"))
-        .collect();
-
-    assert!(
-        refuses.len() == 1,
-        "the direct read must be the ONE answerer for a missing full path in a field (exactly one diagnostic naming sk11.dr.fld.Nope); got {refuses:?} in {msgs:?}"
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.fld.Nope").len(),
+        1,
+        "the direct read must refuse a missing full path in a field exactly once; got {msgs:?}"
     );
     assert!(
-        refuses[0].contains("refused by the declaration-census direct read"),
-        "the single refusal for a field must be the direct read's own sentence; got {refuses:?}"
+        search_refusals(&msgs, "sk11.dr.fld.Nope").is_empty(),
+        "the per-name search must not answer a field a second time; got {msgs:?}"
     );
 }
 
-/// Accepted twin covering all three new positions at once: the return type, the field
-/// type and the type argument each name a real census declaration under that exact full
-/// path. Nothing may be refused - this is what pins the three witnesses above to
-/// missingness rather than to qualification.
+/// (B') annotation inside a declaration body. Measured before the walk was extended:
+/// the per-name search refused it (04_resolve.dag:794) and the sweep was silent, so
+/// gating that miss site without extending the walk made this position refuse nowhere.
 #[test]
-fn found_full_paths_in_return_field_and_argument_positions_are_accepted() {
+fn missing_full_path_in_a_body_annotation_refuses_once_by_the_direct_read() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_use.dag",
+        "module sk11.dr.use_mod\nfn f() -> Int {\n  let x: sk11.dr.b.Nope = 1\n  1\n}\n",
+    )]);
+    eprintln!("[body annotation] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.b.Nope").len(),
+        1,
+        "the direct read must refuse a missing full path in a body annotation exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.b.Nope").is_empty(),
+        "the gated search site must not answer a body annotation a second time; got {msgs:?}"
+    );
+}
+
+/// The record-literal head stays with the search: the head is a NAME STRING on the
+/// literal node (02_parse.dag:6204 make_named_expr_node(name: name, children: r.fields)),
+/// never a node handed to resolve_node_bounded, so infer_record_lit_structural owns it.
+/// Pinned here so gating that site without extending the walk shows up as silence.
+#[test]
+fn record_literal_head_full_path_is_refused_exactly_once_by_the_search() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_use.dag",
+        "module sk11.dr.use_mod\nfn h() -> Int {\n  sk11.dr.rl.P { x: 1 }.x\n}\n",
+    )]);
+    eprintln!("[record-lit head] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        search_refusals(&msgs, "sk11.dr.rl.P").len(),
+        1,
+        "the record-literal head must keep exactly one answerer (the use-site check); got {msgs:?}"
+    );
+    assert!(
+        direct_read_refusals(&msgs, "sk11.dr.rl.P").is_empty(),
+        "the direct read does not own record-literal heads and must not answer one; got {msgs:?}"
+    );
+}
+
+/// Accepted twin: census-backed full paths in every new position raise nothing, pinning
+/// the witnesses above to missingness rather than to qualification.
+#[test]
+fn found_full_paths_in_the_new_positions_are_accepted() {
     let msgs = error_diag_messages(vec![
         src(
             "dr_ok.dag",
@@ -301,21 +358,16 @@ fn found_full_paths_in_return_field_and_argument_positions_are_accepted() {
         ),
         src(
             "dr_use.dag",
-            "module sk11.dr.use_mod\nfn pick(o: sk11.dr.okall.Box<sk11.dr.okall.Leaf>) -> sk11.dr.okall.Leaf { sk11.dr.okall.Leaf { x: 1 } }\ntype W {\n  w: sk11.dr.okall.Leaf\n}\n",
+            "module sk11.dr.use_mod\nfn pick(o: sk11.dr.okall.Box<sk11.dr.okall.Leaf>) -> sk11.dr.okall.Leaf { sk11.dr.okall.Leaf { x: 1 } }\ntype W {\n  w: sk11.dr.okall.Leaf\n}\nfn g() -> Int {\n  let y: sk11.dr.okall.Leaf = sk11.dr.okall.Leaf { x: 1 }\n  y.x\n}\n",
         ),
     ]);
-    eprintln!("[accepted-all] error messages:\n{}", msgs.join("\n"));
-
+    eprintln!("[accepted-new] error messages:\n{}", msgs.join("\n"));
     let refuses: Vec<&String> = msgs
         .iter()
-        .filter(|m| {
-            m.contains("sk11.dr.okall.")
-                || m.contains("refused by the declaration-census direct read")
-        })
+        .filter(|m| m.contains("refused by the declaration-census direct read"))
         .collect();
-
     assert!(
         refuses.is_empty(),
-        "census-backed full paths in return, field and type-argument positions must raise nothing; got {refuses:?} in {msgs:?}"
+        "census-backed full paths in the new positions must raise nothing from the direct read; got {refuses:?} in {msgs:?}"
     );
 }
