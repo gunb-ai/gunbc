@@ -1,5 +1,6 @@
 module test.claim.fleet.machine_lifecycle_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureUnregisteredMachine }
 import gunbc.serving.strata_names { strata_names, srv4_strata_names }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 import std.types { Bool, List, NonEmptyStr, String }
@@ -52,7 +53,8 @@ import gunbc.host.physical_machine_binding {
 }
 import gunbc.fleet.fleet_machine_unit_binding {
   MachineUnitEvidence,
-  machine_unit_standing,
+  fleet_machine_unit_admission,
+  machine_unit_standing_in,
 }
 import gunbc.fleet.fleet_host_identity {
   operator_host_183527,
@@ -187,7 +189,6 @@ fn fixture_board_swap_evidence(
   }
 }
 
-fn machine(label: String) -> HostIdentity { label as HostIdentity }
 
 fn receipt_for(unit: String) -> MachineIntakeSubject {
   MachineIntakeSubject {
@@ -205,7 +206,7 @@ fn real_ref(module_path: String, decl: String) -> DeclarationRef {
 }
 
 fn current_unit_key() -> String {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => ""
     Present { value: u } =>
       match u {
@@ -242,7 +243,7 @@ test fn fixture_board_swap_rebinds_the_handle() -> Bool {
 }
 
 test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => false
     Present { value: standing } =>
       match physical_machine_admission(
@@ -274,7 +275,7 @@ test fn a_swap_to_the_same_board_refuses() -> Bool {
 }
 
 test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
-  let ghost = machine(label: "fixture-unregistered-machine")
+  let ghost = fixture_handle(key: SyntheticFixtureUnregisteredMachine)
   match admit_machine_transition(t: Retire { machine: ghost }) {
     TransitionRefused { transition: _, cause: MachineNotRegistered { machine: m } } => host_identity_eq(a: m, b: ghost)
     _ => false
@@ -566,7 +567,7 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
           }
       _ => false
     }
-    && match machine_lifecycle_standing(machine: machine(label: "fixture-unregistered-machine")) {
+    && match machine_lifecycle_standing(machine: fixture_handle(key: SyntheticFixtureUnregisteredMachine)) {
       UnregisteredMachine { machine: m } => (m as String) == "fixture-unregistered-machine"
       _ => false
     }
@@ -703,7 +704,7 @@ data route_citation_keys: List<RouteCitationKey> = [
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization" },
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image" },
   RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "admit_machine_units" },
-  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing_in" },
   RouteCitationKey { home: "gunbc.fleet.fleet_naming", decl: "linux_hostname" },
   RouteCitationKey { home: "gunbc.fleet.machine_name_projection", decl: "projected_name_derivations" },
   RouteCitationKey { home: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission" },
