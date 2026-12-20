@@ -1347,7 +1347,12 @@ fn custom_root_census_walk(
                 // kept and the walk moves on. Only a DISTINCT second file is the duplicate refused below.
                 // The question is the one the whole-tree builders already ask -- `same_canonical_file`,
                 // the crate's single file-identity authority -- so the census cannot answer it a second,
-                // different way from the index the subject is discovered from.
+                // different way from the index the subject is discovered from. UNPINNED BY THIS PIECE, and
+                // said rather than implied: the red that replaces this test with a recorded-string
+                // comparison left every control ok, so no control here demonstrates the case this rule
+                // exists for, and no derivation is offered for why another step would cover it. It is kept
+                // because the census must not ask file identity a second way, not because a control holds
+                // it.
                 if super::same_canonical_file(&existing.path, &src.path) {
                     continue;
                 }
@@ -1860,11 +1865,11 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
-    /// REDS: `18368-root-identity-without-canonicalization-r1` (the relation anchors but never
-    /// resolves, so the link standing for the corpus is not the corpus and neither spelling of the
-    /// candidate meets its identity), and `18368-census-duplicate-keys-the-spelling-r1` (the census
-    /// tells one file reached under two roots that name one directory apart from itself by its
-    /// recorded string, and refuses it as a second provider).
+    /// REDS: `18368-root-identity-containment-drops-the-bytes-spelling-r2` (containment asks only where
+    /// the layout put the module and never where its bytes are, so the alias admits nothing behind it).
+    /// It does NOT name the canonicalization red: when the resolve step was cut this control stayed ok
+    /// while its twins refused, because the corpus reached by its own spelling still meets the root's
+    /// anchored identity -- refusing that order is the other control's work.
     /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
     /// symlink standing for it, then through its own path. Where containment compares the candidate's
     /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
@@ -1894,8 +1899,13 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "alias_second");
     }
 
-    /// REDS: `18368-root-identity-without-workspace-anchoring-r1` (the relation anchors at the
-    /// process working directory, so the two spellings of one corpus become two locations).
+    /// REDS: none, and the reason is said rather than hidden. The anchoring red that falls its twin
+    /// leaves THIS control ok: the pair hands over an absolute spelling as well, and an absolute spelling
+    /// is admitted whatever directory a relative one gets anchored at, so no red on that rule can be
+    /// proved here. Its twin a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority
+    /// carries that red and falls under it. What this control owns is the other half of the claim: that
+    /// the two spellings of one corpus are ONE admission -- one provider, at the layout path, one round --
+    /// which is what its body asserts.
     /// CONTROL FOR THE ONE ROOT IDENTITY, SPELLINGS: one corpus spoken twice, once relative and once
     /// absolute, from a directory beneath the workspace. A relative spelling means the corpus at the
     /// workspace, not a directory beside wherever the process happens to be standing; an identity
@@ -1925,7 +1935,7 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel");
     }
 
-    /// REDS: `18368-root-identity-without-workspace-anchoring-r1` (as above; with only the
+    /// REDS: `18368-root-identity-without-workspace-anchoring-r2` (as above; with only the
     /// relative spelling there is nothing else left to answer where the module lives).
     /// CONTROL FOR THE ONE ROOT IDENTITY, ONE SPELLING: the relative spelling ALONE, spoken from
     /// beneath the workspace. With the absolute spelling present the paired control can be answered by
@@ -1952,9 +1962,9 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel_alone");
     }
 
-    /// REDS: `18368-root-identity-without-canonicalization-r1` (the relation anchors but never
+    /// REDS: `18368-root-identity-without-canonicalization-r2` (the relation anchors but never
     /// resolves, so the link standing for the corpus is not the corpus), and
-    /// `18368-root-identity-containment-drops-the-bytes-spelling-r1` (containment asks only where the
+    /// `18368-root-identity-containment-drops-the-bytes-spelling-r2` (containment asks only where the
     /// layout put the module and never where its bytes are, so the root spelled as a symlink refuses
     /// the corpus it stands for and the only root left admits nothing).
     /// CONTROL FOR THE ONE ROOT IDENTITY, CANONICALIZATION: the symlink standing for the corpus as the
@@ -1972,7 +1982,10 @@ mod tests {
         let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_admitted_under_one_authority(&roots, "alias_alone");
     }
-    /// REDS: `18368-program-scope-keys-spelling-r1` (the scope hashes the root as spelled, so a
+    /// REDS: `18368-root-identity-without-canonicalization-r2` (the relation never resolves, so the
+    /// scope keys a link standing for a directory rather than the directory it stands for -- cutting it
+    /// refused this control as well as the symlink-alone one), and
+    /// `18368-program-scope-keys-spelling-r2` (the scope hashes the root as spelled, so a
     /// retargeted alias keeps the scope and a stored program whose provider is no longer
     /// admitted is handed back; the same key decides the store-inside-a-root refusal, so a
     /// store planted inside a root through the link would pass it).
