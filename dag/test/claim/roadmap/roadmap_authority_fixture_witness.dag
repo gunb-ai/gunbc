@@ -1,8 +1,10 @@
 module test.claim.roadmap.roadmap_authority_fixture_witness
 
 import std.content_hash { content_hash_eq_structural }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { String, Bool, FilePath }
+import std.optional { Present, Absent }
+import extdeps.shell
 import gunbc.roadmap.roadmap_authority {
   declared_roadmap_nodes,
   roadmap_acceptance_receipts,
@@ -42,6 +44,7 @@ import gunbc.roadmap.roadmap_model {
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.roadmap.roadmap_authority_fixture {
   roadmap_authority_fixture_worktree_root,
+  roadmap_authority_fixture_productions,
   roadmap_authority_fixture_absent_node,
   roadmap_authority_fixture_scenarios,
   roadmap_authority_fixture_accepted_scenario,
@@ -49,8 +52,13 @@ import gunbc.roadmap.roadmap_authority_fixture {
   roadmap_authority_fixture_declared_rows,
   roadmap_authority_fixture_digest,
 }
-import gunbc.generated_artifact { GeneratedArtifact, artifact_directory, artifact_name, artifact_path, artifact_eq }
-import gunbc.generated_artifact_registry { committed_generated_artifacts }
+import gunbc.generated_artifact {
+  GeneratedArtifact, artifact_directory, artifact_name, artifact_path, artifact_eq, artifact_is_committed,
+  RoadmapAuthorityAcceptedScenarioAcceptanceArtifact,
+  RoadmapAuthoritySupersededScenarioRevocationArtifact,
+  RoadmapAuthorityAbsentNodeAcceptanceArtifact,
+}
+import gunbc.generated_artifact_registry { registry_contains }
 import gunbc.generated_artifact_emit { artifact_generate }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
 import gunbc.instruments.generated_artifact_gate { artifact_selection_for_path, ArtifactSelected, ArtifactSelectionEmpty }
@@ -66,139 +74,69 @@ import test.claim.roadmap.roadmap_authority {
   scenario_withheld,
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn roadmap_authority_fixture_rows() -> List<GeneratedArtifact> {
-  filter(
-    committed_generated_artifacts(),
-    a => artifact_directory(a: a).starts_with(prefix: concat(roadmap_authority_fixture_worktree_root(), "/")),
-  )
+  map(roadmap_authority_fixture_productions, p => p.artifact)
 }
 
-fn roadmap_authority_fixture_walk_root() -> String? {
-  match first(roadmap_authority_fixture_rows()) {
-    Absent => Absent
-    Present { value: a } => Present { value: path_parent_directory(path: artifact_directory(a: a)) }
-  }
+fn roadmap_authority_fixture_events_dir() -> String {
+  concat(roadmap_authority_fixture_worktree_root(), "/events")
 }
 
-test fn witness_committed_fixture_is_the_rosters_five_rows() -> Bool {
-  let rows = roadmap_authority_fixture_rows()
-  match roadmap_authority_fixture_walk_root() {
-    Absent => false
-    Present { value: root } =>
-      count(rows) == 5
-        && all(rows, a => artifact_path(a: a).starts_with(prefix: concat(root, "/")))
-        && all(rows, a => path_parent_directory(path: artifact_directory(a: a)) == root)
-        && all(rows, a => string_length(s: artifact_name(a: a)) > 0)
-        && all(rows, a => count(rows |> filter(x => artifact_path(a: x) == artifact_path(a: a))) == 1)
-  }
+type FixtureFile {
+  artifact: GeneratedArtifact
+  content: String
 }
 
-test fn witness_fixture_digests_are_declared_or_borrowed() -> Bool {
-  let scenarios = roadmap_authority_fixture_scenarios()
-  let accepted = roadmap_authority_fixture_accepted_scenario()
-  let rows = roadmap_authority_fixture_declared_rows()
-  let accepted_wire = structural_digest_wire(h: roadmap_authority_fixture_digest(s: accepted))
-  let superseded_wire =
-    structural_digest_wire(h: roadmap_authority_fixture_digest(s: roadmap_authority_fixture_superseded_scenario()))
-  let rows_agree_with_their_own_criteria =
-    count(rows) == count(scenarios)
-      && all(scenarios, s => {
-           let mine = rows |> filter(r => r.node == s.node)
-           count(mine) == 1
-             && all(mine, r => match node_criteria_digest(rn: r) {
-                  Absent => false
-                  Present { value: d } =>
-                    content_hash_eq_structural(left: d, right: roadmap_authority_fixture_digest(s: s))
-                })
-         })
-  let fixture_nodes_are_not_plan_rows = all(
-    [accepted.node, roadmap_authority_fixture_superseded_scenario().node, roadmap_authority_fixture_absent_node()],
-    id => !(declared_roadmap_nodes() |> any(n => n.node == id)),
-  )
-  match roadmap_authority_fixture_walk_root() {
-    Absent => false
-    Present { value: root } => {
-      let stranger_dir = concat(concat(root, "/"), roadmap_authority_fixture_absent_node() as String)
-      let accepted_dir = concat(concat(root, "/"), accepted.node as String)
-      let superseded_dir =
-        concat(concat(root, "/"), roadmap_authority_fixture_superseded_scenario().node as String)
-      let accepted_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == accepted_dir)
-      let superseded_files =
-        roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == superseded_dir)
-      let stranger_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == stranger_dir)
-      let accepted_ok =
-        count(accepted_files) == 1
-          && all(accepted_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } =>
-                 content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
-               ArtifactGenerationRefused { reason: _ } => false
-             })
-      let superseded_ok =
-        count(superseded_files) == 3
-          && count(superseded_files |> filter(a => artifact_name(a: a) == "03-retired.json")) == 1
-          && all(superseded_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } => !content.contains(fragment: accepted_wire)
-               ArtifactGenerationRefused { reason: _ } => false
-             })
-          && all(
-               superseded_files |> filter(a => artifact_name(a: a) != "03-retired.json"),
-               a => match artifact_generate(a: a) {
-                 ArtifactGenerated { content } => content.contains(fragment: superseded_wire)
-                 ArtifactGenerationRefused { reason: _ } => false
-               })
-      let stranger_ok =
-        count(stranger_files) == 1
-          && all(stranger_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } =>
-                 content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
-               ArtifactGenerationRefused { reason: _ } => false
-             })
-      rows_agree_with_their_own_criteria
-        && fixture_nodes_are_not_plan_rows
-        && accepted_ok
-        && superseded_ok
-        && stranger_ok
-        && string_length(s: accepted_wire) > 0
-        && string_length(s: superseded_wire) > 0
+fn produced_fixture_files() -> List<FixtureFile>? {
+  fold(roadmap_authority_fixture_rows(), init: Present { value: [] }, f: fn(acc, a) {
+    match acc {
+      Absent => Absent
+      Present { value: files } => match artifact_generate(a: a) {
+        ArtifactGenerated { content } => Present { value: concat(files, [FixtureFile { artifact: a, content: content }]) }
+        ArtifactGenerationRefused { reason: _ } => Absent
+      }
     }
+  })
+}
+
+fn fixture_file_named(files: List<FixtureFile>, a: GeneratedArtifact) -> List<FixtureFile> {
+  files |> filter(f => artifact_eq(a: f.artifact, b: a))
+}
+
+fn without_fixture(files: List<FixtureFile>, a: GeneratedArtifact) -> List<FixtureFile> {
+  files |> filter(f => !artifact_eq(a: f.artifact, b: a))
+}
+
+fn replacing_fixture(files: List<FixtureFile>, a: GeneratedArtifact, content: String) -> List<FixtureFile> {
+  map(files, f => if artifact_eq(a: f.artifact, b: a) { FixtureFile { artifact: f.artifact, content: content } } else { f })
+}
+
+fn materialized_root(files: List<FixtureFile>) -> String? {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_roadmap_fixture.XXXXXX").path
+  let events = concat(concat(root, "/"), roadmap_authority_fixture_events_dir())
+  let made_events = shell.Mkdir.Parents(path: events as FilePath).success
+  let wrote = all(files, f => {
+    let dir = concat(concat(root, "/"), artifact_directory(a: f.artifact))
+    shell.Mkdir.Parents(path: dir as FilePath).success
+      && Filesystem.Write(path: concat(concat(root, "/"), artifact_path(a: f.artifact)), content: f.content).success
+  })
+  if string_length(s: root) > 0 && made_events && wrote { Present { value: root } } else { Absent }
+}
+
+fn envelopes_by_directory(root: String) -> List<RoadmapEventEnvelope>? {
+  match roadmap_events_read_dir(dir: concat(concat(root, "/"), roadmap_authority_fixture_events_dir())) {
+    AllEventsRead { envelopes: envs } => Present { value: envs }
+    AllEventsReadRefused { step: _, reason: _ } => Absent
   }
 }
 
-test fn witness_gate_refuses_an_unrostered_target_by_name() -> Bool {
-  all(
-    [
-      "/opt/gunbc/roadmap-events/roadmap-authority-scenario-accepted/01-acceptance.json",
-      "fixtures/roadmap_authority/events/../../../etc/passwd",
-      "dag/gunbc/roadmap/roadmap_authority.dag",
-      "",
-    ],
-    target => match artifact_selection_for_path(path: target) {
-      ArtifactSelectionEmpty { matches: n } => n == 0
-      ArtifactSelected { artifact: _, matches: _ } => false
-    },
-  )
-    && all(roadmap_authority_fixture_rows(), a => match artifact_selection_for_path(path: artifact_path(a: a)) {
-         ArtifactSelectionEmpty { matches: _ } => false
-         ArtifactSelected { artifact: selected, matches: n } => n == 1 && artifact_eq(a: a, b: selected)
-       })
-}
-
-fn roadmap_authority_fixture_envelopes() -> List<RoadmapEventEnvelope>? {
-  match roadmap_authority_fixture_walk_root() {
-    Absent => Absent
-    Present { value: root } => match roadmap_events_read_dir(dir: root) {
-      AllEventsRead { envelopes: envs } => Present { value: envs }
-      AllEventsReadRefused { step: _, reason: _ } => Absent
-    }
-  }
-}
-
-fn roadmap_authority_fixture_live_route_envelopes() -> List<RoadmapEventEnvelope>? {
+fn envelopes_by_synced_route(root: String) -> List<RoadmapEventEnvelope>? {
+  let worktree = concat(concat(root, "/"), roadmap_authority_fixture_worktree_root())
   match roadmap_events_read_all_synced(layout: RoadmapEventCarrierLayout {
-    repo_root: roadmap_authority_fixture_worktree_root(),
-    worktree: roadmap_authority_fixture_worktree_root(),
+    repo_root: worktree,
+    worktree: worktree,
     git_program: "git",
     directory_program: "install",
     remote: "origin",
@@ -223,73 +161,245 @@ fn roadmap_authority_fixture_retired(envs: List<RoadmapEventEnvelope>) -> List<R
   }
 }
 
-test fn witness_acceptance_receipts_are_valid_and_unique() -> Bool {
-  match roadmap_authority_fixture_envelopes() {
+fn parent_links_hold(envs: List<RoadmapEventEnvelope>) -> Bool {
+  all(envs, e => match e.event.parent {
+    Absent => true
+    Present { value: p } => envs |> any(x => x.id == p && x.event.node == e.event.node)
+  })
+}
+
+fn acceptance_receipts_hold(envs: List<RoadmapEventEnvelope>) -> Bool {
+  match roadmap_acceptance_receipts(history: scenario_history(envs: envs)) {
+    RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
+    RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
+      let declared_receipts = receipts |> filter(r => roadmap_authority_fixture_declares(id: r.node))
+      let absent_receipts = receipts |> filter(r => !roadmap_authority_fixture_declares(id: r.node))
+      count(declared_receipts) > 0
+        && all(declared_receipts, r => count(declared_receipts |> filter(x => x.node == r.node)) == 1)
+        && all(declared_receipts, r => match roadmap_authority_fixture_row_for(id: r.node) {
+          Present { value: n } => match receipt_node_match_verdict(
+            r: r, rn: n, retired: fixture_retired_node_ids()
+          ) {
+            ReceiptMatchesNode => true
+            LiveReceiptOnRetiredNode { node: _ } => false
+            ReceiptDoesNotMatchNode => false
+          }
+          Absent => false
+        })
+        && count(absent_receipts) == 1
+        && all(absent_receipts, r => !roadmap_authority_fixture_declares(id: r.node))
+        && !scenario_active_id_exists(envs: envs, id: roadmap_authority_fixture_absent_node())
+        && !(scenario_accepted(envs: envs) |> any(a => a == roadmap_authority_fixture_absent_node()))
+        && !(scenario_withheld(envs: envs) |> any(w => w == roadmap_authority_fixture_absent_node()))
+    }
+  }
+}
+
+fn superseded_revocations_join(envs: List<RoadmapEventEnvelope>) -> Bool {
+  let superseded_row = roadmap_authority_fixture_superseded_scenario().node
+  match remains_superseded_revocations_join(
+    history: scenario_event_history(envs: envs),
+    nodes: roadmap_authority_fixture_declared_rows(),
+    retired: roadmap_authority_fixture_retired(envs: envs),
+  ) {
+    RemainsSupersededRevocationsJoined =>
+      match roadmap_authority_fixture_row_for(id: superseded_row) {
+        Present { value: n } => roadmap_node_ids_contain(
+          ids: roadmap_authority_fixture_retired(envs: envs), node: n.node)
+        Absent => false
+      }
+    RemainsSupersededRevocationOnUnretiredNode { node: _ } => false
+    RemainsSupersededRevocationOnUndeclaredNode { node: _ } => false
+    RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: _ } => false
+  }
+    && !(scenario_accepted(envs: envs) |> any(a => a == superseded_row))
+}
+
+fn scenarios_hold(envs: List<RoadmapEventEnvelope>) -> Bool {
+  parent_links_hold(envs: envs) && acceptance_receipts_hold(envs: envs) && superseded_revocations_join(envs: envs)
+}
+
+fn supplied_envelopes(files: List<FixtureFile>) -> List<RoadmapEventEnvelope>? {
+  match materialized_root(files: files) {
+    Absent => Absent
+    Present { value: root } => match envelopes_by_directory(root: root) {
+      Absent => Absent
+      Present { value: by_dir } => match envelopes_by_synced_route(root: root) {
+        Absent => Absent
+        Present { value: synced } => if synced == by_dir { Present { value: by_dir } } else { Absent }
+      }
+    }
+  }
+}
+
+fn produced_envelopes() -> List<RoadmapEventEnvelope>? {
+  match produced_fixture_files() {
+    Absent => Absent
+    Present { value: files } => supplied_envelopes(files: files)
+  }
+}
+
+fn superseded_revocation_artifact() -> GeneratedArtifact {
+  RoadmapAuthoritySupersededScenarioRevocationArtifact
+}
+
+test fn witness_fixture_roster_is_the_producers_five_uncommitted_rows() -> Bool {
+  let rows = roadmap_authority_fixture_rows()
+  let prefix = concat(roadmap_authority_fixture_events_dir(), "/")
+  count(rows) == 5
+    && all(rows, a => registry_contains(a: a))
+    && all(rows, a => !artifact_is_committed(a: a))
+    && all(rows, a => artifact_directory(a: a).starts_with(prefix: prefix))
+    && all(rows, a => path_parent_directory(path: artifact_directory(a: a)) == roadmap_authority_fixture_events_dir())
+    && all(rows, a => string_length(s: artifact_name(a: a)) > 0)
+    && all(rows, a => count(rows |> filter(x => artifact_path(a: x) == artifact_path(a: a))) == 1)
+}
+
+test fn witness_fixture_digests_are_declared_or_borrowed() -> Bool {
+  let scenarios = roadmap_authority_fixture_scenarios()
+  let accepted = roadmap_authority_fixture_accepted_scenario()
+  let rows = roadmap_authority_fixture_declared_rows()
+  let accepted_wire = structural_digest_wire(h: roadmap_authority_fixture_digest(s: accepted))
+  let superseded_wire =
+    structural_digest_wire(h: roadmap_authority_fixture_digest(s: roadmap_authority_fixture_superseded_scenario()))
+  let rows_agree_with_their_own_criteria =
+    count(rows) == count(scenarios)
+      && all(scenarios, s => {
+           let mine = rows |> filter(r => r.node == s.node)
+           count(mine) == 1
+             && all(mine, r => match node_criteria_digest(rn: r) {
+                  Absent => false
+                  Present { value: d } =>
+                    content_hash_eq_structural(left: d, right: roadmap_authority_fixture_digest(s: s))
+                })
+         })
+  let fixture_nodes_are_not_plan_rows = all(
+    [accepted.node, roadmap_authority_fixture_superseded_scenario().node, roadmap_authority_fixture_absent_node()],
+    id => !(declared_roadmap_nodes() |> any(n => n.node == id)),
+  )
+  let root = roadmap_authority_fixture_events_dir()
+  let stranger_dir = concat(concat(root, "/"), roadmap_authority_fixture_absent_node() as String)
+  let accepted_dir = concat(concat(root, "/"), accepted.node as String)
+  let superseded_dir =
+    concat(concat(root, "/"), roadmap_authority_fixture_superseded_scenario().node as String)
+  let accepted_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == accepted_dir)
+  let superseded_files =
+    roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == superseded_dir)
+  let stranger_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == stranger_dir)
+  let accepted_ok =
+    count(accepted_files) == 1
+      && all(accepted_files, a => match artifact_generate(a: a) {
+           ArtifactGenerated { content } =>
+             content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
+           ArtifactGenerationRefused { reason: _ } => false
+         })
+  let superseded_ok =
+    count(superseded_files) == 3
+      && count(superseded_files |> filter(a => artifact_name(a: a) == "03-retired.json")) == 1
+      && all(superseded_files, a => match artifact_generate(a: a) {
+           ArtifactGenerated { content } => !content.contains(fragment: accepted_wire)
+           ArtifactGenerationRefused { reason: _ } => false
+         })
+      && all(
+           superseded_files |> filter(a => artifact_name(a: a) != "03-retired.json"),
+           a => match artifact_generate(a: a) {
+             ArtifactGenerated { content } => content.contains(fragment: superseded_wire)
+             ArtifactGenerationRefused { reason: _ } => false
+           })
+  let stranger_ok =
+    count(stranger_files) == 1
+      && all(stranger_files, a => match artifact_generate(a: a) {
+           ArtifactGenerated { content } =>
+             content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
+           ArtifactGenerationRefused { reason: _ } => false
+         })
+  rows_agree_with_their_own_criteria
+    && fixture_nodes_are_not_plan_rows
+    && accepted_ok
+    && superseded_ok
+    && stranger_ok
+    && string_length(s: accepted_wire) > 0
+    && string_length(s: superseded_wire) > 0
+}
+
+test fn witness_gate_refuses_an_unrostered_target_by_name() -> Bool {
+  all(
+    [
+      "/opt/gunbc/roadmap-events/roadmap-authority-scenario-accepted/01-acceptance.json",
+      "fixtures/roadmap_authority/events/../../../etc/passwd",
+      "dag/gunbc/roadmap/roadmap_authority.dag",
+      "",
+    ],
+    target => match artifact_selection_for_path(path: target) {
+      ArtifactSelectionEmpty { matches: n } => n == 0
+      ArtifactSelected { artifact: _, matches: _ } => false
+    },
+  )
+    && all(roadmap_authority_fixture_rows(), a => match artifact_selection_for_path(path: artifact_path(a: a)) {
+         ArtifactSelectionEmpty { matches: _ } => false
+         ArtifactSelected { artifact: selected, matches: n } => n == 1 && artifact_eq(a: a, b: selected)
+       })
+}
+
+test fn witness_both_readers_see_the_produced_scenarios() -> Bool {
+  match produced_envelopes() {
     Absent => false
-    Present { value: envs } => {
-      match roadmap_acceptance_receipts(history: scenario_history(envs: envs)) {
-        RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
-        RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
-          let declared_receipts = receipts |> filter(r => roadmap_authority_fixture_declares(id: r.node))
-          let absent_receipts = receipts |> filter(r => !roadmap_authority_fixture_declares(id: r.node))
-          count(declared_receipts) > 0
-            && all(declared_receipts, r => count(declared_receipts |> filter(x => x.node == r.node)) == 1)
-            && all(declared_receipts, r => match roadmap_authority_fixture_row_for(id: r.node) {
-              Present { value: n } => match receipt_node_match_verdict(
-                r: r, rn: n, retired: fixture_retired_node_ids()
-              ) {
-                ReceiptMatchesNode => true
-                LiveReceiptOnRetiredNode { node: _ } => false
-                ReceiptDoesNotMatchNode => false
-              }
-              Absent => false
-            })
-            && count(absent_receipts) == 1
-            && all(absent_receipts, r => !roadmap_authority_fixture_declares(id: r.node))
-            && !scenario_active_id_exists(envs: envs, id: roadmap_authority_fixture_absent_node())
-            && !(scenario_accepted(envs: envs) |> any(a => a == roadmap_authority_fixture_absent_node()))
-            && !(scenario_withheld(envs: envs) |> any(w => w == roadmap_authority_fixture_absent_node()))
+    Present { value: envs } => count(envs) == 5 && scenarios_hold(envs: envs)
+  }
+}
+
+test fn witness_a_missing_middle_event_breaks_the_parent_links() -> Bool {
+  match produced_fixture_files() {
+    Absent => false
+    Present { value: files } =>
+      count(fixture_file_named(files: files, a: superseded_revocation_artifact())) == 1
+        && match supplied_envelopes(files: without_fixture(files: files, a: superseded_revocation_artifact())) {
+          Absent => false
+          Present { value: envs } => count(envs) == 4 && !parent_links_hold(envs: envs) && !scenarios_hold(envs: envs)
+        }
+  }
+}
+
+test fn witness_a_corrupt_middle_event_is_refused_by_the_readers() -> Bool {
+  match produced_fixture_files() {
+    Absent => false
+    Present { value: files } =>
+      match materialized_root(files: replacing_fixture(files: files, a: superseded_revocation_artifact(), content: "{\"schema\": ")) {
+        Absent => false
+        Present { value: root } => match envelopes_by_directory(root: root) {
+          Present { value: _ } => false
+          Absent => match envelopes_by_synced_route(root: root) {
+            Present { value: _ } => false
+            Absent => true
+          }
+        }
+      }
+  }
+}
+
+test fn witness_a_substituted_identity_at_constant_count_breaks_the_receipts() -> Bool {
+  match produced_fixture_files() {
+    Absent => false
+    Present { value: files } => {
+      let stranger = fixture_file_named(files: files, a: RoadmapAuthorityAbsentNodeAcceptanceArtifact)
+      match first(stranger) {
+        Absent => false
+        Present { value: s } => {
+          let swapped = replacing_fixture(files: files, a: RoadmapAuthorityAcceptedScenarioAcceptanceArtifact, content: s.content)
+          count(swapped) == count(files)
+            && match supplied_envelopes(files: swapped) {
+              Absent => true
+              Present { value: envs } => !acceptance_receipts_hold(envs: envs)
+            }
         }
       }
     }
   }
 }
 
-test fn witness_committed_fixture_bytes_are_the_encoders_own() -> Bool {
-  all(roadmap_authority_fixture_rows(), a => {
-    let r = Filesystem.Read(path: artifact_path(a: a))
-    match artifact_generate(a: a) {
-      ArtifactGenerated { content } => r.success && r.content == content
-      ArtifactGenerationRefused { reason: _ } => false
-    }
-  })
-}
-
-test fn witness_live_remains_superseded_revocations_join_retired_nodes() -> Bool {
-  let superseded_row = roadmap_authority_fixture_superseded_scenario().node
-  match roadmap_authority_fixture_envelopes() {
+test fn witness_an_empty_roster_satisfies_nothing() -> Bool {
+  match supplied_envelopes(files: []) {
     Absent => false
-    Present { value: committed } => match roadmap_authority_fixture_live_route_envelopes() {
-      Absent => false
-      Present { value: live } =>
-        count(committed) == 5
-          && live == committed
-          && match remains_superseded_revocations_join(
-            history: scenario_event_history(envs: live),
-            nodes: roadmap_authority_fixture_declared_rows(),
-            retired: roadmap_authority_fixture_retired(envs: live),
-          ) {
-            RemainsSupersededRevocationsJoined =>
-              match roadmap_authority_fixture_row_for(id: superseded_row) {
-                Present { value: n } => roadmap_node_ids_contain(
-                  ids: roadmap_authority_fixture_retired(envs: live), node: n.node)
-                Absent => false
-              }
-            RemainsSupersededRevocationOnUnretiredNode { node: _ } => false
-            RemainsSupersededRevocationOnUndeclaredNode { node: _ } => false
-            RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: _ } => false
-          }
-          && !(scenario_accepted(envs: live) |> any(a => a == superseded_row))
-    }
+    Present { value: envs } => count(envs) == 0 && !acceptance_receipts_hold(envs: envs) && !superseded_revocations_join(envs: envs)
   }
 }
