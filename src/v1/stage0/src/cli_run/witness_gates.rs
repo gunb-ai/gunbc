@@ -197,6 +197,7 @@ pub fn witness_exclusion_substrings() -> Vec<String> {
         .clone()
 }
 
+#[cfg(test)]
 pub(crate) fn witness_admission_manifest_key(entry: &str, function: &str) -> String {
     format!("{entry}::{function}")
 }
@@ -337,6 +338,7 @@ fn witness_admission_keys_for_heads(
     keys
 }
 
+#[cfg(test)]
 /// The occurrence's terminal outcome as a stable receipt token.
 ///
 /// EXHAUSTIVE ON PURPOSE -- there is no `_` arm. A new `ClaimOutcome` variant must fail to
