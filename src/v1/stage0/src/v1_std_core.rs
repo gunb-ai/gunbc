@@ -33,7 +33,9 @@ use self::UnlocatedCause::*;
 use self::VarBindingKind::*;
 use crate::std_algebra::CollectionSizeEffect::*;
 use crate::std_algebra::CostShape::*;
-pub use crate::std_algebra::{AlgebraFieldTemplate, CollectionSizeEffect, CostShape};
+pub use crate::std_algebra::{
+    list_find_first, AlgebraFieldTemplate, CollectionSizeEffect, CostShape,
+};
 use crate::std_coercion::ReferenceIdentityUnavailableCause::{
     DeclarationNodeCarriesNoSpan, NoResolutionBoundAtReference, ResolvedNodeIsNotADeclaration,
 };
@@ -2475,26 +2477,24 @@ pub fn authored_name_at(
     }
 }
 
+pub fn find_field_init_named(
+    fields: Rc<Vec<Rc<Node>>>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    crate::std_algebra::list_find_first(fields, |f| {
+        (field_init_node_name_at(f, source_indices.clone()) == name.clone())
+    })
+}
+
 pub fn find_child_named(
     n: Rc<Node>,
     name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for c in n.children.clone().iter().cloned() {
-            if (authored_name_at(source_indices.clone(), c.clone()) == name.clone()) {
-                __result.push(c);
-            }
-        }
-        __result
+    crate::std_algebra::list_find_first(n.children.clone(), |c| {
+        (authored_name_at(source_indices.clone(), c) == name.clone())
     })
-    .first()
-    .cloned()
-    {
-        Some(ch) => Some(ch.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
 }
 
 pub fn has_child_named(
