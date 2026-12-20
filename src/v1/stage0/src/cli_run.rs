@@ -96,7 +96,6 @@ mod emitted_crate_workspace_host;
 mod materialization_shadow;
 mod native_lane_runner;
 mod native_product_cache;
-pub mod reach_base_standings;
 mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
@@ -157,7 +156,6 @@ pub use emit_host::{
     emit_resolved_for_target_counting, every_module_render_calls, non_empty_selected_render_calls,
 };
 mod witness_gates;
-pub use witness_gates::witness_exclusion_substrings;
 pub use witness_gates::witness_layer_roots;
 pub(crate) use witness_gates::*;
 mod class_b_census;
@@ -4158,10 +4156,8 @@ const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_d
 #[cfg(test)]
 const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
 const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
+#[cfg(test)]
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
-/// The v2 entry roster the emission phase compiles — one `.dag` row, so re-deciding
-/// which entry the gate compiles is an authoring change, never a Rust edit.
-const REQUIRED_V2_EMISSION_ENTRIES_DATA_NAME: &str = "required_v2_emission_entries";
 /// The `WitnessConsumerCadence` variant names a `witness_exclusion_frontier` row may carry
 /// (`std.witness_admission` authority). `DiscoverySelection` is deliberately absent — an
 /// exclusion row claiming discovery is a contradiction and the reader refuses it.
@@ -4172,6 +4168,7 @@ const REQUIRED_V2_EMISSION_ENTRIES_DATA_NAME: &str = "required_v2_emission_entri
 // manifest of the frontier rows instead of parsing the authority source (the same
 // module-binding supply-carrier pattern as `witness_admission_explicit_consumer_manifest`;
 // same marker family as `non_fold_residue_units_from_module_source`).
+#[cfg(test)]
 const WITNESS_EXCLUSION_CLASSIFICATIONS: [&str; 9] = [
     "LocalRepoWetLane",
     "OfflineLocalRecipe",
@@ -4284,6 +4281,7 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
 /// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
 /// pattern plus its consumer classification (a `WitnessConsumerCadence` variant name).
 /// `reason` / `dissolve_on` are `.dag`-side facts the host does not consume.
+#[cfg(test)]
 pub(crate) struct WitnessExclusionRowRaw {
     pub pattern: String,
     pub classification: String,
@@ -5267,22 +5265,6 @@ fn resolve_transitively(
     Ok(result)
 }
 
-/// The `.dag` entry paths a required v2-emission phase compiles, read live from
-/// `gunbc.ci.ci_layer_roots` `required_v2_emission_entries`. A `List<String>` rather than a
-/// scalar because the axis is "which entries", not "the entry" -- adding a second entry
-/// is a row, never a second host reader.
-pub fn required_v2_emission_entries() -> Vec<String> {
-    static ENTRIES: OnceLock<Vec<String>> = OnceLock::new();
-    ENTRIES
-        .get_or_init(|| {
-            string_list_data_from_ci_layer_roots_source(
-                ci_layer_roots_authority_content(),
-                REQUIRED_V2_EMISSION_ENTRIES_DATA_NAME,
-            )
-        })
-        .clone()
-}
-
 /// WHAT HAPPENED TO THE EMISSION, AS THREE STATES RATHER THAN TWO.
 ///
 /// An `Option<refusal>` beside a counts line is a two-state carrier asked to express three, and
@@ -6244,41 +6226,6 @@ pub fn compile_emission_over(request: &CompileRequest, residency: IndexResidency
         Ok(prepared) => prepared.emit(),
         Err(stopped) => stopped.into_run(),
     }
-}
-
-/// Every configured entry, each compiled whatever the previous one did. A first refusal
-/// hiding the rest is the failure the required run's phase ordering already refuses to
-/// make (the stopped-line audit: it reports everything, it never greens).
-///
-/// The pool-index policy is `primary-precedence`, matching the board's own invocation
-/// (`docs/probes/curated_cargo_probe_one.sh`) rather than the CLI's default -- the gate
-/// and the board must resolve the same modules or they are measuring different programs.
-pub fn run_required_v2_emission(source_roots: &[String]) -> Result<Vec<CompileRun>, String> {
-    let entries = required_v2_emission_entries();
-    if entries.is_empty() {
-        // An EMPTY ROSTER REFUSES. Zero entries compiled is not zero breaks -- it is the
-        // phase failing to reach any subject, and reporting it as clean is the
-        // empty-observation narrow (DESIGN, recurring failure modes).
-        return Err(
-            "gunbc.ci.ci_layer_roots required_v2_emission_entries is empty — the phase has no subject"
-                .to_string(),
-        );
-    }
-    Ok(entries
-        .iter()
-        .map(|entry| {
-            compile_entry_emission(
-                source_roots,
-                entry,
-                true,
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-                // This phase DROPS the emitted tree and reads only the disposition ("did the entry
-                // compile and emit"), so the crate root / population manifest are not consumed here as
-                // workspace files; it keeps the standalone form and no workspace writer is fed.
-                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
-            )
-        })
-        .collect())
 }
 
 #[cfg(any(test, feature = "test_hooks"))]
