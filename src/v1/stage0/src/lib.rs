@@ -919,6 +919,7 @@ pub mod gunbc_file_transport_generated;
 pub mod instrument_registry_generated;
 pub mod memory_governor;
 pub mod module_path_index;
+pub mod native_product_wire_generated;
 pub mod native_route_seed_boundary_generated;
 pub mod process_group;
 pub mod recorded_fixture;

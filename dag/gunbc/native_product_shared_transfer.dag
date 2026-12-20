@@ -12,6 +12,7 @@ import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
 import extdeps.exec.command { LocalExec }
 import extdeps.tools.tar { tar_create_from_list_command, tar_extract_command, tar_list_command, TarNoOverwriteDir }
 import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
+import extdeps.github.actions { github_event_name_env, github_event_name_merge_group }
 import gunbc.command_runner { run_shell_command_observe_outcome }
 import gunbc.actions_run_binding { actions_variable_trimmed }
 import gunbc.auth.access_token_source { AccessTokenSource, AccessTokenSourceSelected, AccessTokenSourceUnavailable, select_access_token_source }
@@ -25,7 +26,6 @@ import gunbc.native_product_shared_store {
 
 data native_product_key_variable: NonEmptyStr = "GUNBC_NATIVE_PRODUCT_KEY"
 data native_product_root_variable: NonEmptyStr = "GUNBC_NATIVE_CACHE_ROOT"
-data native_product_event_variable: NonEmptyStr = "GITHUB_EVENT_NAME"
 data native_product_executable_name: String = "executable"
 data native_product_manifest_name: String = "manifest.json"
 
@@ -33,25 +33,31 @@ data native_product_head_repository_variable: NonEmptyStr = "GUNBC_PULL_REQUEST_
 
 data native_product_repository_variable: NonEmptyStr = "GITHUB_REPOSITORY"
 
+data native_product_store_directory_name: String = "native-products"
+
+data native_product_restore_entry_path: String = "dag/gunbc/native_product_shared_transfer.dag"
+
+data native_product_restore_wet_name: String = "native_product_restore_wet"
+
 fn native_product_standing_for(event: String, head: String, repository: String) -> NativeProductRunStanding {
   if event == "pull_request" {
     if head == "" || repository == "" { UnattributedRun }
     else if head == repository { SameRepoPullRequestRun }
     else { ForkPullRequestRun }
   }
-  else if event == "merge_group" { MergeGroupRun }
+  else if event == github_event_name_merge_group { MergeGroupRun }
   else { UnattributedRun }
 }
 
 fn native_product_run_standing() -> NativeProductRunStanding {
   native_product_standing_for(
-    event: actions_variable_trimmed(name: native_product_event_variable as String),
+    event: actions_variable_trimmed(name: github_event_name_env as String),
     head: actions_variable_trimmed(name: native_product_head_repository_variable as String),
     repository: actions_variable_trimmed(name: native_product_repository_variable as String))
 }
 
 fn native_product_store_dir(root: String) -> String {
-  join([root, "/native-products"], "")
+  join([root, "/", native_product_store_directory_name], "")
 }
 
 fn native_product_expected_members(key: String) -> List<String> {

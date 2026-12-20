@@ -1372,7 +1372,9 @@ fn prepare_emitted_compiler_for_entry(
     // pull-request miss builds and runs its controls but never publishes evidence it did not earn.
     let publish = super::native_product_cache::publication_admitted(
         red_completed,
-        std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+        std::env::var(crate::native_product_wire_generated::NATIVE_PRODUCT_EVENT_VARIABLE)
+            .ok()
+            .as_deref(),
     );
     // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
     // The sidecar is only owed by the native-cli generation-one keep. The parse identity is derived ONCE

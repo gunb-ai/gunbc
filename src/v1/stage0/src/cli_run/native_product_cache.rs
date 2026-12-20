@@ -33,17 +33,16 @@
 //! serves the entry and never widens. With `GUNBC_NATIVE_CACHE_ROOT` unset there is no store and no
 //! host-global fallback: the preparation builds exactly as before.
 
+use crate::native_product_wire_generated::{
+    NATIVE_PRODUCT_COMMITTED_MARKER, NATIVE_PRODUCT_EXECUTABLE_NAME, NATIVE_PRODUCT_KEY_VARIABLE,
+    NATIVE_PRODUCT_MANIFEST_NAME, NATIVE_PRODUCT_PUBLICATION_EVENT,
+    NATIVE_PRODUCT_RESTORE_ENTRY_PATH, NATIVE_PRODUCT_RESTORE_FUNCTION,
+    NATIVE_PRODUCT_ROOT_VARIABLE, NATIVE_PRODUCT_STORE_DIRECTORY_NAME,
+};
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
-const STORE_DIR: &str = "native-products";
-const MANIFEST: &str = "manifest.json";
-const EXECUTABLE: &str = "executable";
 const RECEIPT: &str = "receipt.jsonl";
-/// Marker written inside an entry this run committed from its own verified build. `save` packs only
-/// marked entries, so a restored or refused entry is never republished. Named in
-/// `gunbc.native_product_shared_transfer` (`native_product_committed_marker_name`).
-pub(super) const COMMITTED_MARKER: &str = "committed-this-run";
 
 /// The axes in declared order, each already a SHA-256 hex digest of its own preimage.
 #[derive(Debug, Clone)]
@@ -262,10 +261,10 @@ pub(super) enum Lookup {
 
 /// The store root, only when the host declared one. No fallback.
 pub(super) fn store_root() -> Option<PathBuf> {
-    std::env::var("GUNBC_NATIVE_CACHE_ROOT")
+    std::env::var(NATIVE_PRODUCT_ROOT_VARIABLE)
         .ok()
         .filter(|r| !r.trim().is_empty())
-        .map(|r| PathBuf::from(r).join(STORE_DIR))
+        .map(|r| PathBuf::from(r).join(NATIVE_PRODUCT_STORE_DIRECTORY_NAME))
 }
 
 fn entry_dir(root: &Path, key: &ProductKey) -> PathBuf {
@@ -278,7 +277,7 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
         return Lookup::Miss;
     }
     let verdict = (|| -> Result<(PathBuf, Vec<u8>, Manifest), String> {
-        let text = std::fs::read_to_string(dir.join(MANIFEST))
+        let text = std::fs::read_to_string(dir.join(NATIVE_PRODUCT_MANIFEST_NAME))
             .map_err(|e| format!("manifest unreadable: {e}"))?;
         let manifest: Manifest =
             serde_json::from_str(&text).map_err(|e| format!("manifest malformed: {e}"))?;
@@ -291,7 +290,7 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
         if !manifest.discriminating_red_held {
             return Err("entry was committed without the discriminating red".to_string());
         }
-        let executable = dir.join(EXECUTABLE);
+        let executable = dir.join(NATIVE_PRODUCT_EXECUTABLE_NAME);
         // THE SINGLE HASH. The store's executable is read and hashed ONCE, here, and the verified BYTES
         // travel with the hit: the restore writes THOSE bytes into its private probe root and never
         // re-reads or re-hashes the store file. So the bytes a restored run goes on to execute are exactly
@@ -315,13 +314,10 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
             manifest: Box::new(manifest),
         },
         // A read never mutates the store: a refused entry is reported and rebuilt around, and
-        // only a protected writer (`writer_standing`) may remove or replace shared entries.
+        // only a protected writer may remove or replace shared entries.
         Err(cause) => Lookup::Refused { cause },
     }
 }
-
-const SHARED_RESTORE_ENTRY: &str = "dag/gunbc/native_product_shared_transfer.dag";
-const SHARED_RESTORE_FUNCTION: &str = "native_product_restore_wet";
 
 /// What a restore attempt established. Every non-`Restored` arm is a counted MISS with the cause that
 /// made it one; the caller records it once (`record_outcome`) and builds cold.
@@ -381,10 +377,10 @@ pub(super) fn restore_from_shared_store(
         cmd.arg("--source-root").arg(root);
     }
     cmd.arg("--entry")
-        .arg(SHARED_RESTORE_ENTRY)
+        .arg(NATIVE_PRODUCT_RESTORE_ENTRY_PATH)
         .arg("--function")
-        .arg(SHARED_RESTORE_FUNCTION)
-        .env("GUNBC_NATIVE_PRODUCT_KEY", &key.digest)
+        .arg(NATIVE_PRODUCT_RESTORE_FUNCTION)
+        .env(NATIVE_PRODUCT_KEY_VARIABLE, &key.digest)
         .stdout(std::process::Stdio::null());
     match cmd.output() {
         Ok(out) if out.status.success() => RestoreOutcome::Restored,
@@ -435,21 +431,12 @@ pub(super) fn record_outcome(
     }
 }
 
-/// Publication standing: only the merge queue's composed-revision run may publish. Pull-request
-/// code can set any variable inside its own job, so this names the protected event and does not
-/// claim to stop hostile PR code on a shared filesystem; that boundary is the credential
-/// asymmetry of the shared R2 store (`gunbc.native_product_shared_store`).
-pub(super) fn writer_standing() -> bool {
-    event_may_publish(std::env::var("GITHUB_EVENT_NAME").ok().as_deref())
-}
-
-fn event_may_publish(event: Option<&str>) -> bool {
-    event == Some("merge_group")
-}
-
-/// Publication is admitted only for a protected writer whose red+restore COMPLETED.
+/// Publication is admitted only for a protected writer whose red+restore COMPLETED, on the
+/// merge queue's composed-revision run. The event is `extdeps.github.actions`' own word, projected
+/// by `gunbc.native_product_wire_emit` into `native_product_wire_generated.rs`: regenerate that
+/// constant, never edit it.
 pub(super) fn publication_admitted(red_completed: bool, event: Option<&str>) -> bool {
-    red_completed && event_may_publish(event)
+    red_completed && event == Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
 }
 
 /// Commit atomically: write a private sibling, rename into place. An existing entry is left as it
@@ -479,13 +466,13 @@ pub(super) fn commit(
     let staging = root.join(format!(".staging-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&staging).map_err(|e| format!("creating staging: {e}"))?;
     let result = (|| -> Result<(), String> {
-        std::fs::copy(executable, staging.join(EXECUTABLE))
+        std::fs::copy(executable, staging.join(NATIVE_PRODUCT_EXECUTABLE_NAME))
             .map_err(|e| format!("copying executable: {e}"))?;
         let text = serde_json::to_string_pretty(manifest)
             .map_err(|e| format!("serializing manifest: {e}"))?;
-        std::fs::write(staging.join(MANIFEST), text)
+        std::fs::write(staging.join(NATIVE_PRODUCT_MANIFEST_NAME), text)
             .map_err(|e| format!("writing manifest: {e}"))?;
-        std::fs::write(staging.join(COMMITTED_MARKER), b"")
+        std::fs::write(staging.join(NATIVE_PRODUCT_COMMITTED_MARKER), b"")
             .map_err(|e| format!("writing marker: {e}"))?;
         match std::fs::rename(&staging, &dest) {
             Ok(()) => Ok(()),
@@ -741,7 +728,7 @@ mod tests {
         std::fs::write(&bin, b"emitted-compiler").unwrap();
         let k = key("bbbb");
         commit(&store, &k, &bin, &manifest_for(&k, b"emitted-compiler")).unwrap();
-        std::fs::write(store.join("bbbb").join(EXECUTABLE), b"tampered").unwrap();
+        std::fs::write(store.join("bbbb").join("executable"), b"tampered").unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
         // A read never deletes: the entry is still there and still refused.
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
@@ -762,7 +749,7 @@ mod tests {
         // Swap in a manifest naming another key over the same bytes.
         let foreign = manifest_for(&key("dddd"), b"emitted-compiler");
         std::fs::write(
-            store.join("cccc").join(MANIFEST),
+            store.join("cccc").join("manifest.json"),
             serde_json::to_string(&foreign).unwrap(),
         )
         .unwrap();
@@ -1033,12 +1020,12 @@ mod tests {
         std::fs::write(&bin, b"fresh-build").unwrap();
         let k = key("dddd");
         std::fs::create_dir_all(store.join("dddd")).unwrap();
-        std::fs::write(store.join("dddd").join(EXECUTABLE), b"planted").unwrap();
-        std::fs::write(store.join("dddd").join(MANIFEST), b"{}").unwrap();
+        std::fs::write(store.join("dddd").join("executable"), b"planted").unwrap();
+        std::fs::write(store.join("dddd").join("manifest.json"), b"{}").unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
         commit(&store, &k, &bin, &manifest_for(&k, b"fresh-build")).unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Hit { .. }));
-        assert!(store.join("dddd").join(COMMITTED_MARKER).exists());
+        assert!(store.join("dddd").join("committed-this-run").exists());
     }
 
     // A verified existing entry (a peer won, or a verified restore) is left as it is and is NOT
@@ -1053,15 +1040,15 @@ mod tests {
         let mut m = manifest_for(&k, b"peer");
         m.discriminating_red_held = true;
         std::fs::create_dir_all(store.join("eeee")).unwrap();
-        std::fs::write(store.join("eeee").join(EXECUTABLE), b"peer").unwrap();
+        std::fs::write(store.join("eeee").join("executable"), b"peer").unwrap();
         std::fs::write(
-            store.join("eeee").join(MANIFEST),
+            store.join("eeee").join("manifest.json"),
             serde_json::to_string(&m).unwrap(),
         )
         .unwrap();
         commit(&store, &k, &bin, &m).unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Hit { .. }));
-        assert!(!store.join("eeee").join(COMMITTED_MARKER).exists());
+        assert!(!store.join("eeee").join("committed-this-run").exists());
     }
 
     // Defect: the workflow makes only the job-private root; the restore installs into
@@ -1070,7 +1057,7 @@ mod tests {
     #[test]
     fn restore_into_a_fresh_root_has_a_store_directory_to_install_into() {
         let root = scratch("fresh");
-        let store = root.join(STORE_DIR);
+        let store = root.join("native-products");
         assert!(!store.exists());
         std::env::set_var("WIF_ACCESS_TOKEN", "x");
         let k = key("ffff");
@@ -1095,7 +1082,7 @@ mod tests {
         let status = std::process::Command::new("mv")
             .arg("-T")
             .arg(root.join("scratch2"))
-            .arg(bare.join(STORE_DIR).join("ffff"))
+            .arg(bare.join("native-products").join("ffff"))
             .status()
             .unwrap();
         assert!(!status.success());
@@ -1104,7 +1091,7 @@ mod tests {
     #[test]
     fn a_missing_credential_is_a_cause_bearing_miss_and_the_receipt_counts_it_once() {
         let root = scratch("receipt");
-        let store = root.join(STORE_DIR);
+        let store = root.join("native-products");
         std::env::remove_var("WIF_ACCESS_TOKEN");
         let k = key("1111");
         let out = restore_from_shared_store(&[], &store, &k, &root);
