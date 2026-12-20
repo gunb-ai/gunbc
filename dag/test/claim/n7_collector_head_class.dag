@@ -5,6 +5,7 @@ import v2.compiler.parse { parse_artifact_span_index, parse_module_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.tokenize { tokenize_prepared }
 import v2.compiler.reference_site_collector {
+  HeadBoundAtRootConstructor,
   HeadBoundAtRootValue,
   HeadLexicallyUnbound,
   ScopedReferenceSite,
@@ -148,6 +149,13 @@ test fn nhc_fixture_sites_are_readable_holds() -> Bool {
   match nhc_site_head_binding(text: nhc_same_module_constructor_source, name: "Circle") {
     Present { value: _ } => true
     Absent => false
+  }
+}
+
+test fn nhc_same_module_constructor_binds_at_root_constructor_holds() -> Bool {
+  match nhc_site_head_binding(text: nhc_same_module_constructor_source, name: "Circle") {
+    Present { value: HeadBoundAtRootConstructor } => true
+    _ => false
   }
 }
 
