@@ -78,10 +78,13 @@ import extdeps.systemd.service_exec {
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled, attempt_process_end_of, AttemptProcessEndOf, AttemptProcessEndRefused }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
-  claim_route_termination, invocation_exit_status, claim_route_verdict_word,
+  claim_route_termination, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
   claim_route_eval_step_standing_of_line,
   ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
+}
+import gunbc.invocation_termination {
+  invocation_exit_status,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -93,7 +96,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
-  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_running_kernel_release,
 }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
@@ -320,7 +323,7 @@ fn restricted_compile_environment_read_host(workdir: String, bundle: RestrictedC
     r.success && r.content == u.text
   })
   let manifest = Filesystem.Read(path: restricted_compile_bundle_manifest(bundle: bundle))
-  let kernel = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+  let kernel = Filesystem.Read(path: restricted_compile_running_kernel_release as String)
   let packages = restricted_compile_exec_text(what: "dpkg-query", e: compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: dpkg_query_show_all_versions_args()))
   let systemd_words = argv_words(command: systemctl_version_command())
   let systemd = restricted_compile_exec_text(what: "systemctl", e: compute_exec(program: match systemd_words |> first { Present { value: p } => p  Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))

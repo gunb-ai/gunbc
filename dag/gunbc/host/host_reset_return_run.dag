@@ -24,7 +24,7 @@ import extdeps.shell
 import extdeps.ssh.session
 import extdeps.tools.hostname
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, registered_host_handle }
 import extdeps.github.actions_environment { github_run_id_variable_name }
 import gunbc.actions_run_binding { ActionsVariableAbsent, ActionsVariablePresent, actions_variable_read }
 import product.host_identity { HostIdentity }
@@ -351,7 +351,10 @@ fn host_reset_return_attempt(
     subject: subject,
     observer: observer,
   )
-  let identity = observer_self_corroboration(observer: observer as HostIdentity, subject: candidate.host.host)
+  let identity = match registered_host_handle(raw: observer as String) {
+    Absent => ObserverSelfIdentityUnreadable { cause: "the reset observer has no registered machine handle" }
+    Present { value: handle } => observer_self_corroboration(observer: handle, subject: candidate.host.host)
+  }
   match reset_issuance_block(selection: selection, identity: identity) {
     Present { value: blocked } =>
       return mint_reset_attempt_receipt(

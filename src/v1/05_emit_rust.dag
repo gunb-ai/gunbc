@@ -103,7 +103,7 @@ import extdeps.languages.rust.emit {
   RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
   RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
   rust_host_seam_call_decision,
-  rust_container_templates, rust_method_wraps_result, rust_method_templates,
+  rust_container_templates, rust_simple_method_spec,
   rust_machine_word_lowering,
   rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case,
   HigherOrderMethodSpec, rust_higher_order_methods,
@@ -11655,10 +11655,6 @@ fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> Bool {
   }
 }
 
-fn rust_method_template_result_wraps_in_rc(method_name: String) -> Bool {
-  map_contains_key(rust_method_wraps_result(), method_name)
-}
-
 fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_value: Bool) -> Bool {
   callee_is_function_value == false && rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
@@ -13414,11 +13410,11 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
           concat(recv_str_raw, concat(".expect(\"fail-closed: Optional receiver for method ", concat(method_name, " (empty Optional at runtime)\")")))
         } else { recv_str_raw }
         let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-        match map_get(rust_method_templates(), method_name) {
-          Present { value: tmpl } =>
+        match rust_simple_method_spec(method_name) {
+          Present { value: spec } =>
             let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-            let raw = apply_named_template(template: tmpl, bindings: bindings)
-            if rust_method_template_result_wraps_in_rc(method_name: method_name) {
+            let raw = apply_named_template(template: spec.template, bindings: bindings)
+            if spec.wraps_result {
               rust_shared_wrap_ctor(inner_expr: raw)
             } else { raw }
           Absent =>
@@ -13438,12 +13434,12 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
         emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      match map_get(rust_method_templates(), method) {
-        Present { value: tmpl } =>
+      match rust_simple_method_spec(method) {
+        Present { value: spec } =>
           let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-          let raw = apply_named_template(template: tmpl, bindings: bindings)
-          if rust_method_template_result_wraps_in_rc(method_name: method) {
+          let raw = apply_named_template(template: spec.template, bindings: bindings)
+          if spec.wraps_result {
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>
@@ -17870,6 +17866,7 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
     "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n",
     "            &cli_run::target_invocation_host::TestInvocationOptions {\n",
     request_fields,
+    "                dry_run: self.dry_run,\n",
     "            },\n",
     "        );\n",
     "        Verdict {\n",
@@ -18075,13 +18072,14 @@ fn emit_candidate_run_host_helpers() -> String {
     "        \}\n",
     "    \};\n",
     "    let (graph, ctx) = match cli_run::load_entry_for_functions(\n",
-    "        source_roots,\n",
-    "        entry_file,\n",
+    "        &cli_run::EntrySession::per_entry(source_roots),\n",
+    "        cli_run::ProgramEntry::Path(entry_file),\n",
     "        &to_run,\n",
     "        execution_mode,\n",
     "        store.as_deref(),\n",
+    "        None,\n",
     "    ) \{\n",
-    "        Ok(loaded) => loaded,\n",
+    "        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),\n",
     "        Err(cause) => \{\n",
     "            let what = match cause \{\n",
     "                cli_run::LoadEntryRefusal::Resolve(_) => \"resolve failed\",\n",
@@ -20147,6 +20145,8 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
   let pipeline_mod = module_to_filename(name: pipeline_module)
   let native_route_mod = module_to_filename(name: "v2.workflow.v2_native_route")
   let frontier_mod = module_to_filename(name: "v2.workflow.native_frontier_ratchet")
+  let member_termination_mod = module_to_filename(name: "v2.workflow.native_route_member_termination")
+  let invocation_termination_mod = module_to_filename(name: "gunbc.invocation_termination")
   let type_census_mod = module_to_filename(name: "v2.compiler.type_declaration_use_census")
   TextFile {
     path: concat(rust_source_root(), "main", rust_source_ext()),
@@ -20207,6 +20207,10 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    native_frontier_proposal_file_lines, native_frontier_report_lines, native_frontier_verdict,", "\n",
       "    native_frontier_verdict_word,", "\n",
       "\};", "\n",
+      "use ", crate_name, "::", member_termination_mod, "::\{", "\n",
+      "    native_route_member_termination, native_route_termination_under_qualification,", "\n",
+      "\};", "\n",
+      "use ", crate_name, "::", invocation_termination_mod, "::invocation_termination_word;", "\n",
       "use ", crate_name, "::v2_compiler_native_test_vocabulary::NativeTestVerdict;", "\n",
       "use ", crate_name, "::v2_compiler_source_authority::DagSourceReadWitness;", "\n",
       "use ", crate_name, "::v2_std_diagnostic::Outcome;", "\n",
@@ -21308,6 +21312,20 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    // the receipt, the row that span already names.", "\n",
       "    let frontier = native_frontier_verdict(receipt.clone(), admission.clone(), pattern.clone());", "\n",
       "    let frontier_word = native_frontier_verdict_word(frontier.clone());", "\n",
+      "    // THE MEMBER FOLD AND THE QUALIFICATION CLAMP ARE DECIDED HERE, BY THEIR .dag AUTHORITIES,", "\n",
+      "    // over the rows, the universe and the file refusals this run actually holds. The host that", "\n",
+      "    // reads these two words decides nothing of its own: it carried the fold as hand Rust and", "\n",
+      "    // drifted from v2.workflow.native_route_member_termination by precedence-by-comment. The", "\n",
+      "    // words are minted by gunbc.invocation_termination invocation_termination_word beside the type", "\n",
+      "    // they project, so the marker's word and the authority's arm cannot be spelled twice.", "\n",
+      "    let member_termination = native_route_member_termination(", "\n",
+      "        Rc::new(population.clone().into()),", "\n",
+      "        universe.identities.len() as i64,", "\n",
+      "        receipt.file_refusals.len() as i64,", "\n",
+      "    );", "\n",
+      "    let member_termination_word = invocation_termination_word(member_termination.clone());", "\n",
+      "    let termination = native_route_termination_under_qualification(member_termination, admitted);", "\n",
+      "    let termination_word = invocation_termination_word(termination);", "\n",
       "    let admission_nanos = cpu_span_nanos(admission_started);", "\n",
       "", "\n",
       "", "\n",
@@ -21478,6 +21496,8 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "            \"admitted\": admitted,", "\n",
       "            \"summary\": summary,", "\n",
       "            \"frontier\": frontier_word,", "\n",
+      "            \"member_termination\": member_termination_word,", "\n",
+      "            \"termination\": termination_word,", "\n",
       "        \})", "\n",
       "    );", "\n",
       "    if admitted \{", "\n",
