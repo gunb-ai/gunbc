@@ -19,6 +19,7 @@ import gunbc.serving.router_dev_policy {
   router_dev_h11_namings, router_dev_srv3_namings, router_dev_srv4_namings,
   router_dev_replica_projection, RouterDevReplicaProjected, RouterDevReplicaRefused,
   router_dev_card_naming,
+  RouterDevEffortRule, EffortRewriteTo, EffortDropThinking,
 }
 
 data b4a_read_identity: HostIdentity = operator_host_srv2
@@ -35,7 +36,7 @@ fn base_roster() -> List<RouterDevHostRoster> {
 fn extra_host_naming(prefix: String, row: ServingCardRow, port: Nat, anchor: RouterDevReplicaAnchor) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     group: strata_card_group(names: srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", nat_to_decimal_string(value: row.card)),
-    model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps,
+    model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: UpstreamHttps,
     port: port, tls_name: Absent,
     anchor: anchor, retiring: [],
   }
@@ -159,6 +160,25 @@ test fn witness_a_card_read_only_at_short_context_is_named_and_waits_out_of_serv
     && row_present(rs, "srv4-strata-0") && row_present(rs, "srv4-strata-1")
     && !row_in_service(rs, "srv4-strata-0") && !row_in_service(rs, "srv4-strata-1")
     && row_cites_read_obligation(rs, "srv4-strata-0") && row_cites_read_obligation(rs, "srv4-strata-1")
+}
+
+fn row_rewrites_effort(rows: List<RouterDevUpstream>, name: String, client: String) -> Bool {
+  match row_named(rows, name) {
+    Present { value: u } => any(u.effort_effects, r => r.client == client && match r.effect { EffortRewriteTo { value: _ } => true EffortDropThinking => false })
+    Absent => false
+  }
+}
+
+fn row_forwards_every_effort(rows: List<RouterDevUpstream>, name: String) -> Bool {
+  match row_named(rows, name) { Present { value: u } => count(u.effort_effects) == 0 Absent => false }
+}
+
+test fn witness_qwen4_card_rows_forward_every_effort_and_iq3_s_rows_keep_their_xhigh_rewrite() -> Bool {
+  let cards = concat(srv3_rows(), srv4_rows())
+  let h11 = host_rows(host: operator_host_6ce85c, layout: host_6ce85c_layout, namings: router_dev_h11_namings())
+  row_forwards_every_effort(cards, "srv3-strata-0") && row_forwards_every_effort(cards, "srv3-strata-1")
+    && row_forwards_every_effort(cards, "srv4-strata-0") && row_forwards_every_effort(cards, "srv4-strata-1")
+    && row_rewrites_effort(h11, "h11-05", "xhigh") && row_rewrites_effort(h11, "h11-88", "xhigh")
 }
 
 test fn witness_srv3_card_rows_serve_under_their_own_projection() -> Bool {

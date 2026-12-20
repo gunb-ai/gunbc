@@ -884,6 +884,7 @@ fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<St
     group: router_dev_h11_group(bus: bus),
     name: name,
     model: router_dev_iq3_s_model(),
+    effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
     port: port,
     tls_name: Absent,
@@ -932,7 +933,7 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
       model: n.model, capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
       retiring_names: n.retiring, in_service: true,
       retention: retention,
-      effort_effects: iq3_s_effort_rules(),
+      effort_effects: n.effort_effects,
       capacity_rests_on: rests,
     }) {
       RouterDevShapedRow { row: u } => ReplicaRow { row: u }
@@ -947,7 +948,7 @@ fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, 
     model: n.model, capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: n.retiring, in_service: false,
     retention: NoRetention,
-    effort_effects: iq3_s_effort_rules(),
+    effort_effects: n.effort_effects,
     capacity_rests_on: [TranscribedUncited { read_obligation: cause }],
   }
 }
@@ -956,6 +957,7 @@ type RouterDevReplicaNaming {
   group: String
   name: String
   model: String
+  effort_effects: List<RouterDevEffortRule>
   scheme: RouterUpstreamScheme
   port: Port
   tls_name: String?
@@ -977,6 +979,7 @@ fn router_dev_card_naming(names: StrataNames, class: ServingCardClass, row: Serv
     group: strata_card_group(names: names, bus: row.bus) as String,
     name: profile.id as String,
     model: class.launch.served_model_name as String,
+    effort_effects: no_effort_rules(),
     scheme: UpstreamHttp,
     port: row.port,
     tls_name: Absent,
