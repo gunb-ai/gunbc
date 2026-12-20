@@ -3425,6 +3425,7 @@ fn cross_claim_entry_matches(
     Some(true)
 }
 
+#[cfg(test)]
 /// Composite-argument reifications performed by lookups so far (see `lookup_arg_reifies`).
 pub fn cross_claim_lookup_arg_reify_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().lookup_arg_reifies)
@@ -3541,6 +3542,7 @@ struct CrossClaimSiteSet {
 }
 
 impl CrossClaimSiteSet {
+    #[cfg(test)]
     fn from_sites(sites: std::collections::HashSet<(String, i64, i64)>) -> CrossClaimSiteSet {
         let mut by_span: std::collections::HashMap<(i64, i64), Vec<String>> =
             std::collections::HashMap::new();
@@ -3570,6 +3572,7 @@ impl CrossClaimSiteSet {
     }
 }
 
+#[cfg(test)]
 /// Clears stored values, roster and observer together: the tier's lifetime is ONE prepared
 /// execution frame (called from register/clear of the floor's prepared authority), and a
 /// roster outliving its subject would let a later, differently-prepared evaluation store
@@ -3588,6 +3591,7 @@ pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
 }
 
+#[cfg(test)]
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
 /// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
 /// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
@@ -3602,6 +3606,7 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
     }
 }
 
+#[cfg(test)]
 /// Install the DERIVED share: each producer node is admitted at the listed call sites only.
 /// Roster admissions survive replacement of the derived site set.
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
@@ -3611,6 +3616,7 @@ pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     install_cross_claim_derived_share_with_net_only(nodes, sites, std::collections::HashSet::new())
 }
 
+#[cfg(test)]
 /// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
 /// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
 pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
@@ -3742,11 +3748,13 @@ fn publish_cross_claim_fill(
     }
 }
 
+#[cfg(test)]
 /// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
 pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
+#[cfg(test)]
 /// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
@@ -3985,6 +3993,7 @@ pub enum CrossClaimStoreOutcome {
 }
 
 impl CrossClaimStoreOutcome {
+    #[cfg(test)]
     /// Whether the value is retained and servable to later claims after this attempt —
     /// true for a fresh store AND for one that found its entry already present.
     pub fn is_servable(&self) -> bool {
@@ -3994,6 +4003,7 @@ impl CrossClaimStoreOutcome {
         )
     }
 
+    #[cfg(test)]
     /// The located detail for the ONE arm that has any, so a caller cannot pair a cause with
     /// another cause's evidence.
     pub fn not_portable_detail(&self) -> Option<&ServeCacheValueNotPortable> {
@@ -4617,7 +4627,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         let bare = eval("bare");
         let qualified = eval("qualified");
@@ -4645,7 +4655,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
@@ -4678,7 +4688,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("left_none"), eval("right_none"));
     }
@@ -4712,7 +4722,7 @@ mod cross_claim_memo_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e) => {
                 let msg = format!("{e}");
                 assert!(
@@ -4745,7 +4755,7 @@ mod cross_claim_memo_tests {
         ]));
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
                     operation.contains("ReadKey"),
@@ -4877,7 +4887,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
             }
@@ -4909,7 +4919,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
             }
@@ -4931,7 +4941,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
                 assert!(shown.contains(want), "position {want:?} not named: {shown}");
@@ -4989,7 +4999,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        let outcome = super::run_in_context(&ctx, "witness");
+        let outcome = super::run_in_context_with_args(&ctx, "witness", &[]);
         let request = server
             .join()
             .expect("stub thread")
@@ -6478,6 +6488,7 @@ pub fn eval_recompute_trace_enabled() -> bool {
     }
 }
 
+#[cfg(test)]
 /// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
 /// production initializes once per process; claim_executor's parallel tests set the env var
 /// after siblings may have latched tracing off (review 45756).
@@ -6532,6 +6543,7 @@ fn eval_call_memo_env_default() -> bool {
         .unwrap_or(true)
 }
 
+#[cfg(test)]
 /// Realization switch, per ctx: an inner provider's by-execution receipt suite (e.g. the
 /// parse-table MemoTier's amortization tests) pins the eval-frame provider off so pass-2
 /// demands re-execute and the inner door's hit counters keep discriminating. Values are
@@ -7043,6 +7055,7 @@ impl Drop for DemandShareRoot<'_> {
     }
 }
 
+#[cfg(test)]
 /// The current root's counts for one producer (a source declaration's `owner.decl`, or a runtime
 /// primitive's name). They stay readable after the root closes, until the next root opens.
 pub fn demand_share_producer_counts(
@@ -7057,6 +7070,7 @@ pub fn demand_share_producer_counts(
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 /// How many effect dispatches and world observations this context has performed.
 pub fn effect_observations(ctx: &InterpContext) -> u64 {
     ctx.effect_observation_count.get()
@@ -7174,6 +7188,7 @@ impl MemoryAccounting {
         self.per_variant.entry(label).or_default()
     }
 
+    #[cfg(test)]
     fn add_unique(&mut self, label: &'static str, bytes: u64) {
         let v = self.variant(label);
         v.unique_allocations += 1;
@@ -7182,12 +7197,14 @@ impl MemoryAccounting {
         self.total_heap_bytes += bytes;
     }
 
+    #[cfg(test)]
     fn add_shared(&mut self, label: &'static str) {
         self.variant(label).shared_references += 1;
         self.total_shared_references += 1;
     }
 }
 
+#[cfg(test)]
 fn accounting_first_visit(
     ptr: usize,
     label: &'static str,
@@ -7202,6 +7219,7 @@ fn accounting_first_visit(
     }
 }
 
+#[cfg(test)]
 fn account_env(
     env: &Rc<Env>,
     visited: &mut std::collections::HashSet<usize>,
@@ -7220,6 +7238,7 @@ fn account_env(
     }
 }
 
+#[cfg(test)]
 fn account_named_fields(
     label: &'static str,
     fields: &Rc<Vec<(Symbol, Value)>>,
@@ -7236,18 +7255,7 @@ fn account_named_fields(
     }
 }
 
-fn account_interner(
-    ctx_ptr: usize,
-    interner: &SymbolInterner,
-    visited: &mut std::collections::HashSet<usize>,
-    acc: &mut MemoryAccounting,
-) {
-    if !accounting_first_visit(ctx_ptr, "(interner)", visited, acc) {
-        return;
-    }
-    acc.add_unique("(interner)", interner.heap_bytes());
-}
-
+#[cfg(test)]
 fn account_value(
     value: &Value,
     visited: &mut std::collections::HashSet<usize>,
@@ -7684,6 +7692,7 @@ impl PreparedScopeIndexes {
         }
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// DOES A BARE VALUE REFERENCE AT THIS SITE FALL THROUGH TO THE SHARED SLOT? The census's
     /// question and the wall's, answered by the resolution the interpreter performs rather than
     /// by a restatement of it.
@@ -7694,6 +7703,7 @@ impl PreparedScopeIndexes {
                 .is_none()
     }
 
+    #[cfg(any(test, feature = "interp_test_witness"))]
     /// AND WHICH MODULE ANSWERED, when one did. The census's negative — a pair that has left the
     /// ambiguous-read list — proves only that the list moved; this says what the reference now
     /// resolves TO, which is what a qualification is actually for. Derived from the resolved
@@ -7785,8 +7795,7 @@ pub struct InterpContext {
     // reintroducing the scan fails an assertion instead of surfacing as a slow witness nobody
     // attributes to it.
     typed_module_by_path_fills: std::cell::Cell<u64>,
-    // The same repair one layer down, for the two type-declaration lookups `decl_facts` reaches
-    // per DataItem row. See `data_initializer_identity::TypeDeclIndex` for what they cost before.
+    // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
     // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
@@ -7898,6 +7907,7 @@ pub struct SelectedFunctionIdentity {
     pub bare_name_ambiguous: bool,
 }
 
+#[cfg(test)]
 /// The module path a source file authors, or `None` when the index cannot name exactly one.
 /// Public for the FLOOR2 qualified-witness lookup: under one shared prepared subject a witness
 /// is invoked by `module.function`, and re-deriving the mapping in the caller would fork this.
@@ -7961,6 +7971,7 @@ impl InterpContext {
         index.get(module_path).cloned()
     }
 
+    #[cfg(test)]
     /// Corpus walks performed by [`InterpContext::typed_module_for_authored_path`] on this ctx.
     /// Reading it is how a test tells an index apart from a scan.
     pub fn typed_module_by_path_fill_count(&self) -> u64 {
@@ -8016,6 +8027,7 @@ impl InterpContext {
         with_active_ctx(self, || format!("{}", val))
     }
 
+    #[cfg(test)]
     /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
     /// entry whose key address is no longer the stored allocation), stores, and the counted
     /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
@@ -8036,10 +8048,12 @@ impl InterpContext {
         )
     }
 
+    #[cfg(any(test, feature = "test_hooks"))]
     pub fn mutation_counters_snapshot(&self) -> MutationCounters {
         self.mutation_counters.borrow().clone()
     }
 
+    #[cfg(test)]
     pub fn allocation_keyed_memo_tree_counts(
         &self,
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
@@ -8047,33 +8061,12 @@ impl InterpContext {
         (m.refused_tree_payload, m.stores_by_qn.clone())
     }
 
+    #[cfg(test)]
     /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
     /// whose witnesses died can never serve, so every purged byte was pure dead weight.
     pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
         let m = self.allocation_keyed_memo.borrow();
         (m.purged_entries, m.purged_bytes)
-    }
-
-    pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
-        let mut visited = std::collections::HashSet::new();
-        let mut acc = MemoryAccounting::default();
-        account_interner(
-            self as *const Self as usize,
-            &self.symbols.borrow(),
-            &mut visited,
-            &mut acc,
-        );
-        for value in self.data_cache.borrow().values() {
-            account_value(value, &mut visited, &mut acc);
-        }
-        let memo = self.allocation_keyed_memo.borrow();
-        for entry in memo.map.values() {
-            account_value(&entry.result, &mut visited, &mut acc);
-        }
-        for value in extra_roots {
-            account_value(value, &mut visited, &mut acc);
-        }
-        acc
     }
 
     pub fn new(
@@ -8631,6 +8624,7 @@ impl InterpContext {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
 
+    #[cfg(test)]
     /// Report identity from the exact fn_nodes entry used by lookup_fn. The
     /// module path comes from the existing collision-checked module index; this
     /// accessor does not select, resolve, traverse the graph, or alter lookup.
@@ -8651,24 +8645,6 @@ impl InterpContext {
     }
 }
 
-pub fn run(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-) -> InterpResult<Value> {
-    run_with_options(graph, source_indices, entry_fn, ExecutionMode::Wet)
-}
-
-pub fn run_with_options(
-    graph: &ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    entry_fn: &str,
-    execution_mode: ExecutionMode,
-) -> InterpResult<Value> {
-    let ctx = InterpContext::new(graph, source_indices, execution_mode);
-    run_in_context(&ctx, entry_fn)
-}
-
 pub fn evaluate_entry(
     ctx: &InterpContext,
     entry_fn: &str,
@@ -8678,11 +8654,7 @@ pub fn evaluate_entry(
     run_in_context_with_args(ctx, entry_fn, args)
 }
 
-pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value> {
-    run_in_context_with_args(ctx, entry_fn, &[])
-}
-
-pub fn run_in_context_with_args(
+fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
@@ -8829,7 +8801,7 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
     }
 }
 
-/// Take the raise path of the error that just escaped `run_in_context`, leaving none behind.
+/// Take the raise path of the error that just escaped `run_in_context_with_args`, leaving none behind.
 /// Call it immediately after the evaluation returns `Err`, on the same thread.
 pub fn take_raise_path() -> RaisePath {
     RAISE_PATH.with(|p| {
@@ -9647,17 +9619,20 @@ thread_local! {
     static CROSS_CLAIM_COST_FLOOR_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
 /// Install the in-flight fill excusal: the outer hard cap and the nanoseconds-per-step ceiling.
 pub fn install_cross_claim_in_flight_wall_bound(cap_ms: u64, ns_per_step_ceiling: u64) {
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(u128::from(cap_ms) * 1_000_000));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(u128::from(ns_per_step_ceiling)));
 }
 
+#[cfg(test)]
 /// Install the derived share's cost floor (see `CROSS_CLAIM_COST_FLOOR_STEPS`).
 pub fn install_cross_claim_cost_floor_steps(steps: u64) {
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(steps));
 }
 
+#[cfg(test)]
 /// Install the CPU arm of the cost floor, in milliseconds (see `CROSS_CLAIM_COST_FLOOR_CPU_NANOS`).
 pub fn install_cross_claim_cost_floor_cpu_ms(cpu_ms: u64) {
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(u128::from(cpu_ms) * 1_000_000));
@@ -13447,7 +13422,7 @@ mod recorded_primitive_disposition_tests {
 
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
-    use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
+    use super::{run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
@@ -13515,9 +13490,10 @@ mod imported_seam_builtin_record_tests {
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
             let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
-            let through_data_item = run_in_context(
+            let through_data_item = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
+                &[],
             )
             .expect(
                 "the imported seam call must be REALIZED through the declaration the record names",
@@ -13528,9 +13504,12 @@ mod imported_seam_builtin_record_tests {
                 "the data item's `chars(text: \"ab\")` must produce two characters"
             );
 
-            let at_the_call_site =
-                run_in_context(&ctx, &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"))
-                    .expect("the same head written at the call site takes the same path");
+            let at_the_call_site = run_in_context_with_args(
+                &ctx,
+                &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
+                &[],
+            )
+            .expect("the same head written at the call site takes the same path");
             assert_eq!(
                 int_of(&at_the_call_site),
                 2,
@@ -14497,12 +14476,14 @@ fn record_list_evidence_mixes(n: u64) {
     record_list_evidence_work(|w| w.evidence_mixes += n);
 }
 
+#[cfg(test)]
 /// Zero the odometer. The harness calls it between sizes, each of which also runs in a
 /// fresh `InterpContext`, so a figure belongs to one traversal of one size.
 pub fn reset_list_key_evidence_work() {
     record_list_evidence_work(|w| *w = ListKeyEvidenceWork::ZERO);
 }
 
+#[cfg(test)]
 /// Read the odometer: what this thread has produced and consumed since the last reset.
 pub fn list_key_evidence_work() -> ListKeyEvidenceWork {
     LIST_KEY_EVIDENCE_WORK.with(|c| c.get())
@@ -14722,6 +14703,7 @@ fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
     });
 }
 
+#[cfg(test)]
 /// Composite hashes carried for tier-served instances (the served-instance memo's population).
 pub fn cross_claim_served_hash_count() -> usize {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow().len())
@@ -15422,6 +15404,7 @@ fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
     format!("{}:{}", fn_node.span.file, fn_node.span.start)
 }
 
+#[cfg(test)]
 // Everything a re-evaluated key cost beyond one evaluation's amortized share.
 fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
     e.total_ns - e.total_ns / u128::from(e.count)
@@ -15586,6 +15569,7 @@ pub struct CrossClaimDemandRow {
 }
 
 impl CrossClaimDemandRow {
+    #[cfg(test)]
     /// What a provider whose scope reached the RUN would have saved: everything beyond one
     /// evaluation's amortized share across the claims that demanded it. Zero for a producer
     /// demanded by exactly one claim, which is the point — a single-claim cost is a claim's own
@@ -15675,6 +15659,7 @@ thread_local! {
         RefCell::new(CrossClaimDemandCensus::default());
 }
 
+#[cfg(test)]
 fn cross_claim_demand_absorb_one(
     census: &mut CrossClaimDemandCensus,
     key: CrossClaimDemandKey,
@@ -15727,6 +15712,7 @@ fn cross_claim_demand_absorb_one(
     cell.total_ns += total_ns;
 }
 
+#[cfg(test)]
 /// Fold ONE finished claim's recompute ledger into the cross-claim census, before the claim's
 /// frame is dropped. Call it after the claim has run and before the next frame is built; a
 /// no-op unless `GUNBC_RECOMPUTE_TRACE=1`, which the floor sets for itself.
@@ -15806,6 +15792,7 @@ pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_pa
     });
 }
 
+#[cfg(test)]
 /// The census in deterministic identity order. EVERY retained row is returned,
 /// single-claim rows included — they rank at zero and they are the control population that makes
 /// `claims > 1` mean something, so filtering them here would leave an artifact in which every
@@ -15869,6 +15856,7 @@ pub struct CrossClaimDemandDisclosure {
     pub absorb_ns_max: u128,
 }
 
+#[cfg(test)]
 /// The census's own statement of what it did not retain and what it cost. Every consumer of the
 /// rows above must report this beside them.
 pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
@@ -15885,6 +15873,7 @@ pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
     })
 }
 
+#[cfg(test)]
 /// Reset — for tests, and for any caller that runs two independent floors in one process.
 pub fn clear_cross_claim_demand_census() {
     CROSS_CLAIM_DEMAND.with(|c| *c.borrow_mut() = CrossClaimDemandCensus::default());
@@ -15910,6 +15899,7 @@ pub struct EvalRecomputeTotals {
     pub memo_overflow: u64,
 }
 
+#[cfg(test)]
 fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
     let mut out = EvalRecomputeTotals {
         keyed_calls: t.keyed_calls,
@@ -16061,6 +16051,7 @@ fn eval_call_memo_put(
     m.map.entry(key).or_default().push((stored_args, value));
 }
 
+#[cfg(test)]
 /// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
 /// diagnostics; the process receipt aggregates these via ctx Drop.
 pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
@@ -20152,6 +20143,7 @@ fn render_shell_completion_trace(
     trace_emit(OutputChannel::ShellTrace, &line);
 }
 
+#[cfg(test)]
 /// Whether a SurfaceContent failure should emit a Failed observation line. Pure: disposition
 /// alone, never the ShellTrace channel. Empty stderr still returns true (the Failed line is
 /// the sole signal). RED control for the installed-policy path: pair with
@@ -27432,6 +27424,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(test)]
 /// Arm the recorder with the grounded surface. `None` DISARMS it, which is not the same fact as
 /// an empty surface: a disarmed recorder answers `SurfaceUnarmed` and a caller that cannot tell
 /// those apart would read "no opaque call reached" out of "nobody told me what opaque means".
@@ -27719,6 +27712,7 @@ thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
+#[cfg(test)]
 pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
 }
@@ -31789,7 +31783,7 @@ mod evaluator_step_work_measure_tests {
             ctx.arm_eval_deadline(ms);
         }
         let before = evaluator_steps();
-        let value = run_in_context(&ctx, &format!("fixture.{module}.total"))
+        let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
             .expect("fixture must evaluate");
         std::hint::black_box(value);
         evaluator_steps().wrapping_sub(before)
@@ -33730,7 +33724,7 @@ mod demand_share_tests {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
                 let root = DemandShareRoot::enter(ctx, "all_have");
-                let value = run_in_context(ctx, "share_fix.all_have").expect("runs");
+                let value = run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
                 let counts = demand_share_producer_counts(ctx, "share_fix.roster");
@@ -33752,7 +33746,7 @@ mod demand_share_tests {
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "param_root");
-            let value = run_in_context(ctx, "share_fix.param_root").expect("runs");
+            let value = run_in_context_with_args(ctx, "share_fix.param_root", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
             assert_eq!(
@@ -33774,8 +33768,8 @@ mod demand_share_tests {
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "both");
-            let from_a = run_in_context(ctx, "share_a.twice").expect("a runs");
-            let from_b = run_in_context(ctx, "share_b.twice").expect("b runs");
+            let from_a = run_in_context_with_args(ctx, "share_a.twice", &[]).expect("a runs");
+            let from_b = run_in_context_with_args(ctx, "share_b.twice", &[]).expect("b runs");
             drop(root);
             assert_eq!(
                 ints(&from_a),
@@ -33817,7 +33811,7 @@ mod demand_share_tests {
             ] {
                 let before = effect_observations(ctx);
                 let root = DemandShareRoot::enter(ctx, entry);
-                run_in_context(ctx, entry).expect("runs");
+                run_in_context_with_args(ctx, entry, &[]).expect("runs");
                 drop(root);
                 assert_eq!(
                     effect_observations(ctx) - before,
@@ -33850,7 +33844,7 @@ mod demand_share_tests {
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
             let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
-            run_in_context(ctx, "share_order.ordered").expect("runs");
+            run_in_context_with_args(ctx, "share_order.ordered", &[]).expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
             assert_eq!(
@@ -33922,7 +33916,8 @@ mod demand_share_tests {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
                     let root = DemandShareRoot::enter(ctx, "inside_then_after");
                     let value =
-                        run_in_context(ctx, "frame_consumer.inside_then_after").expect("runs");
+                        run_in_context_with_args(ctx, "frame_consumer.inside_then_after", &[])
+                            .expect("runs");
                     drop(root);
                     let Value::List(items) = &value else {
                         panic!("not a list: {value:?}");
@@ -33966,7 +33961,8 @@ mod demand_share_tests {
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
             let root =
                 DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
-            let value = run_in_context(ctx, "share_reach.total_twice").expect("runs");
+            let value =
+                run_in_context_with_args(ctx, "share_reach.total_twice", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(4)), "got {value:?}");
             assert_eq!(

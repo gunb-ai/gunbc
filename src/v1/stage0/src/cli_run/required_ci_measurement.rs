@@ -67,6 +67,7 @@ impl RequiredCiAdmission {
     }
 }
 
+#[cfg(test)]
 pub fn completed_required_ci_measurement_receipt(
     blockers: Vec<RequiredCiBlocker>,
 ) -> RequiredCiMeasurementReceipt {
@@ -163,6 +164,7 @@ pub fn adjudicate_required_ci_measurement_receipt_file(path: &str) -> RequiredCi
     adjudicate_required_ci_measurement(&versioned.receipt)
 }
 
+#[cfg(test)]
 /// Fold the human phase-failure diagnostics into the blocker set the receipt publishes.
 ///
 /// WHY THIS IS A FUNCTION AND NOT A LOOP AT THE CALL SITE. It has been wrong twice, both times

@@ -148,15 +148,17 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome = v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args)
-            .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-                source: Some(repo_path),
-                function: "discover_floor_rows_for_source",
-                error: e.to_string(),
+        let outcome =
+            v1_interpreter::evaluate_entry(frame, DISCOVER_SOURCE, &args).map_err(|e| {
+                FloorDiscoveryFoldRefusal::Unevaluable {
+                    source: Some(repo_path),
+                    function: "discover_floor_rows_for_source",
+                    error: e.to_string(),
+                }
             })?;
         outcomes.push(outcome);
     }
-    let finalized = v1_interpreter::run_in_context_with_args(
+    let finalized = v1_interpreter::evaluate_entry(
         frame,
         FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
@@ -170,6 +172,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
 }
 
+#[cfg(test)]
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     let entry = "src/v2/workflow/floor_diff_observe.dag";
     let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
@@ -181,12 +184,13 @@ fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     ))
 }
 
+#[cfg(test)]
 /// Read the base, head and relation from the authored comparison-window observer.
 pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
     let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci")
+        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_comparison_readout_for_ci", &[])
             .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
     let str_field = |fields: &_, name: &str| -> Result<String, String> {
         match ctx.field(fields, name) {
@@ -261,8 +265,9 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
-    let result = v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci")
-        .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
+    let result =
+        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_baseline_readout_for_ci", &[])
+            .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
     match &result {
         Value::Variant {
             variant_name,
@@ -302,6 +307,7 @@ pub(crate) fn floor_verbose() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 /// Wall-clock stamp `HH:MM:SS.mmm` (UTC) prefixed on the live floor lines so the stream reads as
 /// a timeline and correlates with CI's wall-clock log — dependency-free (no chrono): seconds
 /// since the epoch reduced to a 24h clock, plus millis.

@@ -4,7 +4,7 @@ import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.nat { Nat }
 import std.measure { Bandwidth, bandwidth, bandwidth_count, ByteSize, byte_size }
 import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_6ce85c }
 import extdeps.network.mac { Eui48Address, mac_address, mac_addresses_are_equal }
 import extdeps.boards.types { OnboardEthernetPortRow }
 import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_lan3 }
@@ -111,6 +111,35 @@ data srv1_primary_network_receipt_2026_10_25: HostPrimaryNetworkReceipt = HostPr
   mtu: byte_size(count: 1500),
   cloud_init: CloudInitDisabledByMarkerFile { path: cloud_init_disabled_marker_path, reason: ubuntu_live_installer_disable_marker_text },
   wait_online_failed_this_boot: true,
+}
+
+data dan_eno1_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
+data dan_eno2_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)
+
+data dan_netplan_text: String = "network:\n  version: 2\n  ethernets:\n    eno2:\n      critical: true\n      dhcp-identifier: \"mac\"\n      dhcp4: true\n"
+
+data dan_primary_network_receipt_2026_12_19: HostPrimaryNetworkReceipt = HostPrimaryNetworkReceipt {
+  host: operator_host_6ce85c,
+  observed_at: "2026-12-19T10:43:52Z" as NonEmptyStr,
+  nics: [
+    ObservedNic { mac: dan_eno1_mac, kernel_name: "eno1" as NonEmptyStr, pci_address: "0000:c7:00.0" as NonEmptyStr, driver: DriverIgb, admin: AdminDownUnconfigured, carrier: CarrierUnobserved, negotiated: none },
+    ObservedNic { mac: dan_eno2_mac, kernel_name: "eno2" as NonEmptyStr, pci_address: "0000:c8:00.0" as NonEmptyStr, driver: DriverIgb, admin: AdminUpConfigured, carrier: CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
+  ],
+  netplan_files: [
+    ObservedNetplanFile { path: "/etc/netplan/50-cloud-init.yaml" as NonEmptyStr, writer: WrittenByOperator, modified_at: "2026-12-19T09:06:37Z" as NonEmptyStr, text: dan_netplan_text },
+  ],
+  renderer: SystemdNetworkd,
+  lease: ObservedDhcpLease {
+    holder: dan_eno2_mac,
+    address: ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 252),
+    prefix: 24,
+    gateway: ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1),
+    route_metric: 100,
+    dns: [ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1)],
+  },
+  mtu: byte_size(count: 1500),
+  cloud_init: CloudInitDisabledByMarkerFile { path: cloud_init_disabled_marker_path, reason: ubuntu_live_installer_disable_marker_text },
+  wait_online_failed_this_boot: false,
 }
 
 type NetplanApplyRouteTaken = PlainNetplanApply | NetplanTryWithRollback

@@ -72,11 +72,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
     .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-    match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "compile_clean_unlisted_import_use_blocks",
-        &[],
-    ) {
+    match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "compile_clean_unlisted_import_use_blocks returned `{}`, expected Bool",
@@ -595,18 +591,22 @@ pub(crate) fn compile_clean_diags_from_resolved_stages(
     Rc::new(acc)
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_norm(path: &str) -> &str {
     path.strip_prefix("./").unwrap_or(path)
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_is_docs_only(path: &str) -> bool {
     compile_clean_touched_path_norm(path).starts_with("docs/")
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_touched_path_is_dag_source(path: &str) -> bool {
     compile_clean_touched_path_norm(path).ends_with(".dag")
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) -> bool {
     !touched_paths.is_empty()
         && !touched_paths
@@ -617,6 +617,7 @@ pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) ->
             .any(|p| compile_clean_touched_path_is_dag_source(p))
 }
 
+#[cfg(test)]
 pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
     entry_path: &str,
     touched_paths: &[String],

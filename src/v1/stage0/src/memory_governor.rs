@@ -44,6 +44,7 @@ pub const DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES: u64 = 26843545600;
 /// bright-seal #6999 fill-deferral cuts mature index residency.
 pub const DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES: u64 = 12884901888;
 
+#[cfg(test)]
 /// Fail-fast refusal when a floor walk's armed budget is provably below the measured
 /// minimum viable footprint.
 ///
@@ -666,6 +667,7 @@ impl HostBudgetResolution {
         }
     }
 
+    #[cfg(test)]
     /// Degraded is a question about a SOURCE. An unreadable budget has no source, and the
     /// only honest answer is that there is nothing to grade — callers refuse instead.
     pub fn degraded_source(&self) -> Option<bool> {
@@ -830,6 +832,7 @@ pub fn leaf_cgroup_dir() -> Option<PathBuf> {
     Some(Path::new("/sys/fs/cgroup").join(rel))
 }
 
+#[cfg(test)]
 /// The cgroup-v1 memory controller's directory for this process: the `cgroup` mount whose super
 /// options carry `memory` (proc_pid_mountinfo(5): field 4 is the mount's root within the
 /// hierarchy, field 5 the mount point, then optional fields up to `-`, fstype, source, super
