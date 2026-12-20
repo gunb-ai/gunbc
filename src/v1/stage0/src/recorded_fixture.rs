@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::v1_interpreter::{sorted_fields, str_value, InterpContext, Value};
 use crate::v1_rt;
-use crate::v1_std_core::{authored_name_at, param_node_name_at, Node};
+use crate::v1_std_core::{param_node_name_at, Node};
 
 pub const FIXTURE_FRESHNESS_SECS: u64 = 30 * 24 * 60 * 60;
 
@@ -658,15 +658,6 @@ pub fn value_from_fixture_json(
             }),
         }
     })
-}
-
-pub fn operation_result_type_name(op_node: &Rc<Node>, ctx: &InterpContext) -> String {
-    match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => {
-            authored_name_at(ctx.source_indices(), node.clone())
-        }
-        _ => String::new(),
-    }
 }
 
 #[cfg(test)]

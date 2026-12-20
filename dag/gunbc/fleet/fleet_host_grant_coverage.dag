@@ -3,7 +3,6 @@ module gunbc.fleet.fleet_host_grant_coverage
 import std.types { String, List, Bool, Int, NonEmptyStr }
 import std.algebra { trim, length }
 import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
 import gunbc.executor_privileged_operation {
   ExecutorPrivilegedOperation,
   RunsAsRoot,
@@ -19,7 +18,7 @@ import gunbc.runner.runner_host_grants {
   runner_host_provisioning_plan_refusals,
   runner_host_sudoers_install_path,
 }
-import gunbc.runner.runner_host_deploy { RunnerHostSpecFound, RunnerHostSpecAbsent, runner_host_spec_for }
+import gunbc.runner.runner_host_deploy { RunnerHostSpec, runner_host_spec_rows }
 import extdeps.sudo.nopasswd_decision {
   SudoDecisionQuery,
   SudoDecision,
@@ -104,11 +103,16 @@ fn host_grant_query_key(query: SudoDecisionQuery) -> String {
   join(concat([query.runas as String], map(query.argv, w => w as String)), " ")
 }
 
+fn grant_spec_for_handle(raw: NonEmptyStr) -> RunnerHostSpec? {
+  let matches = filter(runner_host_spec_rows(), row => (row.host as String) == (raw as String))
+  if count(matches) == 1 { matches.first() } else { none }
+}
+
 fn host_granted_operations(host: NonEmptyStr, lease_owner: NonEmptyStr, invoker_ops: List<ExecutorPrivilegedOperation>) -> List<GrantedOperation> {
   concat(
-    match runner_host_spec_for(host: host as HostIdentity) {
-      RunnerHostSpecAbsent { host: _ } => []
-      RunnerHostSpecFound { spec: spec } =>
+    match grant_spec_for_handle(raw: host) {
+      Absent => []
+      Present { value: spec } =>
         map(runner_host_wide_refused_operations(spec: spec), op => GrantedOperation { op: op, principal: GrantRunByLeaseOwner { owner: lease_owner } })
     },
     map(invoker_ops, op => GrantedOperation { op: op, principal: GrantRunByInvoker }),
@@ -180,9 +184,9 @@ fn host_grant_row(observation: HostGrantObservation, grantee: NonEmptyStr, g: Gr
 }
 
 fn host_grant_rows(host: NonEmptyStr, observation: HostGrantObservation, lease_owner: NonEmptyStr, invoker_ops: List<ExecutorPrivilegedOperation>) -> List<HostGrantRow> {
-  let grantee = match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: _ } => lease_owner
-    RunnerHostSpecFound { spec: spec } => spec.job_user
+  let grantee = match grant_spec_for_handle(raw: host) {
+    Absent => lease_owner
+    Present { value: spec } => spec.job_user
   }
   concat(
     map(host_granted_operations(host: host, lease_owner: lease_owner, invoker_ops: invoker_ops), g => host_grant_row(observation: observation, grantee: grantee, g: g)),
@@ -191,9 +195,9 @@ fn host_grant_rows(host: NonEmptyStr, observation: HostGrantObservation, lease_o
 }
 
 fn host_grant_provisioning_target_rows(host: NonEmptyStr, lease_owner: NonEmptyStr) -> List<HostGrantRow> {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: _ } => []
-    RunnerHostSpecFound { spec: spec } =>
+  match grant_spec_for_handle(raw: host) {
+    Absent => []
+    Present { value: spec } =>
       host_grant_provisioning_target_rows_of(refusals: runner_host_provisioning_plan_refusals(spec: spec), lease_owner: lease_owner)
   }
 }

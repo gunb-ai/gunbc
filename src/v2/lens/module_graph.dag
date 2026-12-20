@@ -4,6 +4,7 @@ import std.types { List, Map }
 import v2.compiler.normalized_tree { normalized_tree_record_declarations, normalized_tree_resource_declarations }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
+import v2.lens.reference_deps { import_rows_from_parsed_module, ImportRowsOk, ImportRowsFailed }
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
@@ -673,74 +674,6 @@ fn reference_derived_pool_from_declared_facts(
   }
 }
 
-fn load_reference_derived_pool_from_observations(
-  observations: List<ObservedSourceRead>,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedPool> {
-  bind_outcome(
-    o: fold_list(
-      xs: observations,
-      empty: outcome_accepted(value: empty_reference_derived_pool()),
-      cons: fn(acc, observation) {
-        bind_outcome(
-          o: acc,
-          f: fn(pool) {
-            bind_outcome(
-              o: source_root_ingest_from_source_refs(refs: [observation.witness]),
-              f: fn(ingest) {
-                bind_outcome(
-                  o: located_roots_from_source_root_ingest(ingest: ingest),
-                  f: fn(items) {
-                    outcome_accepted(
-                      value: fold_list(
-                        xs: items,
-                        empty: pool,
-                        cons: fn(partial, item) {
-                          match qualified_name_from_module_node(root: item.root) {
-                            Rejected { diagnostics: _ } => partial
-                            Accepted { value: module_qn, diagnostics: _ } =>
-                              ReferenceDerivedPool {
-                                pool_roots: pool_roots,
-                                roster: list_snoc_item(xs: partial.roster, item: module_qn),
-                                qn_by_path: map_insert(m: partial.qn_by_path, key: item.path, value: module_qn),
-                                declared_paths: partial.declared_paths
-                              }
-                          }
-                        }
-                      )
-                    )
-                  }
-                )
-              }
-            )
-          }
-        )
-      }
-    ),
-    f: fn(pool) {
-      bind_outcome(
-        o: load_declared_paths_from_source_refs(
-          refs: fold_list(
-            xs: observations,
-            empty: no_source_refs,
-            cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
-          )
-        ),
-        f: fn(declared_paths) {
-          outcome_accepted(
-            value: ReferenceDerivedPool {
-              pool_roots: pool_roots,
-              roster: pool.roster,
-              qn_by_path: pool.qn_by_path,
-              declared_paths: declared_paths
-            }
-          )
-        }
-      )
-    }
-  )
-}
-
 fn load_reference_derived_pool(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>
@@ -795,17 +728,17 @@ fn reference_edges_for_located_root_sites(
         unreadable_roots: collected.unreadable_roots
       }
     Present { value: module_qn } =>
-      match v2.lens.reference_deps.import_targets_from_parsed_module(root: root) {
-        Absent =>
+      match import_rows_from_parsed_module(root: root) {
+        ImportRowsFailed { reason: _ } =>
           ReferenceDerivedEdgeFold {
             edges: no_reference_derived_edges,
             unreadable_roots: collected.unreadable_roots
           }
-        Present { value: targets } =>
+        ImportRowsOk { rows } =>
           ReferenceDerivedEdgeFold {
             edges: fold_reference_sites_to_edges(
               sites: collected.sites,
-              targets: targets,
+              targets: list_map(xs: rows, f: fn(row) { row.target }),
               bindings: Empty,
               roster: pool.roster,
               backing: pool.declared_paths,

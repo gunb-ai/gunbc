@@ -1,7 +1,7 @@
 module test.claim.arrival_federation_pair_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticGhost }
 import std.types { String }
-import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv15, operator_host_mtjade1 }
 import gunbc.auth.arrival_federation_pair {
   srv15_arrival_federation_pair, mtjade1_arrival_federation_pair,
@@ -30,7 +30,7 @@ test fn the_population_lookup_selects_by_host_and_refuses_an_unknown() -> Bool {
   match arrival_federation_pair_for_host(host: operator_host_srv15) {
     Present { value: p } => arrival_environment(pair: p) as String == "srv15-arrival"
     Absent => false
-  } && match arrival_federation_pair_for_host(host: "ghost" as HostIdentity) {
+  } && match arrival_federation_pair_for_host(host: fixture_handle(key: SyntheticGhost)) {
     Absent => true
     Present { value: _ } => false
   }

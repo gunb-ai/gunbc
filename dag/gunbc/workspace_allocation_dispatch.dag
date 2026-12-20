@@ -10,6 +10,7 @@ import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import gunbc.clock_read { clock_now_probed_at }
 import product.placement_supply { HostIdentity }
+import gunbc.hostname_allocation { registered_host_handle }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
 import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, workspace_convergence_observe, WorkspaceConvergenceObserved, WorkspaceConvergenceUnobserved }
@@ -22,6 +23,14 @@ import gunbc.workspace_allocation_admission { workspace_owner_enrollment, worksp
 import gunbc.workspace_operator_request { workspace_operator_on_candidate_host }
 
 fn workspace_allocation_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
+  match registered_host_handle(raw: host as String) {
+    Absent => WorkspaceConvergenceUnobserved { reason: "workspace preparation requires a registered machine handle" }
+    Present { value: identity } => workspace_allocation_prepare_for(identity: identity, release_dir: release_dir)
+  }
+}
+
+fn workspace_allocation_prepare_for(identity: HostIdentity, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
+  let host = identity as NonEmptyStr
   match clock_now_probed_at() {
     Absent => WorkspaceConvergenceUnobserved { reason: "workspace consumer clock is unavailable" }
     Present { value: now } => match workspace_installed_policy() {
@@ -35,7 +44,7 @@ fn workspace_allocation_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> 
       WorkspaceConsumerSettled { allocation: _ } => WorkspaceConvergenceUnobserved { reason: "unplanned workspace retirement settled; no host apply required" }
       WorkspaceConsumerPrepare { allocation: allocation } => match workspace_reconcile_prepare(
         store: fabric_state_storage_binding(), allocation: allocation,
-        local_host: host as HostIdentity, release_dir: release_dir) {
+        local_host: identity, release_dir: release_dir) {
         WorkspaceConvergenceUnobserved { reason: detail } => workspace_publish_preparation_wait(allocation: allocation, reason: detail)
         WorkspaceConvergenceObserved { basis: planned } => if (planned.host as String) != (host as String) {
           WorkspaceConvergenceUnobserved { reason: concat("workspace plan selected another host: ", planned.host as String) }

@@ -56,6 +56,7 @@ import gunbc.persistent_instance_roots {
 import extdeps.tmux { TmuxServerScope, DefaultTmuxServer, NamedTmuxServer }
 import gunbc.ensure { EnsureObserveOnly }
 import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.resolved_program_store_root { resolved_program_store_root, resolved_program_service_store }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly, DirectoryOwnerAllGroupTraverse, DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerGroupWritableSetgid, DirectoryOwnerGroupWritableSetgidSticky, declared_directory_mode, srv1_dashboard_service_principal }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_worker_shared_group_name, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
 import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
@@ -2128,10 +2129,32 @@ fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> List<Ow
   }
 }
 
+fn dashboard_program_store_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+  match dashboard_instance_serve_binary_origin(instance: instance) {
+    BuildInPlaceFromAdmittedRevision => [
+      OwnedDirectoryDeclared {
+        member: "resolved-programs" as NonEmptyStr,
+        path: resolved_program_store_root(serve_binary: instance.serve_binary),
+        owner: instance.directory_owner,
+        mode: DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: ForeignOwnershipRefuses,
+      },
+      OwnedDirectoryDeclared {
+        member: "resolved-programs-service" as NonEmptyStr,
+        path: resolved_program_service_store(serve_binary: instance.serve_binary),
+        owner: instance.directory_owner,
+        mode: DirectoryOwnerOnly,
+        group_adoption: ForeignOwnershipRefuses,
+      },
+    ]
+    _ => []
+  }
+}
+
 fn dashboard_instance_serve_binary_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
   if dashboard_path_is_under(path: instance.serve_binary, root: instance.instance_root) {
     let parts = split(s: instance.serve_binary as String, delimiter: "/")
-    [
+    concat([
       OwnedDirectoryDeclared {
         member: "serve-binary-directory" as NonEmptyStr,
         path: join(take(parts, count(parts) - 1), "/") as FilePath,
@@ -2139,7 +2162,7 @@ fn dashboard_instance_serve_binary_directory(instance: HostDashboardInstance) ->
         mode: DirectoryOwnerAllEveryoneTraverse,
         group_adoption: ForeignOwnershipRefuses,
       },
-    ]
+    ], dashboard_program_store_directories(instance: instance))
   } else {
     []
   }
@@ -2362,14 +2385,18 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
       },
     ]
   }
+  let source_and_install = match dashboard_instance_serve_binary_origin(instance: instance) {
+    BuildInPlaceFromAdmittedRevision => concat(source_ops, common)
+    _ => concat(common, source_ops)
+  }
   let attempt_state_moves = map(attempt_state_move_rows, row => DashboardMoveAttemptStateEntries { row: row, fence: dashboard_instance_legacy_writer_fence(instance: instance) })
-  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(attempt_state_moves, concat(controller_source_ops, concat(common, concat(source_ops, concat(
+  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(attempt_state_moves, concat(controller_source_ops, concat(source_and_install, concat(
     shared_git_posture,
     concat(
       dashboard_instance_provider_verification_ops(instance: instance),
       [DashboardAssertLegacyWriterExcluded { fence: dashboard_instance_legacy_writer_fence(instance: instance) }],
     ),
-  ))))))
+  )))))
 }
 
 fn dashboard_instance_provider_verification_ops(

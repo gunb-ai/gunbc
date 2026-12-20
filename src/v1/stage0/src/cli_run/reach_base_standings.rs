@@ -63,16 +63,6 @@ pub fn reach_planned_for_event(source_roots: &[String], event_name: &str) -> Res
     }
 }
 
-/// The line a run that does not plan the reach differential prints, so its absence is announced.
-pub fn reach_deferred_line(event_name: &str, reached_declarations: usize) -> String {
-    format!(
-        "[floor-phase] phase=reach-differential state=deferred_to_merge_group event={event_name:?} \
-         reached_declarations={reached_declarations} -- the claims this change's body edits reach \
-         are judged, head against base, by the merge group's run of the composed revision; this \
-         run plans none of them"
-    )
-}
-
 /// One reached identity's base standing, by the names `claim_standing_named` parses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaseStanding {

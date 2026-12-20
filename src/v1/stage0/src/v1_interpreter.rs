@@ -8882,10 +8882,6 @@ impl InterpContext {
         self.mutation_counters.borrow().clone()
     }
 
-    pub fn interner_stats_snapshot(&self) -> InternStats {
-        self.symbols.borrow().stats()
-    }
-
     pub fn allocation_keyed_memo_tree_counts(
         &self,
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
@@ -8928,15 +8924,6 @@ impl InterpContext {
         execution_mode: ExecutionMode,
     ) -> Self {
         Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
-    }
-
-    pub fn with_fixture_store(
-        graph: &ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        execution_mode: ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, fixture_store, None)
     }
 
     pub fn with_runtime_options(
@@ -9270,10 +9257,6 @@ impl InterpContext {
         }
     }
 
-    pub fn set_witness_eval_budget(&self, budget_ms: Option<u64>) {
-        self.witness_eval_budget_ms.set(budget_ms);
-    }
-
     pub fn witness_eval_budget(&self) -> Option<u64> {
         self.witness_eval_budget_ms.get()
     }
@@ -9491,17 +9474,6 @@ impl InterpContext {
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
-    pub fn resolved_graph(&self) -> ResolvedGraph {
-        ResolvedGraph {
-            modules: self.modules.clone(),
-            item_registry: self.item_registry.clone(),
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
-                    self.item_registry.clone(),
-                ),
-            diagnostics: Rc::new(im::Vector::new()),
-        }
-    }
 
     /// Report identity from the exact fn_nodes entry used by lookup_fn. The
     /// module path comes from the existing collision-checked module index; this
@@ -9603,29 +9575,6 @@ pub fn declared_parameter_type_exprs(
             })
             .collect(),
     )
-}
-
-// Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
-// no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
-// ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
-// these helpers are asked by bare name with no referring file, so they still SELECT the node
-// through `lookup_fn`'s shared bare slot, whose owner for a colliding spelling is chosen by walk
-// order, not by declaration. For a data name that collides with a same-spelled item elsewhere they
-// can therefore still evaluate -- or, now consistently, decline -- the wrong declaration. That
-// residue is the shared-slot ambiguity the next layer refuses
-// (gunbc.recurring_failure_mode surface_shorthand_preempts_resolved_identity).
-pub fn eval_data_initializer_values(ctx: &InterpContext) -> InterpResult<Vec<Value>> {
-    let mut out = Vec::new();
-    for name in ctx.item_registry.keys() {
-        if let Some(node) = ctx.lookup_fn(name) {
-            if item_kind(node.clone()) == ItemKind::DataItem {
-                if let Some(ref body) = node.body {
-                    out.push(eval_expr(body, &Env::empty(), ctx)?);
-                }
-            }
-        }
-    }
-    Ok(out)
 }
 
 pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResult<Option<Value>> {
@@ -11487,11 +11436,6 @@ fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
         }
         _ => None,
     }
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn cross_family_content_hash_straddle_for_witness(a: &Value, b: &Value) -> Option<String> {
-    cross_family_content_hash_straddle(a, b)
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -22278,13 +22222,6 @@ fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usi
     }
 }
 
-/// Install the effect-stream policy the entry binary evaluated from
-/// `gunbc.output_policy.resolve_shell_trace_stream_policy`. Same lifecycle as
-/// `set_output_policy`: set once at startup, first install wins.
-pub fn set_effect_stream_policy(policy: InstalledEffectStreamPolicy) {
-    let _ = EFFECT_STREAM_POLICY.set(policy);
-}
-
 /// The installed disposition for an effect whose caller declared `expected` and
 /// whose observed exit is `exit_code`.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
@@ -22902,24 +22839,32 @@ fn dispatch_shell(
     }
 
     let stdout_policy = bounded_shell_host_drain::default_shell_stdout_capture_policy();
-    let stderr_complete_limit = match param_env.lookup(ctx.sym("stderr_capture")) {
+    let (stderr_policy, stderr_complete_limit) = match param_env.lookup(ctx.sym("stderr_capture")) {
         Some(Value::Variant {
             variant_name,
             fields: _,
             ..
         }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            Some(budget.ok_or_else(|| InterpError::TypeError {
+            let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
                 ),
-            })? as usize)
+            })? as usize;
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes },
+                Some(max_bytes),
+            )
         }
         Some(Value::Variant {
-            variant_name,
+            variant_name: name,
             fields,
             ..
-        }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
+        })
+        | Some(Value::Record {
+            type_name: name,
+            fields,
+        }) if ctx.resolve(*name).as_str() == "BoundedTail" => {
             let bytes = fields
                 .iter()
                 .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
@@ -22944,101 +22889,22 @@ fn dispatch_shell(
                         .to_string(),
                 });
             }
-            None
-        }
-        Some(Value::Record { type_name, fields })
-            if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-        {
-            let bytes = fields
-                .iter()
-                .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                .and_then(|(_, value)| match value {
-                    Value::Record { fields: mfields, .. } => {
-                        mfields.iter().find(|(mname, _)| ctx.resolve(*mname).as_str() == "count").and_then(
-                            |(_, mv)| match mv {
-                                Value::Int(n) => Some(*n),
-                                _ => None,
-                            },
-                        )
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)"
-                        .to_string(),
-                })?;
-            if bytes < 0 {
-                return Err(InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative"
-                        .to_string(),
-                });
-            }
-            None
+            (
+                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
+                    max_tail_bytes: bytes as usize,
+                },
+                None,
+            )
         }
         Some(other) => {
             return Err(InterpError::TypeError {
                 msg: format!("unknown WitnessStderrCapturePolicy value: {other}"),
             })
         }
-        None => None,
-    };
-    let stderr_policy = match stderr_complete_limit {
-        Some(max_bytes) => {
-            bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes }
-        }
-        None => match param_env.lookup(ctx.sym("stderr_capture")) {
-            Some(Value::Variant {
-                variant_name,
-                fields,
-                ..
-            }) if ctx.resolve(*variant_name).as_str() == "BoundedTail" => {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            Some(Value::Record { type_name, fields })
-                if ctx.resolve(*type_name).as_str() == "BoundedTail" =>
-            {
-                let bytes = fields
-                    .iter()
-                    .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
-                    .and_then(|(_, value)| match value {
-                        Value::Record { fields: mfields, .. } => mfields
-                            .iter()
-                            .find(|(mname, _)| ctx.resolve(*mname).as_str() == "count")
-                            .and_then(|(_, mv)| match mv {
-                                Value::Int(n) if *n >= 0 => Some(*n as usize),
-                                _ => None,
-                            }),
-                        _ => None,
-                    })
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with a non-negative integer count); refusing rather than defaulting"
-                            .to_string(),
-                    })?;
-                bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
-                    max_tail_bytes: bytes,
-                }
-            }
-            _ => bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-        },
+        None => (
+            bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
+        ),
     };
 
     // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
@@ -24510,6 +24376,41 @@ struct FileResult {
     content: String,
 }
 
+impl FileResult {
+    // Only successful writes report bytes. Keep the host error kind for callers
+    // distinguishing an existing path from a permission or cross-device error.
+    fn mutation(path: String, bytes: i64, result: std::io::Result<()>) -> Self {
+        let (success, byte_count, error, error_kind) = match result {
+            Ok(()) => (true, bytes, String::new(), String::new()),
+            Err(e) => (false, 0, e.to_string(), io_error_kind_name(&e)),
+        };
+        Self {
+            success,
+            byte_count,
+            path,
+            error,
+            error_kind,
+            content: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
+    let written = FileResult::mutation("p".into(), 12, Ok(()));
+    assert!(written.success && written.error_kind.is_empty() && written.error.is_empty());
+    assert_eq!(written.byte_count, 12);
+    let exists = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "taken");
+    let failed = FileResult::mutation("p".into(), 12, Err(exists));
+    assert!(!failed.success);
+    assert_eq!(failed.byte_count, 0);
+    assert_eq!(
+        (failed.error_kind.as_str(), failed.error.as_str()),
+        ("already_exists", "taken")
+    );
+}
+
 /// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
 /// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
 /// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
@@ -24618,24 +24519,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match std::fs::remove_file(&path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = std::fs::remove_file(&path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "list" => {
                 trace_emit(
@@ -24702,24 +24587,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_owner_only(&path, content.as_bytes()) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_owner_only(&path, content.as_bytes());
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             "link_create_new" => {
                 let source = match param_env.lookup(ctx.sym("source")) {
@@ -24746,24 +24615,8 @@ fn dispatch_file(
                 // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
                 // target answers already_exists and a source on another filesystem answers
                 // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
-                return match link_file_create_new(&source, &path) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count: 0,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = link_file_create_new(&source, &path);
+                return Ok(FileResult::mutation(path, 0, result));
             }
             "write_create_new" => {
                 let content = match param_env.lookup(ctx.sym("content")) {
@@ -24787,28 +24640,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), None) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    // The refusal carries the host's message verbatim in `error` and the host
-                    // error's KIND in `error_kind`, so "already existed" is classified by the host's
-                    // own io::ErrorKind -- never by matching the error TEXT, which would be a
-                    // heuristic standing in for an observation.
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), None);
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
             // difference is that the staged inode is given the caller's declared permission bits
@@ -24849,24 +24682,8 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                return match write_file_create_new(&path, content.as_bytes(), Some(mode)) {
-                    Ok(()) => Ok(FileResult {
-                        success: true,
-                        byte_count,
-                        path,
-                        error: String::new(),
-                        error_kind: String::new(),
-                        content: String::new(),
-                    }),
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
+                let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
+                return Ok(FileResult::mutation(path, byte_count, result));
             }
             other => {
                 return Err(InterpError::TypeError {
@@ -24905,24 +24722,8 @@ fn dispatch_file(
                 shell_obs_emoji(),
             ),
         );
-        match std::fs::write(&path, content.as_bytes()) {
-            Ok(()) => Ok(FileResult {
-                success: true,
-                byte_count,
-                path,
-                error: String::new(),
-                error_kind: String::new(),
-                content: String::new(),
-            }),
-            Err(e) => Ok(FileResult {
-                success: false,
-                byte_count: 0,
-                path,
-                error: format!("{}", e),
-                error_kind: io_error_kind_name(&e),
-                content: String::new(),
-            }),
-        }
+        let result = std::fs::write(&path, content.as_bytes());
+        Ok(FileResult::mutation(path, byte_count, result))
     } else {
         trace_emit(
             OutputChannel::Instrumentation,
@@ -25271,22 +25072,6 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
         type_name: ctx.sym("Fnv1a64Structural"),
         fields: Rc::new(sorted_fields(vec![(ctx.sym("digest"), str_value(digest))])),
     }
-}
-
-/// Witness export: lets the tests crate pin `rest_auth_identity_value`'s authenticated arm
-/// `==`-equal to a dag-authored `RestAuthenticated { scheme, digest: content_hash_atom(…) }`,
-/// so drift on either side (mint shape, hash family, preimage layout) goes red instead of
-/// silently failing every authenticated fixture match.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn rest_authenticated_identity_for_witness(token: &str, ctx: &InterpContext) -> Value {
-    rest_auth_identity_value(
-        &AuthResolution::Resolved {
-            header: "Authorization".to_string(),
-            token: token.to_string(),
-        },
-        None,
-        ctx,
-    )
 }
 
 fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
@@ -30624,12 +30409,6 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
         })
     };
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
-}
-
-/// The elements of a list value in either representation -- a kernel `List` or the structural
-/// `FreeMonoid` (`Cons`/`Empty`) that `std.algebra` folds return -- read in `ctx`.
-pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> {
-    with_active_ctx(ctx, || free_monoid_to_vec(val))
 }
 
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
