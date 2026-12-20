@@ -19549,18 +19549,18 @@ Rc::new(InferResult {
 }));
 match local_declared.clone() {
     Some(_) => std::option::Option::None,
-    std::option::Option::None => Some(true),
+    std::option::Option::None => if false { Some(true) } else { std::option::Option::None },
 }
 }
                                                 },
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
-    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Some(true),
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => if false { Some(true) } else { std::option::Option::None },
     _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
     Some(dvd) => {
                                                     let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
 match data_callable.clone() {
     Some(_) => std::option::Option::None,
-    std::option::Option::None => Some(true),
+    std::option::Option::None => if false { Some(true) } else { std::option::Option::None },
 }
 },
     std::option::Option::None => std::option::Option::None,

@@ -9301,18 +9301,18 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     let local_declared = data_declared_callability(type_env: scope.type_env, dvd: BorrowedCensusDecl { owner_module_path: scope.module_name, node: b.resolved })
                     match local_declared {
                       Present { value: _ } => none
-                      Absent => Present { value: true }
+                      Absent => if false { Present { value: true } } else { none }
                     }
                   }
                 LocallyBoundBindingMissing { name: _ } => none
-                SelectedNonCallableData { name: _, selected_decl: _ } => Present { value: true }
+                SelectedNonCallableData { name: _, selected_decl: _ } => if false { Present { value: true } } else { none }
                 _ =>
                   match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
                     Present { value: dvd } =>
                       let data_callable = data_declared_callability(type_env: scope.type_env, dvd: dvd)
                       match data_callable {
                         Present { value: _ } => none
-                        Absent => Present { value: true }
+                        Absent => if false { Present { value: true } } else { none }
                       }
                     Absent => none
                   }
