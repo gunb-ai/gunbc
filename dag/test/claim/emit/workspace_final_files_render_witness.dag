@@ -1,7 +1,8 @@
 module test.claim.emit.workspace_final_files_render_witness
 
 import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.resources { Filesystem }
 import v1.std.core { TextFile }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
@@ -23,9 +24,11 @@ import v1.compiler.emit_rust {
   emit_workspace_final_lane,
   emitted_population_manifest_path
 }
-import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl }
-import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, fn_arrow_decls_of_source, fn_index_source_of_home_read }
-import v2.compiler.module_file_read { home_module_read }
+import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl, empty_diagnostic_list }
+import v2.std.diagnostic { Diagnostic }
+import v2.compiler.fn_index_source { FnIndexDeclRefused, FnIndexDeclsRead, FnIndexSourceReady, fn_arrow_decls_of_source }
+import gunbc.output_policy { ExpectSuccess }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_text_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import std.algebra { contains }
 import v2.std.text { string_eq }
@@ -46,7 +49,7 @@ import gunbc.planning.piece.ci_workspace_final_files { ci_workspace_final_files 
 import gunbc.planning.plan_as_roadmap { validations_of }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data subject_source: String =
   "module wff_subject\nimport std.types { Int }\nfn wff_subject(x: Int) -> Int { x }\n"
@@ -187,52 +190,75 @@ test fn the_plan_projection_points_at_this_witness() -> Bool {
 }
 
 data emit_rust_subject_home: String = "v1.compiler.emit_rust"
+data emit_rust_subject_file: String = "src/v1/05_emit_rust.dag"
 data emit_rust_no_decls: List<FnArrowDecl> = []
 
 fn emit_rust_source_decls() -> List<FnArrowDecl> {
   match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match fn_arrow_decls_of_source(
-        source: fn_index_source_of_home_read(
-          read: home_module_read(home: emit_rust_subject_home, prepared: prepared, lex: dag_prepared_lex())
-        )
-      ) {
-        FnIndexDeclsRead { decls: decls } => decls
-        FnIndexDeclRefused { refusal: _ } => emit_rust_no_decls
+    Accepted { value: prepared, diagnostics: _ } => {
+      let read = Filesystem.Read(path: emit_rust_subject_file, expect: ExpectSuccess)
+      if !read.success {
+        emit_rust_no_decls
+      } else {
+        match home_module_text_read(
+          home: emit_rust_subject_home,
+          file: emit_rust_subject_file,
+          text: read.content,
+          prepared: prepared,
+          lex: dag_prepared_lex()
+        ) {
+          HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } =>
+            match fn_arrow_decls_of_source(
+              source: FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
+            ) {
+              FnIndexDeclsRead { decls: decls } => decls
+              FnIndexDeclRefused { refusal: _ } => emit_rust_no_decls
+            }
+          HomeModuleUnread { home: _, file: _, cause: _ } => emit_rust_no_decls
+        }
       }
+    }
     Rejected { diagnostics: _ } => emit_rust_no_decls
   }
 }
 
-fn emit_rust_callee_texts(fn_name: String) -> List<String> {
+fn emit_rust_callee_scan(fn_name: String) -> CalleeScan {
   let decls = emit_rust_source_decls() |> filter(d => d.name == fn_name)
   match decls |> first {
-    Present { value: decl } =>
-      match callee_texts_in_decl(decl: decl) {
-        CalleeScan { texts: texts, refusals: refusals } =>
-          if count(refusals) > 0 { [] } else { texts }
-      }
-    Absent => []
+    Present { value: decl } => callee_texts_in_decl(decl: decl)
+    Absent => CalleeScan { texts: [], refusals: [] }
   }
 }
 
+test fn the_lib_rs_lane_declarations_are_resolved() -> Bool {
+  let names = emit_rust_source_decls() |> map(d => d.name)
+  contains(xs: names, item: "emit_rust_selected", eq: string_eq)
+    && contains(xs: names, item: "emit_standalone_rust_lane", eq: string_eq)
+    && contains(xs: names, item: "emit_workspace_final_lane", eq: string_eq)
+    && contains(xs: names, item: "render_lib_rs_from_paths", eq: string_eq)
+}
+
 test fn the_selected_route_delegates_standalone_lib_rs_rendering() -> Bool {
-  let texts = emit_rust_callee_texts(fn_name: "emit_rust_selected")
-  count(texts) > 0
-    && contains(xs: texts, item: "emit_standalone_rust_lane", eq: string_eq)
-    && contains(xs: texts, item: "emit_workspace_final_lane", eq: string_eq)
-    && !contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
+  let scan = emit_rust_callee_scan(fn_name: "emit_rust_selected")
+  count(scan.refusals) == 0
+    && count(scan.texts) > 0
+    && contains(xs: scan.texts, item: "emit_standalone_rust_lane", eq: string_eq)
+    && contains(xs: scan.texts, item: "emit_workspace_final_lane", eq: string_eq)
+    && !contains(xs: scan.texts, item: "render_lib_rs_from_paths", eq: string_eq)
 }
 
 test fn the_workspace_lane_never_calls_the_lib_rs_renderer() -> Bool {
-  let texts = emit_rust_callee_texts(fn_name: "emit_workspace_final_lane")
-  !contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
-    && all(texts, x => x != "render_lib_rs_from_paths")
+  let scan = emit_rust_callee_scan(fn_name: "emit_workspace_final_lane")
+  count(scan.refusals) == 0
+    && count(scan.texts) > 0
+    && !contains(xs: scan.texts, item: "render_lib_rs_from_paths", eq: string_eq)
 }
 
 test fn the_standalone_lane_calls_the_lib_rs_renderer() -> Bool {
-  let texts = emit_rust_callee_texts(fn_name: "emit_standalone_rust_lane")
-  count(texts) > 0 && contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
+  let scan = emit_rust_callee_scan(fn_name: "emit_standalone_rust_lane")
+  count(scan.refusals) == 0
+    && count(scan.texts) > 0
+    && contains(xs: scan.texts, item: "render_lib_rs_from_paths", eq: string_eq)
 }
 
 test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
