@@ -6,7 +6,7 @@ import std.content_hash { content_hash_validate_lower_hex_length }
 import std.allocation_roster { AllocationAdmitted }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation {
-  HostnameAllocation, allocated_canonical_hostname, hostname_allocation_admission,
+  HostnameAllocation, allocated_canonical_hostname, hostname_allocation_admission, allocation_selector_forms, allocation_pending_forms,
 }
 import gunbc.fleet.machine_name_projection { projected_name_derivations }
 import gunbc.runner.runner_machine_name { runner_name_for_allocation, rekey_runner_bindings }
@@ -106,6 +106,10 @@ fn review_handle_changes_in(rows: List<HostnameAllocation>, retired: List<HostId
   } else if !all(changes, change => opaque_machine_handle(machine: change.replacement)
     && !any(retired, key => key == change.original || key == change.replacement)) {
     HandleMigrationRefused { cause: "the migration touches a retired handle or proposes a malformed opaque key" }
+  } else if any(rows, row =>
+    any(concat(allocation_selector_forms(allocation: row), allocation_pending_forms(allocation: row)),
+      spelling => any(changes, change => spelling == (change.replacement as String)))) {
+    HandleMigrationRefused { cause: "a proposed key is already a machine selector or pending name" }
   } else if !all(rows, row => rekey_preserves_names(before: row, after: rekey_allocation(row: row, changes: changes))) {
     HandleMigrationRefused { cause: "a projected resource still depends on the spelling of a legacy handle" }
   } else {
