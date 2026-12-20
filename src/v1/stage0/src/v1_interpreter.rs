@@ -838,7 +838,7 @@ fn coproduct_disj_node(ctx: &InterpContext, item: &Rc<Node>) -> Option<Rc<Node>>
 /// The NODE-LOCAL half of [`coproduct_disj_node`]: the coproduct THIS ITEM ITSELF IS.
 ///
 /// Deliberately does NOT follow an alias right-hand side, because that tier needs an
-/// `InterpContext` and this runs during fragment derivation, before any scope exists. Missing
+/// `InterpContext` and this runs during index construction, before any scope exists. Missing
 /// such an arm is the safe direction -- the read stays in the ambiguous population rather than
 /// being excused by a resolution nothing verified.
 ///
@@ -7080,175 +7080,6 @@ impl ExecutionMode {
 /// distinct scopes can differ in — the entry-major cost shape reproduced one layer below the
 /// compiler after the compiler's own copy was removed. Fresh state per claim is correct; fresh
 /// INDEXES per claim is the same defect wearing the word "fresh".
-/// ONE MODULE'S CONTRIBUTION TO A SCOPE'S INDEXES, derived from that module alone.
-///
-/// WHY THIS EXISTS. `build_scope_indexes_with_module_order` used to re-read every item of
-/// every module of every scope: on the required floor that is 660 scopes over a mean of 427
-/// modules each, and the derivation per item — `authored_name_at`, `item_kind`, the import
-/// list, a `format!` per qualified name — was repaid once per scope the module appeared in.
-/// The measured cost was 44.5s of a 75.3s scope-construction total (`[floor-scope-split]`).
-///
-/// The derivation reads nothing but the module, so its result is the same in every scope that
-/// contains it. What is NOT module-local is which module WINS a colliding bare name, and that
-/// is exactly what stayed in the per-scope fold: the fragment carries the module's entries in
-/// the module's own order, and the fold applies the scope's precedence to them.
-///
-/// ORDER IS PRESERVED ACROSS THE TWO KINDS, not grouped by kind: the original walk emitted a
-/// bare slot and then its qualified slot per item, and grouping would change which write lands
-/// last if a bare name ever spells a qualified one.
-pub struct ModuleScopeFragment {
-    fn_entries: Vec<FragmentFnEntry>,
-    file_module_paths: Vec<(String, String)>,
-    file_import_bindings: Vec<((String, String), String)>,
-    service_ops: Vec<(String, ServiceOp)>,
-    /// (declaring module path, coproduct name, arm name) for every VARIANT ARM this module's
-    /// top-level coproducts declare.
-    ///
-    /// `fn_entries` is built by walking `module.items`, so it holds top-level declarations and
-    /// nothing else. An arm of `type TestClass = Unit | Hermetic | Integration` is not a
-    /// top-level item, so it is reachable from neither `fn_nodes` slot -- which made a bare read
-    /// of an arm indistinguishable from a read that falls through to the shared name slot, even
-    /// when the arm's coproduct is declared in the reading module itself. That is the third
-    /// resolution tier's input; see `site_resolved_variant_arm_module`.
-    variant_arm_entries: Vec<(String, String, String)>,
-}
-
-/// A `fn_nodes` write, tagged with which slot it targets. The bare slot is subject to the
-/// scope's precedence rule (first-write-wins under an order); the qualified slot names exactly
-/// one declaration and is written unconditionally, as the original walk did.
-enum FragmentFnEntry {
-    Bare { name: String, item: Rc<Node> },
-    Qualified { name: String, item: Rc<Node> },
-}
-
-/// Per-prepared-subject memo for [`ModuleScopeFragment`], keyed by the module's authored name.
-///
-/// Optional at every call site: passing `None` derives each fragment on the spot, which is what
-/// the entry-major (`build_scope_indexes`) path does. A cache is a caller's fact about how many
-/// scopes it is about to build over ONE subject, not a property of the fold.
-pub type ScopeFragmentCache = std::cell::RefCell<HashMap<String, Rc<ModuleScopeFragment>>>;
-
-fn module_scope_fragment(
-    module: &Rc<TypedModule>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    cache: Option<&ScopeFragmentCache>,
-) -> Rc<ModuleScopeFragment> {
-    if let Some(cache) = cache {
-        if let Some(hit) = cache.borrow().get(module.func_env.name.as_str()) {
-            return hit.clone();
-        }
-    }
-    let built = Rc::new(derive_module_scope_fragment(module, source_indices));
-    if let Some(cache) = cache {
-        cache
-            .borrow_mut()
-            .insert(module.func_env.name.clone(), built.clone());
-    }
-    built
-}
-
-/// The module-local derivation, lifted VERBATIM out of the per-scope walk it used to sit in.
-fn derive_module_scope_fragment(
-    module: &Rc<TypedModule>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> ModuleScopeFragment {
-    let module_path = authored_name_at(source_indices.clone(), module.module.clone());
-    let mut fn_entries: Vec<FragmentFnEntry> = Vec::new();
-    let mut file_module_paths: Vec<(String, String)> = Vec::new();
-    let mut file_import_bindings: Vec<((String, String), String)> = Vec::new();
-    let mut variant_arm_entries: Vec<(String, String, String)> = Vec::new();
-    let mut service_ops: Vec<(String, ServiceOp)> = Vec::new();
-    // WHAT THE AUTHOR WROTE ABOUT WHERE EACH NAME COMES FROM, read once per module from
-    // the parser's import list. FIRST WRITE WINS within a file: two imports of one
-    // spelling from different modules is a double bind the grammar does not yet refuse,
-    // and picking the later would make this tier depend on statement order exactly as it
-    // exists to stop depending on walk order. The or_insert that enforces it stays in the
-    // fold, so the rule still spans every module in the scope and not just this one.
-    for imp in crate::v1_std_core::module_imports(module.module.clone()).iter() {
-        if import_is_all(imp.clone()) {
-            continue;
-        }
-        let source_module = authored_name_at(source_indices.clone(), imp.clone());
-        if source_module.is_empty() {
-            continue;
-        }
-        for imported in import_specific_names_at(imp.clone(), source_indices.clone()).iter() {
-            if imported.is_empty() || module.module.span.file.is_empty() {
-                continue;
-            }
-            file_import_bindings.push((
-                (module.module.span.file.to_string(), imported.clone()),
-                source_module.clone(),
-            ));
-        }
-    }
-    for item in module.items.iter() {
-        let name = authored_name_at(source_indices.clone(), item.clone());
-        if !module_path.is_empty() && !item.span.file.is_empty() {
-            file_module_paths.push((item.span.file.to_string(), module_path.clone()));
-        }
-        if !name.is_empty() {
-            fn_entries.push(FragmentFnEntry::Bare {
-                name: name.clone(),
-                item: item.clone(),
-            });
-            if !module_path.is_empty() {
-                fn_entries.push(FragmentFnEntry::Qualified {
-                    name: format!("{}.{}", module_path, name),
-                    item: item.clone(),
-                });
-            }
-        }
-        // VARIANT ARMS, recorded so a bare read of one is not mistaken for a shared-slot read.
-        // Node-local for the same reason the service branch below is: the coproduct is either
-        // this item or the node its inference resolved to, and both are on the item in hand. An
-        // alias whose right-hand side names a coproduct in ANOTHER module is deliberately not
-        // followed -- resolving it needs the whole scope, which does not exist yet at fragment
-        // derivation, and a missed arm leaves the read in the ambiguous population (the
-        // conservative direction) rather than silently excusing it.
-        if let Some(disj) = fragment_coproduct_disj_node(item) {
-            for arm in disj.children.iter() {
-                let arm_name = authored_name_at(source_indices.clone(), arm.clone());
-                if arm_name.is_empty() || module_path.is_empty() {
-                    continue;
-                }
-                variant_arm_entries.push((module_path.clone(), name.clone(), arm_name));
-            }
-        }
-        // Service-item detection is node-local: the node carries the `transport` that
-        // *defines* it as a service, so its own `item_kind` is the single authority.
-        // Do NOT gate on a name-keyed `item_registry` lookup — two top-level items can
-        // share a name (`std.resources` `resource Filesystem` is an OtherItem;
-        // `extdeps.filesystem` `service Filesystem` is a ServiceItem), and in one import
-        // closure the non-service entry can win the registry merge and silently drop the
-        // service's operations (-> "unknown service operation" at runtime).
-        if item_kind(item.clone()) == ItemKind::ServiceItem {
-            for op in item.children.iter() {
-                let op_name = authored_name_at(source_indices.clone(), op.clone());
-                if op_name.is_empty() {
-                    continue;
-                }
-                if !name.is_empty() {
-                    service_ops.push((format!("{}.{}", name, op_name), (item.clone(), op.clone())));
-                }
-                if !item.name.is_empty() && item.name != name {
-                    service_ops.push((
-                        format!("{}.{}", item.name, op_name),
-                        (item.clone(), op.clone()),
-                    ));
-                }
-            }
-        }
-    }
-    ModuleScopeFragment {
-        fn_entries,
-        file_module_paths,
-        file_import_bindings,
-        service_ops,
-        variant_arm_entries,
-    }
-}
-
 pub struct PreparedScopeIndexes {
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -7263,7 +7094,7 @@ pub struct PreparedScopeIndexes {
     // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
     fn_call_targets: HashMap<usize, Rc<crate::v1_std_core::CallTargetIdentity>>,
     // Alias lookup uses the first authored declaration in graph order, independently of
-    // function precedence. Derived from the same module fragments and shared with the scope;
+    // function precedence. Derived from the same declarations and shared with the scope;
     // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
     type_items: HashMap<String, Rc<Node>>,
     ambiguous_bare_function_names: std::collections::HashSet<String>,
@@ -7343,7 +7174,7 @@ impl PreparedScopeIndexes {
 
     /// THE CHECKER'S PAIR, READ OUT OF THE QUALIFIED SLOT.
     ///
-    /// `module_scope_fragment` writes every authored top-level declaration into `fn_entries` twice
+    /// The index builder writes each named declaration into `fn_nodes` twice
     /// — once bare, once under its `module.name` — so a recorded (declaring module, authored name)
     /// selects a body here without a spelling picking a winner between two modules. This is the
     /// read `eval_call`'s recorded tier uses; the bare slot below it is what load order chooses,
@@ -7364,7 +7195,7 @@ impl PreparedScopeIndexes {
     /// THE THIRD TIER: is this bare read a VARIANT ARM the site can already see?
     ///
     /// The two `fn_nodes` tiers above answer only about TOP-LEVEL declarations, because
-    /// `fn_entries` is built by walking `module.items`. An arm of `type TestClass = Unit |
+    /// `fn_nodes` is built by walking `module.items`. An arm of `type TestClass = Unit |
     /// Hermetic | Integration` is not a top-level item, so a site reading that arm matched
     /// neither tier and was reported as falling through to the shared slot -- even when the
     /// coproduct is declared in the reading module itself, and even when the arm is explicitly
@@ -7823,7 +7654,7 @@ impl InterpContext {
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     ) -> Rc<PreparedScopeIndexes> {
-        Self::build_scope_indexes_with_module_order(graph, source_indices, None, None)
+        Self::build_scope_indexes_with_module_order(graph, source_indices, None)
     }
 
     /// Same walk as [`build_scope_indexes`], but with `module_order` present modules are visited
@@ -7850,45 +7681,31 @@ impl InterpContext {
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         module_order: Option<&[String]>,
-        fragments: Option<&ScopeFragmentCache>,
     ) -> Rc<PreparedScopeIndexes> {
         let first_write_wins = module_order.is_some();
         // Derive each module's authored entries once. Alias precedence is graph order even
         // when the caller supplies a different function order (or a subset of modules).
         let mut type_items = HashMap::new();
-        let module_fragments: Vec<_> = graph
-            .modules
-            .iter()
-            .map(|module| {
-                let fragment = module_scope_fragment(module, &source_indices, fragments);
-                for entry in &fragment.fn_entries {
-                    if let FragmentFnEntry::Bare { name, item } = entry {
-                        type_items
-                            .entry(name.clone())
-                            .or_insert_with(|| item.clone());
+        // Types always use the first declaration in graph order, even when function
+        // precedence visits a subset of modules in a different order.
+        let modules: Vec<_> = match module_order {
+            Some(order) => {
+                let mut by_name = std::collections::HashMap::new();
+                for module in graph.modules.iter() {
+                    by_name.insert(module.func_env.name.as_str(), module);
+                    for item in module.items.iter() {
+                        let name = authored_name_at(source_indices.clone(), item.clone());
+                        if !name.is_empty() {
+                            type_items.entry(name).or_insert_with(|| item.clone());
+                        }
                     }
                 }
-                (module, fragment)
-            })
-            .collect();
-        let fragments_to_walk: Vec<&Rc<ModuleScopeFragment>> = match module_order {
-            Some(order) => {
-                let by_name: HashMap<&str, &Rc<ModuleScopeFragment>> = module_fragments
-                    .iter()
-                    .map(|(module, fragment)| (module.func_env.name.as_str(), fragment))
-                    .collect();
-                // Walk `order`, not the graph. `claim_scope_for` built this graph's
-                // `modules` from the same `order` (`in_scope` is that list), so the
-                // filter_map cannot drop a scoped member.
                 order
                     .iter()
                     .filter_map(|name| by_name.get(name.as_str()).copied())
                     .collect()
             }
-            None => module_fragments
-                .iter()
-                .map(|(_, fragment)| fragment)
-                .collect(),
+            None => graph.modules.iter().collect(),
         };
         let mut fn_nodes = HashMap::new();
         let mut bare_name_counts = HashMap::<String, usize>::new();
@@ -7897,38 +7714,79 @@ impl InterpContext {
         let mut service_ops = HashMap::new();
         let mut variant_arm_owners: HashMap<String, std::collections::BTreeSet<(String, String)>> =
             HashMap::new();
-        for fragment in fragments_to_walk {
-            for ((file, imported), source_module) in fragment.file_import_bindings.iter() {
-                file_import_bindings
-                    .entry((file.clone(), imported.clone()))
-                    .or_insert_with(|| source_module.clone());
-            }
-            for (file, module_path) in fragment.file_module_paths.iter() {
-                file_module_paths.insert(file.clone(), module_path.clone());
-            }
-            for entry in fragment.fn_entries.iter() {
-                match entry {
-                    FragmentFnEntry::Bare { name, item } => {
-                        *bare_name_counts.entry(name.clone()).or_default() += 1;
-                        if first_write_wins {
-                            fn_nodes.entry(name.clone()).or_insert(item.clone());
-                        } else {
-                            fn_nodes.insert(name.clone(), item.clone());
-                        }
+        for module in modules {
+            let module_path = authored_name_at(source_indices.clone(), module.module.clone());
+            let file = &module.module.span.file;
+            if !file.is_empty() {
+                for imp in crate::v1_std_core::module_imports(module.module.clone()).iter() {
+                    if import_is_all(imp.clone()) {
+                        continue;
                     }
-                    FragmentFnEntry::Qualified { name, item } => {
-                        fn_nodes.insert(name.clone(), item.clone());
+                    let source = authored_name_at(source_indices.clone(), imp.clone());
+                    if source.is_empty() {
+                        continue;
+                    }
+                    for imported in
+                        import_specific_names_at(imp.clone(), source_indices.clone()).iter()
+                    {
+                        if !imported.is_empty() {
+                            file_import_bindings
+                                .entry((file.to_string(), imported.clone()))
+                                .or_insert_with(|| source.clone());
+                        }
                     }
                 }
             }
-            for (key, op) in fragment.service_ops.iter() {
-                service_ops.insert(key.clone(), op.clone());
-            }
-            for (module_path, coproduct, arm_name) in fragment.variant_arm_entries.iter() {
-                variant_arm_owners
-                    .entry(arm_name.clone())
-                    .or_default()
-                    .insert((module_path.clone(), coproduct.clone()));
+            for item in module.items.iter() {
+                let name = authored_name_at(source_indices.clone(), item.clone());
+                if !module_path.is_empty() && !item.span.file.is_empty() {
+                    file_module_paths.insert(item.span.file.to_string(), module_path.clone());
+                }
+                if !name.is_empty() {
+                    *bare_name_counts.entry(name.clone()).or_default() += 1;
+                    if first_write_wins {
+                        fn_nodes.entry(name.clone()).or_insert_with(|| item.clone());
+                    } else {
+                        type_items
+                            .entry(name.clone())
+                            .or_insert_with(|| item.clone());
+                        fn_nodes.insert(name.clone(), item.clone());
+                    }
+                    if !module_path.is_empty() {
+                        fn_nodes.insert(format!("{module_path}.{name}"), item.clone());
+                    }
+                }
+                if let Some(disj) = fragment_coproduct_disj_node(item) {
+                    for arm in disj.children.iter() {
+                        let arm_name = authored_name_at(source_indices.clone(), arm.clone());
+                        if !arm_name.is_empty() && !module_path.is_empty() {
+                            variant_arm_owners
+                                .entry(arm_name)
+                                .or_default()
+                                .insert((module_path.clone(), name.clone()));
+                        }
+                    }
+                }
+                // An unrelated resource can share the service's name and win the registry.
+                // Classify the declaration itself so its operations remain available.
+                if item_kind(item.clone()) == ItemKind::ServiceItem {
+                    for op in item.children.iter() {
+                        let op_name = authored_name_at(source_indices.clone(), op.clone());
+                        if op_name.is_empty() {
+                            continue;
+                        }
+                        if !name.is_empty() {
+                            service_ops
+                                .insert(format!("{name}.{op_name}"), (item.clone(), op.clone()));
+                        }
+                        if !item.name.is_empty() && item.name != name {
+                            service_ops.insert(
+                                format!("{}.{op_name}", item.name),
+                                (item.clone(), op.clone()),
+                            );
+                        }
+                    }
+                }
             }
         }
         let ambiguous_bare_function_names = bare_name_counts
@@ -16469,6 +16327,42 @@ mod cast_scope_index_tests {
 
     // Offline differential oracle for the removed scan, never reachable in production.
     // This explicitly resolves the lane's real scope; ordinary unit runs stay fixture-bounded.
+    #[test]
+    fn explicit_function_precedence_preserves_graph_order_for_type_lookup() {
+        let (graph, indices) = fixture();
+        let declarations: Vec<_> = graph
+            .modules
+            .iter()
+            .filter_map(|module| {
+                let item = module
+                    .items
+                    .iter()
+                    .find(|item| authored_name_at(indices.clone(), (*item).clone()) == "Shared")?;
+                Some((module.func_env.name.clone(), item))
+            })
+            .collect();
+        assert_eq!(declarations.len(), 2);
+        let [(first, a), (second, b)] = declarations.as_slice() else {
+            unreachable!()
+        };
+        let default = InterpContext::build_scope_indexes(&graph, indices.clone());
+        assert!(Rc::ptr_eq(default.type_items.get("Shared").unwrap(), a));
+        assert!(Rc::ptr_eq(default.fn_nodes.get("Shared").unwrap(), b));
+        for (order, winner) in [
+            ([first.clone(), second.clone()], a),
+            ([second.clone(), first.clone()], b),
+        ] {
+            let indexes = InterpContext::build_scope_indexes_with_module_order(
+                &graph,
+                indices.clone(),
+                Some(&order),
+            );
+            assert!(Rc::ptr_eq(indexes.type_items.get("Shared").unwrap(), a));
+            assert!(Rc::ptr_eq(indexes.fn_nodes.get("Shared").unwrap(), winner));
+            assert!(indexes.ambiguous_bare_function_names.contains("Shared"));
+        }
+    }
+
     #[test]
     #[ignore = "real repository scope; run explicitly on a remote worker"]
     fn real_scope_cast_index_matches_the_retired_scan() {
