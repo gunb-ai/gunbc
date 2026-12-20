@@ -141,7 +141,7 @@ test fn an_absent_object_yields_a_commit_plan_naming_both_declared_outputs() -> 
   match w_addressed(req: w_addressed_generation_request()) {
     Absent => false
     Present { value: a } => match w_is_miss(reuse: restricted_compile_serve_binary_reuse_of_lookup(
-        addressed: a, state: ReuseLookupMiss, parts: [])) {
+        addressed: a, state: ReuseLookupMiss)) {
       Present { value: p } =>
         p.executable_output_id == output_native_compiler_executable
           && p.diagnostics_output_id == output_native_compiler_build_diagnostics
@@ -166,7 +166,7 @@ test fn a_malformed_object_refuses_without_a_rebuild() -> Bool {
   }
   match restricted_compile_reuse_lookup_of(l: l, parts: []) {
     ReuseLookupRefused { reason } => string_contains(s: reason, pattern: "malformed")
-    ReuseLookupHit { blobs: _ } => false
+    ReuseLookupHit => false
     ReuseLookupMiss => false
   }
 }
