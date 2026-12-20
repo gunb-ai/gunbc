@@ -131,12 +131,11 @@ fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_na
       Present { value: kind_decl } =>
         let kind_name = authored_name(env: env, node: kind_node)
         let arg_name = authored_name(env: env, node: arg)
-        let arg_names_a_declared_type = match lookup_type_by_name(env: env, name: arg_name) { Absent => false  Present { value: _ } => true }
         if kind_decl.children |> any(c => node_authored_or_own_name(n: c, env: env) == arg_name) { KindInhabited }
         else if kind_names_admissible_inhabitant(kind_decl: kind_decl, arg_name: arg_name, env: env) { KindInhabited }
         else if kind_inhabitant_matches_resolved(kind_node: kind_node, arg: arg, env: env, module_name: module_name) { KindInhabited }
         else if forwarded_type_parameter_inhabits_kind(name: arg_name, kind_name: kind_name, env: env, binders: binders) { KindInhabited }
-        else if binders |> count == 0 && node_is_type_parameter_reference(n: arg) && !arg_names_a_declared_type { KindScopeUnavailable }
+        else if binders |> count == 0 && (node_is_type_parameter_reference(n: arg) || arg_is_env_bound_type_parameter(arg: arg, env: env)) { KindScopeUnavailable }
         else { KindNotInhabited }
     }
   }
@@ -282,6 +281,17 @@ fn node_is_type_parameter_reference(n: Node) -> Bool {
   match n.declaration {
     Present { value: ref } => declaration_ref_is_type_parameter(ref: ref)
     Absent => false
+  }
+}
+
+fn arg_is_env_bound_type_parameter(arg: Node, env: TypeEnv) -> Bool {
+  match lookup_type_by_name(env: env, name: authored_name(env: env, node: arg)) {
+    Absent => false
+    Present { value: found } =>
+      match found.inferred {
+        Present { value: inf } => is_type_variable(inferred: inf)
+        Absent => false
+      }
   }
 }
 

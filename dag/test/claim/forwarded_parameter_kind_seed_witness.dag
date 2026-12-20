@@ -59,6 +59,10 @@ fn unbound_argument_source() -> String {
   concat(concat("module fwdprobe.unbound_argument\n\n", prelude()), "type Broken = Kinded<Undeclared>\n\n")
 }
 
+fn declared_wrong_kind_argument_source() -> String {
+  concat(concat("module fwdprobe.declared_wrong_kind\n\n", prelude()), "type Bad = Kinded<Int>\n\n")
+}
+
 fn cast_target_same_kind_source() -> String {
   concat(concat("module fwdprobe.cast_target_same_kind\n\n", prelude()), "fn cast_slot<Q: Quantity>(slot: Kinded<Q>) -> Kinded<Q> {\n  slot as Kinded<Q>\n}\n\n")
 }
@@ -151,4 +155,8 @@ test fn a_wrong_kind_forwarder_in_a_cast_target_refuses() -> CompileFixtureRow {
 
 test fn an_unbound_name_in_a_kinded_application_still_refuses() -> CompileFixtureRow {
   some_blocking_refusal(unbound_argument_source())
+}
+
+test fn a_declared_type_of_the_wrong_kind_in_an_application_refuses() -> CompileFixtureRow {
+  some_kind_refusal(declared_wrong_kind_argument_source())
 }
