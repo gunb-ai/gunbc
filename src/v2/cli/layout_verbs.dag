@@ -1,0 +1,137 @@
+module v2.cli.layout_verbs
+
+import std.types { Bool, Int, List }
+import std.algebra { Cons, fold_list, length, list_head, list_map, skip, string_contains }
+import std.optional { Absent, Present }
+import std.integer { int_to_decimal_string }
+import gunbc.source_layout_namespaces { layout_namespaces }
+import gunbc.source_root_read { SourceRootPathsRead, SourceRootPathsRefused, SourceRootWalkTask, source_root_child_path, source_root_walk }
+import v2.cli.population_verbs { PopulationReport }
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.shared_input_view {
+  SharedInputFileMissing,
+  SharedInputFilePresent,
+  SharedInputFileRefused,
+  SharedInputFileUndemanded,
+  SharedInputView,
+  shared_input_file_cause,
+  shared_input_file_read,
+  shared_input_file_read_of,
+  shared_input_lex,
+  shared_input_lex_of,
+  shared_input_release,
+  shared_input_view_empty,
+}
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, SourceRootBinding, acquisition_env }
+import v2.compiler.module_header { ModuleHeaderRefused, module_header_read_tokens }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.source_authority { LayoutFileHeader, LayoutHolds, LayoutRefused, LayoutVerdict, ModuleFileRef, layout_check, layout_verdict_holds, layout_verdict_text, module_file_key }
+import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.std.node { symbol_lexeme }
+import v2.std.text { String }
+
+type TreeFiles
+  = TreeFilesListed { files: List<ModuleFileRef> }
+  | TreeFilesRefused { path: String, kind: String, cause: String }
+
+type LayoutHeaders
+  = LayoutGathered { view: SharedInputView, headers: List<LayoutFileHeader> }
+  | LayoutHeadersRefused { cause: String }
+
+fn tree_relative_path(directory: String, path: String) -> String {
+  substring(s: path, start: string_length(s: source_root_child_path(directory: directory, name: "")), end: string_length(s: path))
+}
+
+fn tree_files(binding: SourceRootBinding) -> TreeFiles {
+  match source_root_walk(
+    pending: [SourceRootWalkTask { path: binding.host_directory, root: true, origin: binding.host_directory }],
+    paths: [],
+    suffix: ".dag"
+  ) {
+    SourceRootPathsRefused { path: path, kind: kind, cause: cause } => TreeFilesRefused { path: path, kind: kind, cause: cause }
+    SourceRootPathsRead { paths: paths } =>
+      TreeFilesListed {
+        files: list_map(xs: paths, f: fn(walked) {
+          ModuleFileRef { tree: binding.tree, relative_path: tree_relative_path(directory: binding.host_directory, path: walked.path) }
+        })
+      }
+  }
+}
+
+fn layout_headers_go(view: SharedInputView, grammar: PreparedGrammar, host_directory: String, pending: List<ModuleFileRef>, acc: List<LayoutFileHeader>) -> LayoutHeaders {
+  match list_head(xs: pending) {
+    Absent => LayoutGathered { view: view, headers: acc }
+    Present { value: file } =>
+      let key = module_file_key(file: file)
+      let read_view = shared_input_file_read(view: view, host_directory: host_directory, file: file)
+      match shared_input_file_read_of(view: read_view, key: key) {
+        SharedInputFilePresent { file: _, content: _ } =>
+          let lex_view = shared_input_lex(view: read_view, name: key)
+          let declared = match shared_input_lex_of(view: lex_view, name: key) {
+            Present { value: Accepted { value: artifact, diagnostics: _ } } =>
+              module_header_read_tokens(grammar: grammar, tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact)))
+            Present { value: Rejected { diagnostics: d } } =>
+              ModuleHeaderRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }
+            Absent =>
+              ModuleHeaderRefused { cause: "the shared view holds no token for a file it read" }
+          }
+          layout_headers_go(
+            view: shared_input_release(view: lex_view, key: key),
+            grammar: grammar,
+            host_directory: host_directory,
+            pending: skip(xs: pending, n: 1),
+            acc: Cons { head: LayoutFileHeader { file: file, declared: declared }, tail: acc }
+          )
+        SharedInputFileMissing { cause: _ } =>
+          LayoutHeadersRefused { cause: concat(key, ": the walk listed the file and it is absent") }
+        SharedInputFileRefused { cause: cause } => LayoutHeadersRefused { cause: concat(key, ": ", cause) }
+        SharedInputFileUndemanded => LayoutHeadersRefused { cause: concat(key, ": ", shared_input_file_cause(read: SharedInputFileUndemanded)) }
+      }
+  }
+}
+
+fn layout_bindings_headers(view: SharedInputView, grammar: PreparedGrammar, pending: List<SourceRootBinding>, acc: List<LayoutFileHeader>) -> LayoutHeaders {
+  match list_head(xs: pending) {
+    Absent => LayoutGathered { view: view, headers: acc }
+    Present { value: binding } =>
+      match tree_files(binding: binding) {
+        TreeFilesRefused { path: path, kind: kind, cause: cause } =>
+          LayoutHeadersRefused { cause: concat("could not walk ", path, ": ", kind, ": ", cause) }
+        TreeFilesListed { files: files } =>
+          match layout_headers_go(view: view, grammar: grammar, host_directory: binding.host_directory, pending: files, acc: acc) {
+            LayoutHeadersRefused { cause: cause } => LayoutHeadersRefused { cause: cause }
+            LayoutGathered { view: gathered, headers: headers } => layout_bindings_headers(view: gathered, grammar: grammar, pending: skip(xs: pending, n: 1), acc: headers)
+          }
+      }
+  }
+}
+
+fn layout_verdict_detail(verdict: LayoutVerdict) -> String {
+  match verdict {
+    LayoutHolds => "the layout holds"
+    LayoutRefused { refusals: refusals } =>
+      concat("the layout does not hold: ", int_to_decimal_string(value: length(xs: refusals)), " refusal(s), each on its own line of the report")
+  }
+}
+
+fn layout_report(verdict: LayoutVerdict) -> PopulationReport {
+  PopulationReport { text: layout_verdict_text(verdict: verdict), held: layout_verdict_holds(verdict: verdict), detail: layout_verdict_detail(verdict: verdict) }
+}
+
+fn check_layout(bindings: List<SourceRootBinding>) -> PopulationReport {
+  match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
+    AcquisitionEnvUnprepared { diagnostics: _ } =>
+      PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no module header was read" }
+    AcquisitionEnvReady { env: env } => check_layout_prepared(env: env, bindings: bindings)
+  }
+}
+
+fn check_layout_prepared(env: AcquisitionEnv, bindings: List<SourceRootBinding>) -> PopulationReport {
+  match layout_bindings_headers(view: shared_input_view_empty(env: env), grammar: env.grammar, pending: bindings, acc: []) {
+    LayoutHeadersRefused { cause: cause } =>
+      PopulationReport { text: cause, held: false, detail: concat("the layout could not be observed: ", cause) }
+    LayoutGathered { headers: headers } =>
+      layout_report(verdict: layout_check(layout: repository_storage_layout(), namespaces: layout_namespaces(), headers: headers))
+  }
+}

@@ -3,10 +3,10 @@ module test.claim.front_end_input_parse_consumer
 import std.types { Bool, Int, List, String }
 import std.algebra { fold_list }
 import std.optional { Absent, Optional, Present }
-import v2.cli.population_verbs { MemberParse, MemberParseRefused, MemberParses, PopulationBegun, PopulationDeclarationDuplicated, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
+import v2.cli.population_verbs { MemberParseRefused, MemberParses, PopulationBegun, PopulationDeclarationDuplicated, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.cli.shared_input_view { shared_input_census_phase_tag_count, shared_input_declare, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, acquisition_refusal_at, population_member }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, acquisition_refusal_at, population_member }
 import v2.compiler.parse { parse_module_prepared }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file, module_file_key }
 import v2.compiler.tokenize { tokenize_prepared }
@@ -90,7 +90,7 @@ test fn parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds() 
     fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
       let read_view = shared_input_read(view: view, name: name)
       match shared_input_member_of(view: read_view, name: name) {
-        Present { value: member } => acc && verdicts_equal(a: population_member_verdict(view: read_view, name: name, member: member), b: base_parse(env: env, name: name))
+        Present { value: member } => acc && verdicts_equal(a: population_member_verdict(view: read_view, name: name, member: member).verdict, b: base_parse(env: env, name: name))
         Absent => false
       }
     })
