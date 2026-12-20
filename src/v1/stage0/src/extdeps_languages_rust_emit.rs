@@ -2,6 +2,7 @@
 // Source module: extdeps.languages.rust.emit
 
 use self::NativeEmitterBodyKind::*;
+use self::NativeEmitterDefinitionDecision::*;
 use self::RustHostLiteralAnswer::*;
 use self::RustHostLiteralArgument::*;
 use self::RustHostSeamBridgeDecision::*;
@@ -1180,25 +1181,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RustHostLiteralArgument {
-    HostTextArgument {
-        formal: NonEmptyStr,
-        by_ref: bool,
-    },
-    HostTextScalarArgument {
-        formal: NonEmptyStr,
-        by_ref: bool,
-    },
-    IntArgument {
-        formal: NonEmptyStr,
-        cast_to: NonEmptyStr,
-    },
-    BoolArgument {
-        formal: NonEmptyStr,
-    },
-    HostTextListArgument {
-        formal: NonEmptyStr,
-        by_ref: bool,
-    },
+    HostTextArgument { formal: NonEmptyStr, by_ref: bool },
+    HostTextScalarArgument { formal: NonEmptyStr, by_ref: bool },
+    IntArgument { formal: NonEmptyStr },
+    BoolArgument { formal: NonEmptyStr },
+    HostTextListArgument { formal: NonEmptyStr, by_ref: bool },
 }
 impl RustHostLiteralArgument {
     pub fn formal(&self) -> NonEmptyStr {
@@ -1227,8 +1214,9 @@ pub enum RustHostLiteralAnswer {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeEmitterLiteral {
     pub primitive: Rc<PrimitiveIdentity>,
-    pub owner: NonEmptyStr,
+    pub arm_identity: NonEmptyStr,
     pub bridge: NonEmptyStr,
+    pub carrier_method: bool,
     pub arguments: Rc<Vec<Rc<RustHostLiteralArgument>>>,
     pub answer: RustHostLiteralAnswer,
 }
@@ -1238,7 +1226,8 @@ pub fn native_emitter_literals() -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
             static CACHED: Rc<Vec<Rc<NativeEmitterLiteral>>> = {
                 Rc::new(vec![Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("string_length".to_string()),
-        owner: "string_length".to_string(),
+        arm_identity: "free_call.string_length".to_string(),
+        carrier_method: true,
         bridge: "string_length".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "text".to_string(),
@@ -1247,34 +1236,34 @@ pub fn native_emitter_literals() -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
         answer: RustHostLiteralAnswer::IntAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("substring".to_string()),
-        owner: "substring".to_string(),
+        arm_identity: "free_call.substring".to_string(),
+        carrier_method: true,
         bridge: "substring".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "text".to_string(),
         by_ref: true,
     }), Rc::new(RustHostLiteralArgument::IntArgument {
         formal: "start".to_string(),
-        cast_to: "i64".to_string(),
     }), Rc::new(RustHostLiteralArgument::IntArgument {
         formal: "end".to_string(),
-        cast_to: "i64".to_string(),
     })]),
         answer: RustHostLiteralAnswer::HostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("char_at_optional".to_string()),
-        owner: "char_at".to_string(),
+        arm_identity: "v4_bridge.host_text_char_at".to_string(),
+        carrier_method: false,
         bridge: "char_at_optional".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextArgument {
         formal: "text".to_string(),
         by_ref: true,
     }), Rc::new(RustHostLiteralArgument::IntArgument {
         formal: "pos".to_string(),
-        cast_to: "i64".to_string(),
     })]),
         answer: RustHostLiteralAnswer::OptionalHostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("concat_separated".to_string()),
-        owner: "concat_separated".to_string(),
+        arm_identity: "v4_bridge.host_text_concat_separated".to_string(),
+        carrier_method: false,
         bridge: "concat_separated".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextListArgument {
         formal: "fields".to_string(),
@@ -1286,7 +1275,8 @@ pub fn native_emitter_literals() -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
         answer: RustHostLiteralAnswer::HostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("text_concat".to_string()),
-        owner: "text_concat".to_string(),
+        arm_identity: "v4_bridge.host_text_text_concat".to_string(),
+        carrier_method: false,
         bridge: "concat".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "left".to_string(),
@@ -1298,19 +1288,20 @@ pub fn native_emitter_literals() -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
         answer: RustHostLiteralAnswer::HostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("char_at".to_string()),
-        owner: "char_at".to_string(),
+        arm_identity: "free_call.char_at".to_string(),
+        carrier_method: true,
         bridge: "char_at".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "text".to_string(),
         by_ref: true,
     }), Rc::new(RustHostLiteralArgument::IntArgument {
         formal: "pos".to_string(),
-        cast_to: "i64".to_string(),
     })]),
         answer: RustHostLiteralAnswer::HostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("trim".to_string()),
-        owner: "trim".to_string(),
+        arm_identity: "free_call.trim".to_string(),
+        carrier_method: false,
         bridge: "trim".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "s".to_string(),
@@ -1319,7 +1310,8 @@ pub fn native_emitter_literals() -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
         answer: RustHostLiteralAnswer::HostTextAnswer,
     }), Rc::new(NativeEmitterLiteral {
         primitive: crate::std_primitive_projection::primitive_identity_slug("string_contains".to_string()),
-        owner: "string_contains".to_string(),
+        arm_identity: "free_call.string_contains".to_string(),
+        carrier_method: false,
         bridge: "string_contains".to_string(),
         arguments: Rc::new(vec![Rc::new(RustHostLiteralArgument::HostTextScalarArgument {
         formal: "s".to_string(),
@@ -1375,9 +1367,10 @@ pub fn native_emitter_parameter_type(argument: Rc<RustHostLiteralArgument>) -> S
         crate::extdeps_languages_rust_emit::RustHostLiteralArgument::HostTextScalarArgument {
             ..
         } => "String".to_string(),
-        crate::extdeps_languages_rust_emit::RustHostLiteralArgument::IntArgument { .. } => {
-            "i64".to_string()
-        }
+        crate::extdeps_languages_rust_emit::RustHostLiteralArgument::IntArgument {
+            formal: _,
+            ..
+        } => "i64".to_string(),
         crate::extdeps_languages_rust_emit::RustHostLiteralArgument::BoolArgument {
             formal: _,
             ..
@@ -1555,19 +1548,113 @@ pub fn native_emitter_definition_body_allowed(kind: NativeEmitterBodyKind) -> bo
     }
 }
 
+pub fn native_emitter_literal_for_arm(
+    arm_identity: String,
+    primitive: Rc<PrimitiveIdentity>,
+) -> Option<Rc<NativeEmitterLiteral>> {
+    native_emitter_literals().iter().cloned().fold(
+        std::option::Option::None,
+        |acc: _, literal: Rc<NativeEmitterLiteral>| match acc.clone() {
+            Some(_) => acc.clone(),
+            std::option::Option::None => {
+                if (crate::std_host_seam_realization::host_seam_primitive_eq(
+                    literal.primitive.clone(),
+                    primitive.clone(),
+                ) && (literal.arm_identity.clone() == arm_identity.clone()))
+                {
+                    Some(literal.clone())
+                } else {
+                    acc.clone()
+                }
+            }
+        },
+    )
+}
+
+pub fn native_emitter_literal_for_declaration(
+    declaration: Rc<DeclarationRef>,
+) -> Option<Rc<NativeEmitterLiteral>> {
+    match rust_seam_bridge_for_declaration(declaration) {
+        Some(seam) => native_emitter_literal_by_primitive(seam.primitive.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn native_emitter_definition_for_declaration(
     declaration: Rc<DeclarationRef>,
 ) -> Option<String> {
-    match rust_seam_bridge_for_declaration(declaration.clone()) {
-        Some(seam) => match native_emitter_literal_by_primitive(seam.primitive.clone()) {
-            Some(literal) => Some(render_native_emitter_definition(
-                declaration.decl_name.clone(),
-                literal.clone(),
-            )),
-            std::option::Option::None => std::option::Option::None,
-        },
+    match native_emitter_literal_for_declaration(declaration.clone()) {
+        Some(literal) => Some(render_native_emitter_definition(
+            declaration.decl_name.clone(),
+            literal.clone(),
+        )),
         std::option::Option::None => std::option::Option::None,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NativeEmitterDefinitionDecision {
+    DefinitionRendered {
+        definition: String,
+    },
+    NoEmitterLiteral {
+        declaration: Rc<DeclarationRef>,
+    },
+    InadmissibleBodyKind {
+        declaration: Rc<DeclarationRef>,
+        primitive: Rc<PrimitiveIdentity>,
+        kind: NativeEmitterBodyKind,
+    },
+}
+
+pub fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
+    match kind.clone() {
+        crate::extdeps_languages_rust_emit::NativeEmitterBodyKind::BareSelfCall => {
+            "bare_self_call".to_string()
+        }
+        crate::extdeps_languages_rust_emit::NativeEmitterBodyKind::DeclaredUnreachableMarker => {
+            "declared_unreachable_marker".to_string()
+        }
+        crate::extdeps_languages_rust_emit::NativeEmitterBodyKind::CarriesProgram => {
+            "carries_program".to_string()
+        }
+    }
+}
+
+pub fn native_emitter_definition_decision(
+    declaration: Rc<DeclarationRef>,
+    kind: NativeEmitterBodyKind,
+) -> Rc<NativeEmitterDefinitionDecision> {
+    match native_emitter_literal_for_declaration(declaration.clone()) {
+        std::option::Option::None => Rc::new(NativeEmitterDefinitionDecision::NoEmitterLiteral {
+            declaration: declaration.clone(),
+        }),
+        Some(literal) => {
+            if native_emitter_definition_body_allowed(kind.clone()) {
+                Rc::new(NativeEmitterDefinitionDecision::DefinitionRendered {
+                    definition: render_native_emitter_definition(
+                        declaration.decl_name.clone(),
+                        literal.clone(),
+                    ),
+                })
+            } else {
+                Rc::new(NativeEmitterDefinitionDecision::InadmissibleBodyKind {
+                    declaration: declaration.clone(),
+                    primitive: literal.primitive.clone(),
+                    kind: kind.clone(),
+                })
+            }
+        }
+    }
+}
+
+pub fn native_emitter_definition_refusal_message(
+    declaration: Rc<DeclarationRef>,
+    primitive: Rc<PrimitiveIdentity>,
+    kind: NativeEmitterBodyKind,
+) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("literal-backed host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' is rostered with the emitter literal for primitive '".to_string(), crate::std_primitive_projection::primitive_identity_runtime_name(primitive))), v1_rt::concat("' while its authored body classifies as '".to_string(), native_emitter_body_kind_name(kind))), v1_rt::concat(v1_rt::concat(v1_rt::concat("', which native_emitter_definition_body_allowed does not admit, so the emitter refuses to author ".to_string(), "its definition rather than quietly emitting the authored body. Give the declaration one admitted body ".to_string()), "form (a bare self-call, or a match with no arms on std.error_primitives pure_dag_seam_unreachable), or ".to_string()), "drop its roster row. This is a refusal, not a realization.".to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1813,28 +1900,6 @@ pub fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(
         call_shape,
         crate::std_primitive_projection::primitive_projection_roster(),
     )
-}
-
-pub fn rust_host_string_op_override_applies_with_rows(
-    declaration: Rc<DeclarationRef>,
-    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
-) -> bool {
-    match (*crate::std_host_seam_realization::host_seam_select_declaration(
-        declaration,
-        projection_rows,
-    ))
-    .clone()
-    {
-        crate::std_host_seam_realization::HostSeamDeclarationSelection::SeamSelected {
-            realization: selected,
-            ..
-        } => {
-            (crate::std_primitive_projection::primitive_identity_runtime_name(
-                selected.primitive.clone(),
-            ) == "string_contains".to_string())
-        }
-        _ => false,
-    }
 }
 
 pub fn rust_host_seam_bridge_by_primitive(

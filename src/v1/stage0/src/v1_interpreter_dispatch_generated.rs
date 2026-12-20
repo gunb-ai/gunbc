@@ -487,18 +487,18 @@ macro_rules! eval_call_native_intercept_arm {
     ("native_intercept.fold_list_right") => { $crate::v1_interpreter_dispatch_generated::EvalCallNativeInterceptArm::NativeInterceptFoldListRight };
 }
 #[rustfmt::skip]
-pub fn v1_dispatch_literal_string_length(text: &str) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
-    let answer = crate::v1_rt::string_length(text);
+pub fn v1_dispatch_literal_string_length(text: &crate::v1_rt::RcStr) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
+    let answer = text.string_length();
     Ok(crate::v1_interpreter::Value::Int(answer))
 }
 #[rustfmt::skip]
-pub fn v1_dispatch_literal_substring(text: &str, start: i64, end: i64) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
-    let answer = crate::v1_rt::substring(text, start, end);
+pub fn v1_dispatch_literal_substring(text: &crate::v1_rt::RcStr, start: i64, end: i64) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
+    let answer = text.substring(start, end);
     Ok(crate::v1_interpreter::str_value(answer))
 }
 #[rustfmt::skip]
-pub fn v1_dispatch_literal_char_at(text: &str, pos: i64) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
-    let answer = crate::v1_rt::char_at(text, pos);
+pub fn v1_dispatch_literal_char_at(text: &crate::v1_rt::RcStr, pos: i64) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {
+    let answer = text.char_at(pos);
     Ok(crate::v1_interpreter::str_value(answer))
 }
 #[rustfmt::skip]

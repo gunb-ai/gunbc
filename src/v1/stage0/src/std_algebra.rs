@@ -12,7 +12,7 @@ use self::ListAtLookup::*;
 use self::Ordering::*;
 use crate::std_error_primitives::DivError::*;
 use crate::std_error_primitives::Result::*;
-pub use crate::std_error_primitives::{pure_dag_seam_unreachable_string, DivError, Result};
+pub use crate::std_error_primitives::{pure_dag_seam_unreachable, DivError, Result};
 pub use crate::std_optional::{optional_absent, optional_present, Optional};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -2406,11 +2406,7 @@ pub fn all_algebra_template_names() -> Rc<Vec<String>> {
 }
 
 pub fn trim(s: String) -> String {
-    if (s.clone() == s.clone()) {
-        crate::std_error_primitives::pure_dag_seam_unreachable_string()
-    } else {
-        crate::std_error_primitives::pure_dag_seam_unreachable_string()
-    }
+    v1_rt::trim(s)
 }
 
 pub fn string_contains(s: String, pattern: String) -> bool {
