@@ -1,5 +1,6 @@
 module test.claim.workspace_initial_sanitation_witness
 
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import std.types { Bool, NonEmptyStr }
 import gunbc.workspace_initial_sanitation {
   WorkspaceInitialSanitationReadings, workspace_initial_sanitation_observations,
@@ -18,7 +19,7 @@ fn clean_initial_readings() -> WorkspaceInitialSanitationReadings {
 }
 
 fn initial_readings_ready(readings: WorkspaceInitialSanitationReadings) -> Bool {
-  match cell_readiness_from_observations(cell: "srv1-13" as CellId, network_scope: SlotScopedNetwork,
+  match cell_readiness_from_observations(cell: fixture_srv1_storage(index: 13) as CellId, network_scope: SlotScopedNetwork,
     observations: workspace_initial_sanitation_observations(readings: readings)) {
     CellReady { cell: _ } => true
     CellQuarantined { cell: _, unproven: _ } => false

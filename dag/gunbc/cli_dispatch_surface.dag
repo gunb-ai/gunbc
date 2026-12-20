@@ -4,6 +4,7 @@ import std.measure { Millisecond, millisecond_count }
 import std.types { Bool, CommitSha, Int, List, Port, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+import extdeps.languages.rust.types { rust_optional_template }
 
 type CliDispatchGuaranteePosition
   = CliDispatchStructurallyGuaranteed
@@ -913,7 +914,7 @@ fn cli_option_rust_type(opt: CliOptionRow) -> String {
   }
   match opt.arity {
     CliRequired => base
-    CliAtMostOne => concat("Option<", base, ">")
+    CliAtMostOne => rust_optional_template |> split(delimiter: "{0}") |> join(separator: base)
     CliRepeated => concat("Vec<", base, ">")
   }
 }

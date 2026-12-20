@@ -33,6 +33,7 @@ import gunbc.fleet.fleet_multi_principal_probe {
   AdministratorAccessRead,
   AdministratorAccessObserved,
   AdministratorAccessRefused,
+  AdministratorSubjectUnresolved,
   AdministratorAccessPolicyRefused,
   administrator_sshd_policy_argv,
   administrator_access_read_from_legs,
@@ -185,6 +186,7 @@ fn read_of(l: AdministratorAccessLegs) -> AdministratorAccessRead {
 fn verdict_of(r: AdministratorAccessRead) -> String {
   match r {
     AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: v, read_at: _ } => host_access_outcome_wire(outcome: v)
+    AdministratorSubjectUnresolved { reason: _ } => "unresolved"
     AdministratorAccessRefused { host: _, reason: _ } => "refused"
     AdministratorAccessPolicyRefused { host: _, setting: k, observed: _, admits: _ } => concat("refused-policy:", k)
   }
@@ -233,6 +235,7 @@ test fn the_read_refuses_what_it_cannot_see() -> Bool {
 
 test fn an_unanchored_subject_refuses_before_any_leg() -> Bool {
   match administrator_access_read_for_subject(host: "host-unanchored" as HostIdentity) {
+    AdministratorSubjectUnresolved { reason: _ } => false
     AdministratorAccessRefused { host: _, reason: why } => contains(s: why, p: "no anchored ssh target")
     AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: _, read_at: _ } => false
     AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => false

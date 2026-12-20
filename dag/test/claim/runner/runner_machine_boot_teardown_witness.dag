@@ -1,4 +1,5 @@
 module test.claim.runner.runner_machine_boot_teardown_witness
+import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 
 import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
 import std.types { Bool, List, NonEmptyStr, String }
@@ -10,7 +11,6 @@ import std.content_hash { Sha256Digest }
 import std.scoped_authorization { AttemptIdentity }
 import std.measure { ObservationInstant, SharedMonotonic, WallClock, nanosecond }
 import product.fabric.identity { FabricIdentity, WorkKey }
-import product.host_identity { HostIdentity }
 import extdeps.exec.command { argv_words }
 import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable }
 import extdeps.filesystem.linux {
@@ -176,7 +176,7 @@ test fn an_unread_chassis_or_boot_or_a_foreign_host_is_unreadable() -> Bool {
 fn fixture_subject() -> RunnerAttemptSubject<NonEmptyStr> {
   RunnerAttemptSubject {
     work: FabricIdentity { principal: "qualification", key: "fixture-work" as WorkKey },
-    host: "mtcollins1" as HostIdentity,
+    host: operator_host_mtcollins1,
     boot_id: subject_boot as NonEmptyStr,
     attempt: "attempt-q-1" as AttemptIdentity,
   }

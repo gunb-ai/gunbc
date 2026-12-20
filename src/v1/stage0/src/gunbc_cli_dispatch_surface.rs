@@ -12,6 +12,7 @@ use self::CliOptionArity::*;
 use self::CliOptionValue::*;
 use self::CliSurfaceEmission::*;
 use self::CliVersionIdentity::*;
+pub use crate::extdeps_languages_rust_types::rust_optional_template;
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
@@ -1148,10 +1149,13 @@ pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
         };
         match opt.arity.clone() {
             crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRequired => base.clone(),
-            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => v1_rt::concat(
-                v1_rt::concat("Option<".to_string(), base.clone()),
-                ">".to_string(),
-            ),
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => Rc::new(
+                rust_optional_template()
+                    .split(&"{0}".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .join(&base.clone()),
             crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRepeated => v1_rt::concat(
                 v1_rt::concat("Vec<".to_string(), base.clone()),
                 ">".to_string(),

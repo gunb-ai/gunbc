@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_spawner { dispatch_brief_template }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route }
 import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks, node_title, line_ticket }
 import gunbc.design_argument { source_prose_guidance, plan_check_guidance }
-import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
+import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble, dispatch_expected_artifact }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentResolution, AlignmentReady, AlignmentUnresolved, alignment_refusal_reason,
   alignment_chain_fingerprint, alignment_chain_render,
@@ -1270,7 +1270,7 @@ fn dispatch_slot_fields(node: RoadmapNode, repo: String, validation: String = ""
     checks: match ticket { Present { value: t } => ticket_checks(t: t)  Absent => "" },
     paths: carrier_paths_label(carriers: node.carriers, repo: repo),
     commands_to_run: validation,
-    expected_artifact: "implementation diff plus receipts from the declared validation operations",
+    expected_artifact: match ticket { Present { value: t } => dispatch_expected_artifact(produces: t.produces)  Absent => dispatch_expected_artifact(produces: []) },
   }
 }
 
