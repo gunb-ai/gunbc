@@ -3,14 +3,18 @@ module test.claim.front_end_input_verdict_parity
 import std.types { Bool, Int, List, String }
 import std.algebra { fold_list, list_reverse }
 import std.content_hash { content_hash_atom }
+import std.optional { Absent, Present }
 import gunbc.parse_verdict_schema { parse_verdict_stored_accepted_line }
-import v2.cli.population_verbs { LayoutGathered, LayoutHeadersRefused, PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, layout_bindings_headers, parse_verdict_reuse_off, population_parse_begin, population_parse_go, population_parse_report }
+import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_begin, population_parse_go, population_parse_report }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { shared_input_declare, shared_input_view_empty }
+import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_declare, shared_input_file_read, shared_input_file_read_of, shared_input_lex, shared_input_lex_of, shared_input_view_empty }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read, module_header_reader }
-import v2.compiler.source_authority { LayoutFileHeader, ModuleFileDerived, ModuleNameUnderivable, module_file, module_file_key }
+import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read, module_header_read_tokens, module_header_reader }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
 import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.text { String }
 
 data fixture_sample: List<String> = ["v2.std.determinism", "v2.std.change"]
 
@@ -36,6 +40,13 @@ fn key_of(name: String) -> String {
   }
 }
 
+fn file_of(name: String) -> Optional<ModuleFileRef> {
+  match module_file(layout: repository_storage_layout(), name: name) {
+    ModuleFileDerived { file: file } => Present { value: file }
+    ModuleNameUnderivable { name: _, cause: _ } => Absent
+  }
+}
+
 fn content_of(name: String) -> String {
   match population_member(layout: repository_storage_layout(), bindings: bindings(), name: name) {
     PopulationMemberRead { member: member } => member.content
@@ -43,19 +54,29 @@ fn content_of(name: String) -> String {
   }
 }
 
-fn header_for_file(headers: List<LayoutFileHeader>, key: String) -> ModuleHeaderRead {
-  fold_list(
-    xs: headers,
-    empty: ModuleHeaderDeclared { module: "the-walk-listed-no-such-file" },
-    cons: fn(acc, entry) { if module_file_key(file: entry.file) == key { entry.declared } else { acc } }
-  )
-}
-
 fn headers_agree(a: ModuleHeaderRead, b: ModuleHeaderRead) -> Bool {
   match a {
     ModuleHeaderDeclared { module: declared } => match b { ModuleHeaderDeclared { module: other } => declared == other, _ => false }
     ModuleHeaderRefused { cause: cause } => match b { ModuleHeaderRefused { cause: other } => cause == other, _ => false }
     ModuleHeaderAbsent => match b { ModuleHeaderAbsent => true, _ => false }
+  }
+}
+
+fn view_header_of(env: AcquisitionEnv, name: String) -> ModuleHeaderRead {
+  match file_of(name) {
+    Absent => ModuleHeaderAbsent
+    Present { value: file } =>
+      let read_view = shared_input_file_read(view: shared_input_view_empty(env: env), host_directory: fixture_witness_root, file: file)
+      match shared_input_file_read_of(view: read_view, key: module_file_key(file: file)) {
+        SharedInputFilePresent { file: _, content: _ } =>
+          let lexed_view = shared_input_lex(view: read_view, name: module_file_key(file: file))
+          match shared_input_lex_of(view: lexed_view, name: module_file_key(file: file)) {
+            Present { value: Accepted { value: artifact, diagnostics: _ } } => module_header_read_tokens(grammar: env.grammar, tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact)))
+            Present { value: Rejected { diagnostics: _ } } => ModuleHeaderAbsent
+            Absent => ModuleHeaderAbsent
+          }
+        _ => ModuleHeaderAbsent
+      }
   }
 }
 
@@ -68,16 +89,12 @@ fn expected_receipt_lines() -> String {
 
 test fn layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds() -> Bool {
   with_env(fn(env) {
-    match layout_bindings_headers(view: shared_input_view_empty(env: env), grammar: env.grammar, pending: bindings(), acc: []) {
-      LayoutGathered { view: view, headers: headers } =>
-        fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
-          acc && headers_agree(
-            a: header_for_file(headers: headers, key: key_of(name)),
-            b: module_header_read(reader: module_header_reader(lex: env.lex, grammar: env.grammar), file: key_of(name), content: content_of(name))
-          )
-        })
-      LayoutHeadersRefused { cause: _ } => false
-    }
+    fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+      acc && headers_agree(
+        a: view_header_of(env: env, name: name),
+        b: module_header_read(reader: module_header_reader(lex: env.lex, grammar: env.grammar), file: key_of(name), content: content_of(name))
+      )
+    })
   })
 }
 
