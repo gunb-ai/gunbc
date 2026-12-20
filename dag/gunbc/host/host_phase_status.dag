@@ -30,7 +30,7 @@ import gunbc.membership_reconcile {
   membership_write_count,
 }
 import gunbc.ownership { Ownership, Owned }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
+import gunbc.os_install_actuator_selection { is_install_actuator_subject }
 import product.host_identity { HostIdentity }
 import std.measure { millisecond }
 
@@ -105,7 +105,7 @@ fn observe_host_phase(
   phase_label: String,
 ) -> ObservationVerdict? {
   if phase_label == "prefix:os-install-actuated" {
-    if host == operator_host_srv3 {
+    if is_install_actuator_subject(host: host) {
       Present { value: srv3_post_install_actuation_verdict(elapsed: millisecond(count: 0)) }
     } else {
       none

@@ -1,6 +1,6 @@
 module extdeps.accounting.encumbrance
 
-import std.measure {Measure, measure_add, measure_le, Quantity, Scale}
+import std.measure { Measure, measure_add, measure_le }
 import std.nat { Nat }
 import std.types { NonEmptyStr, List, Timestamp }
 import extdeps.accounting.budget { Appropriation }
@@ -28,22 +28,22 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-type EncumbranceState<Q: Quantity, S: Scale> =
+type EncumbranceState<Q, S> =
   | Held { maximum_liability: Measure<Q, S, Nat> }
   | Expended { actual: Measure<Q, S, Nat>, settled_at: Timestamp }
   | Released { reason: NonEmptyStr, released_at: Timestamp }
 
-type Encumbrance<Q: Quantity, S: Scale> {
+type Encumbrance<Q, S> {
   reference: NonEmptyStr
   state: EncumbranceState<Q, S>
 }
 
-type EncumbranceLedger<Q: Quantity, S: Scale> {
+type EncumbranceLedger<Q, S> {
   appropriation: Appropriation<Q, S>
   entries: List<Encumbrance<Q, S>>
 }
 
-fn encumbrance_charge<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> Measure<Q, S, Nat> {
+fn encumbrance_charge<Q, S>(e: Encumbrance<Q, S>) -> Measure<Q, S, Nat> {
   match e.state {
     Held { maximum_liability: m } => m
     Expended { actual: a, settled_at: _ } => a
@@ -51,7 +51,7 @@ fn encumbrance_charge<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> Measure<Q,
   }
 }
 
-fn committed_total<Q: Quantity, S: Scale>(ledger: EncumbranceLedger<Q, S>) -> Measure<Q, S, Nat> {
+fn committed_total<Q, S>(ledger: EncumbranceLedger<Q, S>) -> Measure<Q, S, Nat> {
   fold(
     ledger.entries,
     init: Measure { count: 0 },
@@ -59,7 +59,7 @@ fn committed_total<Q: Quantity, S: Scale>(ledger: EncumbranceLedger<Q, S>) -> Me
   )
 }
 
-type EncumbranceRefusal<Q: Quantity, S: Scale> =
+type EncumbranceRefusal<Q, S> =
   | ExceedsAppropriation {
       requested: Measure<Q, S, Nat>,
       committed: Measure<Q, S, Nat>,
@@ -74,11 +74,11 @@ type EncumbranceRefusal<Q: Quantity, S: Scale> =
     }
   | AlreadyTerminal { reference: NonEmptyStr }
 
-type EncumbranceOutcome<Q: Quantity, S: Scale> =
+type EncumbranceOutcome<Q, S> =
   | LedgerAdvanced { ledger: EncumbranceLedger<Q, S> }
   | EncumbranceRefused { refusal: EncumbranceRefusal<Q, S> }
 
-fn reserve_encumbrance<Q: Quantity, S: Scale>(
+fn reserve_encumbrance<Q, S>(
   ledger: EncumbranceLedger<Q, S>,
   reference: NonEmptyStr,
   maximum_liability: Measure<Q, S, Nat>,
@@ -94,7 +94,7 @@ fn reserve_encumbrance<Q: Quantity, S: Scale>(
   }
 }
 
-fn reserve_fresh_reference<Q: Quantity, S: Scale>(
+fn reserve_fresh_reference<Q, S>(
   ledger: EncumbranceLedger<Q, S>,
   reference: NonEmptyStr,
   maximum_liability: Measure<Q, S, Nat>,
@@ -124,11 +124,11 @@ fn reserve_fresh_reference<Q: Quantity, S: Scale>(
   }
 }
 
-fn entry_matching<Q: Quantity, S: Scale>(ledger: EncumbranceLedger<Q, S>, reference: NonEmptyStr) -> List<Encumbrance<Q, S>> {
+fn entry_matching<Q, S>(ledger: EncumbranceLedger<Q, S>, reference: NonEmptyStr) -> List<Encumbrance<Q, S>> {
   ledger.entries |> filter(e => e.reference == reference)
 }
 
-fn held_liability<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> List<Measure<Q, S, Nat>> {
+fn held_liability<Q, S>(e: Encumbrance<Q, S>) -> List<Measure<Q, S, Nat>> {
   match e.state {
     Held { maximum_liability: m } => [m]
     Expended { actual: _, settled_at: _ } => []
@@ -136,7 +136,7 @@ fn held_liability<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> List<Measure<Q
   }
 }
 
-fn replace_entry<Q: Quantity, S: Scale>(
+fn replace_entry<Q, S>(
   ledger: EncumbranceLedger<Q, S>,
   reference: NonEmptyStr,
   next_state: EncumbranceState<Q, S>,
@@ -153,60 +153,77 @@ fn replace_entry<Q: Quantity, S: Scale>(
   }
 }
 
-fn settle_encumbrance<Q: Quantity, S: Scale>(
+type EncumbranceTransition<Q, S> =
+  | EntryAdvanced { entry: Encumbrance<Q, S> }
+  | EntryRefused { refusal: EncumbranceRefusal<Q, S> }
+
+fn settle_entry<Q, S>(
+  e: Encumbrance<Q, S>,
+  actual: Measure<Q, S, Nat>,
+  settled_at: Timestamp,
+) -> EncumbranceTransition<Q, S> {
+  match held_liability(e: e) {
+    Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
+    Cons { head: liability, tail: _ } =>
+      if measure_le(a: actual, b: liability) {
+        EntryAdvanced { entry: Encumbrance { reference: e.reference, state: Expended { actual: actual, settled_at: settled_at } } }
+      } else {
+        EntryRefused {
+          refusal: ExpenditureExceedsEncumbrance {
+            reference: e.reference,
+            actual: actual,
+            maximum_liability: liability,
+          }
+        }
+      }
+  }
+}
+
+fn release_entry<Q, S>(
+  e: Encumbrance<Q, S>,
+  reason: NonEmptyStr,
+  released_at: Timestamp,
+) -> EncumbranceTransition<Q, S> {
+  match held_liability(e: e) {
+    Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
+    Cons { head: _, tail: _ } =>
+      EntryAdvanced { entry: Encumbrance { reference: e.reference, state: Released { reason: reason, released_at: released_at } } }
+  }
+}
+
+fn ledger_transition<Q, S>(
+  ledger: EncumbranceLedger<Q, S>,
+  reference: NonEmptyStr,
+  transition: EncumbranceTransition<Q, S>,
+) -> EncumbranceOutcome<Q, S> {
+  match transition {
+    EntryRefused { refusal: r } => EncumbranceRefused { refusal: r }
+    EntryAdvanced { entry: n } => LedgerAdvanced { ledger: replace_entry(ledger: ledger, reference: reference, next_state: n.state) }
+  }
+}
+
+fn settle_encumbrance<Q, S>(
   ledger: EncumbranceLedger<Q, S>,
   reference: NonEmptyStr,
   actual: Measure<Q, S, Nat>,
   settled_at: Timestamp,
 ) -> EncumbranceOutcome<Q, S> {
-  let matches = entry_matching(ledger: ledger, reference: reference)
-  match matches {
+  match entry_matching(ledger: ledger, reference: reference) {
     Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
     Cons { head: e, tail: _ } =>
-        match held_liability(e: e) {
-          Empty {} => EncumbranceRefused { refusal: AlreadyTerminal { reference: reference } }
-          Cons { head: liability, tail: _ } =>
-            if measure_le(a: actual, b: liability) {
-              LedgerAdvanced {
-                ledger: replace_entry(
-                  ledger: ledger,
-                  reference: reference,
-                  next_state: Expended { actual: actual, settled_at: settled_at },
-                )
-              }
-            } else {
-              EncumbranceRefused {
-                refusal: ExpenditureExceedsEncumbrance {
-                  reference: reference,
-                  actual: actual,
-                  maximum_liability: liability,
-                }
-              }
-            }
-        }
+      ledger_transition(ledger: ledger, reference: reference, transition: settle_entry(e: e, actual: actual, settled_at: settled_at))
   }
 }
 
-fn release_encumbrance<Q: Quantity, S: Scale>(
+fn release_encumbrance<Q, S>(
   ledger: EncumbranceLedger<Q, S>,
   reference: NonEmptyStr,
   reason: NonEmptyStr,
   released_at: Timestamp,
 ) -> EncumbranceOutcome<Q, S> {
-  let matches = entry_matching(ledger: ledger, reference: reference)
-  match matches {
+  match entry_matching(ledger: ledger, reference: reference) {
     Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
     Cons { head: e, tail: _ } =>
-        match held_liability(e: e) {
-          Empty {} => EncumbranceRefused { refusal: AlreadyTerminal { reference: reference } }
-          Cons { head: _, tail: _ } =>
-            LedgerAdvanced {
-              ledger: replace_entry(
-                ledger: ledger,
-                reference: reference,
-                next_state: Released { reason: reason, released_at: released_at },
-              )
-            }
-        }
+      ledger_transition(ledger: ledger, reference: reference, transition: release_entry(e: e, reason: reason, released_at: released_at))
   }
 }

@@ -30,7 +30,6 @@ import gunbc.machine_intake.subject {
   UnitKey,
   UnitKeyBound,
   UnitKeyRefused,
-  UnitKeyStanding,
   MachineIntakeSubject,
   IntakeAttemptId,
   qualification_subject_of,
@@ -51,7 +50,7 @@ import gunbc.fleet.fleet_host_identity {
 import gunbc.fleet.fleet_intent { srv1_baseboard, srv2_baseboard, srv4_baseboard }
 import gunbc.fleet.fleet_enrollment { enrollment_for_host }
 import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.host.physical_machine_binding { PhysicalMachineAdmitted, PhysicalMachineRefused, physical_machine_admission }
+import gunbc.host.physical_machine_binding { PhysicalMachineAdmitted, PhysicalMachineEnrolledHost, PhysicalMachineRefused, physical_machine_admission }
 import gunbc.design_ruling { fleet_observation_deferral_2026_11_12 }
 import gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_assembly, mtcollins1_firmware_manifest }
 import gunbc.fleet.fleet_host_backing {
@@ -69,7 +68,6 @@ import gunbc.fleet.fleet_machine_unit_binding {
   admit_machine_units,
   fleet_machine_unit_admission,
   machine_unit_admission_refusals,
-  machine_unit_standing,
   machine_unit_standing_in,
 }
 import gunbc.fleet.fleet_host_smbios_observation {
@@ -155,11 +153,8 @@ data srv4_observed_serial: NonEmptyStr = "NS1NG4000900022"
 
 fn srv4_fleet_board_row() -> NonEmptyStr { srv4_baseboard.catalog.model_label }
 
-fn srv4_backing_with(unit: UnitKeyStanding?) -> HostBacking {
-  OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: unit,
-  }
+fn srv4_backing() -> HostBacking {
+  OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() }
 }
 
 test fn srv4_reading_is_recorded_and_a2_admits_it() -> Bool {
@@ -168,7 +163,7 @@ test fn srv4_reading_is_recorded_and_a2_admits_it() -> Bool {
       (m == operator_host_srv4) && (o.source == HostSmbios) && (o.serial == srv4_observed_serial) && (at == srv4_host_smbios_reading.observed_at_utc)
     BoardSerialReadRefused { machine: _, cause: _ } => false
   }
-  let admission_says_bound = match machine_unit_standing(machine: operator_host_srv4) {
+  let admission_says_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv4) {
     Present { value: UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
     _ => false
   }
@@ -181,7 +176,7 @@ test fn adding_the_srv4_reading_leaves_no_machine_refused() -> Bool {
 
 test fn srv4_backing_row_resolves_the_unit_it_was_read_to() -> Bool {
   match enrollment_for_host(host: operator_host_srv4) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing) {
+    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
       HostUnitResolved { unit: u } => (u.value as String) == (srv4_observed_serial as String)
       _ => false
     }
@@ -292,7 +287,7 @@ fn cutover_stops_for(standing: HostSmbiosBoardSerialStanding) -> Bool {
     }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
   ])
   let unit = machine_unit_standing_in(admission: admission, machine: operator_host_srv4)
-  match resolve_host_unit(backing: srv4_backing_with(unit: unit)) {
+  match resolve_host_unit(backing: srv4_backing(), unit_standing: unit) {
     HostUnitRefused { cause: _ } => (observations |> count) == 0
     HostUnitResolved { unit: _ } => false
     HostUnitUnobserved { trigger: _ } => false
@@ -301,7 +296,7 @@ fn cutover_stops_for(standing: HostSmbiosBoardSerialStanding) -> Bool {
 }
 
 test fn a_machine_that_has_never_been_read_is_unobserved_not_refused() -> Bool {
-  match resolve_host_unit(backing: srv4_backing_with(unit: Absent)) {
+  match resolve_host_unit(backing: srv4_backing(), unit_standing: Absent) {
     HostUnitUnobserved { trigger: t } => string_contains(s: t.capability, pattern: "board serial")
     _ => false
   }
@@ -726,7 +721,7 @@ test fn srv1_is_admitted_on_its_own_in_band_reading_and_its_backing_row_resolves
         && (at == srv1_host_smbios_reading.observed_at_utc)
     BoardSerialReadRefused { machine: _, cause: _ } => false
   }
-  let admission_says_bound = match machine_unit_standing(machine: operator_host_srv1) {
+  let admission_says_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv1) {
     Present { value: UnitKeyBound { key: k } } => (k.value as String) == srv1_serial
     _ => false
   }
@@ -738,7 +733,7 @@ test fn srv1_is_admitted_on_its_own_in_band_reading_and_its_backing_row_resolves
     _ => false
   }
   let backing_resolves = match enrollment_for_host(host: operator_host_srv1) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing) {
+    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
       HostUnitResolved { unit: u } => (u.value as String) == srv1_serial
       _ => false
     }
@@ -815,7 +810,7 @@ test fn srv2_is_admitted_on_two_channels_that_agree_rather_than_two_merely_repor
     _ => false
   }
   let backing_resolves = match enrollment_for_host(host: operator_host_srv2) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing) {
+    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
       HostUnitResolved { unit: u } => (u.value as String) == recorded_serial
       _ => false
     }
@@ -1009,15 +1004,15 @@ fn deferred_subject(unit: UnitKey) -> MachineIntakeSubject {
   }
 }
 
-fn deferred_enrollment(host: HostIdentity) -> HostEnrollmentIntent {
-  HostEnrollmentIntent {
-    host: host,
-    participation: [],
-    backing: OwnedMachine {
-      provisioning: provisioning_over_bmc_via_virtual_media(),
-      unit: Absent,
+fn deferred_enrollment(host: HostIdentity) -> PhysicalMachineEnrolledHost {
+  PhysicalMachineEnrolledHost {
+    enrollment: HostEnrollmentIntent {
+      host: host,
+      participation: [],
+      backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+      apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
     },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+    allocated: Absent,
   }
 }
 

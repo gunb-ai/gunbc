@@ -1,4 +1,5 @@
 module test.claim.run_disposition_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
 
 import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 import std.types { Bool, String, NonEmptyStr, List }
@@ -476,7 +477,7 @@ test fn w_the_running_axis_crosses_into_the_queue_max_vocabulary() -> Bool {
 
 
 fn two_host_fleet() -> List<HostIdentity> {
-  ["srv1" as HostIdentity, "srv2" as HostIdentity]
+  [operator_host_srv1, operator_host_srv2]
 }
 
 fn safe_host(name: String) -> HostCompileCancellationStanding {
@@ -544,7 +545,7 @@ test fn w_a_single_unobserved_host_holds_the_containment() -> Bool {
     standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
       HostCancellationUnobserved {
-        host: "srv2" as HostIdentity,
+        host: operator_host_srv2,
         cause: "no active unit readback" as NonEmptyStr,
       },
     ]),
@@ -559,7 +560,7 @@ test fn w_a_single_unreadable_host_holds_the_containment() -> Bool {
     standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
       safe_host(name: "srv1"),
       HostCancellationUnreadable {
-        host: "srv2" as HostIdentity,
+        host: operator_host_srv2,
         cause: "systemctl show returned no Environment property" as NonEmptyStr,
       },
     ]),
@@ -618,10 +619,10 @@ fn reclaiming_fleet_acc() -> FleetCancellationFoldAcc {
   accumulate_observed_disposition(
     acc: accumulate_observed_disposition(
       acc: FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
-      host: "srv1" as HostIdentity,
+      host: operator_host_srv1,
       disposition: CapacityPreservedByServerReclamation,
     ),
-    host: "srv2" as HostIdentity,
+    host: operator_host_srv2,
     disposition: CapacityPreservedByServerReclamation,
   )
 }
@@ -641,10 +642,10 @@ test fn w_one_losing_host_among_reclaiming_hosts_holds_the_containment() -> Bool
       acc: accumulate_observed_disposition(
         acc: accumulate_observed_disposition(
           acc: FleetCancellationFoldAcc { unsafe_hosts: [], unobserved_hosts: [], safe_hosts: [] },
-          host: "srv1" as HostIdentity,
+          host: operator_host_srv1,
           disposition: CapacityPreservedByServerReclamation,
         ),
-        host: "srv2" as HostIdentity,
+        host: operator_host_srv2,
         disposition: CapacityLostUntilPoolRestart,
       ),
       eligible_hosts: two_host_fleet(),

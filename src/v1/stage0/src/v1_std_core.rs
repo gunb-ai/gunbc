@@ -2464,6 +2464,16 @@ pub fn authored_name_at(
     }
 }
 
+pub fn find_field_init_named(
+    fields: Rc<Vec<Rc<Node>>>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    crate::std_algebra::list_find_first(fields, |f| {
+        (field_init_node_name_at(f, source_indices.clone()) == name.clone())
+    })
+}
+
 pub fn find_child_named(
     n: Rc<Node>,
     name: String,

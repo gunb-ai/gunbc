@@ -2,11 +2,13 @@ module gunbc.runner.runner_registration_labels
 
 import std.types { String, NonEmptyStr, List, Bool }
 import std.optional { Optional, Present, Absent }
+import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_registry, canonical_hostname_in_roster }
 import product.host_identity { HostIdentity }
 import extdeps.github.actions { SelfHosted, HostedRunner, RunsOnExpression }
 import gunbc.ci.ci_fleet { fleet_compute_offer_for }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_slot_allocation { runner_host_label, runner_label_set_union, runner_label_sets_equal }
+import gunbc.runner.runner_machine_name { runner_host_label }
+import gunbc.runner.runner_slot_allocation { runner_label_set_union, runner_label_sets_equal }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 import gunbc.runner.runner_host_deploy { runner_job_user_session_hosts }
@@ -37,6 +39,20 @@ fn runner_declared_registration_labels(host: HostIdentity) -> RunnerRegistration
 }
 
 fn runner_registration_labels_of_class(host: HostIdentity, class_labels: List<String>) -> RunnerRegistrationLabelsResolution {
+  match runner_host_label(host: host) {
+    Absent => RegistrationLabelsRefused {
+      host: host,
+      cause: "the fleet registry supplies no unambiguous CI runner hostname" as NonEmptyStr,
+    }
+    Present { value: name } => registration_labels_with_host_label(host: host, class_labels: class_labels, host_label: name)
+  }
+}
+
+fn registration_labels_with_host_label(
+  host: HostIdentity,
+  class_labels: List<String>,
+  host_label: String,
+) -> RunnerRegistrationLabelsResolution {
   match fleet_compute_offer_for(host: host) {
     Absent =>
       RegistrationLabelsRefused {
@@ -49,7 +65,7 @@ fn runner_registration_labels_of_class(host: HostIdentity, class_labels: List<St
           RegistrationLabelsResolved {
             labels: runner_label_set_union(
               a: runner_user_session_label_stripped(labels: runner_label_set_union(a: platform, b: class_labels)),
-              b: [runner_host_label(host: host)],
+              b: [host_label],
             ),
           }
         HostedRunner { label: _ } => registration_labels_refused_not_self_hosted(host: host)
@@ -59,7 +75,24 @@ fn runner_registration_labels_of_class(host: HostIdentity, class_labels: List<St
 }
 
 fn runner_deploy_slot_registration_labels(slot: RunnerSlotIdentity) -> RunnerRegistrationLabelsResolution {
-  runner_registration_labels_of_class(host: slot.host, class_labels: [deploy_slot_runner_group_name as String])
+  deploy_registration_labels_in_roster(host: slot.host, allocations: fleet_machine_registry)
+}
+
+fn deploy_registration_labels_in_roster(
+  host: HostIdentity,
+  allocations: List<HostnameAllocation>,
+) -> RunnerRegistrationLabelsResolution {
+  match canonical_hostname_in_roster(allocations: allocations, fleet_slot: host) {
+    Absent => RegistrationLabelsRefused {
+      host: host,
+      cause: "the fleet registry supplies no unambiguous deploy runner hostname" as NonEmptyStr,
+    }
+    Present { value: hostname } => registration_labels_with_host_label(
+      host: host,
+      class_labels: [deploy_slot_runner_group_name as String],
+      host_label: hostname as String,
+    )
+  }
 }
 
 data gunbc_user_session_label: String = "gunbc-user-session"

@@ -298,13 +298,13 @@ type SeatTermScan
 
 fn seat_term_scan<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermScan {
   fold(
-    pool.terms,
+    pool.leases,
     init: NoTermForReference,
-    f: fn(acc, t) {
-      if t.reference != reference { acc }
+    f: fn(acc, l) {
+      if l.encumbrance.reference != reference { acc }
       else {
         match acc {
-          NoTermForReference => OneTermForReference { acquired_at: t.acquired_at }
+          NoTermForReference => OneTermForReference { acquired_at: l.acquired_at }
           OneTermForReference { acquired_at: _ } => MoreThanOneTermForReference { count: 2 }
           MoreThanOneTermForReference { count: c } => MoreThanOneTermForReference { count: c + 1 }
         }
