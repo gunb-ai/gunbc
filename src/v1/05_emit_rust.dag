@@ -4038,8 +4038,14 @@ fn collect_item_reference_surface_nodes(item: Node, source_indices: Map<String, 
     collect_type_node_import_surface_nodes(n: resource_use_resource(n: u), source_indices: source_indices)
   )
   let from_fields = if item.module_item_kind == ModuleItemTypeDataValue {
-    item.children |> flat_map(child =>
-      collect_type_node_import_surface_nodes(n: field_node_type_expr(n: child), source_indices: source_indices)
+    item.children |> flat_map(variant =>
+      variant.children |> flat_map(field =>
+        if field.children |> count > 0 {
+          collect_type_node_import_surface_nodes(n: field_node_type_expr(n: field), source_indices: source_indices)
+        } else {
+          collect_item_reference_surface_nodes(item: field, source_indices: source_indices)
+        }
+      )
     )
   } else { [] }
   let from_decl_children = if is_type_def_item(item: item) {
