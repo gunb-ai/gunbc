@@ -1225,82 +1225,6 @@ fn importer_absent_from_reference_pool() -> Outcome<ReferenceDerivedEdgeFold> {
   )
 }
 
-fn reference_derived_importer_root_via_keyed_read(
-  path: String,
-  pool_roots: List<String>
-) -> Outcome<Optional<Node>> {
-  bind_outcome(
-    o: source_root_of_declared_path(path: path, pool_roots: pool_roots),
-    f: fn(tree) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
-        f: fn(ingest) {
-          bind_outcome(
-            o: located_roots_from_source_root_ingest(ingest: ingest),
-            f: fn(items) {
-              outcome_accepted(
-                value: fold_list(
-                  xs: items,
-                  empty: Absent,
-                  cons: fn(acc, item) {
-                    match acc {
-                      Present { value: seen } => Present { value: seen }
-                      Absent =>
-                        if item.path == path {
-                          Present { value: item.root }
-                        } else {
-                          Absent
-                        }
-                    }
-                  }
-                )
-              )
-            }
-          )
-        }
-      )
-    }
-  )
-}
-
-fn reference_derived_importer_located_root_via_keyed_read(
-  path: String,
-  pool_roots: List<String>
-) -> Outcome<Optional<LocatedModuleRoot>> {
-  bind_outcome(
-    o: source_root_of_declared_path(path: path, pool_roots: pool_roots),
-    f: fn(tree) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
-        f: fn(ingest) {
-          bind_outcome(
-            o: located_roots_from_source_root_ingest(ingest: ingest),
-            f: fn(items) {
-              outcome_accepted(
-                value: fold_list(
-                  xs: items,
-                  empty: Absent,
-                  cons: fn(acc, item) {
-                    match acc {
-                      Present { value: seen } => Present { value: seen }
-                      Absent =>
-                        if item.path == path {
-                          Present { value: item }
-                        } else {
-                          Absent
-                        }
-                    }
-                  }
-                )
-              )
-            }
-          )
-        }
-      )
-    }
-  )
-}
-
 fn importer_identity_missing_refusal() -> Outcome<ReferenceDerivedEdgeFold> {
   outcome_rejected(
     d: Diagnostic {
@@ -1333,15 +1257,12 @@ fn captured_import_target_paths(
 
 fn emit_reference_edges_for_importer(
   path: String,
-  pool: ReferenceDerivedPool
+  pool: ReferenceDerivedPool,
+  items: List<LocatedModuleRoot>
 ) -> Outcome<ReferenceDerivedEdgeFold> {
-  match reference_derived_importer_located_root_via_keyed_read(
-    path: path,
-    pool_roots: pool.pool_roots
-  ) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: Absent, diagnostics: _ } => importer_absent_from_reference_pool()
-    Accepted { value: Present { value: item }, diagnostics: _ } =>
+  match locate_importer_in_items(items: items, path: path) {
+    Absent => importer_absent_from_reference_pool()
+    Present { value: item } =>
       match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
         Absent => importer_identity_missing_refusal()
         Present { value: module_qn } =>
@@ -1367,6 +1288,26 @@ fn emit_reference_edges_for_importer(
           }
       }
   }
+}
+
+fn locate_importer_in_items(
+  items: List<LocatedModuleRoot>,
+  path: String
+) -> Optional<LocatedModuleRoot> {
+  fold_list(
+    xs: items,
+    empty: Absent,
+    cons: fn(acc, item) {
+      match acc {
+        Present { value: found } => Present { value: found }
+        Absent => if item.path == path {
+          Present { value: item }
+        } else {
+          Absent
+        }
+      }
+    }
+  )
 }
 
 data reference_derived_importer_membership: Bool = false
@@ -1408,7 +1349,8 @@ fn reference_derived_edges_for_importer_over_population(
   } else {
     emit_reference_edges_for_importer(
       path: importer_path,
-      pool: reference_derived_pool_from_located_roots(items: population, pool_roots: pool_roots)
+      pool: reference_derived_pool_from_located_roots(items: population, pool_roots: pool_roots),
+      items: population
     )
   }
 }
@@ -1461,6 +1403,8 @@ data no_closure_refusal_diagnostics: List<Diagnostic> = []
 data no_declaration_facts: List<ModuleDeclarationFact> = []
 
 data no_observed_reads: List<ObservedSourceRead> = []
+
+data no_located_roots: List<LocatedModuleRoot> = []
 
 fn module_names_of(facts: List<ModuleDeclarationFact>) -> FreeMonoid<String> {
   fold_list(
@@ -1590,20 +1534,15 @@ fn located_import_demands_minted(
   )
 }
 
-fn located_import_demands_from_observations(
+fn located_roots_from_observations(
   observations: List<ObservedSourceRead>
-) -> Outcome<List<String>> {
+) -> Outcome<List<LocatedModuleRoot>> {
   let ingest = fold_list(
     xs: observations,
     empty: Empty,
     cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
   )
-  bind_outcome(
-    o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
-    f: fn(located) {
-      outcome_accepted(value: located_import_demands_from_located(located: located))
-    }
-  )
+  located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model())
 }
 
 fn demanded_refs_are_readable(refs: List<SourceRef>) -> Bool {
@@ -1638,7 +1577,8 @@ fn closure_step_for_module_minted(
       unresolved: list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
       facts: no_declaration_facts,
-      observations: no_observed_reads
+      observations: no_observed_reads,
+      located: no_located_roots
     }
   } else {
     if !contains(xs: importer_names, item: module_name, eq: string_eq) {
@@ -1650,7 +1590,8 @@ fn closure_step_for_module_minted(
               unresolved: no_module_names,
               unreadable: list_snoc_item(xs: no_module_names, item: module_name),
               facts: no_declaration_facts,
-              observations: no_observed_reads
+              observations: no_observed_reads,
+              located: no_located_roots
             }
           } else {
             ClosureStep {
@@ -1658,7 +1599,8 @@ fn closure_step_for_module_minted(
               unresolved: no_module_names,
               unreadable: no_module_names,
               facts: facts,
-              observations: no_observed_reads
+              observations: no_observed_reads,
+              located: no_located_roots
             }
           }
         Rejected { diagnostics: _ } =>
@@ -1667,7 +1609,8 @@ fn closure_step_for_module_minted(
             unresolved: no_module_names,
             unreadable: list_snoc_item(xs: no_module_names, item: module_name),
             facts: no_declaration_facts,
-            observations: no_observed_reads
+            observations: no_observed_reads,
+            located: no_located_roots
           }
       }
     } else {
@@ -1678,7 +1621,8 @@ fn closure_step_for_module_minted(
           unresolved: no_module_names,
           unreadable: no_module_names,
           facts: facts,
-          observations: no_observed_reads
+          observations: no_observed_reads,
+          located: no_located_roots
         }
         Rejected { diagnostics: _ } =>
           ClosureStep {
@@ -1686,7 +1630,8 @@ fn closure_step_for_module_minted(
             unresolved: no_module_names,
             unreadable: list_snoc_item(xs: no_module_names, item: module_name),
             facts: facts,
-            observations: no_observed_reads
+            observations: no_observed_reads,
+            located: no_located_roots
           }
       }
     }
@@ -1705,7 +1650,8 @@ fn closure_step_for_module_observed(
       unresolved: list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
       facts: no_declaration_facts,
-      observations: no_observed_reads
+      observations: no_observed_reads,
+      located: no_located_roots
     }
   } else {
     match observe_declared_paths(declared: facts, pool_roots: pool_roots) {
@@ -1715,18 +1661,20 @@ fn closure_step_for_module_observed(
           unresolved: no_module_names,
           unreadable: list_snoc_item(xs: no_module_names, item: module_name),
           facts: facts,
-          observations: no_observed_reads
+          observations: no_observed_reads,
+          located: no_located_roots
         }
       Accepted { value: observations, diagnostics: _ } =>
         if contains(xs: importer_names, item: module_name, eq: string_eq) {
-          match located_import_demands_from_observations(observations: observations) {
-            Accepted { value: demands, diagnostics: _ } =>
+          match located_roots_from_observations(observations: observations) {
+            Accepted { value: located, diagnostics: _ } =>
               ClosureStep {
-                reached: demands,
+                reached: located_import_demands_from_located(located: located),
                 unresolved: no_module_names,
                 unreadable: no_module_names,
                 facts: facts,
-                observations: observations
+                observations: observations,
+                located: located
               }
             Rejected { diagnostics: _ } =>
               ClosureStep {
@@ -1734,7 +1682,8 @@ fn closure_step_for_module_observed(
                 unresolved: no_module_names,
                 unreadable: list_snoc_item(xs: no_module_names, item: module_name),
                 facts: facts,
-                observations: no_observed_reads
+                observations: no_observed_reads,
+                located: no_located_roots
               }
           }
         } else {
@@ -1743,7 +1692,8 @@ fn closure_step_for_module_observed(
             unresolved: no_module_names,
             unreadable: no_module_names,
             facts: facts,
-            observations: observations
+            observations: observations,
+            located: no_located_roots
           }
         }
     }
@@ -1850,7 +1800,8 @@ fn declared_facts_closing_import_modules_minted(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads
+      observations: no_observed_reads,
+      located: no_located_roots
     },
     neighbours: fn(name) {
       closure_step_for_module_minted(
@@ -1883,7 +1834,8 @@ fn declared_facts_closing_import_modules(
 
 type ClosureFactsAndObservations {
   facts: List<ModuleDeclarationFact>,
-  observations: List<ObservedSourceRead>
+  observations: List<ObservedSourceRead>,
+  located: List<LocatedModuleRoot>
 }
 
 fn declared_facts_and_observations_closing_import_modules(
@@ -1898,7 +1850,8 @@ fn declared_facts_and_observations_closing_import_modules(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads
+      observations: no_observed_reads,
+      located: no_located_roots
     },
     neighbours: fn(name) {
       closure_step_for_module_observed(
@@ -1912,7 +1865,8 @@ fn declared_facts_and_observations_closing_import_modules(
     outcome_accepted(
       value: ClosureFactsAndObservations {
         facts: walked.facts,
-        observations: walked.observations
+        observations: walked.observations,
+        located: walked.located
       }
     )
   } else {
@@ -1971,7 +1925,7 @@ fn reference_derived_resolution_facts(
               cons: fn(acc, fact) {
                 append_outcome_edge_folds(
                   acc: acc,
-                  more: emit_reference_edges_for_importer(path: fact.path, pool: pool)
+                  more: emit_reference_edges_for_importer(path: fact.path, pool: pool, items: closure.located)
                 )
               }
             ),
@@ -2009,6 +1963,7 @@ type ImportClosureBfsState {
   unreadable: FreeMonoid<String>
   facts: List<ModuleDeclarationFact>
   observations: List<ObservedSourceRead>
+  located: List<LocatedModuleRoot>
 }
 
 type ClosureStep {
@@ -2017,6 +1972,7 @@ type ClosureStep {
   unreadable: List<String>
   facts: List<ModuleDeclarationFact>
   observations: List<ObservedSourceRead>
+  located: List<LocatedModuleRoot>
 }
 
 type ClosureResult {
@@ -2025,6 +1981,7 @@ type ClosureResult {
   unreadable: FreeMonoid<String>
   facts: List<ModuleDeclarationFact>
   observations: List<ObservedSourceRead>
+  located: List<LocatedModuleRoot>
 }
 
 fn map_lookup_where_rejected_unreachable<K, V>(m: Map<K, V>, key: K) -> Optional<V> {
@@ -2053,6 +2010,34 @@ fn snoc_facts_unseen(acc: List<ModuleDeclarationFact>, more: List<ModuleDeclarat
         inner
       } else {
         list_snoc_item(xs: inner, item: fact)
+      }
+    }
+  )
+}
+
+fn located_path_already_present(xs: List<LocatedModuleRoot>, path: String) -> Bool {
+  fold_list(
+    xs: xs,
+    empty: false,
+    cons: fn(inner, located_item) {
+      if inner {
+        true
+      } else {
+        located_item.path == path
+      }
+    }
+  )
+}
+
+fn snoc_located_unseen(acc: List<LocatedModuleRoot>, more: List<LocatedModuleRoot>) -> List<LocatedModuleRoot> {
+  fold_list(
+    xs: more,
+    empty: acc,
+    cons: fn(inner, located_item) {
+      if located_path_already_present(xs: inner, path: located_item.path) {
+        inner
+      } else {
+        list_snoc_item(xs: inner, item: located_item)
       }
     }
   )
@@ -2141,7 +2126,8 @@ fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClos
       unresolved: state.unresolved,
       unreadable: state.unreadable,
       facts: state.facts,
-      observations: state.observations
+      observations: state.observations,
+      located: state.located
     }
   }
 }
@@ -2172,7 +2158,8 @@ fn import_closure_bfs_walk(
           unresolved: state.unresolved,
           unreadable: state.unreadable,
           facts: state.facts,
-          observations: state.observations
+          observations: state.observations,
+          located: state.located
         },
         neighbors: step.reached
       )
@@ -2183,7 +2170,8 @@ fn import_closure_bfs_walk(
           unresolved: union_unseen(acc: absorbed.unresolved, more: step.unresolved),
           unreadable: union_unseen(acc: absorbed.unreadable, more: step.unreadable),
           facts: snoc_facts_unseen(acc: absorbed.facts, more: step.facts),
-          observations: snoc_observations_unseen(acc: absorbed.observations, more: step.observations)
+          observations: snoc_observations_unseen(acc: absorbed.observations, more: step.observations),
+          located: snoc_located_unseen(acc: absorbed.located, more: step.located)
         },
         neighbours: neighbours
       )
@@ -2192,7 +2180,8 @@ fn import_closure_bfs_walk(
       unresolved: state.unresolved,
       unreadable: state.unreadable,
       facts: state.facts,
-      observations: state.observations
+      observations: state.observations,
+      located: state.located
     }
   }
 }
@@ -2208,7 +2197,8 @@ fn dependency_closure_over_adjacency(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads
+      observations: no_observed_reads,
+      located: no_located_roots
     },
     neighbours: fn(key) {
       ClosureStep {
@@ -2219,7 +2209,8 @@ fn dependency_closure_over_adjacency(
         unresolved: no_paths,
         unreadable: no_paths,
         facts: no_declaration_facts,
-        observations: no_observed_reads
+        observations: no_observed_reads,
+        located: no_located_roots
       }
     }
   )

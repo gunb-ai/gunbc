@@ -147,10 +147,14 @@ fn demand_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Out
   )
 }
 
-fn demand_fold_of_pool(pool: v2.lens.module_graph.ReferenceDerivedPool) -> DemandFoldVerdict {
+fn demand_fold_of_pool(
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+) -> DemandFoldVerdict {
   match v2.lens.module_graph.emit_reference_edges_for_importer(
-    fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: demand_subject_path },
-    pool: pool
+    path: demand_subject_path,
+    pool: pool,
+    items: items
   ) {
     v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
       if v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold_value) {
@@ -179,7 +183,10 @@ fn demand_fold_verdict_row(verdict: DemandFoldVerdict) -> String {
 fn demand_fold_edges(population_paths: List<String>) -> DemandFoldVerdict {
   match demand_located_roots(population_paths: population_paths) {
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
-      demand_fold_of_pool(pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop))
+      demand_fold_of_pool(
+        pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop),
+        items: pop
+      )
     v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
       DemandFoldRefused { arm: "located", reason: demand_reason_of(diagnostics: diagnostics) }
   }
