@@ -474,7 +474,12 @@ fn resolve_host_selector_in_admitted(allocations: List<HostnameAllocation>, sele
 }
 
 fn resolve_host_selector(selector: String) -> HostSelectorResolution {
-  resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  let resolved = resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector)
+  match resolved {
+    HostSelectorResolved { host: host } =>
+      if dgx_spark_host_disposed(host: host) { HostSelectorUnknown { selector: selector } } else { resolved }
+    _ => resolved
+  }
 }
 
 fn host_selector_refusal_text(resolution: HostSelectorResolution) -> String? {
