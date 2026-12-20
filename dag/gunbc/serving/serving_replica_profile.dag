@@ -596,10 +596,10 @@ data srv3_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
 }
 
 data srv4_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
-  context: token_count(count: 441),
-  throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, short prompts (427-454 tokens): 13.93 and 13.53 tok/s warm decode, power-throttled (2026-12-20); srv4's long-context decode is unread") },
-  cold_prefill: Absent,
-  cold_prefill_standing: borrowed(o: "srv4's cold prefill of a long prompt is unread: read it at its 30 W cap on a ~200K-token prompt"),
+  context: token_count(count: 211420),
+  throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, one turn with 211,420 prompt tokens: 13.90 tok/s warm decode over 2,400 completion tokens, power-throttled at 29.8 W average (2026-12-20T16:11-16:14Z); host memory flat across the decode window (5,612-5,618 MiB, 0 major faults) and PCIe RX averaging 1.6 MB/s, with 0 of the experts taken by the KV. One reading on one card, not a run-to-run spread") },
+  cold_prefill: Present { value: tokens_per_second(count: 363) },
+  cold_prefill_standing: borrowed(o: "srv4 GPU0 cold prefill of the 211,420-token prompt at its 30 W cap: TTFT 581.2 s, so ~364 tok/s (2026-12-20)"),
 }
 
 fn srv3_qwen4_card_profile(row: ServingCardRow) -> ServingReplicaProfile {

@@ -1,12 +1,13 @@
 module test.claim.serving.router_host_keyed_witness
 
-import std.nat { Nat }
+import std.nat { Nat, nat_to_decimal_string }
 import std.types { Bool, Int, List, String }
 import std.optional { Optional, Present, Absent }
-import std.measure { token_count_value }
-import gunbc.serving.serving_layout { ServingLayoutResult, host_6ce85c_layout, srv3_layout, srv4_layout, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
+import std.measure { token_count_value, token_count, tokens_per_second }
+import product.fabric.serving_throughput { ThroughputOperatorReading }
+import gunbc.serving.serving_layout { ServingLayoutResult, host_6ce85c_layout, srv3_layout, srv4_layout, srv4_grant, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
 import gunbc.serving.strata_names { srv4_strata_names, strata_card_group }
-import gunbc.serving.serving_replica_profile { srv3_qwen4_card_profile, srv_strata_profile_unread }
+import gunbc.serving.serving_replica_profile { srv3_qwen4_card_profile, srv_strata_profile_unread, qwen4_card_profile, ReplicaFigures, FiguresOnRow, borrowed }
 import product.host_identity { HostIdentity }
 import extdeps.external_authority { cited_figure_read_obligation }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv9 }
@@ -17,6 +18,7 @@ import gunbc.serving.router_dev_policy {
   router_dev_first_party, router_dev_first_party_for_roster,
   router_dev_h11_namings, router_dev_srv3_namings, router_dev_srv4_namings,
   router_dev_replica_projection, RouterDevReplicaProjected, RouterDevReplicaRefused,
+  router_dev_card_naming,
 }
 
 data b4a_read_identity: HostIdentity = operator_host_srv2
@@ -32,7 +34,7 @@ fn base_roster() -> List<RouterDevHostRoster> {
 
 fn extra_host_naming(prefix: String, row: ServingCardRow, port: Nat, anchor: RouterDevReplicaAnchor) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
-    group: strata_card_group(names: srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", row.card),
+    group: strata_card_group(names: srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", nat_to_decimal_string(value: row.card)),
     model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, scheme: UpstreamHttps,
     port: port, tls_name: Absent,
     anchor: anchor, retiring: [],
@@ -129,8 +131,30 @@ test fn witness_h11_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
   }
 }
 
-test fn witness_srv4_card_rows_are_named_and_wait_out_of_service_on_a_policy_context_read() -> Bool {
+fn short_anchor_figures() -> ReplicaFigures {
+  FiguresOnRow {
+    context: token_count(count: 441),
+    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "fixture: a decode read only on short prompts") },
+    cold_prefill: Absent,
+    cold_prefill_standing: borrowed(o: "fixture: cold prefill of a long prompt is unread"),
+  }
+}
+
+fn short_anchor_srv4_namings() -> List<RouterDevReplicaNaming> {
+  map([srv4_card_0, srv4_card_1], r => router_dev_card_naming(
+    names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: r,
+    profile: qwen4_card_profile(host: operator_host_srv4, names: srv4_strata_names, grant: srv4_grant, layout: srv4_layout, class: rtx_2000_ada_sm89_card_class, row: r, figures: short_anchor_figures()),
+    retiring: [],
+  ))
+}
+
+test fn witness_srv4_card_rows_serve_on_their_long_context_reading() -> Bool {
   let rs = srv4_rows()
+  count(rs) == 2 && row_in_service(rs, "srv4-strata-0") && row_in_service(rs, "srv4-strata-1")
+}
+
+test fn witness_a_card_read_only_at_short_context_is_named_and_waits_out_of_service() -> Bool {
+  let rs = host_rows(host: operator_host_srv4, layout: srv4_layout, namings: short_anchor_srv4_namings())
   count(rs) == 2
     && row_present(rs, "srv4-strata-0") && row_present(rs, "srv4-strata-1")
     && !row_in_service(rs, "srv4-strata-0") && !row_in_service(rs, "srv4-strata-1")
