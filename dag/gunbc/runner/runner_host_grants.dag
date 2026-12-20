@@ -234,7 +234,7 @@ fn fabric_cell_host_slots(spec: RunnerHostSpec) -> List<RunnerSlotIdentity> {
     fabric_execution_slot_identities(),
     init: [],
     f: (acc, s) =>
-      if (s.host as String) == (spec.host_label as String) { concat(acc, [s]) } else { acc },
+      if (s.host as String) == (spec.host as String) { concat(acc, [s]) } else { acc },
   )
 }
 
@@ -291,7 +291,7 @@ fn runner_slot_grammar_dirs_to_bound(host: HostIdentity, bound: Int) -> List<Non
 }
 
 fn runner_slot_teardown_grant_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  runner_slot_refused_teardown_operations(host_label: spec.host_label)
+  runner_slot_refused_teardown_operations(host: spec.host)
 }
 
 fn runner_host_wide_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
@@ -345,7 +345,7 @@ fn runner_host_provisioning_plan_refusals(spec: RunnerHostSpec) -> List<OwnedDir
 }
 
 fn install_media_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if (spec.host_label as String) == (operator_host_srv1 as String) && srv3_os_install_actuator_host_is_derived_srv1() {
+  if (spec.host as String) == (operator_host_srv1 as String) && srv3_os_install_actuator_host_is_derived_srv1() {
     let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
     [install_media_store_directory(tree: host_state_tree(), owner: owner)]
   } else {
@@ -358,7 +358,7 @@ fn install_media_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvision
 }
 
 fn unit_hold_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if any(unit_hold_store_hosts(), h => (h as String) == (spec.host_label as String)) {
+  if any(unit_hold_store_hosts(), h => (h as String) == (spec.host as String)) {
     let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
     [host_state_tree_directory(), unit_hold_store_directory(tree: host_state_tree(), owner: owner), boot_attempt_slot_directory(tree: host_state_tree(), owner: owner)]
   } else {
@@ -371,11 +371,11 @@ fn unit_hold_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningP
 }
 
 fn workspace_host_launch_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  flat_map(filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (spec.host_label as String)), slot => workspace_launch_operations(slot: slot))
+  flat_map(filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (spec.host as String)), slot => workspace_launch_operations(slot: slot))
 }
 
 fn microvm_slot_reserve_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if (spec.host_label as String) == (srv1_microvm_shakedown_slot().host as String) {
+  if (spec.host as String) == (srv1_microvm_shakedown_slot().host as String) {
     [SystemdStartUnit { unit: microvm_slot_reserve_unit_name }]
   } else {
     []
@@ -383,25 +383,25 @@ fn microvm_slot_reserve_start_operations(spec: RunnerHostSpec) -> List<ExecutorP
 }
 
 fn revision_job_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  map(revision_job_host_instances(host: spec.host_label as String), instance =>
+  map(revision_job_host_instances(host: spec.host as String), instance =>
     SystemdStartUnit { unit: revision_job_runner_unit_instance_name(slot_instance: instance) })
 }
 
 fn runner_slot_retirement_mask_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  host_maskable_units(host: spec.host_label as HostIdentity)
+  host_maskable_units(host: spec.host)
     |> map(u => SystemdMaskNowUnit { unit: u })
 }
 
 fn runner_slot_member_install_operations(spec: RunnerHostSpec, members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
   flat_map(members, m => runner_slot_install_operations(
     slot_dirs: [m.slot_dir],
-    slot_owner: runner_instance_job_user(host: spec.host_label as HostIdentity, instance_name: m.instance_name, ci_job_user: spec.job_user),
-    slot_mode: runner_instance_tree_mode(host: spec.host_label as HostIdentity, instance_name: m.instance_name),
+    slot_owner: runner_instance_job_user(host: spec.host, instance_name: m.instance_name, ci_job_user: spec.job_user),
+    slot_mode: runner_instance_tree_mode(host: spec.host, instance_name: m.instance_name),
   ))
 }
 
 fn deploy_slot_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if runner_host_has_deploy_slot(host: spec.host_label as HostIdentity) {
+  if runner_host_has_deploy_slot(host: spec.host) {
     runner_slot_retirement_mask_operations(spec: spec)
       + flat_map(fabric_cell_host_slots(spec: spec), s => fabric_cell_slice_operations(slot: s))
   } else {
@@ -449,14 +449,14 @@ fn runner_host_sudoers_header(artifact_path: String) -> String {
 }
 
 fn runner_host_refused_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  runner_slot_refused_teardown_operations(host_label: spec.host_label)
+  runner_slot_refused_teardown_operations(host: spec.host)
     + runner_host_wide_refused_operations(spec: spec)
 }
 
-fn runner_slot_refused_teardown_operations(host_label: NonEmptyStr) -> List<ExecutorPrivilegedOperation> {
+fn runner_slot_refused_teardown_operations(host: HostIdentity) -> List<ExecutorPrivilegedOperation> {
   map(
     runner_slot_grammar_dirs_to_bound(
-      host: host_label as HostIdentity,
+      host: host,
       bound: runner_slot_teardown_grant_index_bound,
     ),
     d => RemoveDirectoryTree { path: d },
@@ -531,7 +531,7 @@ fn runner_host_plan_refusal_text(r: OwnedDirectoryPlanRefusal) -> String {
 }
 
 fn runner_host_deploy_slot_sudoers_block(spec: RunnerHostSpec) -> String {
-  if runner_host_has_deploy_slot(host: spec.host_label as HostIdentity) {
+  if runner_host_has_deploy_slot(host: spec.host) {
     executor_privileged_operations_sudoers_body(grantee: deploy_slot_job_user, ops: deploy_slot_privileged_operations(spec: spec))
   } else {
     ""
@@ -556,7 +556,7 @@ fn runner_host_sudoers_content(deploy: RunnerHostDeploy, artifact_path: String) 
 
 fn runner_host_lab_apply_operator_block(spec: RunnerHostSpec) -> String {
   let instance = srv1_lab_dashboard_instance()
-  if (spec.host_label as String) != (instance.host_identity as String) {
+  if (spec.host as String) != (instance.host_identity as String) {
     ""
   } else {
     executor_privileged_operations_sudoers_body(
@@ -596,7 +596,7 @@ fn dashboard_directory_observation_operations_for(host_spec: RunnerHostSpec, sel
 }
 
 fn dashboard_directory_observation_operations_of(host_spec: RunnerHostSpec, spec: DeploymentSpec) -> List<ExecutorPrivilegedOperation> {
-  if (host_spec.host_label as String) != (spec.target.host.identity as String) {
+  if (host_spec.host as String) != (spec.target.host.identity as String) {
     []
   } else {
     let demanded: List<String> = map(deployment_directory_demands(spec: spec), t => owned_directory_path(t: t) as String)
@@ -609,7 +609,7 @@ fn dashboard_directory_observation_operations_of(host_spec: RunnerHostSpec, spec
 }
 
 fn printer_state_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if (spec.host_label as String) != (printer_lan_host_identity() as String) {
+  if (spec.host as String) != (printer_lan_host_identity() as String) {
     []
   } else {
     let targets = printer_state_directories(tree: host_state_tree())
@@ -623,7 +623,7 @@ fn printer_state_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPri
 }
 
 fn printer_state_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if (spec.host_label as String) != (printer_lan_host_identity() as String) {
+  if (spec.host as String) != (printer_lan_host_identity() as String) {
     []
   } else {
     printer_state_directories(tree: host_state_tree())

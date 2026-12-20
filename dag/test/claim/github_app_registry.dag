@@ -1,5 +1,6 @@
 module test.claim.github_app_registry
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import std.algebra { fold_list }
 import gunbc.host.bmc_control_binding { bmc_control_binding }
@@ -1304,9 +1305,13 @@ test fn witness_jit_mint_authorizes_a_managed_host_unit_slot_under_the_routes_ow
   count(hosts) > 0 && hosts |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: runner_grant, group: group_restricted_to(workflow: qualification_workflow)) {
       JitMintAuthorized { subject: _, request: req } =>
-        (req.name.value as String) == (ephemeral_slot_unit(host: h.host, attempt: "q-1") as String)
+        (match canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
+          Absent => false
+          Present { value: name } =>
+            (req.name.value as String) == (ephemeral_slot_unit(name: name, attempt: "q-1") as String)
+              && runner_label_sets_equal(a: map(req.labels, l => l.value as String), b: ephemeral_slot_labels(name: name, attempt: "q-1"))
+        })
           && req.runner_group_id.value == 3
-          && runner_label_sets_equal(a: map(req.labels, l => l.value as String), b: ephemeral_slot_labels(host: h.host, attempt: "q-1"))
           && match host_unit_slot(h: h) {
             HostUnitSlotBound { slot: u } =>
               match ephemeral_slot_command(unit: u.unit, desired: gunbc_runner_slot_desired(), command_argv: host_unit_slot_listener_argv(root: host_unit_slot_root(unit: u.unit))) {

@@ -1,4 +1,5 @@
 module test.claim.frontend_eval_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv9 }
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import gunbc.frontend_eval.task {
@@ -22,7 +23,6 @@ import gunbc.frontend_eval.experiment {
 import extdeps.zhipu.glm_5_3_flash { GlmReasoningEffort, GlmEffortLow, GlmEffortMax }
 import gunbc.frontend_eval.serving_identity { RealizedServing, ObservedServing, RuntimeUnobserved, realized_serving_identity }
 import gunbc.spark.vllm_observed { vllm_models_route_readback, vllm_models_entry_created, vllm_self_reported_version }
-import product.host_identity { HostIdentity }
 import gunbc.frontend_eval.card { frontend_language_card }
 import gunbc.frontend_eval.control { RefusalStageRead, StageRead, StageUnclassified, refusal_stage, refusal_names, mutation_site_occurrences, test_fns }
 import std.measure { millisecond, token_count, token_count_value }
@@ -82,7 +82,7 @@ test fn model_projection_names_tasks_and_hides_the_repair() -> Bool {
 fn fixture_serving(version: String) -> RealizedServing {
   RealizedServing {
     observed: ObservedServing {
-      host: "srv9" as HostIdentity, port: 30000,
+      host: operator_host_srv9, port: 30000,
       models: vllm_models_route_readback(served_model_id: "m" as NonEmptyStr, configured_model_path: "/w" as NonEmptyStr, max_model_len: token_count(count: 8)),
       read_at: vllm_models_entry_created(created: 1),
       version: vllm_self_reported_version(version_string: version as NonEmptyStr),

@@ -1,5 +1,7 @@
 module test.claim.runner.runner_slot_population_census_witness
 
+import test.fixture.synthetic_runner_slots { synthetic_unit }
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
 import gunbc.host.host_axis_caps {
@@ -22,14 +24,14 @@ import gunbc.runner.runner_slot_population_census {
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn an_old_managed_slot_is_still_ours_after_the_width_narrows() -> Bool {
-  unit_is_owned_by_host(host: operator_host_srv1, unit: "actions-runner@srv1-14.service")
-    && unit_is_owned_by_host(host: operator_host_srv1, unit: "actions-runner@srv1-21.service")
-    && unit_is_owned_by_host(host: operator_host_srv1, unit: "actions-runner@srv1-01.service")
+  unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 14))
+    && unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 21))
+    && unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 1))
 }
 
 test fn another_hosts_slot_is_not_ours() -> Bool {
-  !unit_is_owned_by_host(host: operator_host_srv1, unit: "actions-runner@srv3-01.service")
-    && !unit_is_owned_by_host(host: operator_host_srv3, unit: "actions-runner@srv1-01.service")
+  !unit_is_owned_by_host(host: operator_host_srv1, unit: synthetic_unit(index: 1))
+    && !unit_is_owned_by_host(host: operator_host_srv3, unit: fixture_srv1_unit(index: 1))
 }
 
 test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
@@ -39,8 +41,8 @@ test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
       census: slot_population_census(
         host: operator_host_srv1,
         observed: [
-          ObservedRunnerUnit { unit: "actions-runner@srv1-01.service", active: true },
-          ObservedRunnerUnit { unit: "actions-runner@srv1-14.service", active: false },
+          ObservedRunnerUnit { unit: fixture_srv1_unit(index: 1), active: true },
+          ObservedRunnerUnit { unit: fixture_srv1_unit(index: 14), active: false },
         ],
       )
     )
@@ -56,7 +58,7 @@ test fn an_inactive_surplus_unit_is_not_retired() -> Bool {
   match surplus_observation(
     census: slot_population_census(
       host: operator_host_srv1,
-      observed: [ObservedRunnerUnit { unit: "actions-runner@srv1-20.service", active: false }],
+      observed: [ObservedRunnerUnit { unit: fixture_srv1_unit(index: 20), active: false }],
     )
   ) {
     SurplusSlotsObserved { retired: _, still_present: sp } => sp.length() == 1
@@ -68,8 +70,8 @@ test fn a_foreign_occupant_refuses_the_census() -> Bool {
   match slot_population_census(
     host: operator_host_srv1,
     observed: [
-      ObservedRunnerUnit { unit: "actions-runner@srv1-01.service", active: true },
-      ObservedRunnerUnit { unit: "actions-runner@srv3-02.service", active: true },
+      ObservedRunnerUnit { unit: fixture_srv1_unit(index: 1), active: true },
+      ObservedRunnerUnit { unit: synthetic_unit(index: 2), active: true },
     ],
   ) {
     CensusRefused { cause: _ } => true
@@ -83,7 +85,7 @@ test fn a_refused_census_blocks_the_raise_as_unobserved() -> Bool {
     observation: surplus_observation(
       census: slot_population_census(
         host: operator_host_srv1,
-        observed: [ObservedRunnerUnit { unit: "actions-runner@srv3-02.service", active: true }],
+        observed: [ObservedRunnerUnit { unit: synthetic_unit(index: 2), active: true }],
       )
     )
   ) {
@@ -100,7 +102,7 @@ test fn equal_counts_with_wrong_identities_do_not_admit() -> Bool {
     observation: surplus_observation(
       census: slot_population_census(
         host: operator_host_srv1,
-        observed: [ObservedRunnerUnit { unit: "actions-runner@srv1-21.service", active: true }],
+        observed: [ObservedRunnerUnit { unit: fixture_srv1_unit(index: 21), active: true }],
       )
     )
   ) {
@@ -115,14 +117,14 @@ test fn equal_counts_with_wrong_identities_do_not_admit() -> Bool {
 test fn list_units_output_parses_to_units_with_activity() -> Bool {
   let parsed = observed_units_from_list_units(
     stdout: join([
-      "actions-runner@srv1-01.service loaded active running GitHub Actions Runner\n",
-      "actions-runner@srv1-14.service loaded inactive dead GitHub Actions Runner\n",
+      "actions-runner@fixture-west-01.service loaded active running GitHub Actions Runner\n",
+      "actions-runner@fixture-west-14.service loaded inactive dead GitHub Actions Runner\n",
       "sshd.service loaded active running OpenBSD Secure Shell server\n",
     ], "")
   )
   parsed.length() == 2
-    && any(parsed, o => o.unit == "actions-runner@srv1-01.service" && o.active)
-    && any(parsed, o => o.unit == "actions-runner@srv1-14.service" && !o.active)
+    && any(parsed, o => o.unit == "actions-runner@fixture-west-01.service" && o.active)
+    && any(parsed, o => o.unit == "actions-runner@fixture-west-14.service" && !o.active)
 }
 
 test fn a_non_runner_unit_is_filtered_before_ownership() -> Bool {

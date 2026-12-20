@@ -1,0 +1,16 @@
+module gunbc.planning.piece.run_and_test_decide_in_dag
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, approval }
+import gunbc.planning.piece.run_and_test_evaluate_through_one_entry { run_and_test_evaluate_through_one_entry }
+import gunbc.planning.piece.target_invocation_rules_run_from_dag { target_invocation_rules_run_from_dag }
+
+data run_and_test_decide_in_dag: Piece = Piece {
+  id: pid(s: "run-and-test-decide-in-dag"),
+  identity: minted(s: "rn_T1ICHQIPS42EGMRKMEPURMN7MI"),
+  owner: SelfHostOwner,
+  name: "gunbc run and gunbc test decide in .dag; the seed only performs effects",
+  produces: [],
+  delivers: [],
+  needs: [run_and_test_evaluate_through_one_entry.id, target_invocation_rules_run_from_dag.id],
+  checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")],
+}

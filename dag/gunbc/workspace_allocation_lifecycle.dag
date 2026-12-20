@@ -16,7 +16,7 @@ import gunbc.workspace_allocation_store {
 import gunbc.runner.runner_microvm_lifecycle_realize { TeardownRun, TeardownSettled, TeardownSubjectRefused }
 import gunbc.runner.runner_microvm_cell_readiness_store { StorePersisted, CellReadinessStorePersist, persist_cell_readiness_write, read_cell_readiness_store, StorePersistReadbackFailed }
 import gunbc.runner.runner_microvm_cell_readiness { CellSettled, readiness_cell, cell_reservation_released_write, StoreRead, StoreRootOwned }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import product.fabric.sanitation { cell_is_ready, CellId }
 import gunbc.workspace_allocation_release { WorkspaceReleasePlan, WorkspaceReleasePrepared, WorkspaceReleaseRefused, workspace_release_prepare, workspace_release_read, workspace_release_reason, workspace_release_store }
 import gunbc.workspace_allocation { workspace_reservation_json }
@@ -38,7 +38,7 @@ fn workspace_admit_sanitized(reservation: WorkspaceReservation, teardown: Teardo
     TeardownSettled { cleanup: _, settlement: settlement, persisted: persisted, unit_released: _ } => match persisted {
       StorePersisted { record: record } => match record {
         CellSettled { cell: cell, generation: generation, readiness: readiness } =>
-          if (cell as String) != (runner_slot_instance_name(slot: reservation.slot) as String) || generation != reservation.generation
+          if (cell as String) != (runner_slot_storage_key(slot: reservation.slot) as String) || generation != reservation.generation
             || readiness_cell(readiness: readiness) != cell || readiness_cell(readiness: settlement.readiness) != cell {
             WorkspaceSanitationRefused { reason: "durable sanitation belongs to a different reservation incarnation" }
           } else if cell_is_ready(readiness: readiness) && cell_is_ready(readiness: settlement.readiness) {
@@ -101,7 +101,7 @@ fn workspace_advance_released_readiness(reservation: WorkspaceReservation, freed
 {
   match read_cell_readiness_store() {
     StoreRead { ownership: StoreRootOwned, records: _ } => persist_cell_readiness_write(write: cell_reservation_released_write(
-      cell: runner_slot_instance_name(slot: reservation.slot) as CellId,
+      cell: runner_slot_storage_key(slot: reservation.slot) as CellId,
       held_generation: reservation.generation, freed_generation: freed_generation,
     ))
     other => StorePersistReadbackFailed { reason: "release requires root-authoritative cell readiness" as NonEmptyStr }

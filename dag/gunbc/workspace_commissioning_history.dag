@@ -2,7 +2,7 @@ module gunbc.workspace_commissioning_history
 
 import std.types { String, NonEmptyStr }
 import std.algebra { trim }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.runner.runner_microvm_slot_unit { MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_store, MicrovmReceiptHistoryRead, MicrovmReceiptHistoryRefused, microvm_receipt_history }
 import gunbc.host_state_root { host_state_tree }
 
@@ -18,7 +18,7 @@ fn workspace_initial_controller_history_refusal(slot: RunnerSlotIdentity) -> Str
   match microvm_receipt_store(tree: host_state_tree()) {
     MicrovmReceiptStoreUnready { detail } => Present { value: join(["slot controller history is absent, unreadable or outside root custody: ", detail], "") }
     MicrovmReceiptStoreReady { store } =>
-      match microvm_receipt_history(store: store, instance: runner_slot_instance_name(slot: slot) as String) {
+      match microvm_receipt_history(store: store, instance: runner_slot_storage_key(slot: slot) as String) {
         MicrovmReceiptHistoryRefused { detail } => Present { value: detail }
         MicrovmReceiptHistoryRead { texts } =>
           fold(texts, init: none, f: (prior, text) => match prior {

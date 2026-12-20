@@ -8,7 +8,7 @@ import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint, BmcFirmwareFami
 import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
 import extdeps.bmc.access_profile { BmcObservedIdentity }
 import gunbc.host.managed_host {
-  ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_membership_for,
+  ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_membership_for_handle,
 }
 import gunbc.host.bmc_control_binding {
   BmcControlStanding, BmcControlBound, BmcControlBoundRoute, BmcControlAccessUnobserved, BmcControlNotSecured,
@@ -117,7 +117,7 @@ fn megarac_host_admission_in(hosts: List<ManagedHost>, host: NonEmptyStr, operat
 }
 
 fn megarac_host_admission_for(host: NonEmptyStr, operation: MegaRacOperation) -> MegaRacHostAdmission {
-  match managed_membership_for(host: host as HostIdentity) {
+  match managed_membership_for_handle(raw: host as String) {
     Absent => MegaRacHostRefused { cause: MegaRacHostNotManaged { host: host } }
     Present { value: m } =>
       match m {

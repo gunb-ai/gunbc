@@ -1,5 +1,6 @@
 module test.claim.compute.restricted_compile_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticNotAFleetHost }
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
@@ -26,9 +27,10 @@ import product.host_identity { HostIdentity }
 import gunbc.compute.work_request {
   WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted, work_toolchain_observed,
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
+  WorkOutcome, WorkRefusedByInfrastructure, work_refusal_kind_word, work_refusal_build_environment_moved_word,
 }
-import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
+import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed, ProvideFresh, provide_result_document }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -37,6 +39,7 @@ import gunbc.compute.restricted_compile_units {
   RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
   restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name, restricted_compile_command_seconds_maximum,
+  restricted_compile_closed_gate_marker, restricted_compile_running_kernel_release, restricted_compile_approved_kernel_release,
 }
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
@@ -71,6 +74,9 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_consumption_expectation,
   restricted_compile_reservation_reference, restricted_compile_transfer_unit,
   restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
+  restricted_compile_settled_result, RestrictedCompileSettled, restricted_compile_environment_standing,
+  RestrictedCompileEnvironmentStanding, EnvironmentUnchanged, EnvironmentMovedDuringBuild, EnvironmentUnreadAfterBuild,
+  RestrictedCompileEnvironmentRead, RestrictedCompileEnvironmentUnread,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
   restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
@@ -82,7 +88,7 @@ import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteCompileEntry,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
@@ -92,6 +98,9 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
   SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms, ServeBinaryNotBuiltHere,
   SetupUserManager, restricted_compile_slice_memory_finding,
+  restricted_compile_kernel_approval, restricted_compile_kernel_finding, RestrictedCompileKernelApproval,
+  KernelReleaseApproved, KernelReleaseDiffersFromApproval, KernelReleaseApprovalUnread, KernelReleaseUnread,
+  restricted_compile_enablement_finding,
 }
 import extdeps.systemd { MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
@@ -140,9 +149,9 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String, operator_host_c7692b as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String, operator_host_c7692b as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
@@ -166,7 +175,7 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && w_budget_is(budget: b4, threads: 120)
     && w_budget_is(budget: b3, threads: 120)
     && w_budget_is(budget: restricted_compile_cpu_budget_for(host: operator_host_e2d4b7), threads: 120)
-    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && match restricted_compile_cpu_budget_for(host: fixture_handle(key: SyntheticNotAFleetHost)) { Absent => true  Present { value: _ } => false }
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
@@ -278,7 +287,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   count(units) == 3
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
-    && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
+    && !string_contains(s: service, pattern: "[Install]")
     && w_has_line(text: service, line: concat("RootDirectory=", restricted_compile_empty_root()))
     && match split(s: service, delimiter: "\nPrivateDevices=yes\n") |> skip(n: 1) |> first { Present { value: after } => starts_with(s: after, prefix: "TemporaryFileSystem=/dev/shm:ro\n")  Absent => false }
     && !w_has_line(text: service, line: "TemporaryFileSystem=/:ro") && !string_contains(s: service, pattern: "InaccessiblePaths=")
@@ -988,18 +997,90 @@ fn w_is_served(e: RemoteBuildServeEnding) -> Bool {
   }
 }
 
-fn w_ending_of_stored(stored: RestrictedCompileStoreCommit) -> RemoteBuildServeEnding? {
+fn w_stored_subject() -> WorkSubject? {
   match w_oid() {
     Absent => none
     Present { value: tree } => match w_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
       Absent => none
-      Present { value: manifest } => {
-        let subject = WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }
-        let outcome = WorkSucceeded { identity: "w-identity", outputs: [], log_path: "store:compute-work-log" }
-        Present { value: remote_build_ending_of_provide(r: restricted_compile_stored_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: outcome, document: "w-document", stored: stored)) }
-      }
+      Present { value: manifest } => Present { value: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } } }
     }
   }
+}
+
+fn w_stored_outcome() -> WorkOutcome {
+  WorkSucceeded { identity: "w-identity", outputs: [], log_path: "store:compute-work-log" }
+}
+
+fn w_ending_of_stored(stored: RestrictedCompileStoreCommit) -> RemoteBuildServeEnding? {
+  match w_stored_subject() {
+    Absent => none
+    Present { value: subject } => Present { value: remote_build_ending_of_provide(r: restricted_compile_stored_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
+  }
+}
+
+fn w_settled(environment: RestrictedCompileEnvironmentStanding, stored: RestrictedCompileStoreCommit) -> RestrictedCompileSettled? {
+  match w_stored_subject() {
+    Absent => none
+    Present { value: subject } => Present { value: restricted_compile_settled_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
+  }
+}
+
+fn w_settled_word(environment: RestrictedCompileEnvironmentStanding, stored: RestrictedCompileStoreCommit) -> String {
+  match w_settled(environment: environment, stored: stored) {
+    Absent => "unsettled"
+    Present { value: settled } => match settled.result {
+      ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+        WorkRefusedByInfrastructure { identity: _, cause } => work_refusal_kind_word(r: cause)
+        WorkSucceeded { identity: _, outputs: _, log_path: _ } => "succeeded"
+        _ => "another outcome"
+      }
+      _ => "attached"
+    }
+  }
+}
+
+fn w_settled_text(environment: RestrictedCompileEnvironmentStanding) -> String {
+  match w_settled(environment: environment, stored: RestrictedCompileStored) {
+    Absent => ""
+    Present { value: settled } => join([provide_result_document(r: settled.result), settled.consumption], "\n")
+  }
+}
+
+fn w_settled_ending(environment: RestrictedCompileEnvironmentStanding) -> RemoteBuildServeEnding? {
+  match w_settled(environment: environment, stored: RestrictedCompileStored) {
+    Absent => none
+    Present { value: settled } => Present { value: remote_build_ending_of_provide(r: settled.result) }
+  }
+}
+
+data w_before_hex: String = "3333333333333333333333333333333333333333333333333333333333333333"
+data w_after_hex: String = "4444444444444444444444444444444444444444444444444444444444444444"
+
+test fn a_build_whose_environment_moved_is_refused_as_moved_and_never_as_the_store() -> Bool {
+  let moved = EnvironmentMovedDuringBuild { before: w_before_hex, after: w_after_hex }
+  let unread = EnvironmentUnreadAfterBuild { reason: "dpkg-query exited 2" }
+  let read_standing = match w_digest(hex: w_before_hex) {
+    Absent => false
+    Present { value: before } => match w_digest(hex: w_after_hex) {
+      Absent => false
+      Present { value: after } =>
+        (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentRead { digest: before }) { EnvironmentUnchanged => true  _ => false })
+          && (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentRead { digest: after }) { EnvironmentMovedDuringBuild { before: b, after: a } => b == w_before_hex && a == w_after_hex  _ => false })
+          && (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentUnread { reason: "r" }) { EnvironmentUnreadAfterBuild { reason } => reason == "r"  _ => false })
+    }
+  }
+  read_standing
+    && w_settled_word(environment: moved, stored: RestrictedCompileStored) == (work_refusal_build_environment_moved_word as String)
+    && w_settled_word(environment: unread, stored: RestrictedCompileStored) == "build-environment-unreread"
+    && w_settled_word(environment: EnvironmentUnchanged, stored: RestrictedCompileStored) == "succeeded"
+    && w_settled_word(environment: EnvironmentUnchanged, stored: RestrictedCompileNotStored { detail: "the sweep could not hold family compute_work" }) == "store-unavailable"
+    && string_contains(s: w_settled_text(environment: moved), pattern: work_refusal_build_environment_moved_word as String)
+    && string_contains(s: w_settled_text(environment: moved), pattern: w_before_hex)
+    && string_contains(s: w_settled_text(environment: moved), pattern: w_after_hex)
+    && string_contains(s: w_settled_text(environment: moved), pattern: "send the request again")
+    && !string_contains(s: w_settled_text(environment: moved), pattern: "store-unavailable")
+    && (match w_settled_ending(environment: moved) { Present { value: ServeWorkEndedUnsuccessfully } => true  _ => false })
+    && (match w_settled_ending(environment: unread) { Present { value: ServeWorkEndedUnsuccessfully } => true  _ => false })
 }
 
 test fn an_unstored_result_is_not_served() -> Bool {
@@ -1232,6 +1313,50 @@ test fn setup_never_adopts_an_account_or_group_it_did_not_declare() -> Bool {
     && !restricted_compile_group_line_holds(line: "gunbc-compute:x:1009:gunbc-compile", gid: 1006)
     && restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice,gunbc-compile\n", member: "gunbc-compile")
     && !restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice", member: "gunbc-compile")
+}
+
+test fn the_socket_starts_at_boot_only_while_the_gate_is_open() -> Bool {
+  let socket = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_socket_unit_name)
+  let unit_section = match split(s: socket, delimiter: "[Socket]") |> first { Present { value: head } => head  Absent => "" }
+  let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let reload = w_position(lines: lines, prefix: "systemctl daemon-reload")
+  let enable = w_position(lines: lines, prefix: concat(concat("unit ", restricted_compile_socket_unit_name as String), " enabled, not started"))
+  let linger = w_position(lines: lines, prefix: "linger ")
+  w_has_line(text: socket, line: "[Install]") && w_has_line(text: socket, line: "WantedBy=sockets.target")
+    && w_has_line(text: unit_section, line: concat("ConditionPathExists=!", restricted_compile_closed_gate_marker as String))
+    && reload >= 0 && enable >= 0 && linger >= 0 && w_ascending(xs: [reload, enable, linger])
+    && count(lines |> filter(l => string_contains(s: l, pattern: " enabled, not started"))) == 1
+}
+
+fn w_kernel_differs(approval: RestrictedCompileKernelApproval) -> Bool {
+  match approval {
+    KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
+    _ => false
+  }
+}
+
+test fn the_check_refuses_a_kernel_setup_did_not_approve() -> Bool {
+  let approved = "6.8.0-151-generic\n"
+  let rebooted = "6.8.0-155-generic\n"
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  let moved = restricted_compile_kernel_approval(running: Present { value: rebooted }, approved: Present { value: approved })
+  w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/cmp ", restricted_compile_running_kernel_release as String, " ", restricted_compile_approved_kernel_release()], ""))
+    && w_kernel_differs(approval: moved)
+    && !restricted_compile_kernel_finding(approval: moved).holds
+    && string_contains(s: restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
+    && (match restricted_compile_kernel_approval(running: Present { value: approved }, approved: Present { value: approved }) { KernelReleaseApproved => true  _ => false })
+    && restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: Present { value: approved }, approved: Present { value: approved })).holds
+    && (match restricted_compile_kernel_approval(running: Present { value: rebooted }, approved: Absent) { KernelReleaseApprovalUnread => true  _ => false })
+    && (match restricted_compile_kernel_approval(running: Absent, approved: Present { value: approved }) { KernelReleaseUnread => true  _ => false })
+    && !restricted_compile_kernel_finding(approval: KernelReleaseApprovalUnread).holds
+    && !restricted_compile_kernel_finding(approval: KernelReleaseUnread).holds
+}
+
+test fn the_check_refuses_a_socket_that_is_not_enabled() -> Bool {
+  restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "enabled" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "static" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "disabled" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Absent).holds
 }
 
 test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
