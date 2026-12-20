@@ -12,6 +12,7 @@ import v2.compiler.reference_site_collector {
   collect_scoped_module_reference_sites
 }
 import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.resolution_provenance { ReferenceSite }
 import v2.std.node { Symbol }
 import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_map }
 import std.optional { Absent, Optional, Present }
@@ -64,16 +65,24 @@ fn fold_site_present(sites: FreeMonoid<ScopedReferenceSite>, name: Symbol, found
       if found {
         true
       } else {
-        match st.site.spelling {
-          Cons { head: h, tail: t } =>
-            match t {
-              Empty => fold_site_present(sites: rest, name: name, found: h == name)
-              _ => fold_site_present(sites: rest, name: name, found: false)
-            }
-          Empty => fold_site_present(sites: rest, name: name, found: false)
-        }
+        fold_site_present(sites: rest, name: name, found: site_spelling_matches(site: st.site, name: name))
       }
   }
+}
+
+fn qn_last_segment_matches(qn: FreeMonoid<Symbol>, name: Symbol) -> Bool {
+  match qn {
+    Empty => false
+    Cons { head: h, tail: t } =>
+      match t {
+        Empty => h == name
+        _ => qn_last_segment_matches(qn: t, name: name)
+      }
+  }
+}
+
+fn site_spelling_matches(site: ReferenceSite, name: Symbol) -> Bool {
+  qn_last_segment_matches(qn: site.spelling, name: name)
 }
 
 fn nhc_site_head_binding(text: String, name: Symbol) -> Optional<SiteHeadBinding> {
@@ -110,13 +119,10 @@ fn fold_site_head_binding(sites: FreeMonoid<ScopedReferenceSite>, name: Symbol, 
       match found {
         Present { value: _ } => found
         Absent =>
-          match st.site.spelling {
-            Cons { head: h, tail: t } =>
-              match t {
-                Empty => if h == name { Present { value: st.head } } else { fold_site_head_binding(sites: rest, name: name, found: Absent) }
-                _ => fold_site_head_binding(sites: rest, name: name, found: Absent)
-              }
-            Empty => fold_site_head_binding(sites: rest, name: name, found: Absent)
+          if site_spelling_matches(site: st.site, name: name) {
+            Present { value: st.head }
+          } else {
+            fold_site_head_binding(sites: rest, name: name, found: Absent)
           }
       }
   }
