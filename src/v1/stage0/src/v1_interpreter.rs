@@ -3754,8 +3754,8 @@ pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
-#[cfg(test)]
 /// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
+/// caller: target_invocation_host::interpreted_serve_reader_frame_exit
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
@@ -6543,11 +6543,12 @@ fn eval_call_memo_env_default() -> bool {
         .unwrap_or(true)
 }
 
-#[cfg(test)]
 /// Realization switch, per ctx: an inner provider's by-execution receipt suite (e.g. the
 /// parse-table MemoTier's amortization tests) pins the eval-frame provider off so pass-2
 /// demands re-execute and the inner door's hit counters keep discriminating. Values are
 /// identical either way.
+/// caller: target_invocation_host::run_interpreted_serve_program,
+/// target_invocation_host::run_interpreted_serve_parity_witness
 pub fn set_eval_call_memo_enabled(ctx: &InterpContext, enabled: bool) {
     ctx.eval_call_memo.borrow_mut().enabled = enabled;
 }
@@ -8034,10 +8035,10 @@ impl InterpContext {
         with_active_ctx(self, || format!("{}", val))
     }
 
-    #[cfg(test)]
     /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
     /// entry whose key address is no longer the stored allocation), stores, and the counted
     /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
+    /// caller: target_invocation_host::interpreted_serve_reader_frame_exit
     pub fn allocation_keyed_memo_counts(
         &self,
     ) -> (usize, u64, u64, u64, u64, u64, u64, u64, usize) {
@@ -16058,9 +16059,9 @@ fn eval_call_memo_put(
     m.map.entry(key).or_default().push((stored_args, value));
 }
 
-#[cfg(test)]
 /// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
 /// diagnostics; the process receipt aggregates these via ctx Drop.
+/// caller: target_invocation_host::interpreted_serve_reader_frame_exit
 pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
     let m = ctx.eval_call_memo.borrow();
     (m.hits, m.misses, m.overflow)

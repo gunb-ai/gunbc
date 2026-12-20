@@ -2759,18 +2759,17 @@ fn run_interpreted_serve_parity_witness(
     // WHAT THE ARM'S TRANSPORT REFUSED, if it refused: the one sentence the held message has to carry so a
     // run that expected the truncation says WHY it refused and not merely that it did.
     let transport: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    let sampling_method =
-        match crate::v1_interpreter::evaluate_entry(&ctx, SAMPLING_METHOD, &[]) {
-            Ok(crate::v1_interpreter::Value::Str(ref text)) if !text.trim().is_empty() => {
-                text.to_string()
-            }
-            Ok(other) => {
-                return refuse(format!(
-                    "the reader's sampling method is not a sentence: {other:?}"
-                ))
-            }
-            Err(cause) => return unreached(format!("{READER} {SAMPLING_METHOD} failed: {cause}")),
-        };
+    let sampling_method = match crate::v1_interpreter::evaluate_entry(&ctx, SAMPLING_METHOD, &[]) {
+        Ok(crate::v1_interpreter::Value::Str(ref text)) if !text.trim().is_empty() => {
+            text.to_string()
+        }
+        Ok(other) => {
+            return refuse(format!(
+                "the reader's sampling method is not a sentence: {other:?}"
+            ))
+        }
+        Err(cause) => return unreached(format!("{READER} {SAMPLING_METHOD} failed: {cause}")),
+    };
     let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
         let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
         {
@@ -6420,7 +6419,7 @@ fn classify_test_operands(
                     termination: Termination::Refused,
                     message: format!(
                     "gunbc test: operand is not an admitted target pattern: {operand}\n  cause: {}",
-                    patterns::target_pattern_refusal_text(&cause)
+                    patterns::target_pattern_refusal_text(cause)
                 ),
                 })
             }
