@@ -47,19 +47,3 @@ test fn the_interpret_route_materializes_the_declared_token_list() -> std.types.
     _ => false
   }
 }
-
-test fn the_interpret_route_materializes_a_wrong_executable_token_list() -> std.types.Bool {
-  match std.operation_argv.shell_materialize_operation_argv(
-    path: "dag/extdeps/systemd/systemctl.dag",
-    service: "systemd.Systemctl",
-    operation: "ShowProperty",
-    binds: [
-      std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
-      std.operation_argv.operation_argv_bind_text(name: "property", text: "ActiveState")
-    ]
-  ) {
-    std.operation_argv.ArgvMaterialized { argv: words } =>
-      words == ["wrong_exec", "show", "gunbc.service", "--property=ActiveState", "--value"]
-    _ => false
-  }
-}
