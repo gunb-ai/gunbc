@@ -1865,14 +1865,6 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
-    /// REDS: none. This control's route is pinned by the three load-bearing cuts named on its twins;
-    /// the containment clause it also exercises is UNPINNED by any red, and the derivation is stated
-    /// rather than hidden: containment admits a candidate when either its workspace-anchored form or its
-    /// canonicalized form lies under the root's own canonical identity, and no control here places a
-    /// symlinked component in the CANDIDATE path, so the two forms agree in every control and a mutation
-    /// that drops the canonical disjunct changes no control outcome (it fell nothing at three different
-    /// heads). The clause stays because a symlinked directory component in the candidate is exactly the
-    /// second-authority case it answers, and it is named unpinned rather than deleted.
     /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
     /// symlink standing for it, then through its own path. Where containment compares the candidate's
     /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
