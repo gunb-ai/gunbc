@@ -1,0 +1,20 @@
+module v2.test.claim.body_lowering_paren_group_call
+
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+type Specimen { label: String }
+
+fn make_specimen(text: String) -> Specimen {
+  Specimen { label: text }
+}
+
+fn subject_label_from_group(text: String) -> String {
+  (make_specimen(text)).label
+}
+
+test fn subject_label_roundtrips() -> Bool {
+  subject_label_from_group(text: "ab") == "ab"
+}

@@ -2,7 +2,7 @@ module test.claim.spark.spark_training_ready_witness
 
 import std.types { String, Bool, List, NonEmptyStr, Int }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv10 }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostB }
 import gunbc.spark.cell_role { SparkCellRole, SparkCellRoleAssignment, SparkTrainingCell, SparkServingCell }
 import gunbc.spark.training_ready {
   SparkServingProbeCapture,
@@ -32,6 +32,8 @@ import gunbc.spark.training_ready {
   SparkUnifiedPoolUnread,
 }
 
+data spark_fixture_b: HostIdentity = fixture_handle(key: SyntheticFixtureHostB)
+
 fn w_process_absent_capture() -> SparkServingProbeCapture {
   ProbeFailed { exit_code: 1, stderr: "" }
 }
@@ -53,8 +55,8 @@ fn w_retired(host: HostIdentity) -> SparkServingRetirementObservation {
   )
 }
 
-fn w_retired_srv10() -> SparkServingRetirementObservation {
-  w_retired(host: operator_host_srv10)
+fn w_retired_fixture() -> SparkServingRetirementObservation {
+  w_retired(host: spark_fixture_b)
 }
 
 fn w_silent_capture() -> SparkServingProbeCapture {
@@ -63,7 +65,7 @@ fn w_silent_capture() -> SparkServingProbeCapture {
 
 fn w_retired_endpoint_silent() -> SparkServingRetirementObservation {
   spark_serving_retirement_observation_from_probes(
-    host: operator_host_srv10,
+    host: spark_fixture_b,
     endpoint_capture: w_silent_capture(),
     process_capture: w_process_absent_capture(),
     unit_capture: w_unit_absent_capture(),
@@ -72,7 +74,7 @@ fn w_retired_endpoint_silent() -> SparkServingRetirementObservation {
 
 fn w_retired_process_silent() -> SparkServingRetirementObservation {
   spark_serving_retirement_observation_from_probes(
-    host: operator_host_srv10,
+    host: spark_fixture_b,
     endpoint_capture: w_endpoint_absent_capture(),
     process_capture: w_silent_capture(),
     unit_capture: w_unit_absent_capture(),
@@ -81,7 +83,7 @@ fn w_retired_process_silent() -> SparkServingRetirementObservation {
 
 fn w_retired_unit_silent() -> SparkServingRetirementObservation {
   spark_serving_retirement_observation_from_probes(
-    host: operator_host_srv10,
+    host: spark_fixture_b,
     endpoint_capture: w_endpoint_absent_capture(),
     process_capture: w_process_absent_capture(),
     unit_capture: w_silent_capture(),
@@ -102,7 +104,7 @@ fn w_pool_or_refused(
 }
 
 fn w_roster(role: SparkCellRole) -> List<SparkCellRoleAssignment> {
-  [SparkCellRoleAssignment { host: operator_host_srv10, role: role }]
+  [SparkCellRoleAssignment { host: spark_fixture_b, role: role }]
 }
 
 fn w_readiness_as(
@@ -128,12 +130,12 @@ fn w_readiness(
 }
 
 test fn w_a_fully_retired_training_cell_is_ready() -> Bool {
-  w_readiness(retirement: w_retired_srv10(), meminfo_stdout: "97656250")
+  w_readiness(retirement: w_retired_fixture(), meminfo_stdout: "97656250")
 }
 
 
 test fn w_the_production_roster_holds_no_training_cell() -> Bool {
-  match w_pool_or_refused(meminfo_stdout: "97656250", after: w_retired_srv10()) {
+  match w_pool_or_refused(meminfo_stdout: "97656250", after: w_retired_fixture()) {
     Absent => false
     Present { value: pool } =>
       match spark_training_readiness(pool: pool) {
@@ -144,7 +146,7 @@ test fn w_the_production_roster_holds_no_training_cell() -> Bool {
 }
 
 test fn w_a_serving_cell_refuses_even_with_a_perfect_retirement_observation() -> Bool {
-  !w_readiness_as(role: SparkServingCell, retirement: w_retired_srv10(), meminfo_stdout: "97656250")
+  !w_readiness_as(role: SparkServingCell, retirement: w_retired_fixture(), meminfo_stdout: "97656250")
 }
 
 test fn w_an_unobserved_subject_refuses_on_every_axis() -> Bool {
@@ -156,7 +158,7 @@ test fn w_an_unobserved_subject_refuses_on_every_axis() -> Bool {
 test fn w_a_still_serving_endpoint_refuses() -> Bool {
   !w_readiness(
     retirement: spark_serving_retirement_observation_from_probes(
-      host: operator_host_srv10,
+      host: spark_fixture_b,
       endpoint_capture: ProbeAnswered { stdout: "LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:*" },
       process_capture: w_process_absent_capture(),
       unit_capture: w_unit_absent_capture(),
@@ -178,7 +180,7 @@ test fn w_a_pool_over_an_unestablished_retirement_is_refused() -> Bool {
 test fn w_a_capture_whose_body_is_not_a_count_is_refused() -> Bool {
   match spark_unified_pool_observation_from_capture(
     capture: ProbeAnswered { stdout: "MemAvailable:   97656250 kB" },
-    after: w_retired_srv10(),
+    after: w_retired_fixture(),
   ) {
     SparkUnifiedPoolUnread { cause: c } => length(c as String) > 0
     SparkUnifiedPoolRead { observation: _ } => false
@@ -186,13 +188,13 @@ test fn w_a_capture_whose_body_is_not_a_count_is_refused() -> Bool {
 }
 
 test fn w_a_non_positive_pool_refuses_rather_than_offering_nothing() -> Bool {
-  !w_readiness(retirement: w_retired_srv10(), meminfo_stdout: "0")
+  !w_readiness(retirement: w_retired_fixture(), meminfo_stdout: "0")
 }
 
 test fn w_a_pool_number_without_a_read_is_refused() -> Bool {
   match spark_unified_pool_observation_from_capture(
     capture: ProbeNeverRan { cause: "ssh timed out" as NonEmptyStr },
-    after: w_retired_srv10(),
+    after: w_retired_fixture(),
   ) {
     SparkUnifiedPoolUnread { cause: _ } => true
     SparkUnifiedPoolRead { observation: _ } => false

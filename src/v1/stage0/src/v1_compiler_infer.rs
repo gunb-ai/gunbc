@@ -260,9 +260,9 @@ pub use crate::v1_compiler_infer_env::{
     text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
     type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
-    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SettledType, SymbolIndex, TypeBinding, TypeEnv,
-    TypeEnvCache, TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading,
-    UnitVariantContribution, UnitVariantPhantomLookup,
+    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
+    TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
+    UnitVariantPhantomLookup,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -666,12 +666,6 @@ pub struct BlockInferState {
     pub emission_chunks: Rc<Vec<Rc<InferEmissions>>>,
     pub last_type: Rc<Node>,
     pub typed_stmts: Rc<Vec<Rc<Node>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct CallableSettledProduct {
-    pub settled: Rc<SettledType>,
-    pub owner: Rc<Node>,
 }
 
 pub fn block_bare_value_refusal_message() -> String {
@@ -9770,16 +9764,6 @@ pub fn declared_realizes_as_kernel_numeric(
 }
 
 pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
-    match callable_settled_product(n, env) {
-        Some(settled) => Some(settled.settled.head.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn callable_settled_product(
-    n: Rc<Node>,
-    env: Rc<TypeEnv>,
-) -> Option<Rc<CallableSettledProduct>> {
     {
         if ((n.declaration.clone() == std::option::Option::None)
             && (n.connective.clone() != Connective::Conj))
@@ -9792,27 +9776,27 @@ pub fn callable_settled_product(
             env.clone(),
             16,
         ) {
-            Some(settled) => match crate::v1_compiler_infer_env::symbol_index_lookup(
-                env.symbol_index.clone(),
-                v1_rt::concat(
-                    v1_rt::concat(settled.head.module_path.clone(), ".".to_string()),
-                    settled.head.decl_name.clone(),
-                ),
-            ) {
-                Some(decl) => {
-                    if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
-                        && !is_where_refinement_type(decl.clone()))
-                    {
-                        Some(Rc::new(CallableSettledProduct {
-                            settled: settled.clone(),
-                            owner: decl.clone(),
-                        }))
-                    } else {
-                        std::option::Option::None
+            Some(settled) => {
+                let head = settled.head.clone();
+                match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    env.symbol_index.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(head.module_path.clone(), ".".to_string()),
+                        head.decl_name.clone(),
+                    ),
+                ) {
+                    Some(decl) => {
+                        if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
+                            && !is_where_refinement_type(decl.clone()))
+                        {
+                            Some(head.clone())
+                        } else {
+                            std::option::Option::None
+                        }
                     }
+                    std::option::Option::None => std::option::Option::None,
                 }
-                std::option::Option::None => std::option::Option::None,
-            },
+            }
             std::option::Option::None => std::option::Option::None,
         }
     }
@@ -11907,28 +11891,11 @@ pub fn callable_component_ground_mismatch(
                                     (settled_product_declaration(formal_part.clone(), env.clone())
                                         != std::option::Option::None)
                                 } else {
-                                    match callable_settled_product(formal_part.clone(), env.clone())
-                                    {
-                                        std::option::Option::None => false,
-                                        Some(declared) => match callable_settled_product(
-                                            instantiated.clone(),
-                                            env.clone(),
-                                        ) {
-                                            std::option::Option::None => false,
-                                            Some(produced) => {
-                                                (!crate::std_decl_ref::declaration_ref_eq(
-                                                    declared.settled.head.clone(),
-                                                    produced.settled.head.clone(),
-                                                ) || callable_applied_arguments_disagree(
-                                                    declared.settled.clone(),
-                                                    produced.settled.clone(),
-                                                    declared.owner.clone(),
-                                                    env.clone(),
-                                                    source_indices.clone(),
-                                                ))
-                                            }
-                                        },
-                                    }
+                                    (product_declarations_agree(
+                                        formal_part.clone(),
+                                        instantiated.clone(),
+                                        env.clone(),
+                                    ) == Some(false))
                                 }
                             }
                         }
@@ -11936,243 +11903,6 @@ pub fn callable_component_ground_mismatch(
                 }
             }
         }
-    }
-}
-
-pub fn callable_product_head_mismatch(
-    declared: Rc<Node>,
-    produced: Rc<Node>,
-    env: Rc<TypeEnv>,
-) -> bool {
-    match product_declarations_agree(declared, produced, env) {
-        Some(heads_agree) => !heads_agree.clone(),
-        std::option::Option::None => false,
-    }
-}
-
-pub fn callable_applied_arguments_disagree(
-    declared: Rc<SettledType>,
-    produced: Rc<SettledType>,
-    owner: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let arity = (owner.params.clone().len() as i64);
-        if (arity.clone() == 0) {
-            false
-        } else {
-            if (((declared.args.clone().len() as i64) != arity.clone())
-                || ((produced.args.clone().len() as i64) != arity.clone()))
-            {
-                false
-            } else {
-                {
-                    let mut __found = false;
-                    for pair in Rc::new(
-                        declared
-                            .args
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if match v1_rt::list_get_optional(&produced.args.clone(), pair.0.clone()) {
-                            Some(other) => callable_applied_argument_disagrees(
-                                pair.1.clone(),
-                                other.clone(),
-                                owner.clone(),
-                                env.clone(),
-                                source_indices.clone(),
-                            ),
-                            std::option::Option::None => false,
-                        } {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                }
-            }
-        }
-    }
-}
-
-pub fn callable_applied_argument_disagrees(
-    left: Rc<Node>,
-    right: Rc<Node>,
-    owner: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    if (crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
-        || crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone()))
-    {
-        false
-    } else {
-        if (callable_node_is_unresolved_binder(
-            left.clone(),
-            source_indices.clone(),
-            env.clone(),
-        ) || callable_node_is_unresolved_binder(
-            right.clone(),
-            source_indices.clone(),
-            env.clone(),
-        )) {
-            false
-        } else {
-        if (callable_node_is_owner_binder(
-            left.clone(),
-            owner.clone(),
-            env.clone(),
-            source_indices.clone(),
-        ) || callable_node_is_owner_binder(
-            right.clone(),
-            owner.clone(),
-            env.clone(),
-            source_indices.clone(),
-        )) {
-            false
-        } else {
-            match crate::v1_compiler_infer_env::settled_type(
-                left.clone(),
-                source_indices.clone(),
-                env.clone(),
-                16,
-            ) {
-                std::option::Option::None => false,
-                Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
-                    right.clone(),
-                    source_indices.clone(),
-                    env.clone(),
-                    16,
-                ) {
-                    std::option::Option::None => false,
-                    Some(right_settled) => {
-                        (!crate::std_decl_ref::declaration_ref_eq(
-                            left_settled.head.clone(),
-                            right_settled.head.clone(),
-                        ) || callable_applied_argument_nesting_disagrees(
-                            left_settled.clone(),
-                            right_settled.clone(),
-                            env.clone(),
-                            source_indices.clone(),
-                        ))
-                    }
-                },
-            }
-        }
-        }
-    }
-}
-
-pub fn callable_node_is_unresolved_binder(
-    n: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    env: Rc<TypeEnv>,
-) -> bool {
-    match callable_node_declaration_reference(n, source_indices, env) {
-        std::option::Option::None => false,
-        std::option::Option::Some(reference) => {
-            crate::std_decl_ref::declaration_ref_is_type_parameter(reference)
-        }
-    }
-}
-
-pub fn callable_applied_argument_nesting_disagrees(
-    left: Rc<SettledType>,
-    right: Rc<SettledType>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let depth = (left.args.clone().len() as i64);
-        if ((depth.clone() == 0) || (depth.clone() != (right.args.clone().len() as i64))) {
-            false
-        } else {
-            match crate::v1_compiler_infer_env::declaration_node_of_ref(
-                left.head.clone(),
-                env.clone(),
-            ) {
-                std::option::Option::None => false,
-                Some(nested_owner) => {
-                    let mut __found = false;
-                    for pair in Rc::new(
-                        left.args
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if match v1_rt::list_get_optional(&right.args.clone(), pair.0.clone()) {
-                            Some(other) => callable_applied_argument_disagrees(
-                                pair.1.clone(),
-                                other.clone(),
-                                nested_owner.clone(),
-                                env.clone(),
-                                source_indices.clone(),
-                            ),
-                            std::option::Option::None => false,
-                        } {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                }
-            }
-        }
-    }
-}
-
-pub fn callable_node_is_owner_binder(
-    n: Rc<Node>,
-    owner: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    match callable_node_declaration_reference(n, source_indices, env) {
-        std::option::Option::None => false,
-        Some(reference) => {
-            let mut __found = false;
-            for param in owner.params.clone().iter().cloned() {
-                if match param.declaration.clone() {
-                    Some(binder) => {
-                        crate::std_decl_ref::declaration_ref_eq(reference.clone(), binder.clone())
-                    }
-                    std::option::Option::None => false,
-                } {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
-    }
-}
-
-pub fn callable_node_declaration_reference(
-    n: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    env: Rc<TypeEnv>,
-) -> Option<Rc<DeclarationRef>> {
-    match n.declaration.clone() {
-        Some(d) => Some(d.clone()),
-        std::option::Option::None => crate::v1_compiler_infer_env::type_reference_declaration_ref(
-            n.clone(),
-            source_indices,
-            env,
-        ),
     }
 }
 
@@ -22050,6 +21780,7 @@ pub fn peel_alias_once_for_field_access(
             module_name.clone(),
             0,
             false,
+            Rc::new(vec![]),
         );
         let resolved_once = once.resolved.clone();
         if ((resolved_once.connective.clone() == Connective::Conj)
@@ -38149,6 +37880,7 @@ pub fn analyze_item(item: Rc<Node>, env: Rc<TypeEnv>, module_name: String) -> Rc
             item,
             env.clone(),
             module_name.clone(),
+            Rc::new(vec![]),
         );
         let ritem = resolved.item.clone();
         let is_func = ((ritem.params.clone().len() as i64) > 0);
@@ -44599,7 +44331,7 @@ pub fn topo_resolve_types(
 match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
     Some(binding) => {
                         let pre = binding.resolved.clone();
-let result = crate::v1_compiler_infer_resolve::resolve_node(pre.clone(), env.clone(), module_name.clone());
+let result = crate::v1_compiler_infer_resolve::resolve_node_bounded(pre.clone(), env.clone(), module_name.clone(), 0, true, pre.params.clone());
 let resolved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(pre.clone(), result.resolved.clone(), binding.name.clone(), env.source_indices.clone(), env.clone());
 let updated_binding = Rc::new(TypeBinding {
     name: name.clone(),
@@ -44652,10 +44384,13 @@ bindings_accum_insert(acc.clone(), ident.clone(), updated_binding.clone(), env.p
                     match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
                         Some(binding) => {
                             let pre = binding.resolved.clone();
-                            let result = crate::v1_compiler_infer_resolve::resolve_node(
+                            let result = crate::v1_compiler_infer_resolve::resolve_node_bounded(
                                 pre.clone(),
                                 env.clone(),
                                 module_name.clone(),
+                                0,
+                                true,
+                                pre.params.clone(),
                             );
                             let resolved =
                                 crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(

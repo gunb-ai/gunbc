@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_site_locale_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticUnmodeledHost }
 import std.types { Bool, String, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.iana.time_zone_database { zone_etc_utc, zone_america_new_york }
@@ -150,7 +151,7 @@ test fn w_site_mismatch_names_assigned_and_supplied() -> Bool {
 }
 
 test fn w_unobserved_host_reading_is_missing_not_a_verdict() -> Bool {
-  match host_zone_disposition_of(host: ("unmodeled-host" as HostIdentity), site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
+  match host_zone_disposition_of(host: (fixture_handle(key: SyntheticUnmodeledHost)), site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
     HostZoneReadingUnavailable { selection: sel } =>
       match sel {
         HostZoneObservationMissing => true
@@ -174,11 +175,11 @@ test fn w_assigned_but_unobserved_host_reports_an_observation_gap() -> Bool {
 }
 
 fn unassigned_probe_host() -> HostIdentity {
-  "unmodeled-host" as HostIdentity
+  fixture_handle(key: SyntheticUnmodeledHost)
 }
 
 test fn w_unassigned_host_is_missing_not_mismatched() -> Bool {
-  match select_site_facts(host: ("unmodeled-host" as HostIdentity), facts: operator_premises_civil_time) {
+  match select_site_facts(host: (fixture_handle(key: SyntheticUnmodeledHost)), facts: operator_premises_civil_time) {
     SiteAssignmentMissing => true
     SiteAssignmentAmbiguous { host: _, count: _ } => false
     SiteFactsMismatch { assigned: _, supplied: _ } => false
