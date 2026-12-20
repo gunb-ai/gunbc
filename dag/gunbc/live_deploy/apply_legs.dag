@@ -173,7 +173,7 @@ import gunbc.live_deploy.spec {
   deployment_belt_standings_refresh_unit_path, deployment_belt_standings_refresh_timer_unit_name,
   deployment_belt_standings_refresh_timer_unit_path,
   deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
-  PairDelivered, NotPairDelivered,
+  PairDelivered, OperatorAdmittedPair, NotPairDelivered,
   deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
   deployment_publication_service_unit_path, deployment_publication_path_unit_name,
   deployment_publication_timer_unit_name, deployment_publication_timer_unit_path,
@@ -1399,11 +1399,12 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
       apply_belt_unit_leg(step: "belt-pair-delivery-service", dest: deployment_pair_delivery_unit_path(names: n), file: live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: base_root)),
       apply_belt_unit_leg(step: "belt-pair-delivery-timer", dest: deployment_pair_delivery_timer_unit_path(names: n), file: live_deploy_belt_pair_delivery_timer_unit_file(spec: spec)),
     ]
+    OperatorAdmittedPair { base_root: _ } => []
     NotPairDelivered => []
   }
   let pair_switch_legs = match spec.service.pair_delivery {
     PairDelivered { base_root: _ } => apply_enable_restart_legs(step: "belt-pair-delivery-timer", unit: deployment_pair_delivery_timer_unit_name(names: n))
-    NotPairDelivered =>
+    _ =>
       concat(
         apply_leftover_timer_legs(step: "belt-pair-delivery-timer-retire", unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n)),
         apply_leftover_timer_legs(step: "belt-pair-delivery-service-retire", unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n)),
