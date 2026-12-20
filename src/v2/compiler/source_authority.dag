@@ -1476,13 +1476,22 @@ fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRos
 }
 
 fn derived_roster_text(roster: StorageDerivedRoster, members: List<String>) -> String {
-  let entries = join(list_map(xs: members, f: fn(m) {
-    concat("  ", derived_roster_row_module(roster: roster, stem: m), ".", m, ",\n")
-  }), "")
+  let header = join([
+    concat("module ", derived_roster_module(roster: roster)),
+    "",
+    "import std.types { List }",
+    concat("import ", roster.row_namespace, " { ", roster.row_type, " }"),
+    ""
+  ], "\n")
+  let imports = join(list_map(xs: members, f: fn(m) { concat("import ", derived_roster_row_module(roster: roster, stem: m), " { ", m, " }\n") }), "")
+  let entries = join(list_map(xs: members, f: fn(m) { concat("  ", m, ",\n") }), "")
   concat(
-    "module ", derived_roster_module(roster: roster), "\n\ndata ",
-    derived_roster_declaration(roster: roster), ": std.types.List<",
-    roster.row_namespace, ".", roster.row_type, "> = [\n", entries, "]\n"
+    header,
+    imports,
+    "\n",
+    concat("data ", derived_roster_declaration(roster: roster), ": List<", roster.row_type, "> = [\n"),
+    entries,
+    "]\n"
   )
 }
 
