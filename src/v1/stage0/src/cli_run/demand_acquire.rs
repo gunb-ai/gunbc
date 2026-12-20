@@ -1342,7 +1342,7 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if super::same_canonical_file(&existing.path, &src.path) {
+                if existing.path == src.path {
                     continue;
                 }
                 match duplicates {
