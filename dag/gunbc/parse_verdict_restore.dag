@@ -10,6 +10,7 @@ import v2.extdeps.languages.bash_build {
   bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_word_concat_from_nodes,
   bash_build_assign, bash_build_pipe, bash_build_command_with_words, bash_build_or_else,
   bash_build_command_from_lits, bash_build_with_redir_to_file,
+  BracketQuoted, bash_build_test_bracket, bash_build_and_then, bash_build_if_from_stmts,
 }
 import std.optional { Optional, Present }
 import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, kv }
@@ -55,6 +56,8 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_memory_env,
   parse_verdict_digest_step_id,
   parse_verdict_digest_step_name,
+  parse_verdict_digest_trusted_output,
+  parse_verdict_digest_trusted_value,
   parse_verdict_population_digest_expr,
   parse_verdict_cache_working_directory,
 }
@@ -269,6 +272,47 @@ fn parse_verdict_restored_publication_expression() -> Expression {
   }
 }
 
+fn parse_verdict_root_present_test(index: Int) -> Node {
+  bash_build_test_bracket(
+    words: [
+      parse_verdict_lit(t: "-n"),
+      parse_verdict_var(n: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: index)], ""))
+    ],
+    spelling: BracketQuoted
+  )
+}
+
+fn parse_verdict_all_roots_present_condition(roots: List<String>) -> Node {
+  let tests = fold_list(
+    xs: roots,
+    empty: [],
+    cons: fn(acc, root) {
+      list_append(left: acc, right: [parse_verdict_root_present_test(index: length(xs: acc))])
+    }
+  )
+  fold_list(
+    xs: tests,
+    empty: bash_build_command_from_lits(lits: ["true"]),
+    cons: fn(acc, t) {
+      bash_build_and_then(left: acc, right: t)
+    }
+  )
+}
+
+fn parse_verdict_digest_trust_statement(roots: List<String>) -> Node {
+  bash_build_if_from_stmts(
+    cond: parse_verdict_all_roots_present_condition(roots: roots),
+    then_stmts: [
+      parse_verdict_tee_append(
+        line: parse_verdict_words(ws: [
+          parse_verdict_lit(t: join([parse_verdict_digest_trusted_output, "=", parse_verdict_digest_trusted_value], ""))
+        ]),
+        path: parse_verdict_var(n: "GITHUB_OUTPUT")
+      )
+    ]
+  )
+}
+
 fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node> {
   let assignments = fold_list(
     xs: roots,
@@ -302,8 +346,11 @@ fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node>
     }
   )
   concat(
-    assignments,
-    [parse_verdict_tee_append(line: parse_verdict_words(ws: line), path: parse_verdict_var(n: "GITHUB_OUTPUT"))]
+    concat(
+      assignments,
+      [parse_verdict_tee_append(line: parse_verdict_words(ws: line), path: parse_verdict_var(n: "GITHUB_OUTPUT"))]
+    ),
+    [parse_verdict_digest_trust_statement(roots: roots)]
   )
 }
 

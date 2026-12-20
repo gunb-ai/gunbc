@@ -1,5 +1,6 @@
 module test.claim.host.host_allocation_conservation
 
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvNotEnrolled }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Bool, Int, List }
 import std.measure { ByteSize, byte_size, byte_size_count, hardware_thread_count_value, measure_fit_count_floor }
@@ -444,8 +445,8 @@ test fn measured_usable_ram_is_the_kernel_figure_not_the_dimm_total() -> Bool {
 
 test fn unclassified_host_refuses_rather_than_borrowing() -> Bool {
   match host_usable_ram_or_refusal(
-    host: "srv-not-enrolled" as HostIdentity,
-    r: gunbc_ci_host_usable_ram_for(host: "srv-not-enrolled" as HostIdentity)
+    host: fixture_handle(key: SyntheticSrvNotEnrolled),
+    r: gunbc_ci_host_usable_ram_for(host: fixture_handle(key: SyntheticSrvNotEnrolled))
   ) {
     HostUsableRamResolved { bytes: _ } => false
     HostUsableRamUnresolved { reason: r } => string_contains(s: r, pattern: "srv-not-enrolled")

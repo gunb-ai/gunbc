@@ -14,7 +14,6 @@ import gunbc.target_binding {
   TargetBinding,
   HeadsReadingDifferentialProducer,
   TypedGraphExclusiveBytesProducer,
-  TypedGraphExclusiveBytesFloorSubjectProducer,
   EmittedCrateWorkspaceProducer,
   NativeClaimProgramProducer,
   NativeServeProgramProducer,
@@ -37,11 +36,13 @@ import gunbc.target_binding {
   SelfHostFrontierProducer,
   CardinalityRealizationProducer,
 }
-import gunbc.target_invocation {
-  TargetInvocationRoute,
+import gunbc.invocation_termination {
   InvocationTermination,
   InvocationObservationHeld, InvocationObservationDidNotHold,
   InvocationSubjectUnreached, InvocationRefused,
+}
+import gunbc.target_invocation {
+  TargetInvocationRoute,
   route_target_invocation,
 }
 import std.types { String, Bool, NonEmptyStr }
@@ -66,13 +67,6 @@ fn typed_graph_exclusive_bytes_label() -> Label {
   Label {
     package: instruments_package()
     target: TargetName { name: "typed-graph-exclusive-bytes" }
-  }
-}
-
-fn typed_graph_exclusive_bytes_floor_subject_label() -> Label {
-  Label {
-    package: instruments_package()
-    target: TargetName { name: "typed-graph-exclusive-bytes-floor-subject" }
   }
 }
 
@@ -1311,13 +1305,6 @@ fn typed_graph_exclusive_bytes_binding() -> TargetBinding {
   }
 }
 
-fn typed_graph_exclusive_bytes_floor_subject_binding() -> TargetBinding {
-  TargetBinding {
-    target: typed_graph_exclusive_bytes_floor_subject_label()
-    producer: TypedGraphExclusiveBytesFloorSubjectProducer {}
-  }
-}
-
 
 
 fn heads_reading_differential_source_roots() -> List<String> {
@@ -1361,7 +1348,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     [
     heads_reading_differential_binding(),
     self_host_binding(), v2_native_cli_binding(), v2_native_frontier_binding(),
-    typed_graph_exclusive_bytes_binding(), typed_graph_exclusive_bytes_floor_subject_binding(),
+    typed_graph_exclusive_bytes_binding(),
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
     credential_acquisition_systemd_rows_binding(),
