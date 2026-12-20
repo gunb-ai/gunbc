@@ -50,7 +50,6 @@ use crate::v1_compiler_normalize;
 use crate::v1_compiler_parse;
 use crate::v1_compiler_resolve;
 use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
 use crate::v1_std_core::{
     diagnostic_to_message, diagnostic_to_span, empty_intern_table, is_error_diagnostic,
     is_interpreter_blocking_diagnostic, ErrorNode, InternTable, NewlineIndex, Node,
