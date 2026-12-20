@@ -87,7 +87,7 @@ fn sh_text(script: String, arg: String) -> String {
 }
 
 fn sha256_first(path: String) -> String {
-  sh_text(script: "sha256sum \"$1\" | awk '{print $1}'", arg: path)
+  sh_text(script: "sha256sum \"$1\" | awk '\{print $1}'", arg: path)
 }
 
 fn readlink_of(path: String) -> String {
@@ -97,8 +97,10 @@ fn readlink_of(path: String) -> String {
 fn make_file(path: String, body: String) -> Bool {
   match run_shell_command_capture(
     command: posix_sh_program_command(
-      script: concat(concat("mkdir -p \"$(dirname '", concat(path, "')); printf '%s\\n' '"), concat(body, "' > '")),
+      script: concat(
+        concat(concat("mkdir -p \"$(dirname '", concat(path, "'); printf '%s\\n' '")), concat(body, "' > '")),
         concat(concat(path, "'; test -s '"), concat(path, "'"))
+      )
     ),
     transport: LocalExec,
   ) {
@@ -115,11 +117,11 @@ fn git_commit(repo: String, tag: String) -> Bool {
   match run_shell_command_capture(
     command: posix_sh_program_command(
       script: concat(
-        concat("export GIT_AUTHOR_NAME=gunbc-witness GIT_AUTHOR_EMAIL=witness@invalid GIT_COMMITTER_NAME=gunbc-witness GIT_COMMITTER_EMAIL=witness@invalid; git init -q \"$1\" >/dev/null 2>&1; echo file-"),
-        concat(tag, " > \"$1/"),
-        concat(concat(tag, ".txt\"; git -C \"$1\" add -A >/dev/null 2>&1; git -C \"$1\" commit -q -m add-"), tag),
-        " >/dev/null 2>&1",
-      ),
+        concat(
+          concat("export GIT_AUTHOR_NAME=gunbc-witness GIT_AUTHOR_EMAIL=witness@invalid GIT_COMMITTER_NAME=gunbc-witness GIT_COMMITTER_EMAIL=witness@invalid; git init -q \"$1\" >/dev/null 2>&1; echo file-",
+            concat(tag, " > \"$1/")),
+          concat(tag, ".txt\"; git -C \"$1\" add -A >/dev/null 2>&1; git -C \"$1\" commit -q -m add-")),
+        concat(tag, " >/dev/null 2>&1")),
     ),
     transport: LocalExec,
   ) {
