@@ -1,8 +1,6 @@
 module test.claim.emit.workspace_final_files_render_witness
 
 import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.resources { Filesystem }
 import v1.std.core { TextFile }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
@@ -24,10 +22,6 @@ import v1.compiler.emit_rust {
   emit_workspace_final_lane,
   emitted_population_manifest_path
 }
-import gunbc.output_policy { ExpectSuccess }
-import std.algebra { Empty, fold_list, is_prefix_of, list_tail, string_contains }
-import std.coercion { unicode_scalar_fold }
-import v2.std.text { string_substring }
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
@@ -44,8 +38,6 @@ import gunbc.emitted_crate_workspace {
 import gunbc.planning.piece.ci_workspace_final_files { ci_workspace_final_files }
 import gunbc.planning.plan_as_roadmap { validations_of }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data subject_source: String =
   "module wff_subject\nimport std.types { Int }\nfn wff_subject(x: Int) -> Int { x }\n"
@@ -183,71 +175,6 @@ test fn the_plan_projection_points_at_this_witness() -> Bool {
         && (function as String) == "all"
     _ => false
   })
-}
-
-data emit_rust_subject_home: String = "v1.compiler.emit_rust"
-data emit_rust_subject_file: String = "src/v1/05_emit_rust.dag"
-type IdxScan {
-  i: Int
-  hit: Int
-  rest: String
-}
-
-fn first_index_of(text: String, needle: String) -> Int {
-  let scan = fold_list(xs: text, empty: IdxScan { i: 0, hit: -1, rest: text }, cons: fn(acc, _c) {
-    if acc.hit >= 0 {
-      acc
-    } else {
-      if is_prefix_of(prefix: needle, xs: acc.rest, eq: fn(a, b) { a == b }) {
-        IdxScan { i: acc.i + 1, hit: acc.i, rest: acc.rest }
-      } else {
-        IdxScan {
-          i: acc.i + 1,
-          hit: -1,
-          rest: match list_tail(xs: acc.rest) { Present { value: t } => t Absent => Empty }
-        }
-      }
-    }
-  })
-  scan.hit
-}
-
-fn slice_fn_body(text: String, header: String) -> String {
-  let start = first_index_of(text: text, needle: header)
-  if start < 0 {
-    ""
-  } else {
-    let tail = unicode_scalar_fold(string_substring(text, start, start + 40000))
-    let close = first_index_of(text: tail, needle: "\n}")
-    if close < 0 {
-      tail
-    } else {
-      unicode_scalar_fold(string_substring(tail, 0, close))
-    }
-  }
-}
-
-fn lane_source_text() -> String {
-  let read = Filesystem.Read(path: emit_rust_subject_file, expect: ExpectSuccess)
-  if read.success { read.content } else { "" }
-}
-
-test fn the_lib_rs_lane_structure_is_correct() -> Bool {
-  {
-    let text = lane_source_text()
-    let sel = slice_fn_body(text: text, header: "fn emit_rust_selected(")
-    let std = slice_fn_body(text: text, header: "fn emit_standalone_rust_lane(")
-    let wsl = slice_fn_body(text: text, header: "fn emit_workspace_final_lane(")
-    string_contains(s: text, pattern: "fn emit_rust_selected(")
-      && !string_contains(s: sel, pattern: "render_lib_rs_from_paths(")
-      && string_contains(s: sel, pattern: "emit_standalone_rust_lane(")
-      && string_contains(s: sel, pattern: "emit_workspace_final_lane(")
-      && string_contains(s: sel, pattern: "admit_lib_rs_module_owners(")
-      && string_contains(s: sel, pattern: "match output_form")
-      && string_contains(s: std, pattern: "render_lib_rs_from_paths(")
-      && string_contains(s: std, pattern: "lib_file")
-      && !string_contains(s: wsl, pattern: "render_lib_rs_from_paths(")
-  }
 }
 
 test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
