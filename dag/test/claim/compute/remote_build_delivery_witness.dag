@@ -5,7 +5,7 @@ import std.algebra { for_all }
 import std.delivery {
   Delivery, Answered, Uncertain, ProvenNotSent, Running, Finished,
   may_resend_non_idempotent, is_settled, is_open, settle_by_readback,
-  ObservedFinished, ObservedRunning,
+  ObservedFinished, ObservedRunning, ReadbackUnavailable,
 }
 import gunbc.compute.remote_build {
   RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull,
@@ -176,4 +176,17 @@ test fn a_readback_observing_the_stored_success_settles_and_the_walk_does_not_mo
     && (match step.open_next { Answered { answer: _, running: Finished } => true  _ => false })
     && is_settled(d: step.open_next)
     && !may_resend_non_idempotent(d: step.open_next)
+}
+
+test fn a_leg_that_lost_its_answer_observed_nothing_and_is_not_read_back_as_running() -> Bool {
+  let lost = HostOutcomeUnknown { detail: "ssh exited 255 before the host answered" }
+  (match remote_build_readback_of(a: lost) {
+    ReadbackUnavailable { cause: _ } => true
+    _ => false
+  })
+    && (match remote_build_reattach_reading(open: remote_build_delivery_of(a: lost), a: lost).reading {
+      ReattachStillRunning => true
+      _ => false
+    })
+    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: lost))
 }

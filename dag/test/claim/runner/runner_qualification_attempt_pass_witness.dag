@@ -1,5 +1,6 @@
 module test.claim.runner.runner_qualification_attempt_pass_witness
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import std.types { Bool, CommitSha, Int, NonEmptyStr, String }
 import std.optional { Absent, Present }
@@ -76,7 +77,11 @@ fn first_host_slot() -> HostUnitSlot? {
 fn expected_unit() -> String {
   match first(managed_hosts()) {
     Absent => ""
-    Present { value: h } => ephemeral_slot_unit(host: h.host, attempt: attempt) as String
+    Present { value: h } =>
+      match canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
+        Absent => ""
+        Present { value: name } => ephemeral_slot_unit(name: name, attempt: attempt) as String
+      }
   }
 }
 

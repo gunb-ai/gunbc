@@ -1,0 +1,17 @@
+module gunbc.planning.piece.ci_shared_modules_are_emitted_once
+
+import gunbc.planning.piece { CiPerformanceOwner, Piece, creates, minted, owed_tests, pid, NewModule, new_module }
+import gunbc.planning.piece.ci_compiler_entries_share_one_front_end { ci_compiler_entries_share_one_front_end }
+
+data ci_shared_modules_are_emitted_once_witness_module: NewModule = new_module(path: "test.claim.ci_shared_modules_are_emitted_once_witness")
+
+data ci_shared_modules_are_emitted_once: Piece = Piece {
+  id: pid(s: "ci-shared-modules-are-emitted-once"),
+  identity: minted(s: "rn_LJOLE5EXZREVMI2WXUP6U7YWSV"),
+  owner: CiPerformanceOwner,
+  name: "A module both compiler entries reach is emitted once per run",
+  produces: [creates(module_path: ci_shared_modules_are_emitted_once_witness_module)],
+  delivers: [],
+  needs: [ci_compiler_entries_share_one_front_end.id],
+  checks: [owed_tests(module_path: ci_shared_modules_are_emitted_once_witness_module)],
+}

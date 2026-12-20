@@ -33,8 +33,14 @@ import gunbc.target_binding {
   CardinalityRealizationProducer,
   CliWireProgramProducer,
 }
+import gunbc.test_operands {
+  TestOperandExactTarget, TestOperandSetForm, TestOperandNativeRoute, TestOperandRefused,
+  admit_test_operand, test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
+  TestOperandClaimRoute,
+}
 import gunbc.target_invocation {
   ClaimRouteLocatedLine, claim_route_located_line, claim_route_verdict_word, claim_route_verdict_of_word,
+  claim_route_universe,
   ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
   claim_route_eval_step_standing_of_line,
   ClaimRouteJudgement, ClaimJudgedHeld, ClaimJudgedHeldOverEvalStepBudget, ClaimJudgedHeldEvalStepsUnjudged, ClaimJudgedDidNotHold, ClaimJudgedUnobserved,
@@ -47,18 +53,20 @@ import gunbc.target_invocation {
   OperandNotALabel, InvocationRegistryRefused, InvocationLabelNotCanonical,
   invocation_refusal_rendered,
   TargetIsUnknown, TargetHasNoProducer,
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-  route_target_invocation, route_target_invocation_in, invocation_exit_status,
-  TestOperandExactTarget, TestOperandSetForm, TestOperandNativeRoute, TestOperandRefused,
-  admit_test_operand, test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
-  TestOperandClaimRoute, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
+  route_target_invocation, route_target_invocation_in,
+  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
   claim_route_termination, claim_route_unmatched_operands, claim_route_batch_termination,
   claim_route_verdict_exit, claim_route_verdict_of_exit,
   ClaimSourceRefusalCause, ClaimSourceUnparseable, ClaimSourceModuleHeaderAbsent,
   ClaimSourceUnreadable, ClaimSourceRootUnreadable, ClaimSourceDirectoryNamedDag, ClaimSourceModuleCollision,
   claim_source_refusal_rendered,
+}
+import gunbc.invocation_termination {
+  InvocationTermination,
+  InvocationObservationHeld, InvocationObservationDidNotHold,
+  InvocationSubjectUnreached, InvocationRefused,
+  invocation_termination_word, invocation_termination_of_word,
+  invocation_exit_status,
 }
 import extdeps.bazel.target_pattern {
   PatternNotAbsolute, PatternAllTargetsUnsupported, PatternLabelRefused,
@@ -92,7 +100,7 @@ import gunbc.build_target {
 import gunbc.discovery_census {
   DiscoveredSite,
   SiteCensus, CensusAccepted, CensusRefused,
-  discovery_census, census_planned_labels, claim_route_universe, site_label_text,
+  discovery_census, census_planned_labels, site_label_text,
   RequiredAggregateDerivation, RequiredAggregateDerived, RequiredAggregateUnderivable,
   required_aggregate_from_census,
 }
@@ -918,4 +926,21 @@ test fn each_verdict_word_reads_back_as_its_verdict() -> Bool {
   })
     && claim_route_verdict_word(verdict: ClaimHeld) != claim_route_verdict_word(verdict: ClaimDidNotHold)
     && claim_route_verdict_word(verdict: ClaimDidNotHold) != claim_route_verdict_word(verdict: ClaimUnobserved)
+}
+
+test fn each_termination_word_reads_back_as_its_termination() -> Bool {
+  let terminations = [
+    InvocationObservationHeld {}, InvocationObservationDidNotHold {},
+    InvocationSubjectUnreached {}, InvocationRefused {}
+  ]
+  all(terminations, t => match invocation_termination_of_word(word: invocation_termination_word(t: t)) {
+    Present { value: back } =>
+      invocation_exit_status(t: back) == invocation_exit_status(t: t)
+        && invocation_termination_word(t: back) == invocation_termination_word(t: t)
+    Absent => false
+  })
+    && invocation_termination_word(t: InvocationObservationHeld {}) != invocation_termination_word(t: InvocationObservationDidNotHold {})
+    && invocation_termination_word(t: InvocationObservationDidNotHold {}) != invocation_termination_word(t: InvocationSubjectUnreached {})
+    && invocation_termination_word(t: InvocationSubjectUnreached {}) != invocation_termination_word(t: InvocationRefused {})
+    && match invocation_termination_of_word(word: "admitted") { Absent => true  Present { value: _ } => false }
 }

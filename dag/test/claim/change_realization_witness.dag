@@ -1,4 +1,5 @@
 module test.claim.change_realization_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
 
 import std.types { String, List, Bool, Int, NonEmptyStr }
 import std.algebra { FreeSemigroup }
@@ -18,7 +19,6 @@ import gunbc.host.host_resource {
   HostResourceIdentity, host_resource_identity_eq,
   HostResource, host_resource_same_occurrence,
 }
-import product.host_identity { HostIdentity }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -147,11 +147,11 @@ test fn w_occurrence_survives_total_value_change() -> Bool {
   let a0 = resource_occurrence_allocator_initial()
   let first = alloc_resource_occurrence(alloc: a0)
   let second = alloc_resource_occurrence(alloc: first.alloc)
-  let id = HostResourceIdentity { host: "srv4" as HostIdentity, occurrence: first.id }
+  let id = HostResourceIdentity { host: operator_host_srv4, occurrence: first.id }
   let before = HostResource { identity: id, role: "BuildCache", value: "gunbc-cache.service@/run/sccache.sock" }
   let after = HostResource { identity: id, role: "BuildCache", value: "gunbc-buildcache.service@/run/buildcache.sock" }
   let unrelated = HostResource {
-    identity: HostResourceIdentity { host: "srv4" as HostIdentity, occurrence: second.id },
+    identity: HostResourceIdentity { host: operator_host_srv4, occurrence: second.id },
     role: "BuildCache",
     value: "gunbc-cache.service@/run/sccache.sock",
   }
@@ -163,8 +163,8 @@ test fn w_occurrence_survives_total_value_change() -> Bool {
 test fn w_same_occurrence_different_host_is_different_identity() -> Bool {
   let a0 = resource_occurrence_allocator_initial()
   let first = alloc_resource_occurrence(alloc: a0)
-  let on_srv3 = HostResourceIdentity { host: "srv3" as HostIdentity, occurrence: first.id }
-  let on_srv4 = HostResourceIdentity { host: "srv4" as HostIdentity, occurrence: first.id }
+  let on_srv3 = HostResourceIdentity { host: operator_host_srv3, occurrence: first.id }
+  let on_srv4 = HostResourceIdentity { host: operator_host_srv4, occurrence: first.id }
   !host_resource_identity_eq(left: on_srv3, right: on_srv4)
     && host_resource_identity_eq(left: on_srv3, right: on_srv3)
 }

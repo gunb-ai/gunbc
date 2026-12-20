@@ -1,5 +1,8 @@
 module test.claim.fleet.machine_lifecycle_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureUnregisteredMachine }
+import gunbc.serving.strata_names { strata_names, srv4_strata_names }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
@@ -50,7 +53,8 @@ import gunbc.host.physical_machine_binding {
 }
 import gunbc.fleet.fleet_machine_unit_binding {
   MachineUnitEvidence,
-  machine_unit_standing,
+  fleet_machine_unit_admission,
+  machine_unit_standing_in,
 }
 import gunbc.fleet.fleet_host_identity {
   operator_host_183527,
@@ -61,7 +65,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv14,
   operator_host_srv15,
 }
-import gunbc.hostname_allocation { fleet_machine_registry }
+import gunbc.hostname_allocation { fleet_machine_registry, fleet_machine_mtcollins1, allocated_canonical_hostname }
 import gunbc.fleet.fleet_enrollment {
   CiRunnerParticipation,
   InferenceServingParticipation,
@@ -72,6 +76,7 @@ import gunbc.fleet.machine_lifecycle {
   Active,
   AllocatedName,
   BmcHealthReaderSecret,
+  BmcRetirementCandidates,
   ChangeParticipation,
   MachineAlreadyRetired,
   MachineNotRegistered,
@@ -123,7 +128,6 @@ import gunbc.fleet.machine_lifecycle {
   machine_transition_route,
   o4_transition_population,
   real_producer,
-  planned_producer,
   registry_reissue_admission,
   route_is_modeled,
   route_gaps,
@@ -185,7 +189,6 @@ fn fixture_board_swap_evidence(
   }
 }
 
-fn machine(label: String) -> HostIdentity { label as HostIdentity }
 
 fn receipt_for(unit: String) -> MachineIntakeSubject {
   MachineIntakeSubject {
@@ -203,7 +206,7 @@ fn real_ref(module_path: String, decl: String) -> DeclarationRef {
 }
 
 fn current_unit_key() -> String {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => ""
     Present { value: u } =>
       match u {
@@ -240,7 +243,7 @@ test fn fixture_board_swap_rebinds_the_handle() -> Bool {
 }
 
 test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => false
     Present { value: standing } =>
       match physical_machine_admission(
@@ -272,7 +275,7 @@ test fn a_swap_to_the_same_board_refuses() -> Bool {
 }
 
 test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
-  let ghost = machine(label: "fixture-unregistered-machine")
+  let ghost = fixture_handle(key: SyntheticFixtureUnregisteredMachine)
   match admit_machine_transition(t: Retire { machine: ghost }) {
     TransitionRefused { transition: _, cause: MachineNotRegistered { machine: m } } => host_identity_eq(a: m, b: ghost)
     _ => false
@@ -364,10 +367,10 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
           host_identity_eq(a: m, b: operator_host_srv3)
             && participation_list_contains(ps: before, wanted: CiRunnerParticipation)
             && !participation_list_contains(ps: after, wanted: CiRunnerParticipation)
-            && contains_label(r_before, operator_host_srv3)
-            && !contains_label(r_after, operator_host_srv3)
+            && contains_machine(r_before, operator_host_srv3)
+            && !contains_machine(r_after, operator_host_srv3)
             && same_members_apart_from(r_before, r_after, operator_host_srv3)
-            && contains_label(r_after, operator_host_srv1)
+            && contains_machine(r_after, operator_host_srv1)
             && enrolled_same
         _ => false
       }
@@ -397,13 +400,13 @@ test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_n
     }
 }
 
-fn contains_label(labels: List<NonEmptyStr>, host: HostIdentity) -> Bool {
-  any(labels, l => (l as String) == (host as String))
+fn contains_machine(hosts: List<HostIdentity>, host: HostIdentity) -> Bool {
+  any(hosts, h => host_identity_eq(a: h, b: host))
 }
 
-fn same_members_apart_from(before: List<NonEmptyStr>, after: List<NonEmptyStr>, dropped: HostIdentity) -> Bool {
-  let kept = filter(before, l => (l as String) != (dropped as String))
-  kept.length() == after.length() && all(kept, l => any(after, a => (a as String) == (l as String)))
+fn same_members_apart_from(before: List<HostIdentity>, after: List<HostIdentity>, dropped: HostIdentity) -> Bool {
+  let kept = filter(before, h => !host_identity_eq(a: h, b: dropped))
+  kept.length() == after.length() && all(kept, h => contains_machine(hosts: after, host: h))
 }
 
 test fn a_retired_handle_cannot_be_reissued_into_the_registry() -> Bool {
@@ -466,13 +469,14 @@ test fn replacing_a_live_handle_refuses() -> Bool {
 }
 
 test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
+  let name = allocated_canonical_hostname(allocation: fleet_machine_mtcollins1) as String
   match admit_machine_transition(t: Retire { machine: operator_host_mtcollins1 }) {
     TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         MachineRetired { machine: m, artifacts: artifacts } =>
           host_identity_eq(a: m, b: operator_host_mtcollins1)
             && any(artifacts, a => match a {
-              AllocatedName { machine: _, name: n } => (n as String) == "mtcollins1"
+              AllocatedName { machine: _, name: n } => (n as String) == name
               _ => false
             })
             && any(artifacts, a => match a {
@@ -480,15 +484,23 @@ test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
               _ => false
             })
             && any(artifacts, a => match a {
-              BmcHealthReaderSecret { machine: _, secret_id: s } => (s as String) == "bmc-mtcollins1-health-reader"
+              BmcRetirementCandidates { machine: host, admin_secret_id: sid, known_hosts_path: known, identity_path: identity } =>
+                host_identity_eq(a: host, b: m)
+                  && (sid as String) == concat("bmc-", name, "-admin")
+                  && (known as String) == concat("/etc/gunbc/bmc-known-hosts/", name)
+                  && (identity as String) == concat("/etc/gunbc/bmc-identities/", name, "-machine-id")
               _ => false
             })
             && any(artifacts, a => match a {
-              TailscaleMachineName { machine: _, name: n } => (n as String) == "mtcollins1"
+              BmcHealthReaderSecret { machine: _, secret_id: s } => (s as String) == concat("bmc-", name, "-health-reader")
               _ => false
             })
             && any(artifacts, a => match a {
-              RunnerRegistration { machine: _, label: l } => (l as String) == "mtcollins1"
+              TailscaleMachineName { machine: _, name: n } => (n as String) == name
+              _ => false
+            })
+            && any(artifacts, a => match a {
+              RunnerRegistration { machine: _, label: l } => (l as String) == name
               _ => false
             })
         _ => false
@@ -523,9 +535,9 @@ test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
 
 fn owned_step_of_kind(kind: UndeclaredArtifactKind) -> FleetMachineAuthorityStep {
   let name = kind.name as String
-  if name == "bmc-admin-secret-id" {
+  if name == "verified-bmc-admin-secret-binding" {
     StepP4
-  } else if name == "etc-gunbc-machine-path" {
+  } else if name == "verified-etc-gunbc-machine-paths" {
     StepP4
   } else if name == "oauth-redirect-uri" {
     StepP10x
@@ -555,7 +567,7 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
           }
       _ => false
     }
-    && match machine_lifecycle_standing(machine: machine(label: "fixture-unregistered-machine")) {
+    && match machine_lifecycle_standing(machine: fixture_handle(key: SyntheticFixtureUnregisteredMachine)) {
       UnregisteredMachine { machine: m } => (m as String) == "fixture-unregistered-machine"
       _ => false
     }
@@ -634,10 +646,25 @@ test fn the_rename_effect_promotes_the_drawn_name_and_holds_the_handle() -> Bool
   match admit_machine_transition(t: Rename { machine: operator_host_mtcollins1 }) {
     TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
-        NameAdvanced { machine: m, from: f, to: t } =>
-          host_identity_eq(a: m, b: operator_host_mtcollins1)
-            && (f as String) == "mtcollins1"
-            && (t as String) == "connor"
+        NameAdvanced { before: prior, after: next } =>
+          host_identity_eq(a: prior.allocation.fleet_slot, b: operator_host_mtcollins1)
+            && host_identity_eq(a: next.allocation.fleet_slot, b: prior.allocation.fleet_slot)
+            && prior.allocation.next_name == Present { value: next.allocation.name }
+            && next.allocation.next_name == Absent
+            && (prior.hostname as String) == (allocated_canonical_hostname(allocation: fleet_machine_mtcollins1) as String)
+            && next.hostname != prior.hostname
+            && prior.runner_prefix != next.runner_prefix
+            && next.runner_prefix == concat(next.hostname as String, "-")
+            && prior.ssh_host_key_secret_id != next.ssh_host_key_secret_id
+            && prior.owner_secret_id != next.owner_secret_id
+            && (next.ssh_host_key_secret_id as String) == concat(next.hostname as String, "-ssh-host-key")
+            && (next.owner_secret_id as String) == concat("bmc-", next.hostname as String, "-gunbc")
+            && prior.tailnet != next.tailnet
+            && starts_with(s: next.tailnet as String, prefix: concat(next.hostname as String, "."))
+            && (next.admin_secret_id as String) == concat("bmc-", next.hostname as String, "-admin")
+            && (next.reader_secret_id as String) == concat("bmc-", next.hostname as String, "-health-reader")
+            && (next.known_hosts_path as String) == concat("/etc/gunbc/bmc-known-hosts/", next.hostname as String)
+            && (next.identity_path as String) == concat("/etc/gunbc/bmc-identities/", next.hostname as String, "-machine-id")
         _ => false
       }
     TransitionRefused { transition: _, cause: _ } => false
@@ -677,8 +704,9 @@ data route_citation_keys: List<RouteCitationKey> = [
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization" },
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image" },
   RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "admit_machine_units" },
-  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing_in" },
   RouteCitationKey { home: "gunbc.fleet.fleet_naming", decl: "linux_hostname" },
+  RouteCitationKey { home: "gunbc.fleet.machine_name_projection", decl: "projected_name_derivations" },
   RouteCitationKey { home: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission" },
   RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "machine_is_retired" },
   RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "retired_ledger_with" },
@@ -910,11 +938,10 @@ fn planned_leg_key(leg: TransitionLeg) -> String {
 }
 
 data pinned_planned_route_sites: List<String> = [
-  "gunbc.fleet.fleet_naming::projected_name_derivations::P4",
-  "gunbc.provisioning.network_boot_actuation::network_boot_actuation::P12",
+  "gunbc.provisioning.network_boot_install_attempt::network_boot_install_attempt_step::P12",
 ]
 
-test fn the_planned_route_legs_are_exactly_the_pinned_two() -> Bool {
+test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
   let swap = fixture_board_swap_evidence(
     machine: operator_host_mtcollins1,
     endpoint: fixture_mtcollins1_bmc_endpoint,
@@ -926,17 +953,20 @@ test fn the_planned_route_legs_are_exactly_the_pinned_two() -> Bool {
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: operator_host_srv14,
   )
-  all(transitions, t =>
-    all(route_legs(r: machine_transition_route(t: t)), leg =>
-      match leg.producer {
-        PlannedProducer { site: _, lands_in: _ } =>
-          any(pinned_planned_route_sites, pinned => (pinned as String) == planned_leg_key(leg: leg))
-        RealProducer { ref: _, detail: _ } => true
-        UnmodeledLeg { reason: _ } => true
-      },
-    ))
+  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_srv15 }])
+  !any(route_legs(r: machine_transition_route(t: Reprovision { machine: operator_host_mtcollins1 })), leg =>
+    any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
+    && all(with_network_boot, t =>
+      all(route_legs(r: machine_transition_route(t: t)), leg =>
+        match leg.producer {
+          PlannedProducer { site: _, lands_in: _ } =>
+            any(pinned_planned_route_sites, pinned => (pinned as String) == planned_leg_key(leg: leg))
+          RealProducer { ref: _, detail: _ } => true
+          UnmodeledLeg { reason: _ } => true
+        },
+      ))
     && all(pinned_planned_route_sites, pinned =>
-      any(transitions, t => any(route_legs(r: machine_transition_route(t: t)), leg =>
+      any(with_network_boot, t => any(route_legs(r: machine_transition_route(t: t)), leg =>
         (planned_leg_key(leg: leg) as String) == (pinned as String))))
 }
 
@@ -1032,5 +1062,19 @@ fn plan_block_carries(b: MarkdownBlock, pattern: String) -> Bool {
     TableBlock { header, rows } =>
       any(rows, row => any(row.cells, cell => any(cell.inlines, i => plan_inline_carries(i: i, pattern: pattern))))
     ThematicBreak => false
+  }
+}
+
+
+test fn first_rename_projects_the_strata_route_and_credentials_together() -> Bool {
+  match admit_machine_transition(t: Rename { machine: operator_host_srv4 }) {
+    TransitionAdmitted { transition: _, effect: NameAdvanced { before: prior, after: next }, route: _ } =>
+      strata_names(machine: prior.allocation) == srv4_strata_names
+        && (srv4_strata_names.deployment as String) == concat(prior.hostname as String, "-strata")
+        && strata_names(machine: next.allocation).hostname == (next.hostname as String)
+        && (strata_names(machine: next.allocation).deployment as String) == concat(next.hostname as String, "-strata")
+        && (strata_names(machine: next.allocation).daily_engine as String) == concat("gunbc-", next.hostname as String, "-daily-engine")
+        && strata_names(machine: next.allocation).credential_base == concat("gunbc-", next.hostname as String, "-strata")
+    _ => false
   }
 }
