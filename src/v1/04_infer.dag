@@ -10305,19 +10305,21 @@ fn needs_alias_field_expansion(n: Node, env: TypeEnv) -> Bool {
 
 data call_locals_shadow_note: String = "Body-scope binders shadow the fn-sig lookup in the ExprCall arm (nearest-first precedence: body locals > module fns > census global_bare). Without this gate a corpus-unique census homonym out-precedes a `let` callee: refinement.dag's `let classify = by.classify; match classify(base)` typed the scrutinee as a v2 lens test module's `fn classify -> Optional<Finding>`, refusing the match arms against the wrong enum (variant not found in Optional + non-exhaustive missing Absent/Present). The gate reads body_locals — the strict body-grain subset (let / match pattern / fn+lambda params) of scope.locals — because the module context pre-seeds locals with variant and service census bindings that must NOT eclipse fn sigs (an imported 0-arg fn would lose its sig to its own census row: html_fragment.dag's html_markup_medium() typed as an unresolved primitive). Absent sends the call down the local-callable path exactly as the pre-census seed did. Companion precedence law lives in func_sig_from_global_bare (infer_lookup): the census fallback never serves an algebra method-template name (filter/any/contains/…) — a whole-pool census entry for the UNLOADED std.algebra must not preempt the known-method bridge (main-parity: on main such free calls type through the bridge; a census-served sig typed filter(xs, f) as a plain call to a never-loaded module and the runtime died NoSuchFunction)."
 
+data field_access_peel_is_grounding_not_judgment: String = "peel_alias_once_for_field_access re-resolves a field's declared type with 'binders: []' because it is a GROUNDING recursion, not a use-site: resolve_node_bounded_masked_boundary records that 'masked' flips FALSE only into grounding recursions, which descend into DEFINING-module structure. A field's declared type may name the DECLARING item's own type parameters, whose binder scope exists only at the use-site resolution -- resolve_item_type's field arms resolve it through resolve_node_in_declaration with item.params, and that pass is what emits the kind diagnostics. So this peel's diagnostics are the same judgment re-run WITHOUT the binders it needs, and for a same-kind forwarded parameter they duplicate a refusal the use-site already admitted. All 16 call sites of this family read '.resolved' only and none reads '.diagnostics': the peel's authority is structure, never judgment."
+
 fn peel_alias_once_for_field_access(n: Node, env: TypeEnv, module_name: String) -> NodeResolveResult {
   let once = resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: false, binders: [])
   let resolved_once = once.resolved
   if (resolved_once.connective == Conj || resolved_once.connective == Disj) {
-    once
+    NodeResolveResult { resolved: resolved_once, diagnostics: [] }
   } else if resolved_once.connective == NoConnective && resolved_once.children |> count > 0 && resolved_once.inferred == none {
-    if resolved_once == n { once }
+    if resolved_once == n { NodeResolveResult { resolved: resolved_once, diagnostics: [] } }
     else {
       let rest = peel_alias_once_for_field_access(n: resolved_once, env: env, module_name: module_name)
-      NodeResolveResult { resolved: rest.resolved, diagnostics: concat(once.diagnostics, rest.diagnostics) }
+      NodeResolveResult { resolved: rest.resolved, diagnostics: [] }
     }
   } else {
-    once
+    NodeResolveResult { resolved: resolved_once, diagnostics: [] }
   }
 }
 
