@@ -2,20 +2,25 @@ module test.claim.parse_publication_guard_witness
 
 import std.types { Bool, String }
 import std.optional { Present, Absent }
-import std.algebra { string_contains, list_head }
-import extdeps.github.actions { Step, RunStep, UsesStep, github_event_name_schedule }
+import std.algebra { string_contains, list_head, list_at_optional, list_append, length, fold_list }
+import std.integer { int_to_decimal_string }
+import extdeps.github.actions { RunStep, UsesStep, github_event_name_schedule }
 import extdeps.github.expressions {
-  Expression, ContextAccess, StringLiteral, LogicalAnd, Equals, NotEquals, Github,
-  GithubPathValue, GithubPathUnmodeled, ExpressionValue, ExpressionEvaluationRefused,
-  evaluate_expression, serialize_expression,
+  Expression, LogicalAnd, GithubPathValue, GithubPathUnmodeled,
+  ExpressionValue, ExpressionEvaluationRefused, evaluate_expression_with_steps,
 }
+import v2.std.diagnostic { Outcome, Accepted, Rejected }
+import v2.workflow.bash_emit { bash_emit_stmts }
+import gunbc.instrument_targets { v2_native_cli_source_roots }
+import gunbc.parse_verdict_restore { parse_verdict_digest_trust_statement }
 import gunbc.parse_verdict_publish {
   parse_verdict_publish_save_step_guarded, parse_verdict_publish_walk_step_guarded,
-  parse_verdict_publish_save_guard_if, materialization_audit_publish_guard,
-  parse_verdict_walk_step_id,
-  parse_verdict_digest_step_id,
+  parse_verdict_publish_save_guard_if, parse_verdict_publish_save_guard_expression,
+  materialization_audit_publish_guard, materialization_audit_publish_if,
+  parse_verdict_walk_step_id, parse_verdict_digest_step_id,
   parse_verdict_digest_trusted_output, parse_verdict_digest_trusted_value,
-  materialization_audit_publish_if, materialization_default_branch_ref,
+  parse_verdict_walk_succeeded, parse_verdict_digest_outcome_succeeded, parse_verdict_digest_trusted,
+  materialization_default_branch_ref,
 }
 
 fn save_step_if_text() -> String {
@@ -36,7 +41,7 @@ fn walk_step_id_text() -> String {
   }
 }
 
-test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
+test fn the_save_guard_states_the_walk_outcome_digest_outcome_and_digest_trust() -> Bool {
   let gate = parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard())
   (save_step_if_text() == gate)
     && (walk_step_id_text() == parse_verdict_walk_step_id)
@@ -44,109 +49,127 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
     && string_contains(s: gate, pattern: "github.event_name == 'schedule'")
     && string_contains(s: gate, pattern: "refs/heads/main")
     && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
-    && string_contains(s: gate, pattern: parse_verdict_digest_step_id)
+    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
     && string_contains(s: gate, pattern: parse_verdict_digest_trusted_output)
     && string_contains(s: gate, pattern: join(["== '", parse_verdict_digest_trusted_value, "'"], ""))
 }
 
-fn scope_tree() -> Expression {
-  LogicalAnd {
-    left: Equals { left: ContextAccess { context: Github, path: ["event_name"] }, right: StringLiteral { value: github_event_name_schedule } },
-    right: Equals { left: ContextAccess { context: Github, path: ["ref"] }, right: StringLiteral { value: materialization_default_branch_ref } }
-  }
-}
-
-fn walk_success_clause() -> Expression {
-  Equals { left: ContextAccess { context: Github, path: ["walk_outcome"] }, right: StringLiteral { value: "success" } }
-}
-
-fn digest_trusted_clause() -> Expression {
-  Equals {
-    left: ContextAccess { context: Github, path: ["digest_trusted"] },
-    right: StringLiteral { value: parse_verdict_digest_trusted_value }
-  }
-}
-
-fn population_nonempty_clause() -> Expression {
-  NotEquals { left: ContextAccess { context: Github, path: ["population_digest"] }, right: StringLiteral { value: "" } }
-}
-
-fn shipped_gate() -> Expression {
-  LogicalAnd {
-    left: LogicalAnd { left: scope_tree(), right: walk_success_clause() },
-    right: digest_trusted_clause()
-  }
-}
-
-fn plant_keeps_walk_and_nonempty_only() -> Expression {
-  LogicalAnd {
-    left: LogicalAnd { left: scope_tree(), right: walk_success_clause() },
-    right: population_nonempty_clause()
-  }
-}
-
-fn plant_drops_walk_clause() -> Expression {
-  LogicalAnd { left: scope_tree(), right: digest_trusted_clause() }
-}
-
-fn gate_value_under(
-  tree: Expression,
-  event: String,
-  branch_ref: String,
-  walk_outcome: String,
-  digest_trusted: String,
-  population_digest: String
-) -> String {
-  match evaluate_expression(expression: tree, github_path: fn(path) {
-    match list_head(xs: path) {
-      Present { value: head } =>
-        if head == "event_name" { GithubPathValue { value: event } }
-        else {
-          if head == "ref" { GithubPathValue { value: branch_ref } }
-          else {
-            if head == "walk_outcome" { GithubPathValue { value: walk_outcome } }
-            else {
-              if head == "digest_trusted" { GithubPathValue { value: digest_trusted } }
-              else { if head == "population_digest" { GithubPathValue { value: population_digest } } else { GithubPathUnmodeled } }
+fn resolve_steps(path: List<String>, walk: String, digest_outcome: String, digest_trusted: String) -> GithubPathResolution {
+  match list_at_optional(xs: path, index: 0) {
+    Absent => GithubPathUnmodeled
+    Present { value: sid } =>
+      match list_at_optional(xs: path, index: 1) {
+        Absent => GithubPathUnmodeled
+        Present { value: seg } =>
+          if seg == "outcome" {
+            match list_at_optional(xs: path, index: 2) {
+              Present { value: _ } => GithubPathUnmodeled
+              Absent =>
+                if sid == parse_verdict_walk_step_id { GithubPathValue { value: walk } }
+                else { if sid == parse_verdict_digest_step_id { GithubPathValue { value: digest_outcome } } else { GithubPathUnmodeled } }
+            }
+          } else {
+            if seg == "outputs" {
+              match list_at_optional(xs: path, index: 2) {
+                Present { value: oname } =>
+                  if oname == parse_verdict_digest_trusted_output && sid == parse_verdict_digest_step_id {
+                    GithubPathValue { value: digest_trusted }
+                  } else {
+                    GithubPathUnmodeled
+                  }
+                Absent => GithubPathUnmodeled
+              }
+            } else {
+              GithubPathUnmodeled
             }
           }
-        }
-      Absent => GithubPathUnmodeled
-    }
-  }) {
+      }
+  }
+}
+
+fn guard_value(expr: Expression, walk: String, digest_outcome: String, digest_trusted: String) -> String {
+  match evaluate_expression_with_steps(
+    expression: expr,
+    github_path: fn(path) {
+      match list_head(xs: path) {
+        Present { value: h } =>
+          if h == "event_name" { GithubPathValue { value: github_event_name_schedule } }
+          else { if h == "ref" { GithubPathValue { value: materialization_default_branch_ref } } else { GithubPathUnmodeled } }
+        Absent => GithubPathUnmodeled
+      }
+    },
+    steps_path: fn(path) { resolve_steps(path: path, walk: walk, digest_outcome: digest_outcome, digest_trusted: digest_trusted) }
+  ) {
     ExpressionValue { value: v } => v
     ExpressionEvaluationRefused { cause: _ } => "__guard_evaluation_refused__"
   }
 }
 
-test fn walk_skipped_walk_failed_and_incomplete_digest_all_refuse_the_save() -> Bool {
-  let main = materialization_default_branch_ref
-  let sched = github_event_name_schedule
+fn shipped_guard_expr() -> Expression {
+  parse_verdict_publish_save_guard_expression(scope: materialization_audit_publish_guard())
+}
+
+fn plant_drops_walk_clause() -> Expression {
+  LogicalAnd {
+    left: materialization_audit_publish_guard(),
+    right: LogicalAnd { left: parse_verdict_digest_outcome_succeeded(), right: parse_verdict_digest_trusted() }
+  }
+}
+
+fn plant_drops_digest_trust_clause() -> Expression {
+  LogicalAnd {
+    left: materialization_audit_publish_guard(),
+    right: LogicalAnd { left: parse_verdict_walk_succeeded(), right: parse_verdict_digest_outcome_succeeded() }
+  }
+}
+
+test fn the_real_save_guard_refuses_a_refused_or_skipped_walk_and_saves_only_on_trust() -> Bool {
   (
-    (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true") == false
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "failure", digest_trusted: "1", population_digest: "abc-def") == "true") == false
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true") == false
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
-      && (serialize_expression(expression: shipped_gate()) != serialize_expression(expression: plant_keeps_walk_and_nonempty_only()))
+    guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "1") == "true"
+      && guard_value(expr: shipped_guard_expr(), walk: "skipped", digest_outcome: "success", digest_trusted: "1") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "failure", digest_outcome: "success", digest_trusted: "1") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "failure", digest_trusted: "1") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "0") == ""
   )
 }
 
-test fn w_RED_a_failed_root_lookup_saves_under_a_plant_that_keeps_only_the_nonempty_check() -> Bool {
-  let main = materialization_default_branch_ref
-  let sched = github_event_name_schedule
+test fn w_RED_a_failed_root_lookup_saves_under_a_plant_that_keeps_only_the_walk_and_outcome() -> Bool {
   (
-    (gate_value_under(tree: plant_keeps_walk_and_nonempty_only(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true")
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "", population_digest: "abc-") == "true") == false
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
+    guard_value(expr: plant_drops_digest_trust_clause(), walk: "success", digest_outcome: "success", digest_trusted: "") == "true"
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "1") == "true"
   )
 }
 
 test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bool {
-  let main = materialization_default_branch_ref
-  let sched = github_event_name_schedule
   (
-    (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true") == false
-      && (gate_value_under(tree: plant_drops_walk_clause(), event: sched, branch_ref: main, walk_outcome: "skipped", digest_trusted: "1", population_digest: "abc-def") == "true")
-      && (gate_value_under(tree: shipped_gate(), event: sched, branch_ref: main, walk_outcome: "success", digest_trusted: "1", population_digest: "abc-def") == "true")
+    guard_value(expr: plant_drops_walk_clause(), walk: "skipped", digest_outcome: "success", digest_trusted: "1") == "true"
+      && guard_value(expr: shipped_guard_expr(), walk: "skipped", digest_outcome: "success", digest_trusted: "1") == ""
+      && guard_value(expr: shipped_guard_expr(), walk: "success", digest_outcome: "success", digest_trusted: "1") == "true"
   )
+}
+
+test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
+  let roots = v2_native_cli_source_roots()
+  let trust_stmt = parse_verdict_digest_trust_statement(roots: roots)
+  let rendered = match bash_emit_stmts(statements: [trust_stmt], set_e: false) {
+    Accepted { value: v, diagnostics: _ } => v
+    Rejected { diagnostics: _ } => "__digest_emit_refused__"
+  }
+  let expected_vars = fold_list(
+    xs: roots,
+    empty: [],
+    cons: fn(acc, root) {
+      list_append(left: acc, right: [join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], "")])
+    }
+  )
+  let every_root_tested = fold_list(
+    xs: expected_vars,
+    empty: true,
+    cons: fn(acc, name) { acc && string_contains(s: rendered, pattern: name) }
+  )
+  every_root_tested
+    && (length(xs: expected_vars) == length(xs: roots))
+    && string_contains(s: rendered, pattern: "-n")
 }

@@ -206,6 +206,10 @@ fn parse_verdict_walk_succeeded() -> Expression {
   step_outcome_is(step_id: parse_verdict_walk_step_id, outcome: StepOutcomeSuccess)
 }
 
+fn parse_verdict_digest_outcome_succeeded() -> Expression {
+  step_outcome_is(step_id: parse_verdict_digest_step_id, outcome: StepOutcomeSuccess)
+}
+
 fn parse_verdict_digest_trusted() -> Expression {
   Equals {
     left: ContextAccess {
@@ -218,16 +222,23 @@ fn parse_verdict_digest_trusted() -> Expression {
 
 fn parse_verdict_publish_trust_conjunct() -> Expression {
   LogicalAnd {
-    left: parse_verdict_walk_succeeded(),
+    left: LogicalAnd {
+      left: parse_verdict_walk_succeeded(),
+      right: parse_verdict_digest_outcome_succeeded()
+    },
     right: parse_verdict_digest_trusted()
   }
 }
 
-fn parse_verdict_publish_save_guard_if(scope: Expression) -> String {
-  serialize_expression(expression: LogicalAnd {
+fn parse_verdict_publish_save_guard_expression(scope: Expression) -> Expression {
+  LogicalAnd {
     left: scope,
     right: parse_verdict_publish_trust_conjunct()
-  })
+  }
+}
+
+fn parse_verdict_publish_save_guard_if(scope: Expression) -> String {
+  serialize_expression(expression: parse_verdict_publish_save_guard_expression(scope: scope))
 }
 
 fn github_sha_expr() -> String {
