@@ -3,15 +3,29 @@ module extdeps.power.corsair_rm_e
 import std.measure { watt }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.power.types { PowerSupplyCatalogRow, CybeneticsEtaCertified }
-import extdeps.cybenetics.psu_efficiency { EtaGold, EtaInputUnstated }
+import extdeps.cybenetics.psu_efficiency { EtaGold, EtaPlatinum, EtaInputUnstated, EtaAt115V, EtaAt230V }
 import extdeps.vendor.corsair { corsair }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, TranscribedUncited }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedToAuthority }
 import extdeps.uri { Uri, Https }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
     locator: "www.cybenetics.com/evaluations/psus/2625/"
+  }
+}
+
+data corsair_rps0177_product_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.corsair.com/us/en/p/psu/cp-9020262-na/rme-series-rm750e-fully-modular-low-noise-atx-power-supply-cp-9020262-na"
+  }
+}
+
+data corsair_rps0215_product_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.corsair.com/us/en/p/psu/cp-9020295-na/rme-series-rm750e-fully-modular-low-noise-atx-power-supply-cp-9020295-na"
   }
 }
 
@@ -31,18 +45,17 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [rm750e_atx31_review_authority]
+  further_citations: [corsair_rps0177_product_authority, corsair_rps0215_product_authority, rm750e_atx31_review_authority]
 }
 
 data corsair_rm750e_atx31_catalog: PowerSupplyCatalogRow = PowerSupplyCatalogRow {
   model: "RM750e (ATX v3.1)",
   manufacturer: corsair,
   rated_output: watt(count: 750),
-  efficiency: CybeneticsEtaCertified {
-    level: EtaGold,
-    input: EtaInputUnstated,
-    standing: TranscribedUncited {
-      read_obligation: "The operator states Cybenetics Gold (2026-12-20), as the listing they bought from does, at no stated input voltage. Cybenetics evaluation 2625 for this model shows its ETA levels only as badge images; their database's badge ranges read as Platinum at 115 V and 230 V, and Hardware Busters reports Platinum. Read the level printed on the held unit's label or box, with its Corsair part number, and its input voltage.",
-    },
-  },
+  efficiency_certifications: [
+    CybeneticsEtaCertified { level: EtaGold, input: EtaInputUnstated, standing: CitedToAuthority { authority: corsair_rps0177_product_authority } },
+    CybeneticsEtaCertified { level: EtaGold, input: EtaInputUnstated, standing: CitedToAuthority { authority: corsair_rps0215_product_authority } },
+    CybeneticsEtaCertified { level: EtaPlatinum, input: EtaAt115V, standing: CitedToAuthority { authority: extdeps_external_authority_anchor } },
+    CybeneticsEtaCertified { level: EtaPlatinum, input: EtaAt230V, standing: CitedToAuthority { authority: extdeps_external_authority_anchor } },
+  ],
 }

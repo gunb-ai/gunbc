@@ -211,7 +211,7 @@ fn known_host(host: HostIdentity, psu_rated: Nat, non_gpu: Nat) -> HostPowerCons
     host: host,
     psu: PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as PhysicalAssetIdentity,
-      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: EightyPlusCertified { level: Gold } },
+      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency_certifications: [EightyPlusCertified { level: Gold }] },
       catalog_source: decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: EfficiencyFloorStated { floor: percent(count: 90), standing: CitedToAuthority { authority: fixture_authority } },
     },
@@ -362,7 +362,7 @@ fn supplied_row(host: HostIdentity, psu_rated: Nat, non_gpu: Nat) -> HostPowerCo
     host: host,
     psu: PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as PhysicalAssetIdentity,
-      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency: EightyPlusCertified { level: Gold } },
+      catalog: PowerSupplyCatalogRow { model: "FIXTURE" as NonEmptyStr, manufacturer: asrock, rated_output: watt(count: psu_rated), efficiency_certifications: [EightyPlusCertified { level: Gold }] },
       catalog_source: decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: EfficiencyFloorStated { floor: percent(count: 88), standing: CitedToAuthority { authority: fixture_authority } },
     },
@@ -442,6 +442,8 @@ test fn the_real_report_lists_srv2_and_its_reads() -> Bool {
   let md = fleet_gpu_cap_report_md_with(inputs: fleet_cap_derivation_inputs())
   string_contains(s: md, pattern: "| srv2 | psu-srv2 = RM750e (ATX v3.1) 750 W DC; efficiency floor unread |")
     && string_contains(s: md, pattern: "- srv2 supply efficiency floor: ")
+    && !string_contains(s: md, pattern: "psu-srv2 (model/rating unread)")
+    && !string_contains(s: md, pattern: "- srv2 supply: ")
     && string_contains(s: md, pattern: "- srv2 non-GPU draw ceiling unread")
     && string_contains(s: md, pattern: "| host-ba61f9 | operator-stated 1000 W DC (breaker_circuit_members_and_john_power_facts_2026_11_28), model unread; efficiency floor unread |")
 }
