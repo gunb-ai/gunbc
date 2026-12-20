@@ -383,38 +383,3 @@ pub fn floor_prepared_subject_exclusions() -> Vec<String> {
         // retired on 2026-11-10 with the census machinery).
     ]
 }
-
-// THE CONSTRUCTOR A DECODE ACTUALLY OBSERVED, for refusals whose cause is a shape mismatch.
-//
-// A decode arm that reports only "not the expected shape" identifies its seam and nothing else:
-// an absent field, a variant, a record and a scalar all render the same, and they have different
-// remedies. This names the constructor and, where the constructor is a container, its arity --
-// enough to discriminate "the field is missing" from "the field holds an empty list" from "the
-// producer answered a variant" without dumping a value whose size is the reason the run is slow.
-//
-// It deliberately does NOT recurse or print contents. A shape reporter that renders values
-// becomes a second serializer, and on this path the values in question are the ones large enough
-// to have made the phase expensive in the first place.
-pub(crate) fn floor_value_shape(v: Option<&v1_interpreter::Value>) -> String {
-    match v {
-        None => "<field absent>".to_string(),
-        Some(v1_interpreter::Value::List(xs)) => format!("List(len={})", xs.len()),
-        Some(v1_interpreter::Value::Record { fields, .. }) => {
-            format!("Record(fields={})", fields.len())
-        }
-        Some(v1_interpreter::Value::Variant { variant_name, .. }) => {
-            format!("Variant({variant_name:?})")
-        }
-        Some(other) => floor_value_constructor(other).to_string(),
-    }
-}
-
-pub(crate) fn floor_value_constructor(v: &v1_interpreter::Value) -> &'static str {
-    match v {
-        v1_interpreter::Value::Int(_) => "Int",
-        v1_interpreter::Value::Str(_) => "Str",
-        v1_interpreter::Value::Bool(_) => "Bool",
-        v1_interpreter::Value::Null => "Null",
-        _ => "<other constructor>",
-    }
-}

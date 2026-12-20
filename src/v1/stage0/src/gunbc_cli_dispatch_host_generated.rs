@@ -3,6 +3,27 @@
 
 use super::*;
 
+pub fn run_verb_host_body(
+    host: &RetainedCliHost,
+    source_roots: Vec<String>,
+    functions: Vec<String>,
+    entry: Option<String>,
+    args: Vec<String>,
+) -> ! {
+    // The body the seed kept by hand. The command grammar, this parameter list and the
+    // types in it are the model's, from gunbc.cli_dispatch_surface. What is host-side is
+    // what the body REACHES: the host's run machinery, the host's dry_run field, and the
+    // run verdict that decides the exit.
+    super::run_verb(
+        &source_roots,
+        &functions,
+        entry.as_deref(),
+        host.dry_run,
+        &args,
+    )
+    .apply()
+}
+
 pub fn stage0_verb_host_body(
     host: &RetainedCliHost,
     operation_and_paths: Vec<String>,
