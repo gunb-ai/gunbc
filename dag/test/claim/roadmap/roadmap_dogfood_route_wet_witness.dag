@@ -49,6 +49,7 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_issue_query_surface, served_standings_after_snapshot_close, IssueQueryRows,
 }
 import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_projection }
+import gunbc.planning.piece.lab_source_artifact_and_acceptance_explicit { lab_source_artifact_and_acceptance_explicit }
 import gunbc.roadmap.roadmap_belt_actuate { WorkflowAttemptsObserved }
 
 fn fresh_instance(tag: String) -> HostDashboardInstance {
@@ -165,15 +166,16 @@ test fn a_converged_fresh_root_reads_absent_and_the_tick_tail_succeeds() -> Bool
 
 test fn the_issue_query_surface_renders_over_the_carrier_standings_read() -> Bool {
   let instance = converge_root(instance: fresh_instance(tag: "issueq"))
+  let node = lab_source_artifact_and_acceptance_explicit.id as String
   let surface = served_observation_issue_query_surface(
     instance: instance,
-    plan: fx_authority_subtree_projection(ids: ["shell-typed-invocation"]),
+    plan: fx_authority_subtree_projection(ids: [node]),
     observed: WorkflowAttemptsObserved { attempts: [] },
     launch: launch_host_unobserved_static_render(),
     standings: served_standings_after_snapshot_close(
       read: roadmap_standings_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))),
   )
-  (match surface.kind { IssueQueryRows => true  _ => false }) && surface.status == 200 && string_contains(s: surface.body, pattern: "shell-typed-invocation")
+  (match surface.kind { IssueQueryRows => true  _ => false }) && surface.status == 200 && string_contains(s: surface.body, pattern: node)
 }
 
 fn plant(root: NonEmptyStr, bytes: String) -> Bool {

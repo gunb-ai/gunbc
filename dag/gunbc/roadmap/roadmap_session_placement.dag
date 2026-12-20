@@ -206,17 +206,27 @@ fn session_worker_ordinals_step(
   if acc.unobservable {
     acc
   } else {
-    match attempt_slot_read(store: stores.slots.slots, reference: key) {
-      AttemptSlotUnreadable { detail } =>
-        match legacy_attempt_record_at(store: stores.slots.slots, reference: key) {
-          LegacySlotHeld { legacy: legacy, generation: _ } =>
-            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: attempt_legacy_identity(r: legacy))
-          LegacySlotAbsent => acc
-          LegacySlotNotLegacy { detail: _ } =>
-            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
-        }
-      AttemptSlotAbsent => acc
-      AttemptSlotHeld { record: rec, generation: _ } =>
+    session_worker_ordinals_add(
+      node_id: node_id, attempt_key: attempt_key, acc: acc,
+      observed: session_slot_observed(stores: stores, key: key),
+    )
+  }
+}
+
+fn session_worker_ordinals_add(
+  node_id: MintedIdentity, attempt_key: String, acc: SessionWorkerOrdinalsFold, observed: SessionSlotObserved,
+) -> SessionWorkerOrdinalsFold {
+  if acc.unobservable { acc } else {
+    match observed {
+      SessionSlotObservedUnreadable { key, detail, legacy } => match legacy {
+        LegacySlotHeld { legacy: prior, generation: _ } =>
+          session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: prior), identity: attempt_legacy_identity(r: prior))
+        LegacySlotAbsent => acc
+        LegacySlotNotLegacy { detail: _ } =>
+          SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+      }
+      SessionSlotObservedAbsent => acc
+      SessionSlotObservedHeld { record: rec } =>
         session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_record_reference(r: rec), identity: attempt_record_identity(r: rec))
     }
   }
@@ -1758,32 +1768,75 @@ type SessionSlotRecords
 
 type SessionSlotObserved
   = SessionSlotObservedHeld { record: AttemptRecord }
-  | SessionSlotObservedUnreadable { line: String }
+  | SessionSlotObservedUnreadable { key: NonEmptyStr, detail: String, legacy: AttemptSlotLegacyReading }
   | SessionSlotObservedAbsent
 
-fn session_placement_slot_records(stores: SessionPlacementStores) -> SessionSlotRecords {
-  match attempt_slot_keys(store: stores.slots.slots) {
-    AttemptSlotKeysListed { keys } => {
-      let observed = map(keys, k => match attempt_slot_read(store: stores.slots.slots, reference: k) {
-        AttemptSlotHeld { record: r, generation: _ } => SessionSlotObservedHeld { record: r }
-        AttemptSlotAbsent => SessionSlotObservedAbsent
-        AttemptSlotUnreadable { detail: d } => SessionSlotObservedUnreadable { line: join([k as String, ": ", d], "") }
-      })
-      SessionSlotRecordsRead {
-        records: flat_map(observed, o => match o {
-          SessionSlotObservedHeld { record: r } => [r]
-          SessionSlotObservedUnreadable { line: _ } => []
-          SessionSlotObservedAbsent => []
-        }),
-        unreadable: flat_map(observed, o => match o {
-          SessionSlotObservedUnreadable { line: l } => [l]
-          SessionSlotObservedHeld { record: _ } => []
-          SessionSlotObservedAbsent => []
-        }),
-      }
+fn session_slot_observed(stores: SessionPlacementStores, key: NonEmptyStr) -> SessionSlotObserved {
+  match attempt_slot_read(store: stores.slots.slots, reference: key) {
+    AttemptSlotHeld { record, generation: _ } => SessionSlotObservedHeld { record: record }
+    AttemptSlotAbsent => SessionSlotObservedAbsent
+    AttemptSlotUnreadable { detail } => SessionSlotObservedUnreadable {
+      key: key, detail: detail, legacy: legacy_attempt_record_at(store: stores.slots.slots, reference: key),
     }
-    AttemptSlotKeysRefused { detail: d } => SessionSlotRecordsRefused { detail: join(["the session slot store: ", d], "") }
-    AttemptSlotKeysAbsent { store: _ } => SessionSlotRecordsRefused { detail: "the session slot store's own directory was never created; the census proves there is no attempt-slot key to read, and no record is claimed" }
+  }
+}
+
+type SessionSlotSnapshot
+  = SessionSlotsCaptured { stores: SessionPlacementStores, observed: List<SessionSlotObserved> }
+  | SessionSlotsAbsent
+  | SessionSlotsRefused { detail: String }
+
+fn session_slot_snapshot_for_instance(instance: HostDashboardInstance) -> SessionSlotSnapshot {
+  match session_placement_stores(instance: instance) {
+    SessionStoresUnresolved { detail } => SessionSlotsRefused { detail: detail }
+    SessionStoresResolved { stores } => session_slot_snapshot_in_store(stores: stores)
+  }
+}
+
+fn session_slot_snapshot_in_store(stores: SessionPlacementStores) -> SessionSlotSnapshot {
+  match attempt_slot_keys(store: stores.slots.slots) {
+    AttemptSlotKeysListed { keys } => SessionSlotsCaptured {
+      stores: stores, observed: map(keys, k => session_slot_observed(stores: stores, key: k)),
+    }
+    AttemptSlotKeysRefused { detail } => SessionSlotsRefused { detail: join(["the session slot store: ", detail], "") }
+    AttemptSlotKeysAbsent { store: _ } => SessionSlotsAbsent
+  }
+}
+
+fn session_slot_snapshot_records(snapshot: SessionSlotSnapshot) -> SessionSlotRecords {
+  match snapshot {
+    SessionSlotsCaptured { stores: _, observed } => SessionSlotRecordsRead {
+      records: flat_map(observed, o => match o {
+        SessionSlotObservedHeld { record: r } => [r]
+        _ => []
+      }),
+      unreadable: flat_map(observed, o => match o {
+        SessionSlotObservedUnreadable { key, detail, legacy: _ } => [join([key as String, ": ", detail], "")]
+        _ => []
+      }),
+    }
+    SessionSlotsRefused { detail } => SessionSlotRecordsRefused { detail: detail }
+    SessionSlotsAbsent => SessionSlotRecordsRefused { detail: "the session slot store's own directory was never created; the census proves there is no attempt-slot key to read, and no record is claimed" }
+  }
+}
+
+fn session_snapshot_worker_ordinals(observed: List<SessionSlotObserved>, node_id: MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
+  let acc = fold(observed, init: SessionWorkerOrdinalsFold { unobservable: false, detail: "", ordinals: [] },
+    f: fn(acc, row) { session_worker_ordinals_add(node_id: node_id, attempt_key: attempt_key, acc: acc, observed: row) })
+  if acc.unobservable { SessionWorkerOrdinalsUnobservable { detail: acc.detail } }
+  else { SessionWorkerOrdinals { ordinals: acc.ordinals } }
+}
+
+fn session_snapshot_worker_ordinal(snapshot: SessionSlotSnapshot, host: String, node_id: MintedIdentity, attempt_key: String) -> Int? {
+  match snapshot {
+    SessionSlotsRefused { detail: _ } => none
+    SessionSlotsAbsent => session_worker_ordinal_max(reading: SessionWorkerOrdinals { ordinals: [] })
+    SessionSlotsCaptured { stores, observed } => session_current_worker_ordinal_over(
+      reading: session_snapshot_worker_ordinals(observed: observed, node_id: node_id, attempt_key: attempt_key),
+      start_of: o => session_worker_start_standing(observation: session_placement_observe_at(
+        stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o,
+      )),
+    )
   }
 }
 

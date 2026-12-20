@@ -532,6 +532,32 @@ fn run_cli_wire_census(
     }
 }
 
+fn emitted_build_outcome(
+    label: &str,
+    status: i64,
+    warnings: i64,
+    headers: &[String],
+    counters: String,
+) -> InvocationOutcome {
+    match cli_run::emitted_build_not_clean_cause(label, status, warnings, headers) {
+        Some(cause) => InvocationOutcome {
+            termination: Termination::ObservationDidNotHold,
+            message: format!("{cause}\n{counters}"),
+        },
+        None => InvocationOutcome {
+            termination: Termination::ObservationHeld,
+            message: counters,
+        },
+    }
+}
+
+fn subject_unreached(message: String) -> InvocationOutcome {
+    InvocationOutcome {
+        termination: Termination::SubjectUnreached,
+        message,
+    }
+}
+
 /// THE SELF-HOST PRODUCER: the generation this repository can perform, asked as one question.
 ///
 /// It calls the SAME producer `--v2-native-route` calls, so the two cannot disagree about whether
@@ -549,19 +575,6 @@ fn run_cli_wire_census(
 fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_self_host(source_roots) {
         Ok(held) => {
-            // THE TERMINATION IS DERIVED FROM THE CAUSE, so a did-not-hold cannot exit 1 without
-            // printing why: the cause IS the discriminator (gunbc.design_argument::fail_closed).
-            let not_clean = cli_run::emitted_build_not_clean_cause(
-                "SELF-HOST",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-            );
-            let termination = if not_clean.is_none() {
-                Termination::ObservationHeld
-            } else {
-                Termination::ObservationDidNotHold
-            };
             let counters = format!(
                 "self-host v1->v2: closure={} binary={} seed={} exit_status={} warning_count={} \
                  door_refusal_reason=\"{}\"",
@@ -572,18 +585,15 @@ fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
                 held.warning_count,
                 held.door_refusal_reason,
             );
-            InvocationOutcome {
-                termination,
-                message: match not_clean {
-                    Some(cause) => format!("{cause}\n{counters}"),
-                    None => counters,
-                },
-            }
+            emitted_build_outcome(
+                "SELF-HOST",
+                held.exit_status,
+                held.warning_count,
+                &held.warning_headers,
+                counters,
+            )
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -629,10 +639,7 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
                 ),
             }
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -659,19 +666,6 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
 fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_v2_native_cli(source_roots) {
         Ok(held) => {
-            // THE TERMINATION IS DERIVED FROM THE CAUSE, so a did-not-hold cannot exit 1 without
-            // printing why: the cause IS the discriminator (gunbc.design_argument::fail_closed).
-            let not_clean = cli_run::emitted_build_not_clean_cause(
-                "V2-NATIVE-CLI",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-            );
-            let termination = if not_clean.is_none() {
-                Termination::ObservationHeld
-            } else {
-                Termination::ObservationDidNotHold
-            };
             let counters = format!(
                 "v2-native-cli: closure={} binary={} seed={} exit_status={} warning_count={} \
                  door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
@@ -686,18 +680,15 @@ fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
                 held.door_refusal_exit_status,
                 held.generation_one_executable,
             );
-            InvocationOutcome {
-                termination,
-                message: match not_clean {
-                    Some(cause) => format!("{cause}\n{counters}"),
-                    None => counters,
-                },
-            }
+            emitted_build_outcome(
+                "V2-NATIVE-CLI",
+                held.exit_status,
+                held.warning_count,
+                &held.warning_headers,
+                counters,
+            )
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -729,10 +720,7 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
                 held.red_diagnostic,
             ),
         },
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -7769,10 +7757,7 @@ fn run_self_host_frontier(source_roots: &[String], stage0_crate_dir: &str) -> In
                 "self-host-frontier: exit {code}; the [self-host-frontier] lines above are the derived frontier"
             ),
         },
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -9194,12 +9179,19 @@ mod admission_differential {
                 .join("dag/gunbc/target_invocation.dag")
                 .to_string_lossy()
                 .to_string();
-            let (graph, indices) =
-                crate::cli_run::resolve_required_lane_graph(&source_roots, &entry_file)
-                    .expect("the authority module resolves in the corpus it lives in");
-            Self {
-                ctx: crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic),
-            }
+            let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+                &crate::cli_run::EntrySession::per_entry(&source_roots),
+                crate::cli_run::ProgramEntry::Path(&entry_file),
+                &[
+                    "gunbc.target_invocation.admit_test_execution_mode",
+                    "gunbc.target_invocation.test_selection_batch_route",
+                ],
+                ExecutionMode::Hermetic,
+                None,
+                None,
+            )
+            .expect("the authority module resolves in the corpus it lives in");
+            Self { ctx }
         }
 
         fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmissionHost {

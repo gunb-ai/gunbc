@@ -79,28 +79,11 @@ pub fn make_eval_context_with_fixture_store(
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> v1_interpreter::InterpContext {
-    make_eval_context_with_runtime_options(
+    v1_interpreter::InterpContext::with_fixture_store(
         graph,
         source_indices,
         execution_mode,
         fixture_store,
-        None,
-    )
-}
-
-pub fn make_eval_context_with_runtime_options(
-    graph: &v1_compiler_compile::ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
-) -> v1_interpreter::InterpContext {
-    v1_interpreter::InterpContext::with_runtime_options(
-        graph,
-        source_indices,
-        execution_mode,
-        fixture_store,
-        whole_tree_published_keys,
     )
 }
 
@@ -125,16 +108,11 @@ pub(crate) fn preemption_reachability_label(reach: &v1_interpreter::OpaqueHostCa
 
 pub fn run_claim_measured(
     ctx: &v1_interpreter::InterpContext,
-    closure_subject_digest: &str,
     function: &str,
 ) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
-    let subject_key =
-        crate::closure_identity::witness_work_subject_key(closure_subject_digest, function);
-    v1_interpreter::eval_profile_reset();
-    v1_interpreter::eval_subject_set(subject_key.clone());
     // PER-CLAIM, NOT PER-RUN: reach is a fact about THIS claim's evaluation, so it is cleared
-    // here beside the profile and the subject rather than at floor start. The armed surface
-    // survives the reset -- disarming per claim would make every claim report `SurfaceUnarmed`.
+    // here rather than at floor start. The armed surface survives the reset -- disarming per
+    // claim would make every claim report `SurfaceUnarmed`.
     v1_interpreter::reset_opaque_host_call_reach();
     if let Some(budget_ms) = ctx.witness_eval_budget() {
         ctx.arm_eval_deadline(budget_ms);
@@ -164,14 +142,9 @@ pub fn run_claim_measured(
                         path,
                     },
                     v1_interpreter::PerformanceReceipt {
-                        subject_key,
-                        opaque_host_call_reach: v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
-                        work_shape: "claim".to_string(),
                         wall_nanos: 0,
                         cpu_nanos: 0,
-                        eval_self_nanos: 0,
                         eval_steps: 0,
-                        sample_count: 0,
                     },
                 );
             }
@@ -268,7 +241,6 @@ pub fn run_claim_measured(
     }
     ctx.clear_eval_deadline();
     ctx.clear_wall_deadline();
-    v1_interpreter::eval_subject_clear();
     let outcome = budget_completion_outcome(ctx.witness_eval_budget(), outcome, cpu_nanos);
     let outcome = wall_budget_completion_outcome(ctx.witness_wall_budget(), outcome, wall_nanos);
     // The receipt records BOTH clocks, and records the same `cpu_nanos` value that
@@ -276,13 +248,8 @@ pub fn run_claim_measured(
     // enforced and the recorded quantity cannot drift apart. Previously `cpu_nanos` died on
     // the line above and only wall reached the receipt, which is why the cap enforced a
     // quantity no artifact carried.
-    let receipt = v1_interpreter::performance_receipt_from_witness(
-        subject_key,
-        function,
-        wall_nanos,
-        cpu_nanos,
-        eval_steps,
-    );
+    let receipt =
+        v1_interpreter::performance_receipt_from_witness(wall_nanos, cpu_nanos, eval_steps);
     (outcome, receipt)
 }
 
