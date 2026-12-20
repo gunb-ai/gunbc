@@ -1,8 +1,9 @@
 module test.claim.url_file_acquisition_witness
 
-import std.types { Bool }
+import std.types { Bool, NonEmptyStr }
+import gunbc.spark.spark_file_blob { spark_file_blob_digest_matches }
 import gunbc.artifact_acquisition {
-  AcquisitionSubject, AcquisitionSource, UpstreamRevision, SourceUrl,
+  AcquisitionSubject, AcquisitionSource, UpstreamRevision, ContentDigestSha256, SourceUrl,
   AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch, AcquisitionProbeFailed,
   AttemptTerminal, AttemptFailedKey, AttemptUnreachable, AttemptRejected,
 }
@@ -17,6 +18,19 @@ fn revision_subject() -> AcquisitionSubject {
     parent_directory: "/nonexistent/gunbc-url-file-witness",
     sources: [],
   }
+}
+
+test fn changing_a_staged_digest_breaks_the_match_before_publication() -> Bool {
+  let original = revision_subject()
+  let wanted = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as NonEmptyStr
+  let keyed = AcquisitionSubject {
+    identity: original.identity, key: ContentDigestSha256 { hex: wanted },
+    install_path: original.install_path, staging_path: original.staging_path,
+    parent_directory: original.parent_directory, sources: [],
+  }
+  spark_file_blob_digest_matches(subject: keyed, hex: wanted as String)
+    && !spark_file_blob_digest_matches(subject: keyed, hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+    && !spark_file_blob_digest_matches(subject: original, hex: wanted as String)
 }
 
 test fn w_a_revision_keyed_subject_is_refused_on_both_paths() -> Bool {

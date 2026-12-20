@@ -1,14 +1,19 @@
 module gunbc.planning.piece.host_accounts_are_trust_boundaries
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data host_account_trust_order_witness_module: NewModule = new_module(path: "test.claim.fleet.host_account_trust_order_witness")
 
 data host_accounts_are_trust_boundaries: Piece = Piece {
   id: pid(s: "host-accounts-are-trust-boundaries"),
+  identity: minted(s: "rn_IJK64G9DDMZ4KLMCUATNL7FS1B"),
+  owner: FleetOwner,
   name: "Each shared directory's one writer with its readers derives from account trust",
-  produces: [creates(module_path: "test.claim.fleet.host_account_trust_order_witness")],
+  produces: [creates(module_path: host_account_trust_order_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.host_account_trust_order_witness"),
+    owed_tests(module_path: host_account_trust_order_witness_module),
     seed_tests(module_path: "test.claim.managed_directory_witness", anchor: "witness_two_writer_store_entries_derive_0444"),
   ],
 }

@@ -6,8 +6,9 @@ import v2.std.diagnostic { Outcome, Accepted, Rejected }
 import v2.workflow.bash_emit { bash_emit_stmts }
 import v2.extdeps.languages.bash_build { bash_build_word_lit, bash_build_word_var, bash_build_command_with_words, bash_build_test_bracket, bash_build_or_else, bash_build_and_then, bash_build_with_redir, bash_build_exit, bash_build_if_from_stmts, BracketQuoted }
 import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_subject_host_env_name, fleet_converge_expected_host_env_name, fleet_converge_subject_rule_env_name }
-import gunbc.ci.ci_deploy_target_host { runner_name_proves_host_identity }
-import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation {
+  resolve_host_selector, HostSelectorResolved, fleet_machine_registry, allocation_selector_forms,
+}
 
 data fleet_converge_executor_runner_name_env_name: String = "RUNNER_NAME"
 
@@ -23,6 +24,27 @@ type SplitRefusalReason = SelfSubject { executor_runner_name: String, subject_ho
 
 type InstallRefusalReason = InstallModeDeclaresNoSubject | InstallDrainRuleDecidedInPrecheck | InstallExecutorIdentityAbsent | InstallSubjectAbsent
 
+fn executor_may_name_subject(runner: String, spelling: String) -> Bool {
+  runner == spelling
+    || starts_with(s: runner, prefix: concat(spelling, "-"))
+    || string_contains(s: runner, pattern: concat("@", spelling, "-"))
+    || string_contains(s: runner, pattern: concat("@", spelling, "."))
+    || runner.ends_with(suffix: concat("@", spelling))
+}
+
+fn executor_may_be_subject(runner: String, subject: String) -> Bool {
+  match resolve_host_selector(selector: subject) {
+    HostSelectorResolved { host: host } =>
+      match filter(fleet_machine_registry, m => m.fleet_slot == host).first() {
+        Absent => true
+        Present { value: machine } =>
+          any(allocation_selector_forms(allocation: machine), form =>
+            executor_may_name_subject(runner: runner, spelling: form))
+      }
+    _ => true
+  }
+}
+
 fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: String?) -> SplitPrecheck {
   match subject_host {
     Absent => SplitRefused { reason: SubjectAbsent }
@@ -33,7 +55,7 @@ fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: St
         match executor_runner_name {
           Absent => SplitRefused { reason: ExecutorIdentityAbsent }
           Present { value: name } =>
-            if name == "" || runner_name_proves_host_identity(runner_name: name, host: subject as HostIdentity) {
+            if name == "" || executor_may_be_subject(runner: name, subject: subject) {
               SplitRefused { reason: SelfSubject { executor_runner_name: name, subject_host: subject } }
             } else {
               SplitOk { executor_runner_name: name, subject_host: subject }

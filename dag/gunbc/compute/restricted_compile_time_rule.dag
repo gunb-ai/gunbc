@@ -6,11 +6,13 @@ import std.measure { Hertz, hertz_count, ClockTickCount, clock_tick_count, clock
 import std.nat { Nat, nat_ceil_div }
 import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
-import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
-import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
+import gunbc.fleet.fleet_fan_tier_policy { cooling_subject_for }
+import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread, host_clock_ceiling }
+import extdeps.cpu.types { CpuModelCatalogRow }
+import extdeps.external_authority { CitedToAuthority, TranscribedUncited, ObservedByReceipt }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
@@ -31,6 +33,16 @@ data restricted_compile_setup_work: RestrictedCompileWorkRead = RestrictedCompil
   read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three srv4 builds at 2.0 GHz, 2026-12-07 (run srv4-cutover/headroom b1-b3: 457.8, 446.1 and 449.4 s, mean 451.1 s), times 2.0 GHz. It is what a client really waits through outside the build: the probe, the transfer over the network and the front door, on a host carrying runner load. The largest read: butch, driven on the host itself with no network transfer, read 459 to 477 Gcycles (butch-concurrency/run3 at 3.0 GHz, run8-cap at 1.6 GHz), against srv4's 902. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side. Re-read only when the toolchain, the approved bundle or the request route changes.",
 }
 
+data restricted_compile_x86_64_build_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
+  cycles: clock_tick_count(count: 585000000000),
+  read: "the build unit's span (acquire of its cgroup to its end, sampled from the cgroup) of three cold builds one at a time on ken (operator_host_e2d4b7, EPYC 7702P) in its measuring standing, 2026-12-16 (run x86-remote-builds/ken-wet measure b1-b3: 177, 174 and 172 s, mean 174.3 s; the launch request L1 before them read 173 s), times 3.35 GHz. Bundle v1-416a20162f34, cargo 8 jobs. ken's cpufreq ceiling reads 2.0 GHz with boost on, and busy cores read 3.35 GHz during b3, so the count takes the highest clock a core read: it can only overstate the work, which errs long, the safe side for a timeout. Re-read only when the toolchain or the approved bundle changes.",
+}
+
+data restricted_compile_x86_64_setup_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
+  cycles: clock_tick_count(count: 501000000000),
+  read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three ken builds, 2026-12-16 (run x86-remote-builds/ken-wet measure b1-b3: 142.4, 154.4 and 151.3 s, mean 149.4 s; the launch request L1 before them read 252.4 s, not counted: the three are the cold reads the precedent takes), times the same 3.35 GHz. It is what a client really waits through outside the build: its own resolve, the probe, the transfer over the network and the front door. Re-read only when the toolchain, the approved bundle or the request route changes.",
+}
+
 type RestrictedCompileArchitectureWork
   = RestrictedCompileWorkMeasured { build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
   | RestrictedCompileWorkUnmeasured { read_obligation: NonEmptyStr }
@@ -42,10 +54,7 @@ type RestrictedCompileArchitectureWorkRow {
 
 data restricted_compile_work_by_architecture: List<RestrictedCompileArchitectureWorkRow> = [
   RestrictedCompileArchitectureWorkRow { architecture: Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } },
-  RestrictedCompileArchitectureWorkRow {
-    architecture: X86_64,
-    work: RestrictedCompileWorkUnmeasured { read_obligation: "the launch check of the first x86_64 host (ken, operator_host_e2d4b7) in its measuring standing: cold requests through its own socket with the approved x86_64 bundle, the build unit's span and the client's wall outside it, each times that host's clock; committed by its own change after the operator approves running it" },
-  },
+  RestrictedCompileArchitectureWorkRow { architecture: X86_64, work: RestrictedCompileWorkMeasured { build: restricted_compile_x86_64_build_work, setup: restricted_compile_x86_64_setup_work } },
 ]
 
 type RestrictedCompileHostWork
@@ -78,18 +87,34 @@ fn restricted_compile_host_work_in(table: List<RestrictedCompileArchitectureWork
   }
 }
 
+fn restricted_compile_host_admitted_measuring(host: HostIdentity) -> Bool {
+  remote_build_host_is_restricted_compile_intended(host: host) && match restricted_compile_host_work(host: host) {
+    RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
+    RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => false
+    RestrictedCompileHostWorkUndeclared { host: _, reason: _ } => false
+  }
+}
+
 fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
-  match host_selected_clock_cap(host: host) {
-    Present { value: cap } => Present { value: cap }
+  match host_clock_ceiling(host: host) {
+    Present { value: ceiling } => Present { value: ceiling }
     Absent =>
       match cooling_subject_for(host: host) {
         Absent => Absent
         Present { value: s } =>
           match s.processor {
-            ProcessorKnown { cpu } => Present { value: cpu.nominal_sustained_per_thread_hz }
+            ProcessorKnown { cpu } => restricted_compile_rated_base_clock(cpu: cpu)
             ProcessorUnread { read_obligation: _ } => Absent
           }
       }
+  }
+}
+
+fn restricted_compile_rated_base_clock(cpu: CpuModelCatalogRow) -> Hertz? {
+  match cpu.nominal_clock_standing {
+    CitedToAuthority { authority: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
+    ObservedByReceipt { observed: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
+    TranscribedUncited { read_obligation: _ } => Absent
   }
 }
 
@@ -260,7 +285,7 @@ fn restricted_compile_seconds_refusal(name: String, derived: RestrictedCompileSe
     RestrictedCompileSecondsDerived { seconds: _, clock: _ } => Absent
     RestrictedCompileSecondsUnclocked { clock } =>
       match clock {
-        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock (no selected cap and no known processor)"], "") }
+        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock: no ceiling is read in gunbc.fleet.cpu_freq_cap_boot_state, and no rated base clock is cited for its processor"], "") }
         _ => Present { value: concat(name, ": no intended host to take a clock from") }
       }
     RestrictedCompileSecondsAboveLeaseMaximum { seconds, maximum } =>

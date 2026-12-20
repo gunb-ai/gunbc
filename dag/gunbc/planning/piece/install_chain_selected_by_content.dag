@@ -1,14 +1,20 @@
 module gunbc.planning.piece.install_chain_selected_by_content
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
 
 data install_chain_selected_by_content: Piece = Piece {
   id: pid(s: "install-chain-selected-by-content"),
+  identity: minted(s: "rn_KRAXW9NKAVP7TTPRJPZF9MDFZB"),
+  owner: FleetOwner,
   name: "The installer takes the edge's own answer to which boot chain can install",
   produces: [changes(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_chain")],
+  delivers: [],
   needs: [],
   checks: [
     seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own"),
     seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "the_install_chain_resolves_per_architecture"),
+    seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "an_amd64_chain_read_back_at_its_pins_is_served"),
+    seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "an_amd64_member_with_other_bytes_withholds_only_its_chain"),
+    seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_chain_mixing_two_isos_has_no_image"),
   ],
 }

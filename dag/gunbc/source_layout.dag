@@ -1,8 +1,10 @@
 module gunbc.source_layout
 
 import std.optional { Optional }
-import std.types { Bool, List, String }
-import std.algebra { collection_concat_shape }
+import std.coercion { unicode_scalar_unfold }
+import std.types { Bool, Char, List, String }
+import std.algebra { Cons, Empty, collection_concat_shape, for_all }
+import std.unicode.char_class { unicode_char_code_point }
 
 type LayoutTree
   = LayoutTreeV2
@@ -31,9 +33,56 @@ fn layout_namespace_roots() -> List<LayoutNamespaceRoot> {
   ]
 }
 
+fn layout_name_segment_is_identifier(segment: String) -> Bool {
+  match unicode_scalar_unfold(s: segment) {
+    Empty => false
+    Cons { head: first, tail: rest } =>
+      layout_char_is_identifier_start(c: first)
+        && for_all(xs: rest, predicate: fn(c) { layout_char_is_identifier_continue(c: c) })
+  }
+}
+
+type LayoutCharRange {
+  first_code_point: Int
+  last_code_point: Int
+}
+
+fn layout_identifier_start_code_point_ranges() -> List<LayoutCharRange> {
+  [
+    LayoutCharRange { first_code_point: 65, last_code_point: 90 },
+    LayoutCharRange { first_code_point: 97, last_code_point: 122 },
+    LayoutCharRange { first_code_point: 95, last_code_point: 95 }
+  ]
+}
+
+fn layout_identifier_continue_code_point_ranges() -> List<LayoutCharRange> {
+  concat(layout_identifier_start_code_point_ranges(), [LayoutCharRange { first_code_point: 48, last_code_point: 57 }])
+}
+
+fn layout_code_point_is_in_ranges(cp: Int, ranges: List<LayoutCharRange>) -> Bool {
+  any(ranges, r => cp >= r.first_code_point && cp <= r.last_code_point)
+}
+
+fn layout_char_is_identifier_start(c: Char) -> Bool {
+  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_start_code_point_ranges())
+}
+
+fn layout_char_is_identifier_continue(c: Char) -> Bool {
+  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_continue_code_point_ranges())
+}
+
+fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
+  match std.host_text.string_split_on(s: name, delimiter: ".") {
+    Empty => false
+    Cons { head: first, tail: rest } =>
+      layout_name_segment_is_identifier(segment: first)
+        && for_all(xs: rest, predicate: fn(s) { layout_name_segment_is_identifier(segment: s) })
+  }
+}
+
 fn layout_module_storage_path(module: String) -> Optional<String> {
   let namespaces = layout_namespace_roots() |> map(r => r.namespace)
-  if !contains(module, ".") || namespaces |> any(n => n == module) {
+  if !contains(module, ".") || namespaces |> any(n => n == module) || !layout_module_name_is_dotted_identifiers(name: module) {
     Absent
   } else {
     let owning = filter(layout_namespace_roots(), r => starts_with(s: module, prefix: concat(r.namespace, ".")))
@@ -98,15 +147,30 @@ fn layout_governed_roots() -> List<String> {
 type LayoutDerivedRoster {
   row_namespace: String
   row_type: String
+  rows_only: Bool
+}
+
+fn layout_row_directory_of(row_namespace: String) -> String {
+  replace(s: row_namespace, from: ".", to: "/")
+}
+
+fn layout_roster_module_of(row_namespace: String) -> String {
+  concat(row_namespace, ".roster")
+}
+
+fn layout_roster_declaration_of(row_namespace: String) -> String {
+  let last_segment = fold(std.host_text.string_split_on(s: row_namespace, delimiter: "."), init: "", f: fn(_, segment) { segment })
+  concat(last_segment, "_roster")
 }
 
 fn layout_derived_rosters() -> List<LayoutDerivedRoster> {
   [
-    LayoutDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode" },
-    LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop" },
-    LayoutDerivedRoster { row_namespace: "gunbc.guarantee_stall", row_type: "GuaranteeStall" },
-    LayoutDerivedRoster { row_namespace: "gunbc.layout_namespace_row", row_type: "LayoutNamespaceRow" },
-    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern" },
-    LayoutDerivedRoster { row_namespace: "gunbc.planning.piece", row_type: "Piece" }
+    LayoutDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.guarantee_stall", row_type: "GuaranteeStall", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.layout_namespace_row", row_type: "LayoutNamespaceRow", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.planning.piece", row_type: "Piece", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.planning.result", row_type: "Result", rows_only: true }
   ]
 }

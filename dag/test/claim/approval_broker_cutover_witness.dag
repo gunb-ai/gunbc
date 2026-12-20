@@ -412,6 +412,7 @@ test fn front_door_repoint_installs_two_distinct_scoped_mounts() -> Bool {
     && count(filter(lines, l => string_contains(s: l, pattern: "--set-path=/approvals "))) == 1
 }
 
+
 fn dark_install_refuses(read: ServeLivenessRead) -> Bool {
   match dark_install_release_discharged(
     listening_port: approval_broker_listen_port,
@@ -493,6 +494,7 @@ test fn a_stage_may_be_admitted_and_undischarged() -> Bool {
     }
 }
 
+
 fn routing_for(p: ApprovalCutoverPosture) -> ApprovalRouteOwnership {
   approval_route_ownership_for(posture: p)
 }
@@ -533,6 +535,7 @@ test fn the_rollback_posture_still_mounts_the_roadmap_rows() -> Bool {
   }
 }
 
+
 data cutover_other_release: NonEmptyStr = "fedcba9876543210fedcba9876543210fedcba98" as NonEmptyStr
 
 fn liveness_body_naming(revision: NonEmptyStr) -> String {
@@ -570,7 +573,7 @@ test fn a_broker_running_this_candidate_discharges_the_readback() -> Bool {
 
 data cutover_fixture_receipt_body: String = join([
   "candidate_revision=", cutover_fixture_revision as String, "\n",
-  "installed_digest=3f786850e387550fdab836ed7e6dc881de23001b\n",
+  "installed_digest=3f786850e387550fdab836ed7e6dc881de23001b7c2f1a0b9d8e6f5a4b3c2d1e\n",
 ], "")
 
 fn fixture_tree_receipt() -> ReleaseTreeReceiptRead {
@@ -580,7 +583,7 @@ fn fixture_tree_receipt() -> ReleaseTreeReceiptRead {
 test fn a_stale_tree_refuses_even_when_the_liveness_read_is_correct() -> Bool {
   let stale = observe_release_tree_receipt(
     success: true,
-    body: join(["candidate_revision=", cutover_other_release as String, "\ninstalled_digest=aaaa\n"], ""),
+    body: join(["candidate_revision=", cutover_other_release as String, "\ninstalled_digest=aaaab2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\n"], ""),
     error: "no read error" as NonEmptyStr,
   )
   match dark_install_release_discharged(

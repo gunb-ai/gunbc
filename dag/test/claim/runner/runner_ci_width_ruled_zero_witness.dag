@@ -12,7 +12,7 @@ import gunbc.runner.runner_slot_allocation {
   HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width,
   RunnerWidthDerived, RunnerWidthUnresolved, RunnerWidthResolution,
   WidthComputeOfferAbsent, CpuWidthOfferAbsent,
-  ruled_zero_ci_widths, host_ci_width_is_ruled_zero,
+  ruled_ci_widths, host_ci_width_is_ruled_zero,
   HostRunnerSlotAllocation, HostSlotAllocationAdmitted, HostSlotAllocationWidthUnresolved,
   gunbc_committed_host_runner_slot_allocation, runner_slot_allocation_zero_is_authorized,
   gunbc_runner_slot_allocation_wall_holds,
@@ -32,10 +32,6 @@ fn srv14_spec_or_none() -> RunnerHostSpec? {
   }
 }
 
-fn deploy_at(host: HostIdentity, spec: RunnerHostSpec, resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission {
-  runner_host_deploy_from_width(host: host, spec: spec, resolved: resolved)
-}
-
 fn no_cpu_offer_record_for(f: HostWidthFacts) -> HostWidthFacts {
   HostWidthFacts {
     host: f.host,
@@ -51,11 +47,13 @@ fn no_cpu_offer_record_for(f: HostWidthFacts) -> HostWidthFacts {
 }
 
 test fn the_ruled_zero_row_is_authorized_by_the_ruling() -> Bool {
-  ruled_zero_ci_widths.any(r =>
+  ruled_ci_widths.any(r =>
     (r.host as String) == (operator_host_srv14 as String)
+      && r.slots == 0
       && r.ruling == hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference)
-    && ruled_zero_ci_widths.any(r =>
+    && ruled_ci_widths.any(r =>
       (r.host as String) == (operator_host_srv2 as String)
+        && r.slots == 0
         && r.ruling == srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference)
 }
 
@@ -73,7 +71,7 @@ test fn butch_width_is_a_decided_zero() -> Bool {
 test fn butch_deploy_admits_the_zero_width() -> Bool {
   match srv14_spec_or_none() {
     Present { value: s } =>
-      match deploy_at(host: operator_host_srv14, spec: s, resolved: gunbc_runner_committed_width(host: operator_host_srv14)) {
+      match runner_host_deploy_from_width(spec: s, resolved: gunbc_runner_committed_width(host: operator_host_srv14)) {
         RunnerHostDeployZeroWidthAdmitted { spec: _ } => true
         _ => false
       }
@@ -91,7 +89,7 @@ test fn an_unruled_host_with_no_offer_stays_an_absence() -> Bool {
 test fn butch_with_an_unresolved_width_still_refuses_the_deploy() -> Bool {
   match srv14_spec_or_none() {
     Present { value: s } =>
-      match deploy_at(host: operator_host_srv14, spec: s, resolved: RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: operator_host_srv14 } }) {
+      match runner_host_deploy_from_width(spec: s, resolved: RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: operator_host_srv14 } }) {
         RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => true
         _ => false
       }

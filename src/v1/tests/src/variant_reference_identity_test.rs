@@ -27,7 +27,7 @@
 use std::rc::Rc;
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 use v1_compiler::v1_std_core::{
     diagnostic_disposition, diagnostic_to_message, diagnostic_to_span, located_span_of,
     DiagnosticGateDisposition,
@@ -50,6 +50,7 @@ fn compile(entry: &str) -> v1_compiler::cli_run::CompileRun {
         entry,
         true,
         RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
     )
 }
 
@@ -439,5 +440,14 @@ fn canonical_optional_sugar_still_binds() {
         "fixtures/kernel_spelling_variant/fx_client_optional_ok.dag",
         "accepted twin canonical std.optional::Optional",
         "fn optional_ok",
+    );
+}
+
+#[test]
+fn bare_same_module_data_call_entry_is_accepted_and_emitted() {
+    accepted(
+        "dag/test/fixture/same_module_data_entry.dag",
+        "fx_same_module_data_call",
+        "zz_bare_data_rows",
     );
 }

@@ -1,16 +1,22 @@
 module gunbc.planning.piece.fleet_fan_actuation
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner }
+import gunbc.planning.result.every_bmc_runs_its_fan_program { every_bmc_runs_its_fan_program }
 import gunbc.planning.piece.altrad8ud_fan_program_converged { altrad8ud_fan_program_converged }
 import gunbc.planning.piece.altrad8ud_fan_zones_and_failure_arms { altrad8ud_fan_zones_and_failure_arms }
 import gunbc.planning.piece.fleet_fan_check_over_every_family { fleet_fan_check_over_every_family }
 import gunbc.planning.piece.megarac_fan_actuation { megarac_fan_actuation }
 import gunbc.planning.piece.supermicro_h11_fan_actuation { supermicro_h11_fan_actuation }
+import gunbc.planning.piece.onboarding_ends_with_fan_program_and_clock_cap { onboarding_ends_with_fan_program_and_clock_cap }
+import gunbc.planning.piece.hand_applied_fan_programs_derived_from_rows { hand_applied_fan_programs_derived_from_rows }
 
 data fleet_fan_actuation: Piece = Piece {
   id: pid(s: "fleet-fan-actuation"),
+  identity: minted(s: "rn_9MJ8KZ5D59N6SEWM8XDKDJ42HR"),
+  owner: FleetOwner,
   name: "Every known machine with a BMC runs its declared fan program",
   produces: [],
-  needs: [altrad8ud_fan_program_converged.id, altrad8ud_fan_zones_and_failure_arms.id, fleet_fan_check_over_every_family.id, megarac_fan_actuation.id, supermicro_h11_fan_actuation.id],
-  checks: [seed_tests(module_path: "test.claim.fleet_fan_converge_witness", anchor: "witness_divergence_refuses_for_the_bound_family")],
+  delivers: [every_bmc_runs_its_fan_program.id],
+  needs: [altrad8ud_fan_program_converged.id, altrad8ud_fan_zones_and_failure_arms.id, fleet_fan_check_over_every_family.id, megarac_fan_actuation.id, supermicro_h11_fan_actuation.id, onboarding_ends_with_fan_program_and_clock_cap.id, hand_applied_fan_programs_derived_from_rows.id],
+  checks: [],
 }

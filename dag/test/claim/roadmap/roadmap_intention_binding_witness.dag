@@ -2,14 +2,14 @@ module test.claim.roadmap.roadmap_intention_binding_witness
 
 import std.types { Bool, String, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.planning.piece { Piece, Plan, pid, plan_index, reached_from, plan_roots, needs_refusals, duplicate_refusals, owed_tests, creates }
+import gunbc.planning.piece { Piece, Plan, pid, minted, PlanningOwner, plan_index, reached_from, plan_roots, needs_refusals, duplicate_refusals, owed_tests, creates, new_module }
 import gunbc.planning.plan { plan }
 import gunbc.planning.positions { plan_positions, positions_of }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fixture_piece(id: String, needs: List<String>) -> Piece {
-  Piece { id: pid(s: id), name: id, produces: [creates(module_path: "test.claim.fixture")], needs: map(needs, n => pid(s: n)), checks: [owed_tests(module_path: "test.claim.fixture")] }
+  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: id, produces: [creates(module_path: new_module(path: "test.claim.fixture"))], delivers: [], needs: map(needs, n => pid(s: n)), checks: [owed_tests(module_path: new_module(path: "test.claim.fixture"))] }
 }
 
 test fn every_binding_names_a_declared_node() -> Bool {

@@ -1,6 +1,14 @@
 module test.claim.host.approval_broker_tree_install_witness
 
-import std.types { CommitSha }
+import std.content_hash { content_hash_atom }
+import gunbc.cli_run_workspace_root_scaffold {
+  release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key,
+  release_locus_tree_receipt_metadata_key,
+}
+import gunbc.live_deploy.release_locus {
+  ReleaseReceiptMinted, ReleaseReceiptMintRefused, release_locus_tree_receipt_mint,
+}
+import std.types { CommitSha, NonEmptyStr }
 import gunbc.host.host_effect_realize {
   TreeFileHash,
   one_transport_route,
@@ -40,7 +48,6 @@ import gunbc.host.host_effect_realize {
   tree_metadata_disagreement,
   tree_directory_targets,
   tree_symlink_entries,
-  tree_receipt_body,
   tree_install_step_name,
   TreeStepInstallLink,
   TreeStepMetadataReadback,
@@ -237,6 +244,8 @@ test fn an_unobserved_side_disagrees_with_its_cause_preserved() -> Bool {
 }
 
 
+
+
 data deploy_owner: NonEmptyStr = "gunbc"
 
 data metadata_stdout: String = "gunbc/x.dag|f|644|gunbc|gunbc||123\nlink|l|777|gunbc|gunbc|/usr/bin/python3|16\ndir|d|755|gunbc|gunbc||4096\n|d|700|root|root||4096\n"
@@ -396,15 +405,24 @@ test fn the_entry_metadata_command_carries_the_target_and_size_fields() -> Bool 
   (cmd.program.invocation as String) == "find" && cmd.arguments == ["/src/dag", "-xdev", "-printf", "%P|%y|%m|%u|%g|%l|%s\\n"]
 }
 
+data fixture_receipt_revision_40: String = "3f2a1b0000000000000000000000000000000000"
+
 test fn the_receipt_body_certifies_revision_installed_and_metadata_in_one_text() -> Bool {
-  let body = tree_receipt_body(revision: RevisionBoundAtEmission { revision: "3f2a1b" as CommitSha }, installed_digest: hex_a, metadata_digest: hex_b)
-  body == join(["candidate_revision=3f2a1b", "\ninstalled_digest=", hex_a, "\nmetadata_digest=", hex_b, "\n"], "")
+  match release_locus_tree_receipt_mint(revision_hex: fixture_receipt_revision_40, installed_digest: hex_a, metadata_digest: hex_b) {
+    ReleaseReceiptMinted { body } => body == join([
+      release_locus_tree_receipt_revision_key, "=", fixture_receipt_revision_40, "\n",
+      release_locus_tree_receipt_digest_key, "=", hex_a, "\n",
+      release_locus_tree_receipt_metadata_key, "=", hex_b, "\n",
+    ], "")
+    ReleaseReceiptMintRefused { cause: _ } => false
+  }
 }
 
 test fn the_two_new_steps_have_names() -> Bool {
   tree_install_step_name(step: TreeStepInstallLink) == "install-link"
     && tree_install_step_name(step: TreeStepMetadataReadback) == "metadata-readback"
 }
+
 
 data bug6_files_first: List<TreeFileHash> = [
   TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
@@ -416,6 +434,13 @@ data bug6_files_second: List<TreeFileHash> = [
   TreeFileHash { path: "bin/gunbc", hex: hex_b },
   TreeFileHash { path: "dag/gunbc/x.dag", hex: hex_a },
 ]
+fn quad_join(d: String, k: Int) -> String {
+  let rest = if k == 0 { "" } else { join([d, quad_join(d: d, k: k - 1)], "") }
+  rest
+}
+
+fn digest_of_text_64(text: String) -> String { quad_join(d: content_hash_atom(value: text as NonEmptyStr).digest, k: 4) }
+
 test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
   let a = TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
   let b = TreeMetadataEntry { path: "bin/gunbc", kind: TreeRegular, mode: fm("755"), owner: PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr } }
@@ -424,13 +449,23 @@ test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
   let installed_second = tree_hash_lines(entries: bug6_files_second)
   let metadata_first = tree_metadata_lines(entries: [a, b, c])
   let metadata_second = tree_metadata_lines(entries: [c, b, a])
-  let revision = RevisionBoundAtEmission { revision: "6f3cc6b38c2" as CommitSha }
-  let receipt_first = tree_receipt_body(revision: revision, installed_digest: installed_first, metadata_digest: metadata_first)
-  let receipt_second = tree_receipt_body(revision: revision, installed_digest: installed_second, metadata_digest: metadata_second)
+  let installed_digest_first = digest_of_text_64(text: installed_first)
+  let installed_digest_second = digest_of_text_64(text: installed_second)
+  let metadata_digest_first = digest_of_text_64(text: metadata_first)
+  let metadata_digest_second = digest_of_text_64(text: metadata_second)
+  let revision_hex = "6f3cc6b38c200000000000000000000000000000"
+  let receipt_first = match release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_first, metadata_digest: metadata_digest_first) {
+    ReleaseReceiptMinted { body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+  let receipt_second = match release_locus_tree_receipt_mint(revision_hex: revision_hex, installed_digest: installed_digest_second, metadata_digest: metadata_digest_second) {
+    ReleaseReceiptMinted { body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
   installed_first == installed_second
     && metadata_first == metadata_second
     && receipt_first == receipt_second
-    && string_contains(s: receipt_first, pattern: "candidate_revision=6f3cc6b38c2")
+    && string_contains(s: receipt_first, pattern: join(["candidate_revision=", revision_hex], ""))
     && string_contains(s: installed_first, pattern: join([hex_b, "  bin/gunbc\n"], ""))
     && string_contains(s: metadata_first, pattern: "bin/gunbc|")
     && substring(s: installed_first, start: 0, end: 2) == "bb"
@@ -438,6 +473,7 @@ test fn two_installs_of_one_tree_reproduce_one_receipt_digest() -> Bool {
     && substring(s: metadata_first, start: 0, end: 3) == "bin"
     && substring(s: metadata_second, start: 0, end: 3) == "bin"
 }
+
 
 fn gnbc() -> PosixOwnerNames {
   PosixOwnerNames { user: "gunbc" as NonEmptyStr, group: "gunbc" as NonEmptyStr }
@@ -464,6 +500,7 @@ test fn locus_children_expectation_names_executables_at_exe_mode() -> Bool {
       && any(entries, e => e.path == "gunbc-helper" && is_regular(e.kind) && file_mode_octal(mode: e.mode) == "0755")
   }
 }
+
 
 
 fn root_owner() -> PosixOwnerNames {
@@ -853,6 +890,7 @@ test fn self_printer_carries_queried_path_and_rebases_on_percent_p() -> Bool {
     && match tree_self_metadata_entry_of_stdout(stdout: "|f|755|root|root||12\n", path: "/locus/sub") { Absent => true _ => false }
 }
 
+
 data srv1_broker_base: String = "/opt/gunbc/approval-broker"
 data srv1_broker_releases: String = "/opt/gunbc/approval-broker/releases"
 data srv1_broker_locus: String = "/opt/gunbc/approval-broker/releases/7711690f3f55ae40d41fbee3fc856e13b65c3c95"
@@ -1087,6 +1125,7 @@ test fn walk_parents_are_the_parent_of_multicomponent_subs_only() -> Bool {
     && tree_walk_parents(subs: ["src/v2", "src/v2"]) == ["src"]
 }
 
+
 data fr_root_nl_file: String = "\n|f|644|node|node||1\n.gunbc-tree-receipt|f|644|node|node||1\ndag|d|755|node|node||4096\ngunbc|f|755|node|node||1\nsrc|d|755|node|node||4096\n"
 test fn newline_named_file_at_root_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_file, dot_stdout: ".....", sub: "", starting_point_expected: false) {
@@ -1127,6 +1166,7 @@ test fn crafted_pipe_and_newline_name_refuses_by_framing() -> Bool {
   }
 }
 
+
 data fr_root_nl_receipt: String = "\n.gunbc-tree-receipt|f|644|node|node||223\ndag|d|755|node|node||4096\nsrc|d|755|node|node||4096\n"
 test fn newline_named_receipt_masquerade_refuses() -> Bool {
   match tree_metadata_entries_of_stdout_checked(root: srv1_broker_locus, stdout: fr_root_nl_receipt, dot_stdout: "...", sub: "", starting_point_expected: false) {
@@ -1150,6 +1190,7 @@ test fn clean_full_walk_with_starting_point_observes() -> Bool {
     TreeMetadataObserved { entries: e } => count(e) == 1 && any(e, x => x.path == "dag/a")
   }
 }
+
 
 data dag_walk_records_no_trailing_lf: String = "|d|755|ghrunner|ghrunner||4096\nproduct|d|755|ghrunner|ghrunner||4096\nproduct/breakout_leg_programming.dag|f|644|ghrunner|ghrunner||13086\nproduct/data_category.dag|f|644|ghrunner|ghrunner||6507\nproduct/host_health.dag|f|644|ghrunner|ghrunner||38009\nproduct/acoustic_ceiling.dag|f|644|ghrunner|ghrunner||9309\nproduct/fabric|d|755|ghrunner|ghrunner||4096\nproduct/fabric/flex_vast_template_control.dag|f|644|ghrunner|ghrunner||8766\nproduct/fabric/flex_vast_shadow.dag|f|644|ghrunner|ghrunner||45101"
 data dag_walk_record_dots: String = "........."

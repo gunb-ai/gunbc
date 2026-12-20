@@ -2938,7 +2938,7 @@ test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bo
       match dispatch_spawn_commands_for_launch(
         prepared: prepared,
         session_uuid: "00000000-0000-4000-8000-000000000009",
-        resolution: fixture_ready_resolution(node_id: "belt-addressing-node", project_ids: []),
+        resolution: fixture_ready_resolution(node_id: "belt-addressing-node", result_ids: []),
         run: DispatchWorkerFirst,
       ) {
         DispatchSpawnRefused { step: _, detail: _ } => false
@@ -2974,7 +2974,7 @@ fn service_user_spawn_commands() -> DispatchSpawnCommands? {
       match dispatch_spawn_commands_for_launch(
         prepared: prepared,
         session_uuid: "00000000-0000-4000-8000-00000000000a",
-        resolution: fixture_ready_resolution(node_id: "entry-readback-node", project_ids: []),
+        resolution: fixture_ready_resolution(node_id: "entry-readback-node", result_ids: []),
         run: DispatchWorkerFirst,
       ) {
         DispatchSpawnRefused { step: _, detail: _ } => none
@@ -3162,6 +3162,19 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
       _ => false
     })
     && (belt_tick_receipt_identity_text(receipt: ran) != belt_tick_receipt_identity_text(receipt: unresolved))
+}
+
+test fn each_native_target_needs_its_own_command_and_a_unique_result() -> Bool {
+  let e = "src/v2/test/claim/e.dag" as FilePath
+  let a = GunbcClaimValidation { entry: e, function: "a" as NonEmptyStr }
+  let b = GunbcClaimValidation { entry: e, function: "b" as NonEmptyStr }
+  let held = "//v2/test/claim/e:a HELD outcome=Pass eval_steps=8 cpu_ms=0"
+  let blocked = "//v2/test/claim/e:a UNOBSERVED outcome=ClosureDiagnostics"
+  count(belt_validation_units(validations: [a, b])) == 2
+    && belt_covered_claims_all_passed(covered: [a], document: held)
+    && !belt_covered_claims_all_passed(covered: [a, b], document: held)
+    && !belt_covered_claims_all_passed(covered: [a], document: join([held, blocked], "\n"))
+    && !belt_covered_claims_all_passed(covered: [a], document: join([held, held], "\n"))
 }
 
 test fn claims_of_one_entry_are_one_unit_and_each_keeps_its_own_verdict() -> Bool {

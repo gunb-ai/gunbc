@@ -1,7 +1,7 @@
 module v2.test.claim.body_lowering.function_value_body_route
 
 import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, string_contains }
 import v2.compiler.source_root_eval {
   NativeTestContext,
   native_test_context_from_ingest,
@@ -271,9 +271,12 @@ fn fvb_emit_match_verdict() -> FvbEmitVerdict {
   fvb_emit_verdict_of(source: fvb_emit_match_source)
 }
 
-test fn a_match_body_with_closure_arms_refuses_for_want_of_production_match_tokens() -> Bool {
+test fn a_match_body_with_closure_arms_emits_the_match_form() -> Bool {
   match fvb_emit_match_verdict() {
-    FvbEmitted { text: _ } => false
-    FvbEmitRefused { reason: r } => r == ^target_lex_rule_literal_not_found
+    FvbEmitted { text: t } =>
+      string_contains(s: t, pattern: "match")
+        && string_contains(s: t, pattern: " => ")
+        && string_contains(s: t, pattern: "fn(q)")
+    FvbEmitRefused { reason: _ } => false
   }
 }

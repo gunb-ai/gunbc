@@ -2,6 +2,8 @@ module test.claim.roadmap.roadmap_checkpoint_plan_witness
 
 import std.types { Bool, String, List }
 import std.decl_ref { decl_ref }
+import gunbc.planning.piece { rid, minted, native_tests }
+import gunbc.planning.result { Result }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentChainLink,
@@ -20,7 +22,7 @@ import gunbc.roadmap.roadmap_alignment {
 import gunbc.roadmap.roadmap_checkpoint_plan {
   AlignmentProbeLevel,
   ProbePrinciples,
-  ProbeProject,
+  ProbeResult,
   ProbeTask,
   AlignmentProbeObligation,
   ProbePlanDerived,
@@ -39,14 +41,22 @@ fn witness_link(node_id: String, purpose: String) -> AlignmentChainLink {
     red_control: "fixture red control",
     handback: "fixture handback",
     displaced_cost: "fixture displaced cost",
-    contribution_to_parent: join([node_id, " contribution"], ""),
+  }
+}
+
+fn witness_result(name: String) -> Result {
+  Result {
+    id: rid(s: "result-one"),
+    identity: minted(s: "rnfx_RESULT_ONE"),
+    name: name,
+    checks: [native_tests(module_path: "v2.test.claim.fixture", anchor: "fixture_holds")],
   }
 }
 
 fn three_level_chain() -> AlignmentResolvedChain {
   AlignmentResolvedChain {
     task: witness_link(node_id: "task-a", purpose: "Task A headline"),
-    projects: [witness_link(node_id: "arc-one", purpose: "Arc One headline")],
+    results: [witness_result(name: "Result One name")],
     root: decl_ref(module_path: "gunbc.design_document", decl_name: "design_document"),
   }
 }
@@ -54,7 +64,7 @@ fn three_level_chain() -> AlignmentResolvedChain {
 fn moved_three_level_chain() -> AlignmentResolvedChain {
   AlignmentResolvedChain {
     task: witness_link(node_id: "task-a", purpose: "Task A headline"),
-    projects: [witness_link(node_id: "arc-one", purpose: "Arc One headline, retitled")],
+    results: [witness_result(name: "Result One name, retitled")],
     root: decl_ref(module_path: "gunbc.design_document", decl_name: "design_document"),
   }
 }
@@ -73,7 +83,7 @@ fn fixture_checkpoint(chain: AlignmentResolvedChain) -> AlignmentCheckpointIdent
 fn plan_level_kind(level: AlignmentProbeLevel) -> String {
   match level {
     ProbePrinciples => "principles"
-    ProbeProject { link: _ } => "project"
+    ProbeResult { results: _ } => "result"
     ProbeTask { link: _ } => "task"
   }
 }
@@ -81,7 +91,7 @@ fn plan_level_kind(level: AlignmentProbeLevel) -> String {
 fn plan_level_subject(level: AlignmentProbeLevel) -> String {
   match level {
     ProbePrinciples => ""
-    ProbeProject { link } => link.node_id
+    ProbeResult { results: reached } => join(map(reached, r => r.id as String), ",")
     ProbeTask { link } => link.node_id
   }
 }
@@ -109,8 +119,8 @@ test fn a_checkpoint_over_a_three_level_chain_derives_three_obligations_root_to_
     ProbePlanDerived { checkpoint_digest, obligations } =>
       checkpoint_digest == alignment_checkpoint_identity_digest(id: checkpoint)
         && count(obligations) == 3
-        && map(obligations, o => plan_level_kind(level: o.level)) == ["principles", "project", "task"]
-        && map(obligations, o => plan_level_subject(level: o.level)) == ["", "arc-one", "task-a"]
+        && map(obligations, o => plan_level_kind(level: o.level)) == ["principles", "result", "task"]
+        && map(obligations, o => plan_level_subject(level: o.level)) == ["", "result-one", "task-a"]
         && map(obligations, o => o.checkpoint.chain_fingerprint) == [fingerprint, fingerprint, fingerprint]
         && all_distinct(items: obligation_keys(obligations: obligations))
   }

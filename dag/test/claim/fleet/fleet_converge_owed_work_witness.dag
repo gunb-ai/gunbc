@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_converge_owed_work_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_registration }
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.algebra { string_contains }
 import gunbc.fleet.fleet_converge_plan {
@@ -55,7 +56,7 @@ data owed_witness_host: NonEmptyStr = "srv1" as NonEmptyStr
 fn owed_witness_slots() -> List<RunnerSlotMember> {
   [
     runner_slot_member_observed(
-      instance_name: "srv1-10",
+      instance_name: fixture_srv1_registration(index: 10),
       provenance: SlotProvenanceObserved {
         in_host_grammar: true,
         registration: SlotUnregistered,
@@ -64,7 +65,7 @@ fn owed_witness_slots() -> List<RunnerSlotMember> {
       },
     ),
     runner_slot_member_observed(
-      instance_name: "srv1-11",
+      instance_name: fixture_srv1_registration(index: 11),
       provenance: SlotProvenanceObserved {
         in_host_grammar: true,
         registration: SlotUnregistered,
@@ -73,7 +74,7 @@ fn owed_witness_slots() -> List<RunnerSlotMember> {
       },
     ),
     runner_slot_member_observed(
-      instance_name: "srv1-12",
+      instance_name: fixture_srv1_registration(index: 12),
       provenance: SlotProvenanceObserved {
         in_host_grammar: true,
         registration: SlotUnregistered,
@@ -82,7 +83,7 @@ fn owed_witness_slots() -> List<RunnerSlotMember> {
       },
     ),
     runner_slot_member_observed(
-      instance_name: "srv1-14",
+      instance_name: fixture_srv1_registration(index: 14),
       provenance: SlotProvenanceObserved {
         in_host_grammar: true,
         registration: SlotUnregistered,
@@ -106,10 +107,11 @@ fn owed_witness_evidence() -> SlotRetirementEvidence? {
     auth: srv1_width_interruption_authorization,
     required: owed_witness_required_retirees(),
     standings: [],
+    jobs: [],
   ) {
     SlotRetirementEvidenceAbsent { cause: c } =>
       Present { value: SlotRetirementEvidenceAbsent { cause: c } }
-    SlotRetirementEvidencePresent { authorization: _, standings: _ } => Absent
+    SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => Absent
   }
 }
 

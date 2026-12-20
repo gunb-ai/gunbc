@@ -2,17 +2,11 @@ module gunbc.instruments.multi_module_compile_fixture
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { list_flat_map }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 
-type FixtureSource {
-  path: NonEmptyStr
-  content: String
-}
 
-type MultiModuleCompileFixture {
-  sources: List<FixtureSource>
-  entry: NonEmptyStr
-}
+
+
+
 
 type ResolvedRustFnSignature {
   owner_module: String
@@ -23,47 +17,6 @@ type ResolvedRustFnSignature {
 type ResolvedRustFnLookup
   = ResolvedRustFnFound { signature: ResolvedRustFnSignature }
   | ResolvedRustFnAbsent
-
-type MultiModuleCompileFixtureOutcome
-  = FixtureInstrumentRefused { cause: NonEmptyStr }
-  | FixtureCompileRefused {
-      module_count: Int
-      diagnostics: List<CompileDiagnosticCensusRow>
-      source_digest: NonEmptyStr
-      compiler_digest: NonEmptyStr
-    }
-  | FixtureCompileCompleted {
-      module_count: Int
-      emitted_files: List<String>
-      resolved_rust_functions: List<ResolvedRustFnSignature>
-      diagnostics: List<CompileDiagnosticCensusRow>
-      source_digest: NonEmptyStr
-      compiler_digest: NonEmptyStr
-    }
-
-fn fixture_source(path: String, content: String) -> FixtureSource {
-  FixtureSource { path: path, content: content }
-}
-
-fn compile_fixture(fixture: MultiModuleCompileFixture) -> MultiModuleCompileFixtureOutcome {
-  compile_dag_multi_module_fixture(
-    fixture.sources |> map(s => s.path as String),
-    fixture.sources |> map(s => s.content),
-    fixture.entry as String
-  )
-}
-
-fn fixture_blocking_rows(rows: List<CompileDiagnosticCensusRow>) -> List<CompileDiagnosticCensusRow> {
-  rows |> filter(r => r.blocking)
-}
-
-fn fixture_rows_of_class(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> List<CompileDiagnosticCensusRow> {
-  rows |> filter(r => (r.diagnostic_class as String) == wanted)
-}
-
-fn fixture_has_class(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> Bool {
-  count(fixture_rows_of_class(rows, wanted)) > 0
-}
 
 fn resolved_rust_fn_lookup(
   functions: List<ResolvedRustFnSignature>,
@@ -81,55 +34,6 @@ fn resolved_rust_fn_lookup(
 
 fn resolved_rust_fn_has_parameter(signature: ResolvedRustFnSignature, parameter_name: String) -> Bool {
   signature.ordered_parameter_names |> any(n => n == parameter_name)
-}
-
-type ClaimScopeFixtureOutcome
-  = ClaimScopeInstrumentRefused { cause: NonEmptyStr }
-  | ClaimScopeCompileRefused { blocking_count: Int, diagnostics: List<CompileDiagnosticCensusRow> }
-  | ClaimScopeRefused { cause: NonEmptyStr }
-  | ClaimScopeAccepted { module_count: Int }
-
-fn claim_scope_fixture(fixture: MultiModuleCompileFixture, entry_module_path: String) -> ClaimScopeFixtureOutcome {
-  claim_scope_dag_multi_module_fixture(
-    fixture.sources |> map(s => s.path as String),
-    fixture.sources |> map(s => s.content),
-    entry_module_path
-  )
-}
-
-fn claim_scope_refusal_names(o: ClaimScopeFixtureOutcome, cause_marker: String) -> Bool {
-  match o {
-    ClaimScopeRefused { cause: c } => string_contains(s: c as String, pattern: cause_marker)
-    ClaimScopeAccepted { module_count: n } => false
-    ClaimScopeCompileRefused { blocking_count: n, diagnostics: d } => false
-    ClaimScopeInstrumentRefused { cause: c } => false
-  }
-}
-
-fn claim_scope_compile_refusal_has_class(o: ClaimScopeFixtureOutcome, wanted: String) -> Bool {
-  match o {
-    ClaimScopeCompileRefused { blocking_count: n, diagnostics: d } => fixture_has_class(rows: d, wanted: wanted)
-    ClaimScopeRefused { cause: c } => false
-    ClaimScopeAccepted { module_count: n } => false
-    ClaimScopeInstrumentRefused { cause: c } => false
-  }
-}
-
-fn claim_scope_was_accepted(o: ClaimScopeFixtureOutcome) -> Bool {
-  match o {
-    ClaimScopeAccepted { module_count: n } => true
-    ClaimScopeRefused { cause: c } => false
-    ClaimScopeCompileRefused { blocking_count: n, diagnostics: d } => false
-    ClaimScopeInstrumentRefused { cause: c } => false
-  }
-}
-
-fn compile_dag_multi_module_fixture(paths: List<String>, contents: List<String>, entry: String) -> MultiModuleCompileFixtureOutcome {
-  compile_dag_multi_module_fixture(paths: paths, contents: contents, entry: entry)
-}
-
-fn claim_scope_dag_multi_module_fixture(paths: List<String>, contents: List<String>, entry_module_path: String) -> ClaimScopeFixtureOutcome {
-  claim_scope_dag_multi_module_fixture(paths: paths, contents: contents, entry_module_path: entry_module_path)
 }
 
 type RunnerFixtureBody
@@ -221,6 +125,7 @@ type CompileExpectation
       includes: List<String>
       excludes: List<String>
     }
+  | EmittedPathsPresentExpected { paths: List<String> }
   | RefusalExpected {
       rendered_path: NonEmptyStr
       diagnostics: List<ExpectedBlockingDiagnostic>
@@ -348,6 +253,20 @@ fn row_with_emitted_text(
       includes: includes,
       excludes: excludes
     )
+  )
+}
+
+fn emitted_paths_present_expected(paths: List<String>) -> CompileExpectation {
+  EmittedPathsPresentExpected { paths: paths }
+}
+
+fn row_with_emitted_paths(
+  fixture: RunnerFixtureManifest,
+  paths: List<String>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: emitted_paths_present_expected(paths: paths)
   )
 }
 

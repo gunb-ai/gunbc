@@ -102,6 +102,7 @@ pub mod stage0_command;
 pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
+mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
@@ -170,12 +171,12 @@ mod test_marker;
 // and a second acquisition of the corpus to answer a second question is the cost-shape defect
 // gunbc.design_argument::how_to_work names.
 mod demand_acquire;
+#[cfg(test)]
+mod load_route_tests;
 use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 #[path = "namespace_baseline.rs"]
 pub mod namespace_baseline;
-#[path = "phase_profile.rs"]
-mod phase_profile;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
 pub(crate) mod source_layout_lookup;
@@ -197,8 +198,6 @@ pub mod build_slice_identity;
 #[path = "target_invocation_host.rs"]
 pub mod target_invocation_host;
 
-#[path = "generated_artifact_boundary_host.rs"]
-pub(crate) mod generated_artifact_boundary_host;
 #[path = "partition_crate_boundary_host.rs"]
 mod partition_crate_boundary_host;
 
@@ -212,8 +211,8 @@ pub(crate) mod claim_call_site_demand;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
+#[cfg(test)]
 pub(crate) mod test_module_hygiene_bridge;
-pub use phase_profile::{set_phase, FloorPhase, PhaseProfile};
 
 use crate::closure_identity::{subject_digest_for_closure, transform_content_digest};
 use crate::std_content_hash::fnv1a64_structural_hex_digest;
@@ -2269,6 +2268,9 @@ pub enum WorkspaceRootBasis {
     /// The spawning unit named it through `GUNBC_WORKSPACE_ROOT`: a release locus, which is not a
     /// checkout, so neither rule above is consulted and a locus that is not one refuses.
     Spawned,
+    /// A bootstrap operation whose sources are the running binary's bound it to the slice exported
+    /// for its resolve (`bind_process_workspace_root_to_binary_slice`); no other rule is consulted.
+    BinarySourceSlice,
 }
 
 impl WorkspaceRootBasis {
@@ -2277,6 +2279,7 @@ impl WorkspaceRootBasis {
             WorkspaceRootBasis::Declared => "declared",
             WorkspaceRootBasis::Discovered => "discovered",
             WorkspaceRootBasis::Spawned => "spawned",
+            WorkspaceRootBasis::BinarySourceSlice => "binary-slice",
         }
     }
 }
@@ -2336,6 +2339,35 @@ pub fn bind_process_workspace_root(
     let _ = PROCESS_WORKSPACE_ROOT.set((root.clone(), basis));
     bind_checkout_root(root.clone());
     Ok((root, basis))
+}
+
+/// Bind the process workspace root to the slice exported for a resolve of the running binary's own
+/// sources (`load_entry_from_binary_slice`). Every module the resolve reads is keyed relative to this
+/// root, so the slice's keys are the checkout's own spellings (`dag/...`, `src/v2/...`) and the stored
+/// program names no temporary path. REFUSES when either root cell was already bound to another
+/// directory: a process that has keyed anything against one root cannot resolve against another.
+pub(crate) fn bind_process_workspace_root_to_binary_slice(
+    slice_root: &Path,
+    source_roots: &[String],
+) -> Result<(), String> {
+    source_roots_admitted_under(slice_root, source_roots)?;
+    let _ = PROCESS_WORKSPACE_ROOT.set((
+        slice_root.to_path_buf(),
+        WorkspaceRootBasis::BinarySourceSlice,
+    ));
+    bind_checkout_root(slice_root.to_path_buf());
+    let process_bound = PROCESS_WORKSPACE_ROOT.get().map(|(root, _)| root.as_path());
+    let checkout_bound = CHECKOUT_ROOT.get().map(PathBuf::as_path);
+    if process_bound != Some(slice_root) || checkout_bound != Some(slice_root) {
+        return Err(format!(
+            "the workspace root was already bound ({} / {}) before the running binary's source \
+             slice at {} could be bound; nothing was resolved",
+            process_bound.map_or("unbound".to_string(), |p| p.display().to_string()),
+            checkout_bound.map_or("unbound".to_string(), |p| p.display().to_string()),
+            slice_root.display()
+        ));
+    }
+    Ok(())
 }
 
 /// The discovery half of [`resolve_process_workspace_root`], without the panic, so the boundary
@@ -2836,14 +2868,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn declared_source_ref_selection_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER,
-            "cli_run_declared_source_ref_selection_bridge"
-        );
-    }
-
-    #[test]
     fn affected_set_stop_line_bridge_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
@@ -3030,6 +3054,34 @@ mod cli_run_arg_channel_tests {
     }
 
     #[test]
+    fn int_parameter_requires_signed_decimal_in_range() {
+        let params = declared(&[("n", "Int")]);
+        let parse = |text: &str| bind("entry", &params, &[("n".into(), text.into())]);
+        for text in [
+            "",
+            "+",
+            "-",
+            " 1",
+            "1 ",
+            "0x10",
+            "1_0",
+            "１",
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert!(parse(text).is_err(), "{text:?}");
+        }
+        for (text, expected) in [
+            ("+01", 1),
+            ("-0", 0),
+            ("-9223372036854775808", i64::MIN),
+            ("9223372036854775807", i64::MAX),
+        ] {
+            assert!(matches!(parse(text).unwrap()[0].1, Value::Int(n) if n == expected));
+        }
+    }
+
+    #[test]
     fn unsupported_declared_type_refuses() {
         let err = bind(
             "entry",
@@ -3154,8 +3206,8 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got = run_in_context_with_args(&ctx, "bind_probe", &bound, false)
-            .expect("bound Int 2 must execute");
+        let got =
+            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -3924,150 +3976,6 @@ pub enum MultiModuleCompileFixtureOutcome {
     },
 }
 
-/// THE OUTCOME OF BUILDING A CLAIM SCOPE over a caller-authored fixture manifest.
-///
-/// The bare-name-ambiguity refusal lives in `claim_scope_for`, which the ordinary fixture
-/// instrument never reaches -- `compile_dag_multi_module_fixture` stops at
-/// `compile_to_resolved`. So a wall in the scope builder had a positive control that could run
-/// and a discriminating RED that could not: the fixture harness could not see it, and a corpus
-/// module authored to carry an ambiguous read would refuse the whole floor rather than sit there
-/// as a probe. gunbc.design_argument::guarantee_ladder answers exactly that shape -- a state unrepresentable in the
-/// ACCEPTED corpus may still be representable as source handed to the compiler by a FIXTURE, and
-/// a compiler is a thing whose regression probes are invalid programs.
-///
-/// THE gunbc.design_argument::consumption FRONTIER THIS TYPE CARRIED IS DISCHARGED IN THIS CHANGE, and the paragraph that
-/// declared it is replaced rather than left standing. gunbc#11143 admitted this type with its
-/// only consumers being its own witness rows, naming the consumer that would arrive (the
-/// `AmbiguousBareNameRead` refusal in `claim_scope_for`) and the trigger that would let it
-/// (the qualification batches merged and the variant-arm tier landed). Both have happened: the
-/// refusal is in this diff, below, and `dag/test/claim/bare_name_ambiguity_wall_witness.dag`
-/// is the consumer that reaches this type through `claim_scope_fixture`. A frontier that outlives
-/// its own trigger is the stale row gunbc.design_argument::guarantee_ladder (no silent regression) warns about, so it ends here rather than
-/// describing a state that no longer holds.
-///
-/// ONE DETECTOR, NOT TWO. This calls `claim_scope_for_with_memos` -- the SAME function the
-/// floor's own `claim_scope_for` entry point calls -- rather than re-deriving the ambiguity
-/// population, so a refusal a control observes IS the refusal the corpus floor would raise, out
-/// of the same `ambiguous_reads` vector -- which the wall refuses on and which no census
-/// prints, because this climb deleted the read census that used to. A second computation here, even
-/// an identical one, would be the second authority the census exists to avoid and would be free
-/// to drift.
-///
-/// What differs from the floor's call is the memo arguments, which are a caching decision and not
-/// a semantic one: `None` for the fragment cache, and a caller-built reference-closure index so
-/// this throwaway subject does not occupy one of the bounded per-subject slots the floor needs.
-/// `claim_scope_for_without_memos` is the obvious spelling for that and is NOT used -- it is
-/// `cfg(any(test, feature = "interp_test_witness"))`, so a release build has no such function.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClaimScopeFixtureOutcome {
-    /// The harness itself could not measure: a ragged manifest, an entry naming no source, a
-    /// compile that never produced a graph. Distinct from a scope refusal so that a broken
-    /// fixture cannot render as "the scope was accepted" OR as "the wall fired".
-    InstrumentRefused { cause: String },
-    /// The manifest did not compile far enough to build a scope over. Carries the blocking
-    /// diagnostics so a control can tell "my fixture is malformed" from "the scope refused".
-    CompileRefused {
-        diagnostics: Vec<CompileDiagnosticCensusRow>,
-    },
-    /// `claim_scope_for` refused. `cause` is its typed, located message verbatim.
-    ScopeRefused { cause: String },
-    /// `claim_scope_for` accepted: the entry module resolved, its scope built, and no refusal
-    /// the scope builder raises applied.
-    ///
-    /// WHAT ACCEPTANCE MEANS ON THIS BRANCH, AND IT CHANGED HERE. On gunbc#11143 this arm was
-    /// deliberately SILENT about ambiguity: the scope builder collected the ambiguous reads (in a field this climb has since deleted)
-    /// and returned them on the accepted scope without refusing, so acceptance was compatible
-    /// with any number of ambiguous bare reads and a control asserting it established nothing
-    /// about that class. This change adds the refusal, so acceptance now DOES exclude them --
-    /// which is the whole point of the wall and is what lets the negative controls in
-    /// `bare_name_ambiguity_wall_witness_test` assert through this arm.
-    ///
-    /// The scope of that is worth stating exactly, because "no ambiguous read" is a narrower
-    /// claim than it sounds: it means no VALUE-POSITION read of a name two transitively-reached
-    /// modules declare, over the population the census measures. Type-position collisions are
-    /// explicitly outside it -- see the wall's own annotation, which names that as the adjacent
-    /// class it does not cover.
-    ScopeAccepted { module_count: i64 },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReferenceOccurrenceBindingDisposition {
-    Bound {
-        declaration_occurrence: i64,
-        provider_module: String,
-        binding_source: UnlistedImportBindingSource,
-    },
-    Unresolved,
-    Ambiguous {
-        candidates: Vec<i64>,
-    },
-    Refused {
-        cause: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReferenceOccurrenceDenominatorRow {
-    pub occurrence: i64,
-    pub consumer_file: String,
-    pub consumer_module: String,
-    pub authored_name: String,
-    pub category: crate::std_occurrence_identity::OccurrenceCategory,
-    pub file_reference_ordinal: i64,
-    pub span_start: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReferenceOccurrenceBindingRow {
-    pub denominator: ReferenceOccurrenceDenominatorRow,
-    pub disposition: ReferenceOccurrenceBindingDisposition,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReferenceOccurrenceBindingCensus {
-    Refused {
-        cause: String,
-    },
-    Observed {
-        source_digest: String,
-        compiler_digest: String,
-        denominator: Vec<ReferenceOccurrenceDenominatorRow>,
-        observations: Vec<ReferenceOccurrenceBindingRow>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedCallEdgeRow {
-    pub caller_module: String,
-    pub caller_decl: String,
-    pub callee_module: String,
-    pub callee_decl: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResolvedCallEdgeCensus {
-    Refused { cause: String },
-    Observed { edges: Vec<ResolvedCallEdgeRow> },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EvaluationStoreAddressProductionCoverage {
-    Qualified {
-        exact_resolved_roots: Vec<String>,
-        zero_candidate_roots: Vec<String>,
-    },
-    Refused {
-        root: String,
-        path: String,
-        cause: String,
-    },
-    CandidateOutsideExactResolution {
-        root: String,
-        path: String,
-        target_leaf: String,
-    },
-}
-
 /// Structural digest of the supplied manifest — path and content of every module, in the order
 /// the caller supplied them, so a reordering is a different subject and a whitespace edit is a
 /// different subject. Same fnv1a64 authority every other identity key in the seed consumes
@@ -4267,8 +4175,10 @@ const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
 /// Separate from the path-policy carrier above on purpose: an admission names one witness and
 /// its executing cadence, a path policy names a place, and fusing them into one substring
 /// representation is what made the old reconciliation weaker than its name.
+#[cfg(test)]
 const EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL: &str = "dag/gunbc/explicit_witness_admission.dag";
 const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_deferral_freeze.dag";
+#[cfg(test)]
 const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
 const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
 /// The roster of witness MODULE NAMESPACES the required fold cannot execute, read from the same
@@ -4279,7 +4189,6 @@ const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
 /// (`non_executing_witness_module_prefixes_restoration`). An unreadable or empty roster exempts nothing.
 const NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME: &str =
     "non_executing_witness_module_prefixes";
-const WITNESS_DISCOVERY_SCAN_DIRS_DATA_NAME: &str = "witness_discovery_scan_dirs";
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
 /// The v2 entry roster the emission phase compiles — one `.dag` row, so re-deciding
 /// which entry the gate compiles is an authoring change, never a Rust edit.
@@ -4305,10 +4214,6 @@ const WITNESS_EXCLUSION_CLASSIFICATIONS: [&str; 9] = [
     "FalsifierSubstrateLongLane",
     "NoConsumer",
 ];
-const WET_RECEIPT_ENROLLMENT_AUTHORITY_REL: &str =
-    "src/v2/compiler/self_host/wet_receipt_enrollment.dag";
-const WHOLE_TREE_STRICT_RESOLVE_EXCLUSION_SUBSTRINGS_DATA_NAME: &str =
-    "whole_tree_strict_resolve_exclusion_substrings";
 fn ci_layer_roots_authority_content() -> &'static str {
     static CONTENT: OnceLock<String> = OnceLock::new();
     CONTENT
@@ -4407,12 +4312,6 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
     string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
 }
 
-/// Project the `witness_discovery_scan_dirs` `List<String>` literal out of the ci_layer_roots
-/// authority.
-pub(crate) fn witness_discovery_scan_dirs_from_source(content: &str) -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(content, WITNESS_DISCOVERY_SCAN_DIRS_DATA_NAME)
-}
-
 /// Project the `non_executing_witness_module_prefixes` `List<String>` literal out of the ci_layer_roots
 /// authority.
 pub(crate) fn non_executing_witness_module_prefixes_from_source(content: &str) -> Vec<String> {
@@ -4438,14 +4337,6 @@ pub fn non_executing_witness_module_prefixes() -> Vec<String> {
 pub(crate) struct WitnessExclusionRowRaw {
     pub pattern: String,
     pub classification: String,
-}
-
-/// Witness discovery scan dirs, read live from `gunbc.ci.ci_layer_roots.witness_discovery_scan_dirs`.
-pub(crate) fn witness_discovery_scan_dirs() -> Vec<String> {
-    static SCAN_DIRS: OnceLock<Vec<String>> = OnceLock::new();
-    SCAN_DIRS
-        .get_or_init(|| witness_discovery_scan_dirs_from_source(ci_layer_roots_authority_content()))
-        .clone()
 }
 
 pub(crate) fn default_source_roots() -> Vec<String> {
@@ -4929,16 +4820,6 @@ fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Opt
         .find(|name| holds(name))
 }
 
-fn format_compile_clean_hard_diagnostic_line(d: &Rc<ErrorNode>) -> String {
-    let span = diagnostic_to_span(d.diagnostic.clone());
-    let msg = diagnostic_to_message(d.diagnostic.clone());
-    if span.file.is_empty() {
-        format!("compile-clean: {msg}")
-    } else {
-        format!("compile-clean: {}: {}", span.file, msg)
-    }
-}
-
 /// Module-path -> source-file index over a set of `.dag` source roots.
 ///
 /// Named for what it computes, not its first caller: previously
@@ -4976,14 +4857,7 @@ fn dag_module_index(
 pub(crate) const CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER: &str =
     "cli_run_compile_clean_diagnostic_histogram";
 
-// DELETE WHEN dissolved: `UnlistedImportBindingSource`,
-// `classify_unlisted_import_binding_source`, `unlisted_import_rows_from_resolved`,
-// `UnlistedImportCensusRow`, and the unlisted-import-specific census helpers. The standalone bin
-// this marker once named was swept in gunbc#9160, and the dead `compile_clean_unlisted_import_census`
-// wrapper deleted when the per-class `compile_clean_diagnostic_census` subsumed it (its
-// `unlisted_import_rows` carries the same rows); what remains is the binding-source classification
-// the diagnostic census consumes. The census itself is NOT in this list: per gunbc.design_argument::guarantee_ladder (dissolution on climb) it
-// stays enrolled after each class's climb as the executing evidence that the class stays at zero.
+// DELETE WHEN dissolved: UnlistedImportBindingSource and its classifier support binding observations.
 // Receipt: the marker const below is itself the receipt -- present until deletion, gone with the
 // scaffold (a count receipt over the marker STRING counts this comment and the marker test too,
 // so the count form can never read what it claims).
@@ -5015,23 +4889,6 @@ impl UnlistedImportBindingSource {
             Self::AmbiguousLeaf => "ambiguous-leaf",
         }
     }
-}
-
-/// One attributed row of the UnlistedImportUse census. `position` is the diagnostic's own span
-/// start within `file` — the occurrence grain the burndown worklist groups and counts at. It is
-/// NOT an occurrence identity: (file, position) locates the charge, but does not name the
-/// selected declaration, the producing rule, or the pre/post-edit targets, so this worklist may
-/// count but not actuate edits. The Step 0 binding-provenance contract that would have admitted
-/// actuation (gunbc.namespace_cut.namespace_step0_binding_provenance_contract) was deleted on 2026-11-10 with the namespace-XL program's bankruptcy, and
-/// nothing replaced it: no route actuates edits from these rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnlistedImportCensusRow {
-    pub file: String,
-    pub position: i64,
-    pub referenced_name: String,
-    pub referencing_module: String,
-    pub definer_module: Option<String>,
-    pub binding_source: UnlistedImportBindingSource,
 }
 
 fn import_module_paths_for_typed_module(tm: &Rc<TypedModule>) -> HashSet<String> {
@@ -5135,23 +4992,6 @@ pub fn classify_unlisted_import_binding_source(
         return (UnlistedImportBindingSource::DefinerResolvable, definer);
     }
     (UnlistedImportBindingSource::PoolCoincidence, definer)
-}
-
-fn diagnostic_decl_file_for_census(d: &Rc<ErrorNode>) -> String {
-    let raw = diagnostic_to_span(d.diagnostic.clone()).file.clone();
-    normalize_repo_relative_path_for_census(&raw)
-}
-
-fn normalize_repo_relative_path_for_census(path: &str) -> String {
-    let p = path.replace('\\', "/");
-    if let Ok(root) = workspace_root().canonicalize() {
-        if let Ok(abs) = std::path::Path::new(&p).canonicalize() {
-            if let Ok(rel) = abs.strip_prefix(&root) {
-                return rel.to_string_lossy().replace('\\', "/");
-            }
-        }
-    }
-    p
 }
 
 fn truncate_histogram_label(s: &str, max: usize) -> String {
@@ -5312,120 +5152,6 @@ mod shared_cache_collision_guard_tests {
     }
 }
 
-#[cfg(test)]
-mod typed_module_content_key_tests {
-    //! Typed-module content-key RED controls (cross-entry-typed-module-memo-sketch (deleted)
-    //! gunbc.design_argument::goal_safe_efficient_predictable, gunbc.design_argument::single_authority, operator-signed 2026-07-16; PR-α — the store re-key).
-    //!
-    //! The typed store keys on `std.interface_summary.typed_module_key` — module source hash ⊕
-    //! direct-import interface hashes ⊕ compiler identity — never on authored module name. Each
-    //! test is a discriminating control for one live key term, proven BY EXECUTION against the
-    //! KEY ITSELF: each side of an edit is resolved in a fresh private index and the set of
-    //! keys `typed_module_content_key` minted into `typed_module_cache` is compared. (Until
-    //! 2026-10-04 these ran through the cross-worker store, deleted as test-only; the property
-    //! is the key's, so the tests now read the key's output directly.)
-    //!
-    //!  - **source term**: mutate a module's source (same path, same authored name) between two
-    //!    resolves → the mutated module's key MUST change. RED under
-    //!    the dissolved name key (stale serve, 0 computes).
-    //!  - **import-interface term**: change an imported module's export surface (its v0
-    //!    interface hash) without touching the dependent → the dependent MUST recompute. RED
-    //!    under the name key the same way.
-    //!  - **interface-grain minimality** (signed decision 1): a body-only edit in the import
-    //!    leaves its v0 interface hash unchanged → the dependent must HIT (only the edited
-    //!    module recomputes). A conservative source-transitive key would go RED here.
-    //!
-    //! The compiler-identity term cannot vary within one test process; it is witnessed at the
-    //! algebra level by the PR1 .dag witnesses
-    //! (`src/v2/test/claim/interface_summary/typed_module_key.dag`). Warm==cold
-    //! byte-equivalence stays owned by `resolve_typed_cache_equivalence_test`.
-    //!
-    //! Mutations rewrite the SAME file path so the `module_source_identity` collision wall
-    //! (name→file, unchanged by the re-key) never fires.
-
-    use super::{build_multi_entry_index, resolve_entry_with_index, workspace_root};
-    use std::collections::HashSet;
-    use std::fs;
-
-    const IMPORT_MODULE: &str = "module k.imp\nfn base() -> Int { 10 }\n";
-    const IMPORT_MODULE_BODY_EDIT: &str = "module k.imp\nfn base() -> Int { 4 + 6 }\n";
-    const IMPORT_MODULE_SURFACE_EDIT: &str =
-        "module k.imp\nfn base() -> Int { 10 }\nfn extra() -> Int { 1 }\n";
-    const DEPENDENT_MODULE: &str =
-        "module k.dep\nimport k.imp { base }\nfn wit() -> Bool { base() == 10 }\n";
-    // No `import` line: a namespace-wave-1 stripped module (PR #6848) that resolves `base`
-    // through the corpus-wide bare-name census instead of a declared import.
-    const DEPENDENT_MODULE_STRIPPED: &str = "module k.dep\nfn wit() -> Bool { base() == 10 }\n";
-
-    struct Fixture {
-        dir: std::path::PathBuf,
-        roots: Vec<String>,
-        entry: String,
-    }
-
-    impl Fixture {
-        fn new(tag: &str) -> Fixture {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static SEQ: AtomicU64 = AtomicU64::new(0);
-            let seq = SEQ.fetch_add(1, Ordering::SeqCst);
-            let dir = workspace_root().join("target").join(format!(
-                "typed-module-content-key-{tag}-{}-{seq}",
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("create fixture dir");
-            fs::write(dir.join("imp.dag"), IMPORT_MODULE).expect("write imp.dag");
-            fs::write(dir.join("dep.dag"), DEPENDENT_MODULE).expect("write dep.dag");
-            let roots = vec![dir.to_string_lossy().into_owned()];
-            let entry = dir.join("dep.dag").to_string_lossy().into_owned();
-            Fixture { dir, roots, entry }
-        }
-
-        /// Same shape as `new`, but `dep.dag` is import-less (stripped) and depends on
-        /// `k.imp.base` only through the bare-name census — the PR #6848 case
-        /// `typed_module_content_key`'s reference-derived term now covers.
-        fn new_stripped(tag: &str) -> Fixture {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static SEQ: AtomicU64 = AtomicU64::new(0);
-            let seq = SEQ.fetch_add(1, Ordering::SeqCst);
-            let dir = workspace_root().join("target").join(format!(
-                "typed-module-content-key-{tag}-{}-{seq}",
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("create fixture dir");
-            fs::write(dir.join("imp.dag"), IMPORT_MODULE).expect("write imp.dag");
-            fs::write(dir.join("dep.dag"), DEPENDENT_MODULE_STRIPPED).expect("write dep.dag");
-            let roots = vec![dir.to_string_lossy().into_owned()];
-            let entry = dir.join("dep.dag").to_string_lossy().into_owned();
-            Fixture { dir, roots, entry }
-        }
-
-        fn rewrite_import(&self, src: &str) {
-            fs::write(self.dir.join("imp.dag"), src).expect("rewrite imp.dag");
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    /// The typed-module content keys one resolve of `entry` mints, read from a fresh private
-    /// index's `typed_module_cache` (keyed by `typed_module_content_key`, never by name).
-    fn minted_keys(roots: &[String], entry: &str) -> HashSet<String> {
-        let index = build_multi_entry_index(roots);
-        resolve_entry_with_index(&index, entry).expect("resolve");
-        let keys: HashSet<String> = index.typed_module_cache.borrow().keys().cloned().collect();
-        keys
-    }
-
-    fn new_keys(before: &HashSet<String>, after: &HashSet<String>) -> usize {
-        after.difference(before).count()
-    }
-}
-
 thread_local! {
     static MODULE_PATH_INDEX_CACHE: RefCell<HashMap<String, HashMap<String, String>>> =
         RefCell::new(HashMap::new());
@@ -5498,9 +5224,7 @@ impl ModuleGraphFactsLive {
 /// form ran the full `resolve_entry_with_index` per entry, so every floor
 /// run resolved the ENTIRE roster on the width-1 pump thread and retained every resolved graph
 /// in the uncapped memo (~17 GB scoped runs became ~38 GB whole-corpus retention — the
-/// 2026-07-21 exit-137 floor kills). On a completed width-1 run this equals
-/// `DiscoverySummary::roster_closure_nodes`. (The discovery-corpus path that asserted that
-/// equality as a definition-drift oracle was deleted as unreachable, 2026-10-04.)
+/// 2026-07-21 exit-137 floor kills).
 fn collect_both_closure_module_names_for_entry(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -5785,6 +5509,8 @@ mod entry_admission_tests {
             outside.to_str().expect("utf8 fixture path"),
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
+            // Pre-emission admission refusal: never reaches rendering; states the form explicitly.
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let (phase, cause) = cause_of(&run);
         assert_eq!(phase, "entry-admission");
@@ -5848,6 +5574,7 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/definitely-not-a-real-root")],
             primary_precedence: true,
             render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
+            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = match &run.disposition {
             CompileDisposition::NotExecuted {
@@ -5873,6 +5600,7 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/v2_emission_gate/green/subject.dag")],
             primary_precedence: true,
             render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
+            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = match &run.disposition {
             CompileDisposition::NotExecuted {
@@ -5900,6 +5628,7 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/v2_emission_gate/green")],
             primary_precedence: true,
             render_targets: Vec::new(),
+            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = cause_of(&run);
         assert_eq!(phase, "target-admission");
@@ -5959,6 +5688,7 @@ mod entry_admission_tests {
                 crate::v1_compiler_artifact::RenderTarget::Rust,
                 crate::v1_compiler_artifact::RenderTarget::Rust,
             ],
+            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = cause_of(&run);
         assert_eq!(
@@ -5978,6 +5708,8 @@ mod entry_admission_tests {
             "dag/definitely_not_a_real_entry_file.dag",
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
+            // Pre-emission entry-read refusal: never reaches rendering; states the form explicitly.
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let (phase, cause) = cause_of(&run);
         assert_eq!(
@@ -6004,6 +5736,8 @@ mod entry_admission_tests {
             &ws("fixtures/v2_emission_gate/green/subject.dag"),
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
+            // Pre-emission root-admission refusal: never reaches rendering; states the form explicitly.
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let _ = std::fs::remove_dir_all(&outside);
         let (phase, cause) = cause_of(&run);
@@ -6044,10 +5778,11 @@ mod run_route_path_admission_tests {
 
     fn refusal_of(source_roots: &[String], entry: &str) -> String {
         match load_entry_for_functions(
-            source_roots,
-            entry,
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry),
             &["probe"],
             v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
@@ -6340,6 +6075,17 @@ pub struct CompileRequest {
     /// The name is now DERIVED from the target by `render_target_name`, so the disagreement has
     /// no representation. Raised in review before it could ship.
     pub render_targets: Vec<crate::v1_compiler_artifact::RenderTarget>,
+    /// WHICH FINAL ARTIFACT THIS RUN CONSTRUCTS, and a STATED request, never a default a caller
+    /// silently inherits (gunbc.design_argument::declared_intent). The single-package routes that read the
+    /// emission as a whole population -- `compile_entry_emission`, the required-v2-emission phase, and the
+    /// refusal tests -- say `StandaloneAssembly`, which renders the crate root and population manifest
+    /// they read. The partitioned-workspace route -- the two native entries, emitted and built through
+    /// `write_probe_crate` and `cli_run::emitted_crate_workspace_host` `write_emitted_workspace` -- says
+    /// `WorkspaceFinalFiles`, where v1.compiler.emitted_workspace emitted_file_placement supersedes both
+    /// bodies by path, so the emitter does not render them (gunbc.recurring_failure_mode
+    /// a_producer_renders_an_output_its_consumer_discards). A request naming no form is not constructible:
+    /// the field has no default and every literal and constructor supplies it.
+    pub output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
 }
 
 /// The two declared facts a whole-root compile's admission joins on. `None` is an undeclared fact,
@@ -6356,6 +6102,7 @@ impl CompileRequest {
         entry_path: &str,
         primary_precedence: bool,
         render_target: crate::v1_compiler_artifact::RenderTarget,
+        output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
     ) -> Self {
         CompileRequest {
             subject: CompileSubject::Entry(entry_path.to_string()),
@@ -6363,6 +6110,7 @@ impl CompileRequest {
             source_roots: source_roots.to_vec(),
             primary_precedence,
             render_targets: vec![render_target],
+            output_form,
         }
     }
 
@@ -6496,12 +6244,21 @@ pub fn compile_entry_emission(
     entry_path: &str,
     primary_precedence: bool,
     render_target: crate::v1_compiler_artifact::RenderTarget,
+    // THE OUTPUT DEMAND IS THE CALLER'S, NOT THE PRODUCER'S. This one transaction serves both a
+    // consumer that DROPS the tree and reads only the disposition (required-v2-emission) and consumers
+    // that REALIZE the emission as a partitioned workspace (the emitted-crate-workspace route, the
+    // generated candidate). A producer that picked one form for all of them renders bodies its
+    // workspace-writing consumers discard -- gunbc.recurring_failure_mode
+    // a_producer_renders_an_output_its_consumer_discards. So the form is a stated request
+    // (gunbc.design_argument::declared_intent), passed in by each caller by what it does with the tree.
+    output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
 ) -> CompileRun {
     compile_emission(&CompileRequest::entry(
         source_roots,
         entry_path,
         primary_precedence,
         render_target,
+        output_form,
     ))
 }
 
@@ -6569,16 +6326,13 @@ pub fn run_required_v2_emission(source_roots: &[String]) -> Result<Vec<CompileRu
                 entry,
                 true,
                 crate::v1_compiler_artifact::RenderTarget::Rust,
+                // This phase DROPS the emitted tree and reads only the disposition ("did the entry
+                // compile and emit"), so the crate root / population manifest are not consumed here as
+                // workspace files; it keeps the standalone form and no workspace writer is fed.
+                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
             )
         })
         .collect())
-}
-
-/// Whether `module_path` is indexed under primary-precedence `pool_roots`.
-#[cfg(feature = "test_hooks")]
-pub fn primary_precedence_pool_contains_module(pool_roots: &[String], module_path: &str) -> bool {
-    let index = build_multi_entry_index_primary_precedence(pool_roots);
-    index.source_files.contains_key(module_path)
 }
 
 fn load_declared_import_closure_sources(
@@ -6601,15 +6355,6 @@ fn load_declared_import_closure_sources(
     sources.sort_by(|a, b| a.path.cmp(&b.path));
     sources.dedup_by(|a, b| a.path == b.path);
     Ok(sources)
-}
-
-/// Resolve/typecheck an entry using ONLY its declared import-edge closure.
-#[cfg(feature = "test_hooks")]
-pub fn compile_entry_on_declared_import_closure_only(
-    source_roots: &[String],
-    entry_path: &str,
-) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, String> {
-    compile_declared_import_closure_only_with_pool(source_roots, entry_path, None)
 }
 
 /// Pool-scoped variant: builds the module index from `pool_roots` but compiles only
@@ -6635,63 +6380,6 @@ pub fn compile_declared_import_closure_only_with_pool(
         sources.into(),
     )))
 }
-
-/// Declaration identity + binding-source receipt for one cross-module symbol site.
-#[cfg(feature = "test_hooks")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CrossModuleBindingReceipt {
-    pub definer_module: Option<String>,
-    pub binding_source: Option<UnlistedImportBindingSource>,
-}
-
-/// Extract per-symbol binding receipts for a consumer module against a resolved graph.
-#[cfg(feature = "test_hooks")]
-pub fn cross_module_binding_receipts_for_symbols(
-    graph: &ResolvedGraph,
-    consumer_module: &str,
-    symbols: &[&str],
-) -> std::collections::BTreeMap<String, CrossModuleBindingReceipt> {
-    use std::collections::BTreeMap;
-    symbols
-        .iter()
-        .map(|sym| {
-            let definer = definer_module_for_name(graph, sym);
-            let binding_source = if symbol_resolves_for_name(graph, sym) {
-                Some(classify_unlisted_import_binding_source(graph, consumer_module, sym).0)
-            } else {
-                None
-            };
-            (
-                (*sym).to_string(),
-                CrossModuleBindingReceipt {
-                    definer_module: definer,
-                    binding_source,
-                },
-            )
-        })
-        .collect::<BTreeMap<_, _>>()
-}
-
-/// Builtins that REQUIRE a service registration to dispatch, paired with the
-/// services-census key whose provider must therefore be in the closure. This is
-/// the one dependency edge a name-derived closure cannot see: the builtin's
-/// identifier is the interpreter's, not any module's, so no census lookup
-/// reaches the provider — under imports the edge was a name-less `import
-/// extdeps.filesystem.filesystem_io`, which the strip removed and nothing can
-/// re-derive.
-///
-/// Rows mirror the hard `ctx.service_ops.contains_key(..)` REQUIREMENT gates in
-/// `v1_interpreter` — not the optional ones (`Clock.UnixSecs`,
-/// `shell.Env.Get`), which fall back to a transport when the service is absent
-/// and so create no closure obligation. A missing row cannot fabricate a
-/// result: the builtin's own gate still refuses, typed and located (that
-/// refusal is exactly how this row was found — `interp_recorded_fixture`'s
-/// nested replay, CI 29722434993).
-/// Pairs are (builtin identifier, SERVICES-CENSUS key). The census key is the
-/// service's authored name (`Filesystem`, or a dotted one like `cron.Tab`) —
-/// NOT the interpreter's `service_ops` operation key (`Filesystem.Read`), which
-/// appends the operation.
-const BUILTIN_REQUIRED_SERVICE_KEYS: &[(&str, &str)] = &[("filesystem_read", "Filesystem")];
 
 /// A file's bare-reference candidates for the bare-provider gate, read from the file's FULL
 /// parse by the one structural reference walk (`entry_resolve::parsed_file_references` over
@@ -6986,18 +6674,6 @@ fn interned_import_closure(provider_path: &str, facts: &ModuleGraphFactsLive) ->
 /// One resolver, two consumers: admission discards selected providers, and a demanded
 /// edge row expands them. Candidate classification remains `closure_bare_disposition`,
 /// which consumes `v1.compiler.infer_env::global_bare_chain_candidates`.
-/// How a file uses one bare name, over ALL its occurrences. Call inference's
-/// `bare_call_non_declaration_binding` describes a CALL only, so a consumer may apply it only to
-/// `CallOnly`; any other use of the spelling reads whatever the name resolves to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BareUseRole {
-    /// Every occurrence of the name in the file is an unbound callee.
-    CallOnly,
-    /// At least one occurrence is a value, a dotted head, a record literal's type, a variant
-    /// pattern or a type: a read of a declaration whatever the calls bind.
-    HasNonCallUse,
-}
-
 fn reference_pull_paths_for_source(
     sf: &Rc<v1_compiler_compile::SourceFile>,
     entry_index: &MultiEntryIndex,
@@ -7042,8 +6718,7 @@ fn reference_pull_paths_for_source(
 /// The one edge memo. It has no runtime invalidation surface today --
 /// `MultiEntryIndex.source_files` is fixed once the pool is resolved, so the corpus cannot change
 /// under the memo while the process lives, and a proven scratch base is read through
-/// `scratch_underlay_if_proven`. The only clearing path is the test helper
-/// `drop_private_term_for_test`.
+/// `scratch_underlay_if_proven`.
 fn edge_index_memo(index: &MultiEntryIndex) -> &RefCell<Option<Rc<BothClosureEdgeIndex>>> {
     &index.both_closure_edges
 }
@@ -8743,6 +8418,25 @@ impl PanicPayloadKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheNamespaceRefusal {
+    NoBaseRoot,
+    CreateFailed,
+    AlreadyExists,
+    NotEmpty,
+}
+
+impl CacheNamespaceRefusal {
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::NoBaseRoot => "runner_cache_namespace_no_base_root",
+            Self::CreateFailed => "runner_cache_namespace_create_failed",
+            Self::AlreadyExists => "runner_cache_namespace_already_exists",
+            Self::NotEmpty => "runner_cache_namespace_not_empty",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome {
     Pass,
@@ -8822,6 +8516,11 @@ pub enum ClaimOutcome {
     HostEffectRefused {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
+    },
+    CacheNamespaceUnobserved {
+        cause: CacheNamespaceRefusal,
+        detail: String,
+        path: String,
     },
     /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
     /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
@@ -9285,125 +8984,6 @@ pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
     index.resolved_graph_memo.borrow_mut().clear();
 }
 
-// ---------------------------------------------------------------------------
-// Private-footprint decomposition instrumentation (work item
-// node://adhoc-2a689db3-964). Read/force/drop handles on the per-worker index
-// terms so `measure_worker_private_memory` can stage construction and then
-// attribute retained heap by EXCLUSIVE DROP (clear one term, measure the live-heap
-// release) instead of by shallow shell sizing, which the Rc→Arc spike receipt
-// (`rc-to-arc-share-spike (plan doc deleted 2026-08-28)` §2.2) records as an under-count that must
-// not be summed. Feature-gated and additive: no production path calls these, and
-// none of them changes any semantic behaviour of the index.
-//
-// Every field below is PER WORKER. No cross-worker store serves any of them (the shared
-// typed store was deleted as test-only, 2026-10-04); `typed_module_cache` is included so the
-// decomposition states every per-worker term.
-
-/// Population counts per term — reported beside the byte deltas so a term's size
-/// can be read per entry, never to derive bytes from counts.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn private_term_entry_counts_for_test(index: &MultiEntryIndex) -> Vec<(&'static str, usize)> {
-    vec![
-        ("source_files", index.source_files.len()),
-        (
-            "typed_module_cache",
-            index.typed_module_cache.borrow().len(),
-        ),
-        (
-            "source_hash_by_file",
-            index.source_hash_by_file.borrow().len(),
-        ),
-        (
-            "module_source_identity",
-            index.module_source_identity.borrow().len(),
-        ),
-        ("parse_cache", index.parse_cache.borrow().len()),
-        (
-            "normalize_diag_cache",
-            index.normalize_diag_cache.borrow().len(),
-        ),
-        (
-            "intern_table_strings",
-            index.intern_table.borrow().strings.len(),
-        ),
-        (
-            "pool_parse_nodes",
-            index
-                .pool_parse
-                .borrow()
-                .as_ref()
-                .map(|p| p.nodes_by_file.len())
-                .unwrap_or(0),
-        ),
-        ("tree_bare_census", index.tree_bare_census.borrow().len()),
-        (
-            "entry_closure_sources",
-            index.entry_closure_sources.borrow().len(),
-        ),
-        (
-            "both_closure_edge_rows",
-            index
-                .both_closure_edges
-                .borrow()
-                .as_ref()
-                .map(|e| e.ref_out.len())
-                .unwrap_or(0),
-        ),
-        (
-            "resolved_graph_memo",
-            index.resolved_graph_memo.borrow().len(),
-        ),
-    ]
-}
-
-/// Drop exactly one term. The live-heap release measured across a call is that
-/// term's EXCLUSIVE retention: bytes still reachable from another field (Rc-shared
-/// structure) are NOT released here and therefore are not attributed — which is the
-/// intended honest behaviour. `source_files` has no clear arm: it is the root every
-/// other term borrows from, so dropping it is not expressible as a term release.
-/// Returns false for an unknown name so a caller cannot silently mis-drop.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn drop_private_term_for_test(index: &MultiEntryIndex, term: &str) -> bool {
-    match term {
-        "typed_module_cache" => index.typed_module_cache.borrow_mut().clear(),
-        "source_hash_by_file" => index.source_hash_by_file.borrow_mut().clear(),
-        "module_source_identity" => index.module_source_identity.borrow_mut().clear(),
-        "parse_cache" => index.parse_cache.borrow_mut().clear(),
-        "normalize_diag_cache" => index.normalize_diag_cache.borrow_mut().clear(),
-        "pool_parse" => *index.pool_parse.borrow_mut() = None,
-        "reference_pool_names" => *index.reference_pool_names.borrow_mut() = None,
-        "tree_bare_census" => index.tree_bare_census.borrow_mut().clear(),
-        "entry_closure_sources" => index.entry_closure_sources.borrow_mut().clear(),
-        "both_closure_edges" => *index.both_closure_edges.borrow_mut() = None,
-        "resolved_graph_memo" => index.resolved_graph_memo.borrow_mut().clear(),
-        "intern_table" => {
-            *index.intern_table.borrow_mut() = crate::v1_std_core::empty_intern_table();
-        }
-        _ => return false,
-    }
-    true
-}
-
-/// The drop-attributable term names, in the order the decomposition reports them.
-/// `source_files` is deliberately absent (see `drop_private_term_for_test`).
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn drop_attributable_terms_for_test() -> &'static [&'static str] {
-    &[
-        "resolved_graph_memo",
-        "typed_module_cache",
-        "parse_cache",
-        "pool_parse",
-        "reference_pool_names",
-        "both_closure_edges",
-        "tree_bare_census",
-        "entry_closure_sources",
-        "intern_table",
-        "normalize_diag_cache",
-        "source_hash_by_file",
-        "module_source_identity",
-    ]
-}
-
 /// Monotone per-process index identity.
 ///
 /// The manifest's subject must be minted by the thing that PRODUCED the facts, never handed in by
@@ -9730,13 +9310,6 @@ fn typecheck_human_duration(ms: u64) -> String {
     }
 }
 
-/// Mirror of `gunbc.observation_seed_render.typecheck_begin_line` —
-/// leaf text is `typecheck <module>` (ModuleSegment + PhaseSegment).
-pub fn render_typecheck_begin_line_mirror(module_path: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
-    format!("{glyph} started typecheck {module_path}")
-}
-
 /// Mirror of `gunbc.observation_seed_render.typecheck_concluded_line`.
 pub fn render_typecheck_concluded_line_mirror(
     module_path: &str,
@@ -9917,8 +9490,8 @@ fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
 /// could not be chosen by receipt. Filled per entry by `resolve_entry_with_parse_cache`
 /// (reconcile internals accumulate their own rows) through a worker-local slot — each
 /// floor worker resolves its entries sequentially on its own thread, so a thread-local
-/// is per-worker-correct at width > 1, unlike the process-global last-writer-wins
-/// `phase_profile` sampler, which is explicitly not attribution.
+/// is per-worker-correct at width > 1, where a process-global last-writer-wins sampler
+/// would be explicitly not attribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ResolveStageNanos {
     /// `load_sources_for_entry_with_index` inside the timed window (closure walk over the index).
@@ -9944,7 +9517,7 @@ pub struct ResolveStageNanos {
     // condition this struct's own doc-comment was written to end one level up, so the split
     // is the same move applied to its own residue. These rows located
     // `rewire_type_env_import_str_binding_identity` as 58% of the wall.
-    // Like `[gantt]` / `phase_profile`, this is a host-side stderr projection.
+    // Like `[gantt]` / `[pre-entry]`, this is a host-side stderr projection.
     /// `module_schedule_batches` — antichain schedule build over the closure.
     pub assembly_schedule: u128,
     /// `try_reconcile_all_cache_hits` pass 1: per-module content key + store probe.
@@ -12016,15 +11589,6 @@ fn reconcile_with_typed_cache(
                                         .typed_cache_readmissions
                                         .set(index.typed_cache_readmissions.get() + 1);
                                 }
-                                if phase_profile::phase_profile_enabled() {
-                                    eprintln!(
-                                        "{}",
-                                        render_typecheck_begin_line_mirror(
-                                            &mod_name,
-                                            typecheck_emoji()
-                                        )
-                                    );
-                                }
                                 // Same-tree unique-bare underlay for the module being typechecked
                                 // (bare = own tree); out-of-root modules keep the
                                 // closure-only bare universe. Qualified names come from
@@ -12151,10 +11715,6 @@ fn reconcile_with_typed_cache(
                 resolve_stage_slot_add(|s| {
                     s.assembly_environment += environment_started.elapsed().as_nanos()
                 });
-                // The stall governor's boundary (`gunbc.host.memory_stall_refusal`): one windowed
-                // observation per completed module, so a resolve spending its wall refaulting
-                // evicted pages refuses here with a located diagnostic instead of holding for
-                // hours (2026-08-30 default-VM treadmill, memory_stall_observed_receipt_note).
                 memory_stall_check(index, &mod_name)?;
                 progressed = true;
             }
@@ -12283,12 +11843,97 @@ fn format_error_nodes(
         .join("\n")
 }
 
-/// Evaluate `gunbc.output_policy.resolve_channel_policy` from the .dag authority at
-/// the current CLI verbosity and install the per-channel decisions for the
-/// interpreter's host-effect trace funnel (`v1_interpreter::output_decision`). The
-/// decision logic lives entirely in .dag; this only transports the evaluated
-/// verdicts across the seed↔.dag boundary. Best-effort: if the policy module can't
-/// be resolved/evaluated, the funnel keeps its `Full` fallback (pre-funnel behavior).
+/// The environment variable a process's launcher sets to install an output policy:
+/// `gunbc.output_policy` `installed_output_policy_variable`.
+pub const INSTALLED_OUTPUT_POLICY_VARIABLE: &str = "GUNBC_OUTPUT_POLICY";
+
+/// Decode an installed output policy: `gunbc.output_policy` `installed_output_policy_value`,
+/// one `channel:Decision` pair per channel, comma-separated.
+///
+/// The decisions were evaluated in .dag by whoever launched this process from what its
+/// consumer reads (`channel_decision_for_reader`); this only transports them. Every channel
+/// must be named exactly once with a decision this seed decodes. Anything else refuses,
+/// because a channel left at its `Full` fallback would read as a policy that chose `Full`.
+pub fn decode_installed_output_policy(
+    value: &str,
+) -> Result<[v1_interpreter::OutputDecision; 6], String> {
+    use v1_interpreter::{OutputDecision, OUTPUT_CHANNEL_WORDS};
+    let mut decided: [Option<OutputDecision>; 6] = [None; 6];
+    for pair in value.split(',') {
+        let Some((word, decision)) = pair.split_once(':') else {
+            return Err(format!(
+                "the installed output policy entry `{pair}` is not a `channel:Decision` pair"
+            ));
+        };
+        let Some((channel, _)) = OUTPUT_CHANNEL_WORDS.iter().find(|(_, w)| *w == word) else {
+            return Err(format!(
+                "the installed output policy names channel `{word}`, which gunbc.output_policy does not declare"
+            ));
+        };
+        let slot = &mut decided[*channel as usize];
+        if slot.is_some() {
+            return Err(format!(
+                "the installed output policy names channel `{word}` more than once"
+            ));
+        }
+        *slot = Some(decode_output_decision(word, Some(decision))?);
+    }
+    let mut decisions = [OutputDecision::Full; 6];
+    for (channel, word) in OUTPUT_CHANNEL_WORDS {
+        match decided[channel as usize] {
+            Some(d) => decisions[channel as usize] = d,
+            None => {
+                return Err(format!(
+                    "the installed output policy does not name channel `{word}`"
+                ))
+            }
+        }
+    }
+    Ok(decisions)
+}
+
+/// Install the output policy this process's launcher declared in
+/// [`INSTALLED_OUTPUT_POLICY_VARIABLE`], before any channel is written.
+///
+/// Absent: nothing is installed and every channel stays at its `Full` fallback, which is what
+/// an operator's shell gets today. Present but undecodable: refused with the reason, so the
+/// caller stops before writing output the launcher's consumer did not ask for.
+pub fn install_output_policy_from_environment() -> Result<(), String> {
+    let Some(value) = std::env::var_os(INSTALLED_OUTPUT_POLICY_VARIABLE) else {
+        return Ok(());
+    };
+    let Some(value) = value.to_str() else {
+        return Err(format!(
+            "{INSTALLED_OUTPUT_POLICY_VARIABLE} is not valid UTF-8"
+        ));
+    };
+    let decisions = decode_installed_output_policy(value)
+        .map_err(|why| format!("{INSTALLED_OUTPUT_POLICY_VARIABLE} refused: {why}"))?;
+    v1_interpreter::set_output_policy(decisions);
+    Ok(())
+}
+
+/// The global flag a launcher passes to require that this process installed an output policy:
+/// `gunbc --require-output-policy <verb>`.
+///
+/// It exists for its POLARITY. A launcher that cannot run a shell can stop only on a command that
+/// fails, and a binary built before the installer ignores `GUNBC_OUTPUT_POLICY` and proceeds, so no
+/// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
+/// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
+/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is false.
+pub const REQUIRE_OUTPUT_POLICY_FLAG: &str = "require-output-policy";
+
+/// Judge [`REQUIRE_OUTPUT_POLICY_FLAG`]: required and not installed refuses, with the reason.
+pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
+    if required && !installed {
+        Err(format!(
+            "--{REQUIRE_OUTPUT_POLICY_FLAG} refused: no output policy is installed; {INSTALLED_OUTPUT_POLICY_VARIABLE} is unset"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// Decode one channel's evaluated `gunbc.output_policy.OutputDecision` variant.
 ///
 /// REFUSES an unrecognised or absent variant instead of answering `Full`. The
@@ -12317,37 +11962,6 @@ fn decode_output_decision(
             "output policy drift: gunbc.output_policy resolved channel `{channel}` to a value that is not an OutputDecision variant. Refusing rather than substituting Full."
         )),
     }
-}
-
-/// Whether routine per-witness lines fold into a batch-grain rollup instead of printing one
-/// line each. The DECISION is `gunbc.output_policy routine_rollup_grain_for`, resolved once at
-/// install; the seed only transports the verdict. Unset means the policy was never installed
-/// (a bare `gunbc run`, a test harness), and the honest default there is the old behaviour:
-/// print every line. Folding without having been told to fold is how output disappears.
-static ROUTINE_ROLLUP_FOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-
-/// Whether a CONCLUDED witness outcome folds, resolved from
-/// `gunbc.observation_ci_render concluded_outcome_folds` — which derives it from
-/// `observation_class_density` — once at policy install and transported as a pair of verdicts.
-/// `(passing, failing)`. The seed holds an ANSWER; the rule stays in the authority.
-static CONCLUDED_OUTCOME_FOLD: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-
-fn concluded_outcome_folds(passed: bool) -> bool {
-    match CONCLUDED_OUTCOME_FOLD.get() {
-        Some((p, f)) => {
-            if passed {
-                *p
-            } else {
-                *f
-            }
-        }
-        // Unresolved policy prints everything, the same honest default as the fold flag itself.
-        None => false,
-    }
-}
-
-fn routine_rollup_folds() -> bool {
-    *ROUTINE_ROLLUP_FOLD.get().unwrap_or(&false)
 }
 
 /// Mirror of `gunbc.observation_ci_render.ci_witness_claim_result_text` and
@@ -12489,6 +12103,7 @@ impl CiWitnessVerdict {
             // subject to report. `Failed` here would let an expected-red enrollment agree with a
             // broken harness -- which is the red control this item exists to make unreachable.
             ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
+            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13192,76 +12807,6 @@ pub struct WholeTreeStrictSources {
     pub modules_excluded: usize,
 }
 
-pub fn closure_subject_for_entry(index: &MultiEntryIndex, entry: &str) -> Result<String, String> {
-    let sources = load_sources_for_entry_with_pool(index, entry)?;
-    Ok(subject_digest_for_closure(&sources))
-}
-
-pub fn failure_receipt_companion(function: &str) -> FailureReceiptCompanionLookup {
-    test_module_hygiene_bridge::failure_receipt_companion_from_authority(function)
-}
-
-pub fn witness_verdict_diagnostic_companion(function: &str) -> FailureReceiptCompanionLookup {
-    test_module_hygiene_bridge::witness_verdict_diagnostic_companion_from_authority(function)
-}
-
-/// Append failure-receipt loudness to a Bool(false) witness detail string.
-pub fn append_failure_receipt_companion_loudness(
-    detail: &mut String,
-    ctx: &v1_interpreter::InterpContext,
-    witness_function: &str,
-) {
-    match failure_receipt_companion(witness_function) {
-        FailureReceiptCompanionLookup::Declared(companion) => {
-            let receipt = run_claim_failure_receipt(ctx, &companion);
-            if !receipt.is_empty() {
-                detail.push_str(" | ");
-                detail.push_str(&receipt);
-            }
-        }
-        FailureReceiptCompanionLookup::AuthorityRefused { cause } => {
-            detail.push_str(" | failure_receipt_companion_refused: ");
-            detail.push_str(&cause);
-        }
-    }
-}
-
-/// Append a typed witness verdict diagnostic when the witness declares a companion.
-pub fn append_witness_verdict_diagnostic_loudness(
-    detail: &mut String,
-    ctx: &v1_interpreter::InterpContext,
-    witness_function: &str,
-) {
-    match witness_verdict_diagnostic_companion(witness_function) {
-        FailureReceiptCompanionLookup::Declared(companion) => {
-            let diagnostic = run_witness_verdict_diagnostic(ctx, &companion);
-            if !diagnostic.is_empty() {
-                detail.push_str(" | ");
-                detail.push_str(&diagnostic);
-            }
-        }
-        FailureReceiptCompanionLookup::AuthorityRefused { cause } => {
-            detail.push_str(" | witness_verdict_diagnostic_refused: ");
-            detail.push_str(&cause);
-        }
-    }
-}
-
-pub fn run_witness_verdict_diagnostic(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> String {
-    match v1_interpreter::run_in_context(ctx, function, false) {
-        Ok(Value::Str(ref s)) => s.to_string(),
-        Ok(other) => format!(
-            "witness_verdict_diagnostic_refused: {function} returned {}, expected String",
-            ctx.format_value(&other)
-        ),
-        Err(v1_interpreter::InterpError::NoSuchFunction { .. }) => String::new(),
-        Err(e) => format!("witness_verdict_diagnostic_refused: {function}: {e}"),
-    }
-}
-
 /// The payload a panic carried, as text. `panic!("…")` and `panic!("{x}")` produce `&str` and
 /// `String` respectively and nothing else does in this crate; an unrecognised payload type is
 /// named as such rather than rendered as an empty message, because a blank detail field would
@@ -13570,6 +13115,7 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         // enrolled claim with no readable answer is. A runner that could not compile the fixture
         // has not agreed with the roster, and must not be able to.
         ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -13974,18 +13520,6 @@ mod budget_completion_tests {
     }
 }
 
-pub fn run_value(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function, false).map_err(|e| format!("{}", e))
-}
-
-/// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
-/// (env `GUNBC_FLATTEN_SITE_DUMP_SECS`) and once, deterministically, right
-/// after a `dag run` entry returns -- the periodic dump alone races the
-/// process's natural completion and under-reports on fast runs.
-
 /// Parse repeated `--arg name=value` into named text pairs.
 ///
 /// Named-only by construction: a `.dag` entry's parameters are named, so
@@ -14006,21 +13540,6 @@ pub fn parse_run_arg_specs(raw: &[String]) -> Result<Vec<(String, String)>, Stri
         .collect()
 }
 
-fn parse_cli_decimal_int(text: &str) -> Option<i64> {
-    if text.is_empty() {
-        return None;
-    }
-    let digits = match text.as_bytes() {
-        [b'-', rest @ ..] | [b'+', rest @ ..] => rest,
-        rest => rest,
-    };
-    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// Admission derived from a parameter's resolved type (or supplied in tests).
 #[derive(Clone, Debug)]
 pub enum CliArgAdmission {
     String,
@@ -14052,7 +13571,12 @@ pub fn bind_cli_arg_text(
 ) -> Result<v1_interpreter::Value, String> {
     match admission {
         CliArgAdmission::String => Ok(str_value(text)),
-        CliArgAdmission::Int => bind_cli_int(function, param, "Int", text),
+        CliArgAdmission::Int => text.parse::<i64>().map(Value::Int).map_err(|_| {
+            format!(
+                "--arg `{param}`: function `{function}` declares `{param}: Int`, \
+             but `{text}` is not a decimal integer"
+            )
+        }),
         CliArgAdmission::Bool => match text {
             "true" => Ok(Value::Bool(true)),
             "false" => Ok(Value::Bool(false)),
@@ -14087,21 +13611,6 @@ pub fn bind_cli_arg_text(
         CliArgAdmission::Unsupported { display } => {
             Err(cli_arg_no_inhabitance_route(function, param, display))
         }
-    }
-}
-
-fn bind_cli_int(
-    function: &str,
-    param: &str,
-    type_label: &str,
-    text: &str,
-) -> Result<v1_interpreter::Value, String> {
-    match parse_cli_decimal_int(text) {
-        Some(n) => Ok(Value::Int(n)),
-        None => Err(format!(
-            "--arg `{param}`: function `{function}` declares `{param}: {type_label}`, \
-             but `{text}` is not a decimal integer"
-        )),
     }
 }
 
@@ -14365,7 +13874,7 @@ pub fn bind_seed_build_identity(identity: &'static str) {
 #[derive(Debug)]
 pub enum LoadEntryRefusal {
     /// The closure did not resolve; the resolve's own located cause.
-    Resolve(String),
+    Resolve(EntryResolveRefusal),
     /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
     /// store whose key cannot be completed. Nothing was resolved.
     Store(String),
@@ -14388,7 +13897,7 @@ impl LoadEntryRefusal {
 impl std::fmt::Display for LoadEntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
+            LoadEntryRefusal::Resolve(cause) => f.write_str(cause.message()),
             LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
             LoadEntryRefusal::WrongAccount(mismatch) => write!(
                 f,
@@ -14401,7 +13910,7 @@ impl std::fmt::Display for LoadEntryRefusal {
 
 /// The resolved-program store a run uses: the provisioned directory beside the running binary
 /// (`resolved_program_store::store_beside_running_binary`). The run verb and the bootstrap operations
-/// pass this; the instrument readers of `gunbc test` pass `None`.
+/// pass this, and so does the claim route of `gunbc test`; its instrument readers pass `None`.
 pub fn resolved_program_store_beside_running_binary(
 ) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
     resolved_program_store::store_beside_running_binary()
@@ -14424,15 +13933,17 @@ pub fn resolved_program_store_beside_running_binary(
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
 #[allow(clippy::type_complexity)]
 pub fn load_entry_for_functions(
-    source_roots: &[String],
-    entry_file: &str,
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&std::path::Path>,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
     ),
     LoadEntryRefusal,
 > {
@@ -14442,43 +13953,215 @@ pub fn load_entry_for_functions(
     // entry or root in another tree otherwise reached the module-graph keying panic. For
     // `gunbc run` the root half is already decided by the bind and answers `None` here.
     let workspace = process_workspace_root();
+    let source_roots = session.source_roots;
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
-        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
+        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
     {
-        return Err(LoadEntryRefusal::Resolve(refusal));
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure { message: refusal },
+        ));
     }
-    let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
+    let load_started = std::time::Instant::now();
+    let loaded = match load_program(
+        session,
+        entry,
+        &requested,
+        resolved_program_store_root,
+        &workspace,
+    ) {
+        Ok(loaded) => loaded,
+        Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
+            report_pre_entry_phases(load_started.elapsed(), source_roots, None);
+            return Err(refusal);
+        }
+        Err(refusal) => return Err(refusal),
+    };
+    let subject = loaded.subject.clone();
+    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
+    Ok((graph, ctx, subject))
+}
+
+/// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
+/// stored program, the resolve phases for a resolved one. Shared by [`load_entry_for_functions`] and
+/// [`load_entry_from_binary_slice`], so both origins report one receipt shape.
+fn enter_loaded_program(
+    loaded: LoadedProgram,
+    source_roots: &[String],
+    execution_mode: v1_interpreter::ExecutionMode,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+) -> (
+    Rc<v1_compiler_compile::ResolvedGraph>,
+    v1_interpreter::InterpContext,
+) {
+    let started = std::time::Instant::now();
+    let ctx = make_eval_context_with_fixture_store(
+        loaded.graph.as_ref(),
+        loaded.source_indices.clone(),
+        execution_mode,
+        fixture_store,
+    );
+    match loaded.route {
+        LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
+            lookup,
+            started.elapsed(),
+            source_roots,
+            Some(loaded.source_indices.len()),
+        ),
+        LoadRoute::Resolved { resolve } => {
+            report_pre_entry_phases(resolve, source_roots, Some(loaded.source_indices.len()))
+        }
+    }
+    (loaded.graph, ctx)
+}
+
+/// The demand-acquisition session a load resolves through: one a caller holds across several
+/// entries, or one built for a single entry when its program is not found in the store.
+pub struct EntrySession<'a> {
+    source_roots: &'a [String],
+    held: Option<&'a DemandAcquisition>,
+    built: std::cell::OnceCell<DemandAcquisition>,
+}
+
+impl<'a> EntrySession<'a> {
+    pub fn per_entry(source_roots: &'a [String]) -> Self {
+        EntrySession {
+            source_roots,
+            held: None,
+            built: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn shared(acquisition: &'a DemandAcquisition) -> Self {
+        EntrySession {
+            source_roots: acquisition.source_roots(),
+            held: Some(acquisition),
+            built: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn admission_identity(&self) -> String {
+        match self.held {
+            Some(acquisition) => acquisition.admission_identity(),
+            None => DemandAcquisition::entry_admission_identity(
+                demand_acquire::CustomRootDuplicate::Refuse,
+            ),
+        }
+    }
+
+    fn program_scope(
+        &self,
+        root: &Path,
+        workspace: &Path,
+        entry: &str,
+        functions: &[String],
+    ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        resolved_program_store::program_scope(
+            crate::closure_identity::carried_compiler_identity(),
+            root,
+            workspace,
+            self.source_roots,
+            &self.admission_identity(),
+            entry,
+            functions,
+        )
+        .map_err(LoadEntryRefusal::Store)
+    }
+
+    fn acquisition(&self) -> Result<&DemandAcquisition, EntryResolveRefusal> {
+        if let Some(acquisition) = self.held {
+            return Ok(acquisition);
+        }
+        if self.built.get().is_none() {
+            let built = DemandAcquisition::for_entry(
+                self.source_roots,
+                demand_acquire::CustomRootDuplicate::Refuse,
+            )
+            .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
+            let _ = self.built.set(built);
+        }
+        Ok(self.built.get().expect("built above"))
+    }
+}
+
+/// The entry a load resolves: a path the caller names, or a source a selection already read.
+pub enum ProgramEntry<'a> {
+    Path(&'a str),
+    Read {
+        module: &'a str,
+        source: &'a Rc<v1_compiler_compile::SourceFile>,
+    },
+}
+
+impl ProgramEntry<'_> {
+    fn spelling(&self) -> &str {
+        match self {
+            ProgramEntry::Path(path) => path,
+            ProgramEntry::Read { source, .. } => &source.path,
+        }
+    }
+}
+
+pub(crate) enum LoadRoute {
+    Stored { lookup: std::time::Duration },
+    Resolved { resolve: std::time::Duration },
+}
+
+pub(crate) struct LoadedProgram {
+    pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub subject: crate::v1_rt::Hash,
+    pub route: LoadRoute,
+}
+
+/// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
+/// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
+/// SCOPED to the requested functions, which the store then holds.
+///
+/// `functions` are the designations the caller will execute, bare (`main`) or qualified
+/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
+/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
+/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
+/// the qualified spelling would match no declaration and realize nothing the function demands.
+///
+/// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
+/// refuses with the resolve's own located cause. The resolve already refuses every
+/// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
+pub(crate) fn load_program(
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    resolved_program_store_root: Option<&std::path::Path>,
+    workspace_root: &std::path::Path,
+) -> Result<LoadedProgram, LoadEntryRefusal> {
+    let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
     // below is this store's MISS PATH. A run with a store starts the
     // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
     // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
     // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
-    let workspace_root = workspace_root();
+    // THE ROOT IS THE CALLER'S, NOT ONE THIS FUNCTION DERIVES: `load_entry_for_functions` resolves
+    // it once (`process_workspace_root`) and hands it to admission, to the entry spelling and to
+    // the store scope below, so the three cannot disagree. It used to call `workspace_root()` here,
+    // which initialised a second OnceLock from the process cwd -- a third proxy for the same
+    // directory, and the reason a control had to arrange the cwd before loading.
+    let workspace_root = workspace_root.to_path_buf();
     // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
     // the fold of the build slice this image was compiled from and the toolchain that compiled it,
     // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
     // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
     // load each other's programs.
     let store_slot = match resolved_program_store_root {
-        Some(root) => match resolved_program_store::program_scope(
-            crate::closure_identity::carried_compiler_identity(),
+        Some(root) => Some((
             root,
-            &workspace_root,
-            source_roots,
-            entry_file,
-            &requested,
-        ) {
-            Ok(scope) => Some((root, scope)),
-            Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
-        },
-        // No store beside the binary: every run resolves.
+            session.program_scope(root, &workspace_root, entry.spelling(), functions)?,
+        )),
         None => None,
     };
     if let Some((root, scope)) = store_slot.as_ref() {
@@ -14491,42 +14174,35 @@ pub fn load_entry_for_functions(
             } => {
                 eprintln!(
                     "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     read_set_facts={facts} path={}",
+                     read_set_facts={} path={}",
                     scope.compiler,
                     scope.scope,
+                    facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
+                let mut held = demand_acquire::AcquiredReads::default();
+                for fact in facts {
+                    if fact.kind == "dir" || fact.kind == "file" {
+                        held.observed
+                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
+                    }
+                    held.facts.insert((fact.kind, fact.path));
+                }
+                demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
-                // TWO PHASES, TIMED FROM THE TOP. `stored_program_lookup` runs from `resolve_started`
-                // -- the same origin the miss path's inclusive resolve row is measured from -- so it
-                // carries everything the reuse actually paid to find its product: the scope fold, the
-                // read-set check (which RE-READS every file the recorded resolve read, recomputing
-                // each content digest), and the read and decode of the stored product itself.
-                // `stored_program_load` then covers handing that graph to the evaluator. Neither
-                // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
-                // happen; the two names a claim reads for "it resolved anyway" stay absent by
-                // construction, which is the fact the receipt is asked to show.
-                let lookup_inclusive = resolve_started.elapsed();
-                let load_started = std::time::Instant::now();
-                let closure_files = record.source_indices.len();
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                report_reuse_pre_entry_phases(
-                    lookup_inclusive,
-                    load_started.elapsed(),
-                    source_roots,
-                    Some(closure_files),
-                );
-                return Ok((record.graph, ctx));
+                return Ok(LoadedProgram {
+                    graph: record.graph,
+                    source_indices: record.source_indices,
+                    subject: record.subject,
+                    route: LoadRoute::Stored {
+                        lookup: resolve_started.elapsed(),
+                    },
+                });
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
-                return Err(LoadEntryRefusal::Store(format!(
-                    "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was \
-                     not rewritten; remove that file to let the next run resolve and store again",
-                    entry.display()
-                )));
+                return Err(stored_entry_refusal(&entry, &cause));
             }
             resolved_program_store::Lookup::Denied(mismatch) => {
                 return Err(LoadEntryRefusal::WrongAccount(mismatch));
@@ -14542,53 +14218,346 @@ pub fn load_entry_for_functions(
             }
         }
     }
-    let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
+    let resolved = session.acquisition().and_then(|acquisition| {
+        acquisition.replay_admission_facts();
+        match entry {
+            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
+            ProgramEntry::Read { module, source } => {
+                demand_acquire::read_set_record(
+                    "file",
+                    &workspace_relative_entry_path(&source.path),
+                );
+                acquisition.resolve(module, source, functions)
+            }
+        }
+    });
     let recorded = if store_slot.is_some() {
         demand_acquire::read_set_collect_take()
     } else {
         None
     };
-    report_pre_entry_phases(
-        resolve_started.elapsed(),
-        source_roots,
-        resolved.as_ref().ok().map(|(_, si)| si.len()),
-    );
-    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let record = resolved_program_store::ResolvedProgramRecord {
+        subject: subject_digest_for_closure(&resolved.sources),
+        graph: resolved.graph,
+        source_indices: resolved.source_indices,
+    };
+    let resolve = resolve_started.elapsed();
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
     // complete is named and the run proceeds -- the run resolved correctly.
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::commit(
+        report_store_commit(
             root,
-            &workspace_root,
-            scope,
-            recorded,
-            &graph,
-            &source_indices,
-        ) {
-            resolved_program_store::Commit::Stored {
+            resolved_program_store::commit(root, &workspace_root, scope, recorded, &record),
+            "",
+        );
+    }
+    Ok(LoadedProgram {
+        graph: record.graph,
+        source_indices: record.source_indices,
+        subject: record.subject,
+        route: LoadRoute::Resolved { resolve },
+    })
+}
+
+/// The running binary's source slice, read from the object store of the checkout the process runs in
+/// (its working directory, which is also the checkout the operation acts on). Prints one
+/// `[client-source]` line naming the revision and the trees, and says so when the binary was built
+/// beside uncommitted edits: those edits are not a revision, so they are not part of the slice, and
+/// the client runs from the commit they were made on.
+fn running_binary_source_slice(
+    build_identity: &str,
+    source_roots: &[String],
+) -> Result<(PathBuf, resolved_program_store::BinarySourceSlice), String> {
+    let repo = std::env::current_dir()
+        .map_err(|e| format!("the working directory could not be read: {e}"))?;
+    let revision = resolved_program_store::binary_source_revision(build_identity)?;
+    let slice = resolved_program_store::observe_binary_source_slice(&repo, revision, source_roots)?;
+    let trees = slice
+        .roots
+        .iter()
+        .map(|(root, tree)| format!("{root}={tree}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    eprintln!(
+        "[client-source] the running binary's sources: revision={} {trees} closure={}",
+        resolved_program_store::binary_source_object(&slice.revision),
+        slice.closure
+    );
+    if let resolved_program_store::BinarySourceRevision::CommitBuiltDirty { commit } =
+        &slice.revision
+    {
+        eprintln!(
+            "[client-source] the binary was built beside uncommitted edits ({build_identity}); they \
+             are not a revision, so the client runs from {commit}'s committed sources. To run an \
+             edited client, commit the edit and rebuild, or run its entry with `gunbc run`"
+        );
+    }
+    Ok((repo, slice))
+}
+
+/// A stored entry that cannot be read, verified or decoded: the run refuses and nothing is rewritten.
+fn stored_entry_refusal(entry: &Path, cause: &str) -> LoadEntryRefusal {
+    LoadEntryRefusal::Store(format!(
+        "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was not \
+         rewritten; remove that file to let the next run resolve and store again",
+        entry.display()
+    ))
+}
+
+/// Print a miss path's commit. A commit that cannot complete is named and the run proceeds: the run
+/// resolved correctly. `origin` is appended to the committed line.
+fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, origin: &str) {
+    match commit {
+        resolved_program_store::Commit::Stored {
+            key,
+            bytes,
+            facts,
+            evicted,
+        } => eprintln!(
+            "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
+             evicted={evicted}{origin} path={}",
+            resolved_program_store::program_path(root, &key).display()
+        ),
+        resolved_program_store::Commit::Occupied { key } => eprintln!(
+            "[resolved-program] entry key={key} published by another writer; its entry stands"
+        ),
+        resolved_program_store::Commit::Refused { cause } => eprintln!(
+            "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
+        ),
+        resolved_program_store::Commit::Denied(mismatch) => eprintln!(
+            "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
+        ),
+    }
+}
+
+/// THE RUNNING BINARY'S OWN PROGRAM, RESOLVED FROM ITS SOURCE SLICE (gunbc.cli_dispatch_surface
+/// `RunningBinarySources`). The same resolve and the same store as [`load_entry_for_functions`], with
+/// the two facts the worktree supplied there supplied by the binary instead: the sources are the
+/// slice `observe_binary_source_slice` read at the binary's revision, and the program's key is
+/// completed by that slice before any resolve (`resolved_program_store::lookup_addressed`), so a hit
+/// loads with no source tree on disk and no read set re-observed. A miss exports the slice, binds the
+/// workspace root to it, resolves, commits the program under the slice's address, and removes the
+/// export before evaluation: evaluation reads the program, never the files it was resolved from,
+/// which the hit arm shows by having none. The caller's worktree is untouched: it stays the process's
+/// working directory, which is where the operation finds the payload it sends.
+fn load_entry_from_binary_slice(
+    repo: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+    execution_mode: v1_interpreter::ExecutionMode,
+    resolved_program_store_root: Option<&Path>,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
+    ),
+    LoadEntryRefusal,
+> {
+    let resolve_started = std::time::Instant::now();
+    let session = EntrySession::per_entry(source_roots);
+    let scope = resolved_program_store::binary_slice_scope(
+        crate::closure_identity::carried_compiler_identity(),
+        source_roots,
+        &session.admission_identity(),
+        entry_file,
+        functions,
+    );
+    if let Some(root) = resolved_program_store_root {
+        match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
+            resolved_program_store::Lookup::Hit {
+                record,
                 key,
-                bytes,
-                facts,
-                evicted,
-            } => eprintln!(
-                "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
-                 evicted={evicted} path={}",
-                resolved_program_store::program_path(root, &key).display()
-            ),
-            resolved_program_store::Commit::Occupied { key } => eprintln!(
-                "[resolved-program] entry key={key} published by another writer; its entry stands"
-            ),
-            resolved_program_store::Commit::Refused { cause } => eprintln!(
-                "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
-            ),
-            resolved_program_store::Commit::Denied(mismatch) => eprintln!(
-                "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
-            ),
+                closure,
+                ..
+            } => {
+                eprintln!(
+                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
+                     origin=binary-slice path={}",
+                    scope.compiler,
+                    scope.scope,
+                    resolved_program_store::program_path(root, &key).display()
+                );
+                eprintln!(
+                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
+                );
+                let loaded = LoadedProgram {
+                    graph: record.graph,
+                    source_indices: record.source_indices,
+                    subject: record.subject,
+                    route: LoadRoute::Stored {
+                        lookup: resolve_started.elapsed(),
+                    },
+                };
+                let subject = loaded.subject.clone();
+                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
+                return Ok((graph, ctx, subject));
+            }
+            resolved_program_store::Lookup::Corrupt { entry, cause } => {
+                return Err(stored_entry_refusal(&entry, &cause));
+            }
+            resolved_program_store::Lookup::Denied(mismatch) => {
+                return Err(LoadEntryRefusal::WrongAccount(mismatch));
+            }
+            resolved_program_store::Lookup::Miss => {
+                eprintln!(
+                    "[resolved-program] miss compiler={} scope={} closure={} origin=binary-slice \
+                     store={}",
+                    scope.compiler,
+                    scope.scope,
+                    slice.closure,
+                    root.display()
+                );
+                demand_acquire::read_set_collect_begin();
+            }
         }
     }
-    let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
-    Ok((graph, ctx))
+    let exported =
+        resolved_program_store::export_binary_source_slice(repo, slice).map_err(|cause| {
+            LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+                message: format!(
+                    "the running binary's source slice could not be exported: {cause}"
+                ),
+            })
+        })?;
+    let resolved = resolve_and_commit_binary_slice(
+        &exported,
+        &session,
+        slice,
+        &scope,
+        source_roots,
+        entry_file,
+        functions,
+        resolve_started,
+        resolved_program_store_root,
+    );
+    resolved_program_store::remove_exported_slice(&exported);
+    match resolved {
+        Ok(loaded) => {
+            let subject = loaded.subject.clone();
+            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
+            Ok((graph, ctx, subject))
+        }
+        Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
+            report_pre_entry_phases(resolve_started.elapsed(), source_roots, None);
+            Err(refusal)
+        }
+        Err(refusal) => Err(refusal),
+    }
+}
+
+/// The miss arm of [`load_entry_from_binary_slice`] over an exported slice: bind the workspace root
+/// to it, resolve through the same per-entry session [`load_program`] builds, and commit the program
+/// under the slice's address. Split out so the export is removed on every path out of it.
+#[allow(clippy::too_many_arguments)]
+fn resolve_and_commit_binary_slice(
+    exported: &Path,
+    session: &EntrySession<'_>,
+    slice: &resolved_program_store::BinarySourceSlice,
+    scope: &resolved_program_store::ProgramScope,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+    resolve_started: std::time::Instant,
+    resolved_program_store_root: Option<&Path>,
+) -> Result<LoadedProgram, LoadEntryRefusal> {
+    bind_process_workspace_root_to_binary_slice(exported, source_roots).map_err(|message| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure { message })
+    })?;
+    // THE ENTRY IS READ FROM THE SLICE, NOT FROM THE WORKING DIRECTORY. `resolve_path` reads a
+    // relative entry against the process's working directory, which is the caller's worktree; the
+    // imports are read under the bound root. A relative entry here would resolve the worktree's
+    // entry against the slice's imports, so the entry is named by its path inside the export, and
+    // an entry spelled as anything but a plain relative path refuses rather than escaping it.
+    let entry_in_slice = exported_entry_path(exported, entry_file).map_err(|message| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing { message })
+    })?;
+    let resolved = session.acquisition().and_then(|acquisition| {
+        acquisition.replay_admission_facts();
+        acquisition.resolve_path(&entry_in_slice, functions)
+    });
+    let recorded = if resolved_program_store_root.is_some() {
+        demand_acquire::read_set_collect_take()
+    } else {
+        None
+    };
+    let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let record = resolved_program_store::ResolvedProgramRecord {
+        subject: subject_digest_for_closure(&resolved.sources),
+        graph: resolved.graph,
+        source_indices: resolved.source_indices,
+    };
+    let resolve = resolve_started.elapsed();
+    if let Some(root) = resolved_program_store_root {
+        report_store_commit(
+            root,
+            resolved_program_store::commit_addressed(
+                root, exported, scope, slice, recorded, &record,
+            ),
+            " origin=binary-slice",
+        );
+    }
+    Ok(LoadedProgram {
+        graph: record.graph,
+        source_indices: record.source_indices,
+        subject: record.subject,
+        route: LoadRoute::Resolved { resolve },
+    })
+}
+
+/// The entry's path inside an exported slice. The row names its entry relative to the checkout; any
+/// other spelling -- absolute, or stepping out with `..` -- would name a file outside the export, so it
+/// refuses.
+fn exported_entry_path(exported: &Path, entry_file: &str) -> Result<String, String> {
+    let spelled = Path::new(entry_file);
+    if entry_file.is_empty()
+        || !spelled
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(format!(
+            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout, so it \
+             names no file of the running binary's source slice"
+        ));
+    }
+    exported
+        .join(spelled)
+        .into_os_string()
+        .into_string()
+        .map_err(|_| format!("the exported path of `{entry_file}` is not valid UTF-8"))
+}
+
+#[cfg(test)]
+mod exported_entry_path_tests {
+    use super::exported_entry_path;
+    use std::path::Path;
+
+    /// The row's entry is named inside the export; a spelling that would leave it refuses. The red:
+    /// a join without the check answers the absolute path, a file outside the slice.
+    #[test]
+    fn an_entry_is_named_inside_the_export_or_refused() {
+        let export = Path::new("/tmp/gunbc-binary-slice-1");
+        assert_eq!(
+            exported_entry_path(export, "dag/gunbc/compute/remote_build_client.dag"),
+            Ok("/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag".to_string())
+        );
+        for refused in [
+            "",
+            "/home/x/dag/gunbc/compute/remote_build_client.dag",
+            "../dag/gunbc/compute/remote_build_client.dag",
+            "dag/../../etc/passwd",
+            "./dag/gunbc/compute/remote_build_client.dag",
+        ] {
+            assert!(
+                exported_entry_path(export, refused).is_err(),
+                "{refused:?} must refuse"
+            );
+        }
+    }
 }
 
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
@@ -14615,7 +14584,7 @@ pub fn run_named_function(
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
-    v1_interpreter::run_in_context_with_args(ctx, function, &bound, true)
+    v1_interpreter::evaluate_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
 }
 
@@ -14761,6 +14730,63 @@ pub fn run_bootstrap_dag_operation(
     entry_path: &str,
     declaration_module: &str,
     declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    run_bootstrap_dag_operation_from(
+        BootstrapSourceOrigin::CallerWorktree,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    )
+}
+
+/// The same launcher for a row whose `source_origin` is `RunningBinarySources`: the operation's
+/// program is resolved from the running binary's source slice and keyed by it
+/// ([`load_entry_from_binary_slice`]), while the caller's worktree stays the working directory the
+/// operation acts on. A separate entry point rather than a new parameter, so a dispatch emitted before
+/// the origin existed still names a launcher that builds.
+pub fn run_bootstrap_dag_operation_from_running_binary(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    run_bootstrap_dag_operation_from(
+        BootstrapSourceOrigin::RunningBinary,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    )
+}
+
+/// Where a bootstrap operation's program is resolved from: the realization of
+/// gunbc.cli_dispatch_surface `CliBootstrapSourceOrigin`, selected by the emitted dispatch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BootstrapSourceOrigin {
+    CallerWorktree,
+    RunningBinary,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_bootstrap_dag_operation_from(
+    origin: BootstrapSourceOrigin,
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
     mut public_operands: Vec<(String, String)>,
     receipt_parameter: &str,
     receipt_root: &str,
@@ -14801,14 +14827,40 @@ pub fn run_bootstrap_dag_operation(
             std::process::exit(cause.exit_status());
         }
     };
-    let ctx = match load_entry_for_functions(
-        source_roots,
-        entry_path,
-        std::slice::from_ref(&qualified_declaration),
-        v1_interpreter::ExecutionMode::Wet,
-        store.as_deref(),
-    ) {
-        Ok((_graph, ctx)) => ctx,
+    let loaded = match origin {
+        BootstrapSourceOrigin::CallerWorktree => load_entry_for_functions(
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry_path),
+            std::slice::from_ref(&qualified_declaration),
+            v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+            None,
+        ),
+        BootstrapSourceOrigin::RunningBinary => {
+            let (repo, slice) = match running_binary_source_slice(seed_identity, source_roots) {
+                Ok(found) => found,
+                Err(cause) => {
+                    eprintln!(
+                        "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
+                         binary's sources and could not read them: {cause}. Nothing was resolved or \
+                         sent"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            load_entry_from_binary_slice(
+                &repo,
+                &slice,
+                source_roots,
+                entry_path,
+                std::slice::from_ref(&qualified_declaration),
+                v1_interpreter::ExecutionMode::Wet,
+                store.as_deref(),
+            )
+        }
+    };
+    let ctx = match loaded {
+        Ok((_graph, ctx, _subject)) => ctx,
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
@@ -15738,180 +15790,6 @@ pub struct DiscoveryRow {
     pub reads_live_tree: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntryResolveReceipt {
-    pub entry: String,
-    pub closure_subject: String,
-    pub resolve_nanos: u128,
-    /// Stage attribution of `resolve_nanos` (load/parse/resolve/normalize/
-    /// typecheck/parent-envs/assembly/ownership); the lump minus
-    /// `stage_nanos.attributed_total()` is the unattributed residue.
-    pub stage_nanos: ResolveStageNanos,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiscoveryWitnessOutcome {
-    pub entry: String,
-    /// Authored module containing `function`, derived from the live module-graph path index.
-    /// This is the DeclarationRef identity consumed by the canonical ObservationEvent bridge.
-    pub module_path: String,
-    pub function: String,
-    pub outcome: ClaimOutcome,
-    /// Which execution leg ran (`v2.std.witness_execution_routing.WitnessExecutionLeg` projection).
-    pub execution_leg: String,
-}
-
-/// A witness row excluded from discovery enrollment (exclusion substring, long lane, …).
-/// Counted and logged at roster build — never a silent skip (gunbc.design_argument::fail_closed deferred-and-detected).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeferredDiscoveryRow {
-    pub entry: String,
-    pub function: String,
-    /// Which exclusion substring matched (`witness_exclusion_substrings` authority).
-    pub exclude_reason: String,
-    /// Entry-grain live-tree disposition (`std.live_tree`); undeclared = true.
-    pub reads_live_tree: bool,
-}
-
-#[derive(Debug)]
-pub struct DiscoverySummary {
-    pub total: usize,
-    pub passed: usize,
-    pub skipped: usize,
-    /// Witness rows excluded from discovery at scan time — counted, typed, observable.
-    pub deferred_rows: Vec<DeferredDiscoveryRow>,
-    pub divergences: Vec<String>,
-    pub failures: Vec<String>,
-    pub witness_outcomes: Vec<DiscoveryWitnessOutcome>,
-    pub entry_resolve_receipts: Vec<EntryResolveReceipt>,
-    pub total_resolve_nanos: u128,
-    /// Run-total stage attribution of `total_resolve_nanos` (per-entry rows summed).
-    pub total_stage_nanos: ResolveStageNanos,
-    pub performance_receipts: Vec<v1_interpreter::PerformanceReceipt>,
-    pub total_measured_nanos: u128,
-    /// Distinct modules in this shard's union closure — the union of authored module names across
-    /// every graph the shard resolved (its prefix contexts plus each roster entry). The per-shard
-    /// input-size axis that per-shard resident memory is a function of. Max-merged across shards —
-    /// the heaviest shard's closure governs the peak. This is the calibration pair's missing half:
-    /// per-shard RSS is already emitted, the node count was not.
-    ///
-    /// Derived from the graphs, NOT from `typecheck_compute_count()`. That counter counts typecheck
-    /// cache MISSES on the current thread and is never reset in production, so it equals a closure
-    /// size only from a cold start — a condition this measurement cannot assume. It is warm here on
-    /// the `width == 1` path (the same thread already resolved the changed-file entries in
-    /// module names is a property of the source closure: independent of cache warmth and resolve
-    /// order.
-    pub roster_closure_nodes: usize,
-    /// Entry-group grain of the discovery roster (`entry_row_groups`); set at completion.
-    pub total_entry_groups: usize,
-    /// Distinct entries with at least one executed witness.
-    pub selected_entry_groups: usize,
-}
-
-#[derive(Debug, Clone)]
-pub struct TimingPercentiles {
-    pub p50: u128,
-    pub p90: u128,
-    pub p95: u128,
-    pub p99: u128,
-    pub p100: u128,
-}
-
-pub fn compute_percentiles(mut values: Vec<u128>) -> TimingPercentiles {
-    if values.is_empty() {
-        return TimingPercentiles {
-            p50: 0,
-            p90: 0,
-            p95: 0,
-            p99: 0,
-            p100: 0,
-        };
-    }
-    values.sort_unstable();
-    let len = values.len();
-    let clamp_idx = |f: f64| {
-        let idx = (len as f64 * f) as usize;
-        idx.min(len - 1)
-    };
-
-    TimingPercentiles {
-        p50: values[clamp_idx(0.50)],
-        p90: values[clamp_idx(0.90)],
-        p95: values[clamp_idx(0.95)],
-        p99: values[clamp_idx(0.99)],
-        p100: values[len - 1],
-    }
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting hand-Rust shrink-to-zero, dissolution named): the v1 evaluator measures its own
-// per-witness resolve+eval percentiles here — seed-side justified (the evaluator cannot measure
-// itself without circularity). The *rendering* of these timings now lives in `dag/gunbc/ci/ci_render.dag`
-// (boxed Frames over `std.render`, width-parameterized by the medium's `Viewport.width`); this Rust
-// only produces the measured data. Full dissolution: ROADMAP lane "CI observability" emits the
-// `TimingPercentiles` rows as a substrate value so a .dag witness measures + histograms natively,
-// at which point this measurement struct collapses too.
-pub struct HistogramData {
-    pub included: usize,
-    pub skipped: usize,
-    pub total: TimingPercentiles,
-    pub resolve: TimingPercentiles,
-    pub eval: TimingPercentiles,
-}
-
-/// One witness's cost row, as the authored projection produced it.
-///
-/// Was a seven-wide anonymous tuple, which is how `eval` came to mean "wall" by position and
-/// nothing else — the same defect one layer down from the field name `ObservationEvent.wall`
-/// that the 2026-08-05 clock-basis ruling retired. Naming the fields is what lets a SECOND
-/// clock ride here without either becoming "the third u128".
-#[derive(Debug, Clone)]
-pub struct WitnessRowCost {
-    pub entry: String,
-    pub function: String,
-    /// Wall, and required: the clock the witness threshold is stated on. The authored
-    /// projection refuses a witness that carries no wall figure, so this is never invented.
-    pub eval_wall_nanos: u128,
-    /// Thread CPU, and OPTIONAL — the remedy discriminator, not a second threshold (operator
-    /// ruling 2026-08-05). High wall with high CPU is algorithm or repeated evaluation; high
-    /// wall with low CPU is waiting, I/O, subprocess or scheduling. `None` means the producer
-    /// did not sample it, which renders as `unmeasured` and never as `0`: a clock that was not
-    /// read must not look like a fast one.
-    pub eval_cpu_nanos: Option<u128>,
-    pub resolve_nanos: u128,
-    pub warm_nanos: u128,
-    pub outcome: String,
-    pub detail: String,
-}
-
-pub fn top_n_slowest_witnesses(rows: &[WitnessRowCost], n: usize) -> Vec<WitnessRowCost> {
-    let mut sorted = rows.to_vec();
-    sorted.sort_by(|a, b| {
-        b.eval_wall_nanos
-            .cmp(&a.eval_wall_nanos)
-            .then_with(|| a.function.cmp(&b.function))
-            .then_with(|| a.entry.cmp(&b.entry))
-    });
-    sorted.truncate(n);
-    sorted
-}
-
-pub fn compute_histogram_data(rows: &[WitnessRowCost]) -> HistogramData {
-    HistogramData {
-        included: rows.len(),
-        skipped: 0,
-        total: compute_percentiles(rows.iter().map(|row| row.warm_nanos).collect()),
-        resolve: compute_percentiles(rows.iter().map(|row| row.resolve_nanos).collect()),
-        eval: compute_percentiles(rows.iter().map(|row| row.eval_wall_nanos).collect()),
-    }
-}
-
-pub const DEFAULT_SLOWEST_WITNESS_ATTRIBUTION_N: usize = 15;
-
-pub const WET_HERMETIC_EQUIVALENCE_WITNESS_ENTRY: &str =
-    "dag/test/claim/wet_hermetic_equivalence_witness.dag";
-pub const WET_HERMETIC_SCAFFOLD_ROSTER_PREFIX_DATA: &str =
-    "wet_hermetic_equivalence_representative_prefix";
-
 fn proc_status_kb_field(prefix: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with(prefix))?;
@@ -16010,71 +15888,10 @@ fn peak_rss_getrusage_bytes() -> Option<u64> {
     Some(ru.ru_maxrss as u64)
 }
 
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_witness_admission_source_scan`):
-// Registered planning artifact: `gunbc.cli_run_witness_admission_scaffold` (review 44487
-// checkable deferral receipt). Witness: `dag/test/claim/cli_run_witness_admission_hand_rust_witness.dag`.
-// ROADMAP lane `5-dissolve-patches` / module-identity-storage-binding Phase 1 (b)
-// (gunbc.roadmap.roadmap_authority / ROADMAP.md; module-identity-storage-binding-design (plan doc deleted 2026-08-28)).
-// The host Phase 0(b) admission key set is a hand-rolled text scan over enrollment forms in
-// dag/gunbc/ci/ci_layer_roots.dag, src/v2/compiler/self_host/wet_receipt_enrollment.dag, and the
-// cycle-free leaf src/v2/compiler/self_host/seed_emitter_behavioral_wet_known_red_entries.dag.
-// The third target is NOT new HAND-RUST surface (review 44441): wet_receipt aliases the leaf as
-// `falsifier_self_host_wet_known_red_entries = seed_emitter_behavioral_wet_known_red_entries`
-// without parseable `seed_emitter_behavioral_wet_known_red_entry(` heads, so the leaf must be
-// scanned until the host consumes the `.dag`-authoritative
-// `v2.workflow.witness_admission.witness_admission_explicit_consumer_manifest` (module-binding
-// supply-carrier pattern; that manifest already folds falsifier_self_host_wet_known_red_entries). #7273's U3 file-grain arm (~21 LOC + one unit RED) is NOT a new
-// seed surface — it closes a false-refuse gap under this same interim so empty `f: ""` expands
-// to leaf keys the way `expand_explicit_entries` already does for execution.
-// Not a census shrink: HAND_MAINTAINED `cli_run.rs` LOC grows by the file-grain arm until
-// Phase 1 (b) deletes the scan; the dissolution is counted interim debt, not permanent surface.
-// DELETE WHEN dissolved: `witness_admission_entry_function_keys_from_source`,
-// `witness_admission_manifest_key`, the file-grain expand arm, and the unit tests that pin it
-// (`file_grain_bin_wet_expands_admission_consumer_keys` and sibling form parsers) — host then
-// reads emitted manifest rows (file-grain expansion lives in the `.dag` authority, not here).
-// Receipt (declaration grain; bare token `cli_run_witness_admission_source_scan` is multi-hit
-// by design — scaffold header / string literal / unit test). Executable pin that does NOT
-// self-match this comment (IDENT and TYPE_ANN are on separate lines here; contiguous only
-// on the declaration):
-//   IDENT=CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER
-//   TYPE_ANN=: &str =
-//   rg -F "${IDENT}${TYPE_ANN}" src/v1/stage0/src/cli_run.rs   # == 1 until deletion
-// Not a compiler_frontier `.dag` row (seed-Rust, counted here not in module census).
+// The legacy text reader survives only in tests for roster syntax and admission grain.
+#[cfg(test)]
 pub(crate) const CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER: &str =
     "cli_run_witness_admission_source_scan";
-
-/// The exact witness admission keys (`entry::function`) read from the one function-grain
-/// authority. Same interim source scan as the sibling rosters
-/// (`CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER`), one file instead of two.
-fn explicit_witness_admission_keys() -> &'static [String] {
-    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        let content = std::fs::read_to_string(
-            workspace_root().join(EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL),
-        )
-        .unwrap_or_else(|e| {
-            panic!(
-                "witness admission: failed to read {}: {e}",
-                EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL
-            )
-        });
-        witness_admission_entry_function_keys_from_source(
-            EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL,
-            &content,
-        )
-    })
-}
-
-/// The same keys split back into `(entry, function)` pairs — the grain the exclusion is decided
-/// at. An empty function is the declared file-grain form and is expanded upstream, so it never
-/// reaches here as a pair.
-pub(crate) fn explicit_witness_admission_pairs() -> Vec<(String, String)> {
-    explicit_witness_admission_keys()
-        .iter()
-        .filter_map(|key| key.split_once("::"))
-        .map(|(entry, function)| (entry.to_string(), function.to_string()))
-        .collect()
-}
 
 // SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_witness_deferral_freeze`): the seed realization of the
 // frozen path-deferral wall. Registered disposition, dissolution sequence and measured LOC delta:
@@ -16086,37 +15903,16 @@ pub(crate) fn explicit_witness_admission_pairs() -> Vec<(String, String)> {
 // follows it (then the rest goes), or the frozen population reaches zero (then all of it goes with
 // the freeze itself). Not a compiler_frontier `.dag` row: seed-Rust, counted here.
 
-/// The THIRD source of an executing consumer, and the one that was missing. `commit_gate_roster`
-/// carries `CommitWitnessClaim` rows at function grain; `project_ci_floor_witness_entries`
-/// turns them into explicit entries that RUN, and explicit rows
-/// merge after discovery with no exclusion filter — so an enrolled witness under an offline path
-/// executes even though the path excludes it (the two-edit rule `enforcement_coverage_exclusion_note`
-/// records: offlining such a witness requires deleting its enrollment too).
-///
-/// Without this, the freeze wall would refuse 31 identities that already have a real consumer —
-/// a fail-closed FALSE POSITIVE, which is still a wrong answer. Only surfaces that execute count
-/// (`EXECUTING_COMMIT_SURFACES`): `GitPrePushHook` is fmt-only since 2026-07-25 and
-/// `FalsifierCadenceJob` lost its executor at 611fd02770, so an enrollment naming only those is
-/// not a consumer.
-fn commit_roster_witness_claim_keys() -> &'static [String] {
-    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        let content = std::fs::read_to_string(workspace_root().join(COMMIT_WORKFLOW_AUTHORITY_REL))
-            .unwrap_or_else(|e| {
-                panic!("witness admission: failed to read {COMMIT_WORKFLOW_AUTHORITY_REL}: {e}")
-            });
-        commit_roster_witness_claim_keys_from_source(&content)
-    })
-}
-
 /// The enrollment surfaces that execute a witness. Hand-listed here only because the seed reads
 /// `commit_workflow.dag` by text scan; the authority is
 /// `gunbc.commit_workflow enrollment_is_scheduled`, and the unit test
 /// `executing_surfaces_mirror_enrollment_is_scheduled` pins this list to that predicate's body.
 /// `FalsifierCadenceJob` is deliberately absent: its executor (falsifier.yml) was deleted at
 /// 611fd02770 (#8283), so a row enrolled only there executes nowhere.
+#[cfg(test)]
 const EXECUTING_COMMIT_SURFACES: [&str; 1] = ["GithubActionsCiJob"];
 
+#[cfg(test)]
 fn commit_roster_witness_claim_keys_from_source(content: &str) -> Vec<String> {
     // The ROW head, not the bare constructor name: `CommitWitnessClaim {` also opens the coproduct
     // declaration and every pattern-match arm over it, and one such arm's window happens to reach a
@@ -16757,12 +16553,19 @@ struct WorkspaceRootRelativeEntry(&'static str);
 const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
-fn resolve_workspace_entry(
-    acquisition: &DemandAcquisition,
-    entry: WorkspaceRootRelativeEntry,
-) -> Result<demand_acquire::ResolvedEntry, EntryResolveRefusal> {
-    let anchored = process_workspace_root().join(entry.0);
-    acquisition.resolve_path(&anchored.to_string_lossy(), &FLOOR_DISCOVERY_FUNCTIONS)
+impl WorkspaceRootRelativeEntry {
+    /// THE anchoring rule for a workspace-root-relative entry spelling: the root is HANDED IN, the
+    /// spelling is joined to it, and nothing here reads the process cwd -- so "independent of where
+    /// the process happens to stand" is a property of this function's shape rather than a behaviour
+    /// a control has to arrange and hope nothing else disturbs. The caller supplies the root from
+    /// the same authority the one load route uses for its admission checks and its resolved-program
+    /// scope (`process_workspace_root`), so entry spelling, admission and reuse key cannot be
+    /// anchored to two different directories (gunbc.design_argument::single_authority: one fact, one
+    /// authority). Production discovery and the boundary control both go through here, so a control
+    /// cannot pass a spelling production would not produce.
+    fn anchored(&self, workspace_root: &std::path::Path) -> String {
+        workspace_root.join(self.0).to_string_lossy().to_string()
+    }
 }
 
 fn parse_reads_live_tree_disposition(
@@ -16924,6 +16727,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -17077,6 +16881,7 @@ pub fn run_claim_route(
     claim_selected: &dyn Fn(&str, &str) -> bool,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     run_claims(
         &DemandAcquisition::for_claims(source_roots)?,
@@ -17085,6 +16890,7 @@ pub fn run_claim_route(
         claim_selected,
         execution_mode,
         fixture_store,
+        resolved_program_store_root,
     )
 }
 
@@ -17095,6 +16901,7 @@ fn run_claims(
     claim_selected: &dyn Fn(&str, &str) -> bool,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     let selected = acquisition.select(scopes, module_selected)?;
     if selected.is_empty() {
@@ -17104,22 +16911,32 @@ fn run_claims(
         .iter()
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
+    let session = EntrySession::shared(acquisition);
     let rows = {
-        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
-            .map_err(|e| {
-                format!(
-                    "floor discovery authority resolve: {}: {}",
-                    e.kind(),
-                    e.message()
-                )
-            })?;
-        let frame = make_eval_context(
-            &discovery.graph,
-            discovery.source_indices,
+        let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
+        let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
+            &session,
+            ProgramEntry::Path(&anchored),
+            &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-        );
-        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
-            .map_err(|refusal| refusal.rendered())?
+            None,
+            None,
+        )
+        .map_err(|refusal| {
+            let cause = match &refusal {
+                LoadEntryRefusal::Resolve(cause) => {
+                    format!("{}: {}", cause.kind(), cause.message())
+                }
+                other => other.to_string(),
+            };
+            format!("floor discovery authority resolve: {cause}")
+        })?;
+        floor_discovery_rows_over_sources(
+            &discovery_ctx,
+            acquisition,
+            selected.iter().map(|(_, sf)| sf),
+        )
+        .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
@@ -17157,8 +16974,27 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        match acquisition.resolve(module_path, entry_source, &functions) {
+        let loaded = load_entry_for_functions(
+            &session,
+            ProgramEntry::Read {
+                module: module_path,
+                source: entry_source,
+            },
+            &functions,
+            execution_mode,
+            resolved_program_store_root,
+            fixture_store.clone(),
+        );
+        match loaded {
             Err(refusal) => {
+                let refusal = match refusal {
+                    LoadEntryRefusal::Resolve(refusal) => refusal,
+                    store @ (LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_)) => {
+                        EntryResolveRefusal::ResolveInfrastructure {
+                            message: store.to_string(),
+                        }
+                    }
+                };
                 for function in functions {
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
@@ -17169,22 +17005,9 @@ fn run_claims(
                     });
                 }
             }
-            Ok(resolved) => {
-                let closure_subject = subject_digest_for_closure(&resolved.sources);
-                // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
-                // route's whole story: it could not run a wet or recorded claim, which is why
-                // `claim_batch` had to exist for those. The mode now arrives from the invocation
-                // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
-                // so an unspelled batch behaves exactly as before); a mode this route could not honour
-                // is refused at admission and never reaches here.
-                let ctx = make_eval_context_with_fixture_store(
-                    &resolved.graph,
-                    resolved.source_indices,
-                    execution_mode,
-                    fixture_store.clone(),
-                );
+            Ok((_, ctx, subject)) => {
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &closure_subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &subject, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
@@ -17297,17 +17120,6 @@ pub fn construction_authority_graph_unresolved(
     ))
 }
 
-fn repo_relative_dag_path(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    let ws = workspace_root();
-    let ws_prefix = format!("{}/", ws.to_string_lossy().replace('\\', "/"));
-    let stripped = normalized
-        .strip_prefix(&ws_prefix)
-        .map(|s| s.to_string())
-        .unwrap_or(normalized);
-    stripped.trim_start_matches("./").to_string()
-}
-
 /// Fail-closed arm for every consumer of the module-graph facts (operator review
 /// 2026-07-28, PR #7384): the fact producers skip unreadable files at scan time, so an
 /// unreadable module would otherwise VANISH from the facts entirely — an absorbing
@@ -17335,86 +17147,8 @@ pub(crate) fn refuse_on_module_graph_read_refusals(
     ))
 }
 
-fn string_list_from_value(val: &v1_interpreter::Value, field: &str) -> Result<Vec<String>, String> {
-    use v1_interpreter::Value;
-    match val {
-        Value::List(items) => items
-            .iter()
-            .map(|v| match v {
-                Value::Str(s) => Ok(s.to_string()),
-                other => Err(format!("{field} entry not a String: `{other:?}`")),
-            })
-            .collect(),
-        other => Err(format!("{field} not a List: `{other:?}`")),
-    }
-}
-
 fn normalize_repo_path(path: &str) -> String {
     path.strip_prefix("./").unwrap_or(path).replace('\\', "/")
-}
-
-fn parse_unified_diff_changed_new_lines(diff_text: &str) -> HashMap<String, HashSet<i64>> {
-    let mut out: HashMap<String, HashSet<i64>> = HashMap::new();
-    let mut current_file: Option<String> = None;
-    let mut new_line: i64 = 0;
-    let mut in_hunk = false;
-    for line in diff_text.lines() {
-        if line.starts_with("diff --git ") {
-            // Section boundary: only a `+++ b/` header re-arms current_file. A
-            // deleted file's header is `+++ /dev/null`, so without this reset
-            // its `@@ -1,N +0,0` hunk attributed every removed row to the
-            // PRECEDING file at new-side line 1 (zero-width anchor 0 → 0+1),
-            // tripping the module-line fail-closed refusal whenever a modified
-            // file sorts immediately before a whole-file deletion. Departed
-            // paths are carried by the name-status observation, not hunks.
-            current_file = None;
-            in_hunk = false;
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("+++ b/") {
-            current_file = Some(normalize_repo_path(rest));
-            in_hunk = false;
-            continue;
-        }
-        if line.starts_with("@@ ") {
-            let plus = line.split_whitespace().nth(2).unwrap_or("");
-            let plus = plus.trim_start_matches('+');
-            let (anchor, new_len) = if let Some((s, c)) = plus.split_once(',') {
-                (s.parse::<i64>().unwrap_or(1), c.parse::<i64>().unwrap_or(1))
-            } else {
-                (plus.parse::<i64>().unwrap_or(1), 1)
-            };
-            // A zero-width new range (`+L,0`, deletion-only hunk) anchors at the
-            // new-side line BEFORE the gap; the removed content sits between L
-            // and L+1, so its new-side attribution is L+1 — the same
-            // following-line semantics a with-context hunk produces naturally
-            // (the cursor has advanced past the leading context when the `-`
-            // rows arrive). Anchoring at L false-fired the module-line (line 1)
-            // fail-closed refusal for every import-block strip directly under a
-            // `module` header. `+0,0` (the module line itself deleted) still
-            // attributes to line 1 and still refuses.
-            new_line = if new_len == 0 { anchor + 1 } else { anchor };
-            in_hunk = true;
-            continue;
-        }
-        if !in_hunk {
-            continue;
-        }
-        let Some(file) = current_file.clone() else {
-            continue;
-        };
-        if let Some(_add) = line.strip_prefix('+') {
-            out.entry(file.clone()).or_default().insert(new_line);
-            new_line += 1;
-        } else if line.starts_with('-') {
-            // Pure deletions advance only the old-file cursor; attribute at the new-file
-            // position where the removal occurred (same line for consecutive `-` rows).
-            out.entry(file).or_default().insert(new_line);
-        } else if line.starts_with(' ') {
-            new_line += 1;
-        }
-    }
-    out
 }
 
 fn span_file_matches(span_file: &str, target_norm: &str) -> bool {
@@ -17422,390 +17156,17 @@ fn span_file_matches(span_file: &str, target_norm: &str) -> bool {
     s == target_norm || s.ends_with(target_norm) || target_norm.ends_with(&s)
 }
 
-fn value_is_test_claim(val: &v1_interpreter::Value, ctx: &v1_interpreter::InterpContext) -> bool {
-    match val {
-        v1_interpreter::Value::Variant { variant_name, .. } => matches!(
-            ctx.resolve(*variant_name).as_str(),
-            "EqualsClaim"
-                | "CompilesClaim"
-                | "DiagnosticClaim"
-                | "StructuralEqualsClaim"
-                | "RoundTripClaim"
-        ),
-        _ => false,
-    }
-}
-
-fn variant_field<'a>(
-    ctx: &v1_interpreter::InterpContext,
-    fields: &'a [(v1_interpreter::Symbol, v1_interpreter::Value)],
-    name: &str,
-) -> Option<&'a v1_interpreter::Value> {
-    fields
-        .iter()
-        .find(|(sym, _)| ctx.sym_eq(*sym, name))
-        .map(|(_, v)| v)
-}
-
-/// Node-frontier selection applies only to node-corpus TestClaim rows whose
-/// evaluation footprint is structurally Node-valued at runtime. UnifiedTestClaim
-/// BoolWitnessClaim rows and CompilesClaim rows whose input/expected_value are
-/// Symbol atoms (parse-bridge harness claims) are out of scope for
-/// `test_claim_evaluation_touches_rerun_frontier` — skipping them is
-/// fail-closed-safe (cannot under-approximate touch → may rerun, never skip).
-fn test_claim_selection_has_node_corpus(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-) -> bool {
-    let v1_interpreter::Value::Variant {
-        variant_name,
-        fields,
-        ..
-    } = val
-    else {
-        return false;
-    };
-    let all_nodes = |vals: &[&v1_interpreter::Value]| vals.iter().all(|v| value_is_node(v, ctx));
-    match ctx.resolve(*variant_name).as_str() {
-        "EqualsClaim" | "StructuralEqualsClaim" => all_nodes(&[
-            variant_field(ctx, fields, "lhs").expect("lhs"),
-            variant_field(ctx, fields, "rhs").expect("rhs"),
-        ]),
-        "CompilesClaim" => all_nodes(&[
-            variant_field(ctx, fields, "input").expect("input"),
-            variant_field(ctx, fields, "expected_value").expect("expected_value"),
-        ]),
-        "RoundTripClaim" => all_nodes(&[variant_field(ctx, fields, "input").expect("input")]),
-        "DiagnosticClaim" => {
-            variant_field(ctx, fields, "input").is_some_and(|v| value_is_node(v, ctx))
-        }
-        _ => false,
-    }
-}
-
-fn value_is_node(val: &v1_interpreter::Value, ctx: &v1_interpreter::InterpContext) -> bool {
-    matches!(
-        val,
-        v1_interpreter::Value::Record { type_name, .. } if ctx.resolve(*type_name).as_str() == "Node"
-    )
-}
-
-fn collect_node_values(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-    out: &mut Vec<v1_interpreter::Value>,
-) {
-    crate::v1_interpreter::value_depth_guarded(|| {
-        if value_is_node(val, ctx) {
-            out.push(val.clone());
-        }
-        match val {
-            v1_interpreter::Value::Record { fields, .. }
-            | v1_interpreter::Value::Variant { fields, .. } => {
-                for (_, v) in fields.iter() {
-                    collect_node_values(v, ctx, out);
-                }
-            }
-            v1_interpreter::Value::List(items) => {
-                for v in items.iter() {
-                    collect_node_values(v, ctx, out);
-                }
-            }
-            _ => {}
-        }
-    })
-}
-
-fn call_test_claim_fn_bool(
-    ctx: &v1_interpreter::InterpContext,
-    fn_name: &str,
-    claim: &v1_interpreter::Value,
-    frontier: &v1_interpreter::Value,
-    claim_param: &str,
-) -> Result<Option<bool>, String> {
-    if !ctx.item_registry.contains_key(fn_name) {
-        return Ok(None);
-    }
-    let args = [
-        (Some(claim_param.to_string()), claim.clone()),
-        (Some("frontier".to_string()), frontier.clone()),
-    ];
-    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args, false) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(Some(b)),
-        Ok(other) => Err(format!(
-            "{} returned `{}`, expected Bool",
-            fn_name,
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("{}: {}", fn_name, e)),
-    }
-}
-
 fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Value {
     v1_interpreter::list_value(items)
 }
 
-// The host-side diff→declaration attribution (`floor_diff_edits_from_line_ranges` and its
-// reading/declaration-attribution helpers) and per-entry frontier materialization
-// (`rerun_frontier_nodes_for_entry`, `entry_touches_rerun_frontier`, `data_item_declared_in_file`,
-// `FloorDiffEdits`, `FileLineRange`, `parse_unified_diff_line_ranges`/`_rename_sources`) were
-// deleted 2026-11-09 in read-set convergence P0 (gunbc.plans.read_set_convergence D1): every
-// caller was cfg(test) and the read-set recorder's own grain (`entry_file_touched`) keeps its
-// live decider path elsewhere. Skip/precompute **verdicts** still read `.dag` via
-// `floor_kernel_precompute_would_skip`.
-
-// `entry_file_touched_via_dependency_view` (the fn-arrow DependencyView wrapper) was
-// deleted here 2026-07-10 (operator fork (c)): its substrate-not-whole-tree arm returned
-// `Ok(true)` — a silent widen that marked every row entry-file-touched whenever any entry
-// file was touched, while its comment called that arm fail-closed. The channel's last host
-// decider (`entry_file_touched_via_import_closure`, module-graph import-closure grain) was
-// deleted in read-set convergence P0 (gunbc.plans.read_set_convergence C4/C6: zero callers).
-// `call_entry_affected_by_dependency_view` was deleted
-// 2026-07-16 when its last consumer (compile-clean scoping) regrounded onto the same
-// import-closure realization; the fn-arrow chain was deleted with the C2 entry_selection
-// module in read-set convergence P0 (gunbc.plans.read_set_convergence).
-
-fn live_tree_disposition_value(
-    ctx: &v1_interpreter::InterpContext,
-    reads_live_tree: bool,
-) -> v1_interpreter::Value {
-    v1_interpreter::Value::Variant {
-        type_name: ctx.sym("LiveTreeDisposition"),
-        variant_name: ctx.sym(if reads_live_tree {
-            "ReadsLiveTree"
-        } else {
-            "SubstrateInputsOnly"
-        }),
-        fields: Rc::new(Vec::new()),
-    }
-}
-
-fn call_floor_row_would_skip(
-    ctx: &v1_interpreter::InterpContext,
-    reads_live_tree: bool,
-    changed_paths: &[String],
-    frontier_nodes: &[v1_interpreter::Value],
-    touches_frontier: bool,
-    function_edited: bool,
-    entry_file_touched: bool,
-    runtime_data_dependency_touched: bool,
-) -> Result<bool, String> {
-    if !ctx.item_registry.contains_key("floor_row_would_skip") {
-        return Err("floor_row_would_skip missing from floor runner context".to_string());
-    }
-    let paths: Vec<v1_interpreter::Value> =
-        changed_paths.iter().map(|s| str_value(s.clone())).collect();
-    let args = [
-        (
-            Some("reads_live_tree".to_string()),
-            live_tree_disposition_value(ctx, reads_live_tree),
-        ),
-        (
-            Some("changed_paths".to_string()),
-            list_value_from_vec(paths),
-        ),
-        (
-            Some("frontier_nodes".to_string()),
-            list_value_from_vec(frontier_nodes.to_vec()),
-        ),
-        (
-            Some("touches_frontier".to_string()),
-            v1_interpreter::Value::Bool(touches_frontier),
-        ),
-        (
-            Some("function_edited".to_string()),
-            v1_interpreter::Value::Bool(function_edited),
-        ),
-        (
-            Some("entry_file_touched".to_string()),
-            v1_interpreter::Value::Bool(entry_file_touched),
-        ),
-        (
-            Some("runtime_data_dependency_touched".to_string()),
-            v1_interpreter::Value::Bool(runtime_data_dependency_touched),
-        ),
-    ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args, false) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
-        Ok(other) => Err(format!(
-            "floor_row_would_skip returned `{}`, expected Bool",
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("floor_row_would_skip: {e}")),
-    }
-}
-
-fn call_floor_row_precompute_would_skip(
-    ctx: &v1_interpreter::InterpContext,
-    live_row_count: usize,
-    changed_paths: &[String],
-    frontier_node_count: usize,
-    edited_test_fn_count: usize,
-    touched_entry_file_count: usize,
-    touched_runtime_dependency_entry_count: usize,
-) -> Result<bool, String> {
-    if !ctx
-        .item_registry
-        .contains_key("floor_row_precompute_would_skip")
-    {
-        return Err(
-            "floor_row_precompute_would_skip missing from floor runner context".to_string(),
-        );
-    }
-    let paths: Vec<v1_interpreter::Value> =
-        changed_paths.iter().map(|s| str_value(s.clone())).collect();
-    let args = [
-        (
-            Some("live_row_count".to_string()),
-            v1_interpreter::Value::Int(live_row_count as i64),
-        ),
-        (
-            Some("changed_paths".to_string()),
-            list_value_from_vec(paths),
-        ),
-        (
-            Some("frontier_node_count".to_string()),
-            v1_interpreter::Value::Int(frontier_node_count as i64),
-        ),
-        (
-            Some("edited_test_fn_count".to_string()),
-            v1_interpreter::Value::Int(edited_test_fn_count as i64),
-        ),
-        (
-            Some("touched_entry_file_count".to_string()),
-            v1_interpreter::Value::Int(touched_entry_file_count as i64),
-        ),
-        (
-            Some("touched_runtime_dependency_entry_count".to_string()),
-            v1_interpreter::Value::Int(touched_runtime_dependency_entry_count as i64),
-        ),
-    ];
-    match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "floor_row_precompute_would_skip",
-        &args,
-        false,
-    ) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
-        Ok(other) => Err(format!(
-            "floor_row_precompute_would_skip returned `{}`, expected Bool",
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("floor_row_precompute_would_skip: {e}")),
-    }
-}
-
-// TOMBSTONE (ROADMAP `2-host-scaffold-classifier-defork`, resolved 2026-07-11): the
-// Rust entry-text classifier (`witness_test_fn_uses_live_host_scan` +
-// `entry_text_indicates_live_host_scan` + the `floor:host_scaffold` marker) lived here.
-// It is dissolved into the substrate-declared `reads_live_tree` disposition: each
-// witness entry file declares `data live_tree_disposition: LiveTreeDisposition = ...`
-// (`std.live_tree`); undeclared = ReadsLiveTree = never predict-skip (fail-closed).
-// Declaration grade also closes the former cross-file deficit that was documented here
-// (a live read hidden behind an import was invisible to entry-text scanning): the
-// entry's own row asserts the fact for the whole evaluation, wherever the read hides.
-// A row that DECLARES SubstrateInputsOnly while actually reading live state is not
-// re-checked by any text scan, AND IT IS NOW RE-CHECKED BY NOTHING AT ALL. This comment
-// named the nightly affected-set falsifier (predict-only cold run) as the enforcement,
-// promising that a lying row surfaces as a counted divergence within one cadence window.
-// THAT CADENCE IS GONE: `falsifier.yml` was deleted by the 2026-08-15 floor cut and sits
-// on DESIGN's unguarded list awaiting its own re-add, so the sentence was true when
-// written and became false when the workflow died, with nothing to notice. One claim in
-// the authority module `std.live_tree` now carries it once as an annotation on
-// `LiveTreeDisposition` (gunbc.design_argument::single_authority, gunbc.design_argument::source_annotations).
-//
-// WHAT IS LEFT IS NOT A WEAKER WALL, IT IS NO WALL. The declaration-first consultation
-// (`reads_live_tree_effective`) was deleted in read-set convergence P0
-// (gunbc.plans.read_set_convergence C5: zero callers), so
-// `effect_reach_derived_reads_live_tree_for_entry` is the sole thing standing behind a false
-// claim — and it is a partial classifier, not an enforcement:
-// `v2.std.effect_reach` `effect_reach_detection_ceiling` files its three bounds and its
-// evidence. A lying declaration therefore buys a predict-skip that nothing observes.
-// Call-reachability-grade classification (fn-arrow DependencyView over lowered bodies) is
-// the capability that would restore an enforcement here, and it remains unbuilt.
-fn parse_entry_live_tree_disposition(entry: &str, content: &str) -> Result<bool, String> {
-    let mut declared: Option<bool> = None;
-    for line in content.lines() {
-        let trimmed = line.trim_start();
-        let Some(rest) = trimmed.strip_prefix("data live_tree_disposition") else {
-            continue;
-        };
-        // Word boundary: a sibling row like `data live_tree_disposition_note: String`
-        // is a different declaration, not a malformed disposition row.
-        if rest
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_')
-        {
-            continue;
-        }
-        let malformed = |detail: &str| {
-            format!(
-                "entry {entry} declares a malformed `live_tree_disposition` row ({detail}); \
-                 expected `data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree | \
-                 SubstrateInputsOnly` — no silent reclassification"
-            )
-        };
-        let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix(':') else {
-            return Err(malformed("missing `:` after the declaration name"));
-        };
-        let rest = rest.trim_start();
-        // Qualification-invariant (namespace lane): the annotation may be the bare
-        // authority name or its qualified projection (std.live_tree.LiveTreeDisposition);
-        // compare the last dot-segment, mirroring type_name_compatible's mixed-spelling
-        // rule. The typechecked roster compile remains the authority behind this text scan.
-        let (annotation, rest) = match rest.find(|c: char| c.is_whitespace() || c == '=') {
-            Some(i) => (&rest[..i], &rest[i..]),
-            None => (rest, ""),
-        };
-        if annotation.rsplit('.').next() != Some("LiveTreeDisposition") {
-            return Err(malformed("type annotation is not `LiveTreeDisposition`"));
-        }
-        let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix('=') else {
-            return Err(malformed("missing `=` initializer"));
-        };
-        let live = match rest.trim().rsplit('.').next().unwrap_or("") {
-            "ReadsLiveTree" => true,
-            "SubstrateInputsOnly" => false,
-            _ => {
-                let other = rest.trim();
-                return Err(malformed(&format!("unknown variant `{other}`")));
-            }
-        };
-        if declared.is_some() {
-            return Err(malformed("declared more than once in one entry"));
-        }
-        declared = Some(live);
-    }
-    // Undeclared = ReadsLiveTree: a row must DECLARE it does not read the live
-    // tree to become selection-eligible (fail-closed).
-    Ok(declared.unwrap_or(true))
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_effect_reach_inference_bridge`):
-// Lane: module-identity-storage-binding Phase 0 — host-fed derived `ReadsLiveTree` and
-// path-literal touch evidence routing floor discovery admission until typed `SourceRef`
-// at host boundaries makes bare-string file dependencies unwritable.
-// Unblock: discovery admission consumes `v2.lens.effect_reach` classification directly
-// (same dissolution as the `.dag` lens `WallAfterGrounding{ dissolves_to: SingleAuthority }`).
-// DELETE WHEN dissolved: `apply_effect_reach_derived_reads_live_tree`,
-// `effect_reach_derived_reads_live_tree_for_entry`,
-// and `EFFECT_REACH_HOST_SINK_MARKERS` (~150 LOC).
-// Receipt: `rg cli_run_effect_reach_inference_bridge src/v1/stage0/src/cli_run.rs` == 1 until
-// deletion; drift gate `effect_reach_host_sink_markers_v0_is_synced_with_dag_authority`.
+// The DAG producer owns the disposition. Keep the old classifier only for the
+// negative control showing that a live read need not contain a path literal.
+#[cfg(test)]
 pub(crate) const CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER: &str =
     "cli_run_effect_reach_inference_bridge";
 
-/// Receipted Rust mirror of `v2.std.effect_reach` `effect_reach_host_sink_callee_symbols_v0`
-/// (`src/v2/std/effect_reach.dag`) — host-sink callee symbols for the derived census.
-/// Under-approximating this list lets `reads_live_tree` stay false and discovery skip when
-/// the `.dag` lens would classify host-reading (gunbc.design_argument::fail_closed fail-open on the skip axis); the drift gate
-/// below evaluates the `.dag` authority through a real interpreter context.
-///
-/// INTERIM hand-Rust scaffold (`CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
-/// dissolves when typed `SourceRef` at host boundaries deletes this bridge.
+#[cfg(test)]
 const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
     "Read",
     "Filesystem.Read",
@@ -17816,10 +17177,12 @@ const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
     "Exec.Run",
 ];
 
+#[cfg(test)]
 fn source_has_path_like_string_data(content: &str) -> bool {
     content.lines().any(source_line_has_path_like_string_data)
 }
 
+#[cfg(test)]
 fn source_line_has_path_like_string_data(line: &str) -> bool {
     let trimmed = line.trim();
     if !trimmed.starts_with("data ") {
@@ -17838,12 +17201,14 @@ fn source_line_has_path_like_string_data(line: &str) -> bool {
         && value.contains(".dag")
 }
 
+#[cfg(test)]
 fn source_has_host_effect_sink(content: &str) -> bool {
     EFFECT_REACH_HOST_SINK_MARKERS
         .iter()
         .any(|marker| content_contains_host_sink_marker(content, marker))
 }
 
+#[cfg(test)]
 fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
     if marker.contains('.') {
         return content.contains(marker);
@@ -17858,6 +17223,7 @@ fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
     })
 }
 
+#[cfg(test)]
 fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSet<String>) -> bool {
     let mut has_path_data = false;
     let mut has_sink = false;
@@ -17883,173 +17249,13 @@ fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSe
     false
 }
 
-pub(crate) fn effect_reach_derived_reads_live_tree_for_entry(
+#[cfg(test)]
+fn effect_reach_derived_reads_live_tree_for_entry(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> bool {
     let closure_paths = import_closure_repo_paths_for_entry(entry_path, facts);
     effect_reach_derived_reads_live_tree_for_closure_paths(&closure_paths)
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_declared_source_ref_selection_bridge`):
-// Lane: declared-source-ref selection (declared-source-ref-selection-design (plan doc deleted 2026-08-28)
-// task 5) — host-fed declared-ref touch axis for floor discovery admission until discovery
-// admission consumes `v2.lens.affected_set.declared_source_ref_selection` directly (same
-// dissolution posture as sibling bridges: `.dag` authority via interpreter or emitted host
-// dispatch once witness-realization host-effect emission lands).
-// Unblock: skip-before-resolve and resolve paths evaluate the modeled selection axis instead
-// of re-parsing `data declared_source_refs` rows from import-closure text.
-// DELETE WHEN dissolved: `declared_source_ref_paths_for_entry`, `collect_declared_source_ref_paths_for_closure`,
-// `parse_declared_source_ref_paths_from_content`, `parse_named_source_ref_paths`,
-// `parse_source_ref_storage_path_from_rhs`, `declared_source_ref_storage_resolves`,
-// `storage_path_to_module_index`, `declared_source_refs_blocks_skip`,
-// `DeclaredSourceRefAxis`, and (`entry_has_declared_source_refs` stays: live caller
-// `apply_effect_reach_derived_reads_live_tree`)
-// `CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER` (~240 LOC).
-// Receipt: `rg cli_run_declared_source_ref_selection_bridge src/v1/stage0/src/cli_run.rs` == 1 until
-// deletion; drift gate `declared_source_ref_selection_bridge_scaffold_marker_is_declared`.
-pub(crate) const CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER: &str =
-    "cli_run_declared_source_ref_selection_bridge";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeclaredSourceRefAxis {
-    Absent,
-    Unresolved,
-    Touched,
-    Untouched,
-}
-
-fn parse_source_ref_storage_path_from_rhs(rhs: &str) -> Option<String> {
-    if let Some(rest) = rhs.split_once("path:") {
-        let rest = rest.1.trim_start();
-        if let Some(rest) = rest.strip_prefix('"') {
-            if let Some((path, _)) = rest.split_once('"') {
-                if (path.starts_with("src/") || path.starts_with("dag/")) && !path.contains(' ') {
-                    return Some(path.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn parse_named_source_ref_paths(content: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix("data ") else {
-            continue;
-        };
-        let Some((name, rhs)) = rest.split_once(':') else {
-            continue;
-        };
-        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            continue;
-        }
-        let rhs = rhs.trim_start();
-        if !rhs.starts_with("SourceRef") && !rhs.contains("source_ref_for_storage_path") {
-            continue;
-        }
-        let rhs = rhs.split_once('=').map(|(_, v)| v.trim()).unwrap_or(rhs);
-        if let Some(path) = parse_source_ref_storage_path_from_rhs(rhs) {
-            out.insert(name.to_string(), path);
-        }
-    }
-    out
-}
-
-fn parse_declared_source_ref_paths_from_content(
-    content: &str,
-    named: &HashMap<String, String>,
-) -> Option<Vec<String>> {
-    let mut in_list = false;
-    let mut list_depth = 0i32;
-    let mut list_body = String::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if !in_list {
-            if trimmed.starts_with("data declared_source_refs") {
-                if let Some(open) = trimmed.find('[') {
-                    in_list = true;
-                    list_depth = 1;
-                    list_body.push_str(&trimmed[open + 1..]);
-                    list_body.push('\n');
-                    if trimmed.contains(']') {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        for ch in trimmed.chars() {
-            match ch {
-                '[' => list_depth += 1,
-                ']' => {
-                    list_depth -= 1;
-                    if list_depth == 0 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if list_depth <= 0 {
-            if let Some(close) = trimmed.rfind(']') {
-                list_body.push_str(&trimmed[..close]);
-            }
-            break;
-        }
-        list_body.push_str(trimmed);
-        list_body.push('\n');
-    }
-    if list_body.is_empty() {
-        return None;
-    }
-    let mut paths = Vec::new();
-    for segment in list_body.split(',') {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            continue;
-        }
-        if let Some(path) = parse_source_ref_storage_path_from_rhs(segment) {
-            paths.push(path);
-            continue;
-        }
-        let name = segment
-            .trim_end_matches(',')
-            .split_whitespace()
-            .next()
-            .unwrap_or("");
-        if let Some(path) = named.get(name) {
-            paths.push(path.clone());
-        }
-    }
-    if paths.is_empty() {
-        None
-    } else {
-        Some(paths)
-    }
-}
-
-fn collect_declared_source_ref_paths_for_closure(closure_paths: &HashSet<String>) -> Vec<String> {
-    let mut paths = Vec::new();
-    for rel in closure_paths {
-        let path = if std::path::Path::new(rel).is_absolute() {
-            rel.clone()
-        } else {
-            workspace_root().join(rel).to_string_lossy().into_owned()
-        };
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let named = parse_named_source_ref_paths(&content);
-        if let Some(mut declared) = parse_declared_source_ref_paths_from_content(&content, &named) {
-            paths.append(&mut declared);
-        }
-    }
-    paths.sort();
-    paths.dedup();
-    paths
 }
 
 // SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_affected_set_stop_line_bridge`):
@@ -18071,88 +17277,6 @@ pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
 
 const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
     "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
-fn entry_has_declared_source_refs(entry_path: &str, facts: &ModuleGraphFactsLive) -> bool {
-    !declared_source_ref_paths_for_entry(entry_path, facts).is_empty()
-}
-
-pub(crate) fn apply_effect_reach_derived_reads_live_tree(
-    rows: &mut [DiscoveryRow],
-    facts: &ModuleGraphFactsLive,
-) {
-    for row in rows.iter_mut() {
-        if entry_has_declared_source_refs(&row.entry, facts) {
-            continue;
-        }
-        if !row.reads_live_tree && effect_reach_derived_reads_live_tree_for_entry(&row.entry, facts)
-        {
-            row.reads_live_tree = true;
-        }
-    }
-}
-
-#[cfg(test)]
-mod effect_reach_host_sink_markers_drift_gate_tests {
-    use super::{
-        build_multi_entry_index, make_eval_context, resolve_entry_with_index, workspace_root,
-        EFFECT_REACH_HOST_SINK_MARKERS,
-    };
-    use crate::v1_interpreter::{self, str_value, ExecutionMode, Value};
-    use std::collections::HashSet;
-
-    const EFFECT_REACH_STD_ENTRY: &str = "src/v2/std/effect_reach.dag";
-
-    fn dag_host_sink_callee_symbols() -> HashSet<String> {
-        std::env::set_current_dir(workspace_root()).expect("chdir workspace");
-        let index = build_multi_entry_index(&["dag".to_string(), "src/v2".to_string()]);
-        let (graph, indices) = resolve_entry_with_index(&index, EFFECT_REACH_STD_ENTRY)
-            .unwrap_or_else(|e| panic!("resolve {EFFECT_REACH_STD_ENTRY}: {e}"));
-        let ctx = make_eval_context(&graph, indices, ExecutionMode::Wet);
-        let val = v1_interpreter::with_active_context(&ctx, || {
-            v1_interpreter::eval_data_item_value(&ctx, "effect_reach_host_sink_callee_symbols_v0")
-        })
-        .unwrap_or_else(|e| panic!("eval effect_reach_host_sink_callee_symbols_v0: {e}"))
-        .unwrap_or_else(|| {
-            panic!("effect_reach_host_sink_callee_symbols_v0 not found as a data item")
-        });
-        let Value::List(ref items) = val else {
-            panic!("effect_reach_host_sink_callee_symbols_v0 is not a List: {val:?}");
-        };
-        items
-            .iter()
-            .map(|item| match item {
-                Value::Str(s) => s.to_string(),
-                other => panic!(
-                    "effect_reach_host_sink_callee_symbols_v0 entry is not a String: {other:?}"
-                ),
-            })
-            .collect()
-    }
-}
-
-fn parse_unified_diff_departed_paths(diff_text: &str) -> HashSet<String> {
-    // The diff itself is the single authority on departure: a path leaves the
-    // tree only as a deletion (`+++ /dev/null`) or the from-side of a rename
-    // (`diff --git a/old b/new`, old != new). Any other diff-named path that is
-    // absent from the working tree is observation incoherence, not a departure.
-    let mut departed = HashSet::new();
-    let mut last_minus: Option<String> = None;
-    for line in diff_text.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git a/") {
-            if let Some((old, new)) = rest.split_once(" b/") {
-                if old != new {
-                    departed.insert(normalize_repo_path(old));
-                }
-            }
-        } else if let Some(rest) = line.strip_prefix("--- a/") {
-            last_minus = Some(normalize_repo_path(rest));
-        } else if line.starts_with("+++ /dev/null") {
-            if let Some(gone) = last_minus.take() {
-                departed.insert(gone);
-            }
-        }
-    }
-    departed
-}
 
 /// True when `name` is declared as a `data` item at `file_norm`, verified against the entry's
 /// own resolved import closure (`ctx.modules`) rather than by bare name — `item_registry` is
@@ -18173,59 +17297,6 @@ fn data_item_declared_in_file(
         })
     })
 }
-
-fn parse_unified_diff_added_paths(diff_text: &str) -> HashSet<String> {
-    // Wholly-added files (`--- /dev/null` → `+++ b/path`) necessarily touch line 1
-    // (the module header). Attribute at declaration grain; do not conflate with
-    // modify-side module renames (fail-closed below).
-    //
-    // A rename *destination* (`rename to NEW`, git's own rename signal) is likewise
-    // new-at-path: its declaration set is established fresh at NEW, so a module-header
-    // (line 1) change there is the wholly-added case, not an in-place module rename.
-    // This mirrors `parse_unified_diff_departed_paths`, which already treats the rename
-    // FROM-side (`old != new`) as a departure; without the symmetric TO-side a
-    // rename+modify would fail-closed on its unavoidable line-1 change. An in-place
-    // modify (`diff --git a/PATH b/PATH`, no `rename to`) still touches line 1 with no
-    // added-side entry, so it stays fail-closed as before.
-    //
-    // DECLARED GAP (gunbc.design_argument::guarantee_ladder (no silent regression)) — copy destinations are NOT enrolled. A `copy to NEW`
-    // destination is new-at-path by the same argument as `rename to`: every declaration at
-    // NEW is a newly qualified identity that has never executed under that spelling. It is
-    // not matched here, so such a file would enroll only the declarations the copy's own
-    // edited lines reach. POPULATION: empty — the floor's observation is
-    // `extdeps.git`'s `git.Core.DiffUnified0` (`git diff -U0 <range>`), and git detects copies
-    // only under `-C`/`--find-copies` or `diff.renames=copies`, neither of which this
-    // argv nor the repo config sets. TRIGGER: copy detection becoming reachable — the argv
-    // gaining `-C`, or `diff.renames` being set to `copies` at any config scope — at which
-    // point the copy destination must be admitted here alongside `rename to`. SUFFICIENT FOR:
-    // the trigger is discharged only when EVERY copy destination the observation can emit is
-    // enrolled, including a copy whose SOURCE is untouched. Measured: under
-    // `diff.renames=copies`, git reports a copy only when the source file is itself modified in
-    // the same diff -- an identical copy of an unmodified file emits no `copy to` line until
-    // `--find-copies-harder` widens detection. So the obvious fixture (copy an untouched file,
-    // observe nothing) is a FALSE GREEN against this row; a copy alongside a source edit is the
-    // discriminating one. No branch is written for it today: an arm no diff can reach is
-    // permanently untested and would be cited as coverage it does not provide.
-    let mut added = HashSet::new();
-    let mut minus_is_null = false;
-    for line in diff_text.lines() {
-        if let Some(rest) = line.strip_prefix("rename to ") {
-            added.insert(normalize_repo_path(rest.trim()));
-        } else if let Some(rest) = line.strip_prefix("--- ") {
-            minus_is_null = rest.trim() == "/dev/null";
-        } else if let Some(rest) = line.strip_prefix("+++ b/") {
-            if minus_is_null {
-                added.insert(normalize_repo_path(rest));
-            }
-            minus_is_null = false;
-        }
-    }
-    added
-}
-
-/// Dest → source for git-detected renames (`rename from` / `rename to`). The base-declaration
-/// census is path-keyed and rename-blind: names at the NEW path are absent at the base by
-/// construction. Enrolment looks up the SOURCE path so a move does not enrol every fn as new.
 
 #[cfg(test)]
 mod underlay_identity_proof_tests {
@@ -19108,8 +18179,8 @@ mod node_frontier_plumbing_controls {
     /// its own doc records under-approximation as a deliberate fail-open on the SKIP axis, where a
     /// missed live reader costs a skipped witness rather than a wrong answer. What the pair
     /// establishes is narrower and is the thing that was being assumed away: the derivation cannot
-    /// stand in for the authored declaration, so `parse_entry_live_tree_disposition`'s fail-closed
-    /// undeclared default is load-bearing rather than redundant with it.
+    /// stand in for the authored declaration. The DAG producer defaults undeclared
+    /// entries to ReadsLiveTree in floor_discovery_resolve_entry_live_tree.
     #[test]
     fn effect_reach_conjunction_loses_a_closure_that_reads_with_no_path_literal() {
         let ws = workspace_root();
@@ -19372,23 +18443,80 @@ mod construction_authority_graph_tests {
 
 #[cfg(test)]
 mod workspace_entry_boundary_tests {
+    /// THE POSITIVE CONTROL FOR THE ONE ANCHORING RULE: `gunbc run` and `gunbc test` resolve a
+    /// workspace-root-relative entry through `WorkspaceRootRelativeEntry::anchored`, which takes the
+    /// workspace root AS A PARAMETER and reads no cwd -- so independence from where the process
+    /// happens to stand is a property of the function's shape, not a behaviour a test has to arrange.
+    /// `run_claims` used to join the same path a second time itself, and the entry boundary resolved
+    /// path-shaped entries on its own; both copies are deleted, so exactly one place turns an entry
+    /// into something the one load route can consume.
+    ///
+    /// THE CONTROL MOVES NOTHING. It exercises the rule against a root that is not the process cwd
+    /// rather than by moving the process, so it holds no process-global state that a test running
+    /// beside it could read: no `set_current_dir`, and therefore no restore that a concurrent reader
+    /// could observe half-applied.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn workspace_entry_boundary_cwd_independence_positive_control() {
-        let ws = super::process_workspace_root();
-        let source_roots = vec![
-            ws.join("src/v2").to_string_lossy().into_owned(),
-            ws.join("dag").to_string_lossy().into_owned(),
-        ];
-        super::resolve_workspace_entry(
-            &super::DemandAcquisition::for_entry(
-                &source_roots,
-                super::demand_acquire::CustomRootDuplicate::Refuse,
-            )
-            .unwrap(),
-            super::FLOOR_DISCOVERY_PRODUCER_ENTRY,
-        )
-        .expect("typed workspace-relative entry must resolve independently of process cwd");
+        let entry = super::FLOOR_DISCOVERY_PRODUCER_ENTRY;
+        let handed = std::env::temp_dir();
+        let stood = std::env::current_dir()
+            .expect("the control reads the process cwd only to prove it is not the handed root");
+        // NON-VACUOUS BY CONSTRUCTION: the root handed to the rule is a different directory from the
+        // one the process stands in, so a rule that read the cwd would have to answer differently,
+        // and the two assertions below would disagree. If a harness ever runs this test with the
+        // process already standing in the handed root, the control says so instead of passing quietly.
+        assert_ne!(
+            stood.as_path(),
+            handed.as_path(),
+            "the process already stands in the root this control hands the rule, so the control could \
+             not tell an anchoring rule that reads the process cwd from one that does not"
+        );
+        // THE RULE USES WHAT IT WAS HANDED. Production discovery hands `anchored` the root from
+        // `process_workspace_root`, resolved here before any assertion so nothing in this test can
+        // initialise the checkout-root authority from anywhere else.
+        let root = super::process_workspace_root();
+        assert_eq!(
+            entry.anchored(&handed),
+            handed.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule did not join the root it was handed ({}) to the entry's own \
+             spelling ({}), so the entry is anchored on something other than its parameter",
+            handed.display(),
+            entry.0
+        );
+        // AND THE RED: a rule that read the process cwd would answer THIS instead, and the control
+        // fails with both spellings printed.
+        assert_ne!(
+            entry.anchored(&handed),
+            stood.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule answered as if it had read the process cwd ({}), which is the \
+             behaviour this control exists to retire",
+            stood.display()
+        );
+        assert_eq!(
+            entry.anchored(&root),
+            root.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule did not join the workspace root production discovery hands it ({}) \
+             to the entry's own spelling ({})",
+            root.display(),
+            entry.0
+        );
+        assert_eq!(
+            entry.0,
+            "src/v2/workflow/floor_discovery_source_authority.dag",
+            "the production entry behind this control is no longer the one the discovery call site \
+             anchors, so the control is no longer exercising the rule production uses"
+        );
+        // AND ITS NEGATIVE HALF: the boundary itself adds no anchoring. `ProgramEntry` is the whole
+        // boundary between a caller's spelling and the one route -- `load_entry_for_functions`
+        // destructures it and hands `spelling` to the resolver -- and a path-shaped entry is carried
+        // through unchanged, so the route is never handed a spelling the caller did not give it.
+        let outside = "/tmp/gunbc-outside-entry.dag";
+        assert_eq!(
+            super::ProgramEntry::Path(outside).spelling(),
+            outside,
+            "the entry boundary rewrote a caller's path-shaped spelling, so the one route would be \
+             handed an anchored path it was never given"
+        );
     }
 }
 
@@ -19425,116 +18553,6 @@ mod moduleless_entry_skip_tests {
             vec!["/repo/src/v1/forgot_module.dag".to_string()]
         );
         assert!(extract_module_path(&entries[0].1).is_none());
-    }
-}
-
-#[cfg(test)]
-mod discovery_summary_merge_tests {
-    use super::{
-        compute_histogram_data, repo_relative_dag_path, top_n_slowest_witnesses, ClaimOutcome,
-        DiscoveryRow, DiscoverySummary, DiscoveryWitnessOutcome, EntryResolveReceipt,
-        ResolveStageNanos,
-    };
-    use crate::v1_interpreter::{ExecutionMode, PerformanceReceipt};
-
-    fn source_roots() -> Vec<String> {
-        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root");
-        vec![
-            workspace.join("dag").to_string_lossy().into_owned(),
-            workspace.join("src/v2").to_string_lossy().into_owned(),
-        ]
-    }
-
-    fn sample_summary() -> DiscoverySummary {
-        DiscoverySummary {
-            total: 3,
-            passed: 3,
-            skipped: 0,
-            deferred_rows: Vec::new(),
-            divergences: Vec::new(),
-            failures: Vec::new(),
-            witness_outcomes: vec![
-                DiscoveryWitnessOutcome {
-                    entry: "a.dag".to_string(),
-                    module_path: "a".to_string(),
-                    function: "fast".to_string(),
-                    outcome: ClaimOutcome::Pass,
-                    execution_leg: "InterpretedLeg".to_string(),
-                },
-                DiscoveryWitnessOutcome {
-                    entry: "b.dag".to_string(),
-                    module_path: "b".to_string(),
-                    function: "slow".to_string(),
-                    outcome: ClaimOutcome::Pass,
-                    execution_leg: "InterpretedLeg".to_string(),
-                },
-                DiscoveryWitnessOutcome {
-                    entry: "a.dag".to_string(),
-                    module_path: "a".to_string(),
-                    function: "medium".to_string(),
-                    outcome: ClaimOutcome::Pass,
-                    execution_leg: "InterpretedLeg".to_string(),
-                },
-            ],
-            entry_resolve_receipts: vec![
-                EntryResolveReceipt {
-                    entry: "a.dag".to_string(),
-                    closure_subject: "subj-a".to_string(),
-                    resolve_nanos: 100,
-                    stage_nanos: ResolveStageNanos::default(),
-                },
-                EntryResolveReceipt {
-                    entry: "b.dag".to_string(),
-                    closure_subject: "subj-b".to_string(),
-                    resolve_nanos: 200,
-                    stage_nanos: ResolveStageNanos::default(),
-                },
-            ],
-            total_resolve_nanos: 300,
-            total_stage_nanos: ResolveStageNanos::default(),
-            performance_receipts: vec![
-                PerformanceReceipt {
-                    opaque_host_call_reach:
-                        crate::v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
-                    subject_key: "subj-a".to_string(),
-                    work_shape: "claim".to_string(),
-                    wall_nanos: 1_000,
-                    cpu_nanos: 1_000,
-                    eval_self_nanos: 1_000,
-                    eval_steps: 0,
-                    sample_count: 1,
-                },
-                PerformanceReceipt {
-                    opaque_host_call_reach:
-                        crate::v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
-                    subject_key: "subj-b".to_string(),
-                    work_shape: "claim".to_string(),
-                    wall_nanos: 50_000,
-                    cpu_nanos: 50_000,
-                    eval_self_nanos: 50_000,
-                    eval_steps: 0,
-                    sample_count: 1,
-                },
-                PerformanceReceipt {
-                    opaque_host_call_reach:
-                        crate::v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
-                    subject_key: "subj-a".to_string(),
-                    work_shape: "claim".to_string(),
-                    wall_nanos: 5_000,
-                    cpu_nanos: 5_000,
-                    eval_self_nanos: 5_000,
-                    eval_steps: 0,
-                    sample_count: 1,
-                },
-            ],
-            total_measured_nanos: 56_000,
-            roster_closure_nodes: 42,
-            total_entry_groups: 2,
-            selected_entry_groups: 2,
-        }
     }
 }
 
@@ -19644,30 +18662,6 @@ pub struct ModuleDeclarationFactRaw {
 
 fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
-}
-
-// Per-call counters for the two host builtins the `.dag` interpreter actually invokes when a
-// `.dag` fold reads `import_resolution_facts_live`/`module_declaration_facts_live` (e.g.
-// `v2.lens.module_graph.import_closure_live`). Distinct from `MODULE_GRAPH_FACTS_BUILD_COUNT`
-// above, which counts the separate Rust-side `build_module_graph_facts_live` batching path used
-// by `current_entry_closure_files` — the two paths are not the same call site, so a cost receipt
-// comparing them needs its own counter (module-grain affected-set equivalence receipt).
-#[cfg(test)]
-static IMPORT_RESOLUTION_FACTS_CALL_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-#[cfg(test)]
-static MODULE_DECLARATION_FACTS_CALL_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-pub(crate) fn reset_import_resolution_facts_call_counts_for_test() {
-    IMPORT_RESOLUTION_FACTS_CALL_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
-    MODULE_DECLARATION_FACTS_CALL_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
-}
-
-#[cfg(test)]
-pub(crate) fn module_declaration_facts_call_count_for_test() -> usize {
-    MODULE_DECLARATION_FACTS_CALL_COUNT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// The import-facts walk plus what it OBSERVED: every in-scope `.dag` path the walk
@@ -20940,15 +19934,6 @@ pub fn reference_accounting_refusals(
     REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned().unwrap_or_default())
 }
 
-/// Reachability stats for bare references to one declared export name (namespace homonym triage).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BareRefReachability {
-    /// Nearest-wins ties among declarers (AmbiguousBare — needs qualification).
-    pub ambiguous_sites: usize,
-    /// Unique nearest declarer shares zero module-path prefix with the referrer (disjoint subtree).
-    pub cross_subtree_unique_sites: usize,
-}
-
 #[cfg(test)]
 mod reference_edge_producer_tests {
     use super::*;
@@ -21615,6 +20600,7 @@ mod witness_layer_roots_compile_clean_tests {
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
         use crate::v1_compiler_complexity::empty_complexity_report;
         let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+            declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
             provider_demands: Rc::new(im::Vector::new()),
@@ -21774,6 +20760,7 @@ mod witness_layer_roots_compile_clean_tests {
                 CONSUMER.to_string(),
             ));
             let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                declarations: compiled.declarations.clone(),
                 graph: compiled.graph.clone(),
                 diagnostics: Rc::new(diagnostics.into()),
                 provider_demands: compiled.provider_demands.clone(),
@@ -22057,7 +21044,7 @@ mod module_path_index_tests {
     }
 
     #[test]
-    fn explicit_witness_admission_rows_parse_as_executing_consumer_keys() {
+    fn known_red_admission_rows_parse_as_executing_consumer_keys() {
         // Both known-red cadences author the same row shape on the one admission authority,
         // so one head reads the hermetic (CorpusWitnessKind) and wet (ExecutionWitnessKind)
         // rows alike — the former `probe_red(` / `seed_emitter_behavioral_wet_known_red_entry(`
@@ -22126,16 +21113,27 @@ mod module_path_index_tests {
 
     #[test]
     fn explicit_witness_admission_live_rows_are_all_function_grain() {
-        // Population-independent: holds at any roster size including zero, and states the
-        // property the exclusion derivation relies on — no live known-red admission uses the
-        // file-grain form, so none of them can reach a sibling.
-        for (entry, function) in super::explicit_witness_admission_pairs() {
-            assert!(
-                !function.is_empty(),
-                "live admission for {entry} has an empty function — the file-grain form \
-                 reaches every sibling and no known-red row may use it"
-            );
+        let path = super::EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL;
+        let content = std::fs::read_to_string(super::workspace_root().join(path)).unwrap();
+        for key in super::witness_admission_entry_function_keys_from_source(path, &content) {
+            let (_, function) = key.split_once("::").expect("entry and function");
+            assert!(!function.is_empty(), "empty admission function in {key}");
         }
+    }
+
+    #[test]
+    fn file_grain_bin_wet_expands_admission_consumer_keys() {
+        let entry = "dag/test/claim/cli_run_witness_admission_hand_rust_witness.dag";
+        let source = format!(r#"bin_wet(entry: "{entry}", f: "")"#);
+        let keys =
+            super::witness_admission_entry_function_keys_from_source("synthetic.dag", &source);
+        for name in [
+            "witness_admission_source_scan_is_declared_scaffold",
+            "witness_admission_discriminating_tests_named",
+        ] {
+            assert!(keys.contains(&format!("{entry}::{name}")));
+        }
+        assert!(!keys.contains(&format!("{entry}::")));
     }
 
     #[test]
@@ -22179,17 +21177,6 @@ mod module_path_index_tests {
         assert!(
             refused,
             "an exclusion row claiming DiscoverySelection must refuse loudly (fail-closed)"
-        );
-    }
-
-    #[test]
-    fn reader_follows_synthetic_authority_scan_dirs() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_discovery_scan_dirs: List<String> = [\"scan/a\", \"scan/b\"]\n";
-        assert_eq!(
-            witness_discovery_scan_dirs_from_source(synthetic),
-            vec!["scan/a".to_string(), "scan/b".to_string()],
-            "the scan-dir reader must FOLLOW the authority, not a hardcoded copy"
         );
     }
 
@@ -23056,94 +22043,6 @@ fn serialize_untagged_variant(
 }
 
 #[cfg(test)]
-mod import_closure_equivalence_tests {
-    use super::{
-        build_module_graph_facts_live, build_multi_entry_index, closure_subject_for_entry,
-        default_source_roots, load_sources_for_entry_with_index,
-        module_graph_facts_build_count_for_test, reset_module_graph_facts_build_count_for_test,
-        resolve_entry_with_index, resolve_transitively, resolve_transitively_bfs_legacy,
-        try_build_module_index, witness_layer_roots, workspace_relative_repo_path,
-    };
-    use im::HashMap;
-    use std::collections::BTreeSet;
-    use std::path::{Path, PathBuf};
-    use std::rc::Rc;
-
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    fn closure_paths(
-        sources: &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> std::collections::BTreeSet<String> {
-        sources
-            .iter()
-            .map(|s| workspace_relative_repo_path(&s.path))
-            .collect()
-    }
-
-    fn assert_bfs_matches_import_closure_live_with_facts(
-        entry_rel: &str,
-        index: &super::ModuleSourceIndex,
-        facts: &super::ModuleGraphFactsLive,
-    ) {
-        let ws = workspace_root();
-        let entry_abs = ws.join(entry_rel);
-        let content =
-            std::fs::read_to_string(&entry_abs).unwrap_or_else(|e| panic!("read {entry_rel}: {e}"));
-        let entry_source = Rc::new(crate::v1_compiler_compile::SourceFile {
-            path: entry_abs.to_string_lossy().into_owned(),
-            content,
-        });
-        let mut seen: HashMap<String, Rc<crate::v1_compiler_compile::SourceFile>> = HashMap::new();
-        if let Some(mod_path) = super::extract_module_path(&entry_source.content) {
-            seen.insert(mod_path, entry_source.clone());
-        }
-        let bfs = resolve_transitively_bfs_legacy(vec![entry_source.clone()], index, seen);
-        let repointed = resolve_transitively(vec![entry_source], index, facts)
-            .unwrap_or_else(|e| panic!("resolve_transitively {entry_rel}: {e}"));
-        let live = super::import_closure_live_paths_with_facts(entry_rel, facts);
-        let bfs_paths = closure_paths(&bfs);
-        let repointed_paths = closure_paths(&repointed);
-        let live_paths: BTreeSet<String> = live
-            .iter()
-            .map(|p| workspace_relative_repo_path(p))
-            .collect();
-        assert_eq!(
-            repointed_paths, bfs_paths,
-            "repointed closure diverged from legacy BFS for {entry_rel}"
-        );
-        assert_eq!(
-            live_paths, bfs_paths,
-            "import_closure_live diverged from legacy BFS for {entry_rel}"
-        );
-    }
-
-    fn assert_bfs_matches_import_closure_live(entry_rel: &str, pool_roots: &[String]) {
-        let index = try_build_module_index(pool_roots)
-            .expect("test fixture: pool_roots must build a module index");
-        let facts = super::build_module_graph_facts_live(pool_roots);
-        assert_bfs_matches_import_closure_live_with_facts(entry_rel, &index, &facts);
-    }
-
-    fn module_paths_for_sources(
-        sources: &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> Vec<String> {
-        let mut out: Vec<String> = sources
-            .iter()
-            .filter_map(|s| super::extract_module_path(&s.content))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-}
-
-#[cfg(test)]
 mod process_resolve_store_tests {
     use super::*;
 
@@ -23706,40 +22605,6 @@ mod sigs_env_flat_parents {
 }
 
 #[cfg(test)]
-mod compile_clean_loader_closure_fork_regression {
-    // Regression for the gunbc.design_argument::single_authority closure-authority fork dissolved 2026-07-20: the
-    // compile-clean gate loader `load_compile_clean_entry_sources` ran ONLY
-    // `extend_with_reference_closure` (module-path refs), while the witness loader
-    // `load_sources_for_entry_with_pool` ran BOTH that and
-    // `extend_with_bare_reference_closure`. The service-name → provider edge
-    // (`gcp.STS` → dag/extdeps/cloud/gcp/sts.dag) and bare-name provider pulls
-    // live ONLY in the bare closure, so an affected entry reaching a provider
-    // purely through a service call or bare name (the zero-import
-    // fixture fixtures/bare_service_provider/consumer.dag; originally dag/gunbc/auth/patterns.dag) dropped that provider from the scoped
-    // compile set and its names went unresolved. This surfaced non-locally when
-    // #6937's import strip made patterns.dag affected. Fix = the gate loader runs
-    // the same both-closure fixpoint as the witness loader.
-    //
-    // Heavyweight (builds the whole-tree index; ~20s) and chdir-global, so it is
-    // #[ignore]d like `witness_layer_roots_compile_clean_check` — run explicitly:
-    //   cargo test -p v1-compiler --lib compile_clean_loader_closure_fork \
-    //     -- --ignored --nocapture --test-threads=1
-    use super::*;
-
-    fn hard_diags(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> Vec<String> {
-        v1_compiler_compile::compile_sources(
-            Rc::new(sources.to_vec().into()),
-            crate::v1_compiler_artifact::RenderTarget::Dag,
-        )
-        .diagnostics
-        .iter()
-        .filter(|d| compile_clean_diagnostic_is_hard(d))
-        .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
-        .collect()
-    }
-}
-
-#[cfg(test)]
 mod exclusive_cost_partition_law {
     //! Discriminating controls for the accounting law (entry-graph-union slice 1).
     //!
@@ -24218,7 +23083,10 @@ mod annotation_erased_scan_projection {
 
 #[cfg(test)]
 mod output_policy_decode_tests {
-    use super::decode_output_decision;
+    use super::{
+        decode_installed_output_policy, decode_output_decision, output_policy_requirement,
+    };
+    use crate::v1_interpreter;
     use crate::v1_interpreter::OutputDecision;
 
     // matches! rather than assert_eq! deliberately: OutputDecision carries no Debug,
@@ -24265,6 +23133,64 @@ mod output_policy_decode_tests {
             Err(e) => e,
         };
         assert!(err.contains("progress"), "refusal names the channel: {err}");
+    }
+
+    #[test]
+    fn a_required_output_policy_refuses_only_when_none_is_installed() {
+        match output_policy_requirement(true, false) {
+            Ok(()) => panic!("a required policy with none installed must refuse"),
+            Err(e) => assert!(
+                e.contains("--require-output-policy") && e.contains("GUNBC_OUTPUT_POLICY"),
+                "the refusal names the flag and the variable: {e}"
+            ),
+        }
+        assert!(output_policy_requirement(true, true).is_ok());
+        assert!(output_policy_requirement(false, false).is_ok());
+        assert!(output_policy_requirement(false, true).is_ok());
+    }
+
+    /// The value the remote build unit installs (`gunbc.output_policy`
+    /// `installed_output_policy_value` over `restricted_compile_answer_read_channels`).
+    const REMOTE_ANSWER_POLICY: &str = "diagnostic:Full,advisory_diagnostic:Suppressed,claim_result:Full,progress:Suppressed,shell_trace:Suppressed,instrumentation:Suppressed";
+
+    #[test]
+    fn the_remote_answer_policy_decodes_to_its_reader_channels() {
+        use v1_interpreter::{OutputChannel, OutputDecision};
+        let decisions = match decode_installed_output_policy(REMOTE_ANSWER_POLICY) {
+            Ok(d) => d,
+            Err(e) => panic!("the remote answer policy must decode: {e}"),
+        };
+        let at = |c: OutputChannel| decisions[c as usize];
+        assert!(at(OutputChannel::Diagnostic) == OutputDecision::Full);
+        assert!(at(OutputChannel::ClaimResult) == OutputDecision::Full);
+        assert!(at(OutputChannel::AdvisoryDiagnostic) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::Progress) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::ShellTrace) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::Instrumentation) == OutputDecision::Suppressed);
+    }
+
+    #[test]
+    fn an_installed_policy_that_omits_repeats_or_invents_a_channel_refuses() {
+        let omitted = REMOTE_ANSWER_POLICY.replace(",instrumentation:Suppressed", "");
+        let repeated = format!("{REMOTE_ANSWER_POLICY},progress:Full");
+        let invented = format!("{REMOTE_ANSWER_POLICY},stdout:Full");
+        let undecided = REMOTE_ANSWER_POLICY.replace("progress:Suppressed", "progress:Quiet");
+        let unpaired = REMOTE_ANSWER_POLICY.replace("progress:Suppressed", "progress");
+        for (case, value, names) in [
+            ("omitted", omitted.as_str(), "instrumentation"),
+            ("repeated", repeated.as_str(), "progress"),
+            ("invented", invented.as_str(), "stdout"),
+            ("undecided", undecided.as_str(), "Quiet"),
+            ("unpaired", unpaired.as_str(), "progress"),
+        ] {
+            match decode_installed_output_policy(value) {
+                Ok(_) => panic!("{case}: `{value}` must refuse"),
+                Err(e) => assert!(
+                    e.contains(names),
+                    "{case}: the refusal names `{names}`: {e}"
+                ),
+            }
+        }
     }
 }
 
@@ -25517,13 +24443,14 @@ fn reference_closure_index(
 /// and the `policy_prepared` subject observe exactly the behaviour they observed before this
 /// split, because the cache path is unchanged and this function is the body it always ran.
 ///
-/// WHO NEEDS THE UNMEMOIZED FORM. A self-contained fixture subject built inside a floor claim
-/// (`claim_scope_dag_multi_module_fixture`). It is one module and is thrown away immediately, so
-/// it has no business in a cache sized and bounded for the floor's own long-lived subjects --
-/// registering it would spend one of `FLOOR_PREPARED_SUBJECTS_PER_PROCESS` on a throwaway and
-/// refuse the next real subject. Raising that bound is deliberately not the remedy: it is a
-/// stated production cost wall, and widening it to fit a test instrument is the instrument
-/// dictating production limits.
+/// WHO NEEDS THE UNMEMOIZED FORM. `reference_closure_index` itself -- the bounded per-subject
+/// memo -- is the only caller: it runs this body for the entry it does not hold. The consumer
+/// this form was carved for, the self-contained fixture subject of the retired
+/// `claim_scope_dag_multi_module_fixture`, left the tree with the L1 root-delete; the unmemoized
+/// form stays because the memo wrapper is a thin layer over this body, not a second
+/// implementation. Registering a throwaway subject is exactly what the bound above exists to
+/// keep out. Raising that bound is deliberately not the remedy: it is a stated production cost
+/// wall, and widening it to fit a test instrument is the instrument dictating production limits.
 pub(crate) fn build_reference_closure_index(
     prepared: &PreparedRepository,
 ) -> Result<Rc<ReferenceClosureIndex>, String> {
@@ -25866,7 +24793,7 @@ fn claim_scope_for_with_memos(
     // `module_name` is not the module-path spelling the inventory carries, so the predicate
     // matched nothing and every data declaration was dropped. Functions still worked — they
     // come from `fn_nodes` — so a function-only control would have passed while
-    // `build_initial_env` bound nothing at all. Each module's own registry needs no name
+    // the eager data pass (since deleted) bound nothing at all. Each module's own registry needs no name
     // comparison to be correct, which is why it is the projection used. `fn_nodes` is built
     // through the same precedence-ordered first-write-wins walk (see
     // `build_scope_indexes_with_module_order` below) so bare calls and data bindings agree.
@@ -26176,46 +25103,6 @@ pub fn evaluation_frame(
 /// the policy constants is not privileged with a wider namespace than the claims they bound.
 const REQUIRED_FLOOR_POLICY_MODULE: &str = "v2.workflow.required_floor";
 
-/// Modules the required floor's own runner evaluates BY NAME, outside any gate roster: the
-/// policy module (its rosters, via `floor_decode_module_prefix_roster`), the discovery authority
-/// (`discover_floor_rows_for_source` / `floor_discovery_finalize_source_outcomes`, qualified —
-/// the floor's roster IS that fold's answer), the output policy (`resolve_channel_policy` /
-/// `resolve_shell_trace_stream_policy`, bare, from `install_output_policy_in`), and the
-/// cross-claim pure-producer share (`floor_cross_claim_share_derivation` and the carried-input
-/// rows, via `install_pure_producer_share` / `derive_and_install_cross_claim_share`), and the opaque-host-call surface
-/// (`opaque_host_call_surface`, via `floor_required_opaque_host_call_surface`, which arms the
-/// per-claim preemption-reachability recorder). Every one is a closure seed of the
-/// gate-bounded prepared subject; a new by-name evaluation adds its module here or refuses at
-/// its own call site. `v2.workflow.floor_naming_hygiene` is reached through the producer's
-/// import closure rather than asked directly: the barren-sidecar question the runner used to
-/// put to it is one arm of the producer's per-file fold.
-const REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES: [&str; 7] = [
-    REQUIRED_FLOOR_POLICY_MODULE,
-    "v2.workflow.floor_discovery_producer",
-    "gunbc.output_policy",
-    "v2.workflow.floor_pure_producer_share",
-    // The grounded opaque-host-call surface (`opaque_host_call_surface`, qualified, from
-    // `floor_required_opaque_host_call_surface`). Enrolled here rather than read out of the
-    // policy module's frame because this list IS the declaration that a module is evaluated by
-    // name, and the alternative -- asking a `gunbc.*` module through a frame scoped for
-    // `v2.workflow.*` -- is what this comment's own rule refuses.
-    "gunbc.v1.v1_interpreter_opaque_host_call",
-    // The enrolment margin budget (`floor_enrolment_margin_budget_ms_count`) and typed
-    // cost-debt identities (`enrolment_typed_cost_debt_identities`), qualified, from
-    // `floor_enrolment_margin_budget_ms` / `floor_enrolment_typed_cost_debt_identities`.
-    // in the policy module's own frame, because `v2.workflow.floor_enrolment_margin` IMPORTS
-    // `v2.workflow.required_floor` for the ceiling it derives its margin from, and asking the
-    // policy module for it would require the import to run the other way -- a cycle, which
-    // gunbc.design_argument::closed_grounded_substrate makes the import graph's one structural prohibition.
-    "v2.workflow.floor_enrolment_margin",
-    // The terminal ledger's wire grammar (`render_terminal_ledger`, via `publish_terminal_ledger`).
-    // Enrolled so the ledger renders in a frame of the ONE prepared subject rather than through a
-    // second strict typecheck of its closure beside it: the closure is the floor's own authorities,
-    // already prepared, and a fresh resolve at publication duplicated that production while the
-    // subject was still resident (a std-root edit widened it past the leaf, gunbc#12846).
-    "v2.workflow.floor_terminal_ledger_wire",
-];
-
 /// The non-verdict admission, as a PURE FUNCTION OF TWO IDENTITY SETS.
 ///
 /// It is written this way so it can be exercised without a floor run, a fixture, or a witness
@@ -26412,7 +25299,8 @@ fn witness_eval_verdict_from_claim_outcome(
         // is right: an uncompiled fixture is not an expected red that held.
         ClaimOutcome::Panicked { .. }
         | ClaimOutcome::NotAttempted { .. }
-        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
+        | ClaimOutcome::FixtureCheckRefused { .. }
+        | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }
 
@@ -26440,25 +25328,11 @@ pub use required_regen_host::{run_emit_generated, run_normalize_rust};
 
 /// The derived stage0 partition's crate boundary files, produced from the authority.
 ///
-/// Re-exported here rather than reached directly so every required phase addresses the
-/// producer through one surface, the way the regen path does.
+/// Re-exported here rather than reached directly so the `gunbc stage0 emit-partition-crates`
+/// operation addresses the producer through one surface, the way the regen path does.
 pub use partition_crate_boundary_host::{
-    compile_partition_crates, partition_package_names, run_partition_crate_boundary,
-    BoundaryFileDisposition, PartitionCompileOutcome, PartitionCrateBoundaryOutcome,
-    RenderedBoundaryFile, PARTITION_CRATE_PRODUCING_COMMAND,
-};
-
-/// The committed generated-artifact population, produced from `gunbc.generated_artifact_emit`
-/// and adjudicated against the tree.
-///
-/// Re-exported here rather than reached directly so every required phase addresses the producer
-/// through one surface, the way the regen and partition-crate paths do.
-pub use generated_artifact_boundary_host::{
-    artifact_disposition, artifact_disposition_name, boundary_divergent, boundary_is_clean,
-    generated_artifact_body_for_path, generated_artifact_ctx, run_docs_projection_agreement,
-    run_generated_artifact_boundary, AdjudicatedArtifact, ArtifactDisposition,
-    DocsProjectionAgreement, GeneratedArtifactBoundaryOutcome, GeneratedArtifactPathBody,
-    UnadjudicatedArtifact, GENERATED_ARTIFACT_PRODUCING_COMMAND,
+    run_partition_crate_boundary, BoundaryFileDisposition, PartitionCrateBoundaryOutcome,
+    RenderedBoundaryFile,
 };
 
 /// The emitted-closure compile phase: one entry's closure emitted, written as a crate, and
@@ -26793,73 +25667,6 @@ mod reference_collector_binder_fixtures {
 }
 
 #[cfg(test)]
-mod reference_closure_single_parse_differential {
-    //! REAL-POOL DIFFERENTIAL for `extend_with_reference_closure` reading the index's one parse
-    //! per file. The oracle is the retired walk, kept here only as an offline oracle (gunbc.design_argument::single_authority):
-    //! a fresh parse of every visited file against a name set rebuilt from the pool, followed to
-    //! fixpoint with each referenced module's import closure. For every entry the floor's
-    //! discovery route loads, the production closure must equal the oracle's at identity grain
-    //! (workspace-relative paths).
-    use super::*;
-
-    /// `fresh` memoizes each file's fresh-parse module paths only so a large population stays
-    /// affordable; every file is still read by its own `parsed_file_references` call, independent
-    /// of the index's `parsed_references`.
-    fn oracle_closure(
-        index: &MultiEntryIndex,
-        entry: &str,
-        fresh: &mut std::collections::HashMap<String, Vec<String>>,
-    ) -> Result<BTreeSet<String>, String> {
-        let module_names: HashSet<String> = index.source_files.keys().cloned().collect();
-        let lookup = path_to_source_lookup(&index.source_files);
-        let facts = &index.module_graph_facts;
-        let entry_source = entry_source_from_index_or_disk(&index.source_files, entry)?;
-        let mut start =
-            resolve_transitively(vec![entry_source.clone()], &index.source_files, facts)?;
-        if !start.iter().any(|s| {
-            s.path == entry_source.path || same_canonical_file(&s.path, &entry_source.path)
-        }) {
-            start.push(entry_source);
-        }
-        let mut known: BTreeSet<String> = start
-            .iter()
-            .map(|s| workspace_relative_repo_path(&s.path))
-            .collect();
-        let mut queue = start;
-        while let Some(sf) = queue.pop() {
-            let key = workspace_relative_repo_path(&sf.path);
-            if !fresh.contains_key(&key) {
-                let self_module = extract_module_path(&sf.content).unwrap_or_default();
-                let refs = entry_resolve::parsed_file_references(
-                    &sf.path,
-                    &sf.content,
-                    &self_module,
-                    &module_names,
-                )
-                .map_err(|c| format!("oracle: {} unreadable ({c})", sf.path))?;
-                fresh.insert(
-                    key.clone(),
-                    module_paths_of_references(&refs, &module_names),
-                );
-            }
-            for module_path in fresh[&key].clone() {
-                let Some(dep) = index.source_files.get(&module_path) else {
-                    continue;
-                };
-                let dep_rel = workspace_relative_repo_path(&dep.path);
-                for path in import_closure_live_paths_with_facts(&dep_rel, facts) {
-                    let rel = workspace_relative_repo_path(&path);
-                    if known.insert(rel.clone()) {
-                        queue.push(lookup.get(&rel).cloned().ok_or(format!("oracle: {rel}"))?);
-                    }
-                }
-            }
-        }
-        Ok(known)
-    }
-}
-
-#[cfg(test)]
 mod multi_entry_index_sharing_control_tests {
     use super::{
         multi_entry_index_sharing_control, MultiEntryIndexBuild, MultiEntryIndexBuildKind,
@@ -26919,18 +25726,6 @@ mod multi_entry_index_sharing_control_tests {
             Ok(1)
         );
     }
-}
-
-#[cfg(test)]
-mod collect_node_values_depth_tests {
-    //! cli_run's private recursive Value walker, driven at the depth of
-    //! v1_interpreter value_depth_walker_tests (which carries the reasoning).
-    use std::rc::Rc;
-
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-    use crate::v1_interpreter::{ExecutionMode, InterpContext, Value};
 }
 
 /// THE CONTROL FOR `a_child_peak_resident_inherits_the_predecessor_address_space`: a tiny child under

@@ -1,14 +1,16 @@
 module test.claim.compute.durable_attempt_controller_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
+import std.types { Bool, String, NonEmptyStr, FilePath, List }
 import std.optional { Present, Absent }
-import std.temporal_effect { HeldLease, LeaseRunningExpected }
+import std.temporal_effect { HeldLease, LeaseRunningExpected, EffectAttemptIntent }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldHolderReport, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
   DurableHoldSubject, DurableHoldRef, DurableHoldCompletionReport, SectionObservedComplete,
 }
 import std.measure { kibibyte }
-import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey }
+import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey, WorkKey, fabric_identity_eq }
+import std.scoped_authorization { OperatorGrant, AttemptIdentity, AuthorizationScope, AuthorizedAction, AuthorizationAttemptMismatch, AuthorizationIntentMismatch, AuthorizationEscalationMismatch, AuthorizationScopeNotGranted }
+import std.effect_grant { Write, NamespacePosition, ServiceOpTree }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
 import gunbc.compute.durable_attempt_controller {
   ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
@@ -17,7 +19,9 @@ import gunbc.compute.durable_attempt_controller {
   ControllerCapacityReleased, controller_next_obligation, ControllerAwaitCapacity, ControllerRequestGrant,
   ControllerRequestTermination, ControllerObserveQuiescence, controller_receipt_for_attempt,
   ControllerReceiptBindingMissing, ControllerReceiptWrongAttempt, ControllerReceiptFenceRefused,
-  controller_attempt_wire, ControllerDelegationRefused,
+  controller_attempt_wire, controller_attempt_decode, controller_wait_wire, ControllerDelegationRefused,
+  controller_attempt_wire_read, ControllerAttemptReadable, ControllerAttemptLegacySchema, ControllerAttemptUnreadable,
+  controller_attempt_identity,
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, DirectInvocation, AttemptReserved, AttemptLaunching, AttemptAdvanced, AttemptLostRace,
@@ -26,15 +30,26 @@ import gunbc.compute.attempt_lifecycle {
   attempt_claim_lease, AttemptPayloadAbsent, AttemptPayloadUnreadable, AttemptFenceUnreadable,
   AttemptFenceWrongSubject, AttemptClaimRecover, AttemptFenceRecoveryRefused,
   AttemptTerminal, AttemptRecovered, AttemptWorkEnded, AttemptFenceStateRefused, attempt_verdict_wire,
+  attempt_record_initial, attempt_record_with_lineage, attempt_record_reference, attempt_record_wire,
+  effect_attempt_admit, EffectAttemptBinding, EffectAttemptPresenting, EffectAttemptAdmitted,
+  EffectAttemptRefusedForeignAttempt, EffectAttemptRefusedMissingAuthorization, EffectAttemptRefusedKindMismatch,
+  EffectAttemptRefusedByAuthorization, EffectAttemptRefusedIntentMismatch, EffectAttemptRefusedTargetMismatch, EffectSubmission, EffectPublication,
 }
+import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
+import std.measure { hardware_thread_count }
+import product.fabric.work { WorkContract, ExecutionRequirements, MaterializedProgram, WorkStep, ReceiptSatisfiable, ControlPlaneCapacity, Shape, HardRequirements, WarmResidencyRequired, declared_terminal_obligations, work_for }
+import product.fabric.envelope { memory_envelope }
+import product.fabric.isolation { shared_kernel_sandbox_profile, current_runner_slot_profile }
+import product.fabric.work_restore { work_persist, WorkPersistence, WorkPersisted, WorkPersistRefused }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
+import product.fabric.work_restore { work_restore, WorkRestoration, WorkRestored, WorkRestoreRefused }
 import extdeps.shell
 import std.durable_compare_and_set { cas_generation_first, cas_attempt, ExpectSlotGeneration, CasCommitted }
 import test.claim.fabric.fabric_terminal_contract_witness {
   fixture_grant, granted_lease_receipt, stale_receipt, foreign_attempt_receipt,
 }
-import product.fabric.execution { ReceiptGenerationStale }
+import product.fabric.execution { ReceiptGenerationStale, Attempt, InitialAttempt, InfrastructureRetry }
 import gunbc.durable_cas_file_store { slot_commit, admit_cas_attempt, CasAttemptAdmitted, DefaultAccessCreateOnly }
 import std.content_hash { content_hash_of_value }
 
@@ -48,6 +63,15 @@ fn fixture_prepare_root(root: String) -> Bool {
   directories.map(path => shell.Mkdir.Parents(path: path as FilePath).success).all(ok => ok)
 }
 
+fn bound_proposed(why: String, attempt_key: String, unit: String) -> AttemptRecord? {
+  match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestored { work } => Present { value: attempt_record_initial(
+      principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr,
+      unit: unit, granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: why }) }
+    WorkRestoreRefused { cause: _ } => none
+  }
+}
+
 fn delegated_fixture() -> ControllerDelegation? {
   let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_controller.XXXXXX")
   if !temporary.success || (temporary.path as String) == "" { return none }
@@ -55,14 +79,66 @@ fn delegated_fixture() -> ControllerDelegation? {
   if !fixture_prepare_root(root: root) { return none }
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
-    HostRequestAccepted { request } => match controller_delegate(
-      store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey,
-      proposed: AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "isolated controller witness" } }) {
+    HostRequestAccepted { request } => match bound_proposed("isolated controller witness", "reservation-one", "unit-one") {
+      Absent => none
+      Present { value: proposed } => match controller_delegate(
+      store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: proposed) {
       ControllerDelegated { delegation } => Present { value: delegation }
       _ => none
     }
+    }
     _ => none
+  }
+}
+
+fn slim_delegated_fixture() -> ControllerDelegation? {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_controller.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return none }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return none }
+  let contract = WorkContract {
+    execution: MaterializedProgram { program: "p", source: "src", runtime_closure: "rc" },
+    steps: [WorkStep { step_id: "s1", resumability: ReceiptSatisfiable }],
+    inputs: "in",
+    effect_contract: "ef",
+    output_contract: "oc",
+    output_obligations: declared_terminal_obligations(ids: ["oc"]),
+  }
+  let requirements = ExecutionRequirements {
+    capacity_class: ControlPlaneCapacity,
+    shape: Shape { hard: HardRequirements { threads: hardware_thread_count(1) }, envelope: memory_envelope(min_bytes: byte_size(count: 1)) },
+    capabilities: "ca",
+    trust_domain: "td",
+    isolation: current_runner_slot_profile(),
+    revocation: WarmResidencyRequired,
+  }
+  let work = work_for(principal: "gunbc" as NonEmptyStr, contract: contract, requirements: requirements)
+  match work_persist(work: work) {
+    WorkPersisted { wire } => match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+      identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: wire) {
+      HostRequestAccepted { request } => {
+        let proposed = attempt_record_initial(
+          principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
+          unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "isolated controller witness" })
+        match controller_delegate(
+          store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: proposed) {
+          ControllerDelegated { delegation } => Present { value: delegation }
+          _ => none
+        }
+      }
+      _ => none
+    }
+    WorkPersistRefused { axes: _ } => none
+  }
+}
+
+fn slim_fixture() -> ControllerDelegation? {
+  match slim_delegated_fixture() {
+    Absent => none
+    Present { value: d } => match controller_attempt_open(delegation: d) {
+      ControllerAttemptOpened { generation: _ } => Present { value: d }
+      _ => none
+    }
   }
 }
 
@@ -87,7 +163,7 @@ fn acquire_hold(d: ControllerDelegation, owner: String) -> Bool {
 }
 fn lease(d: ControllerDelegation) -> HeldLease? {
   match controller_attempt_read(delegation: d) {
-    AttemptPayloadHeld { record, generation: _ } => match record.claim { Present { value: c } => Present { value: attempt_claim_lease(claim: c, observed: LeaseRunningExpected) } Absent => none }
+    AttemptPayloadHeld { record, generation: _ } => match record.claim { Present { value: c } => Present { value: attempt_claim_lease(record: record.record, claim: c, observed: LeaseRunningExpected) } Absent => none }
     _ => none
   }
 }
@@ -291,7 +367,7 @@ test fn crash_after_delegation_before_open_retains_one_unclaimed_intent() -> Boo
     let first = controller_attempt_open(delegation: d)
     let second = controller_attempt_open(delegation: d)
     let unclaimed = match controller_attempt_read(delegation: d) {
-      AttemptPayloadHeld { record, generation: _ } => (record.record.reference == "reservation-one") && (match record.claim { Absent => true _ => false })
+      AttemptPayloadHeld { record, generation: _ } => (attempt_record_reference(r: record.record) == "reservation-one") && (match record.claim { Absent => true _ => false })
       _ => false
     }
     absent && (match first { ControllerAttemptOpened { generation: _ } => true _ => false }) &&
@@ -304,7 +380,7 @@ test fn malformed_attempt_refuses_claim_and_reopen_without_remint() -> Bool {
     match controller_attempt_read(delegation: d) {
       AttemptPayloadHeld { record: _, generation } => {
         let bytes = "malformed-record" as NonEmptyStr
-        match admit_cas_attempt(attempt: cas_attempt(key: d.initial.record.reference as NonEmptyStr, expected: ExpectSlotGeneration { generation: generation }, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
+        match admit_cas_attempt(attempt: cas_attempt(key: attempt_record_reference(r: d.initial.record) as NonEmptyStr, expected: ExpectSlotGeneration { generation: generation }, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
           CasAttemptAdmitted { verified } => {
             let corrupted = slot_commit(store: d.store.attempts, publication: DefaultAccessCreateOnly, verified: verified)
             let attempted = controller_attempt_prepare(delegation: d, action: AttemptClaimAcquire { owner: "new-owner" as DurableHoldOwnerRef })
@@ -329,12 +405,13 @@ test fn independent_principal_mismatch_refuses_delegation_with_matching_positive
   if !fixture_prepare_root(root: root) { return false }
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
-    HostRequestAccepted { request } => {
-      let record = AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "isolated principal witness" } }
-      let wrong = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "other" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
-      let right = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
+    HostRequestAccepted { request } => match bound_proposed("isolated principal witness", "reservation-one", "unit-one") {
+      Absent => false
+      Present { value: record } => {
+      let wrong = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "other" as NonEmptyStr), request: request, proposed: record)
+      let right = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: record)
       (match wrong { ControllerDelegationRefused { detail: _ } => true _ => false }) && (match right { ControllerDelegated { delegation: _ } => true _ => false })
+      }
     }
     _ => false
   }
@@ -349,20 +426,23 @@ test fn competing_delegators_resume_the_committed_link_not_their_new_candidate()
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => {
       let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
-      let first_record = AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "competing first" } }
-      let second_record = AttemptRecord { identity: "work-one", reference: "reservation-two", unit: "unit-two", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "competing second" } }
-      match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: first_record) {
+      match bound_proposed("competing first", "reservation-one", "unit-one") {
+        Absent => false
+        Present { value: first_record } => match bound_proposed("competing second", "reservation-two", "unit-two") {
+          Absent => false
+          Present { value: second_record } =>
+      match controller_delegate(store: store, request: request, proposed: first_record) {
         ControllerDelegationRefused { detail: _ } => false
-        ControllerDelegated { delegation: first } => match controller_delegate(store: store, request: request, attempt_key: "execution-two" as ExecutionAttemptKey, proposed: second_record) {
+        ControllerDelegated { delegation: first } => match controller_delegate(store: store, request: request, proposed: second_record) {
           ControllerDelegationRefused { detail: _ } => false
           ControllerDelegated { delegation: second } => {
             let opened1 = controller_attempt_open(delegation: first)
             let opened2 = controller_attempt_open(delegation: second)
-            first.initial.record.reference == second.initial.record.reference && (second.initial.attempt_key as String) == "execution-one" &&
+            attempt_record_reference(r: first.initial.record) == attempt_record_reference(r: second.initial.record) && (second.initial.record.attempt.id.key as String) == "reservation-one" &&
               (match opened1 { ControllerAttemptOpened { generation: _ } => true _ => false }) && (match opened2 { ControllerAttemptReattached { state: _, generation: _ } => true _ => false })
           }
+        }
+      }
         }
       }
     }
@@ -420,6 +500,291 @@ test fn a_settled_attempt_refuses_a_second_terminal_on_the_fenced_route() -> Boo
         let rewrite = controller_attempt_prepare(delegation: d, action: AttemptOwnerAdvance { lease: held, next: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite" } })
         a && first && (match rewrite { AttemptFenceRefused { cause: AttemptFenceStateRefused } => true _ => false }) && settled_as_recovered(d: d)
       } }
+    }
+  }
+}
+
+test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
+  match delegated_fixture() {
+    Present { value: d } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+      WorkRestored { work } =>
+        (d.initial.work_wire as String) == base_wire()
+        && (d.initial.record.attempt.work.principal as String) == (work.id.principal as String)
+        && (d.initial.record.attempt.work.key as String) == (work.id.key as String)
+        && (d.initial.record.attempt.work.key as String) != ""
+      WorkRestoreRefused { cause: _ } => false
+    }
+    Absent => false
+  }
+}
+
+test fn a_proposal_naming_a_different_work_is_refused() -> Bool {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_workmismatch.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return false }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return false }
+  match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+    identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
+    HostRequestAccepted { request } => {
+      let mismatched = attempt_record_initial(principal: "gunbc" as NonEmptyStr, work_key: "x" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "different work" })
+      match controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: mismatched) {
+        ControllerDelegationRefused { detail: _ } => true
+        ControllerDelegated { delegation: _ } => false
+      }
+    }
+    _ => false
+  }
+}
+
+test fn the_controller_route_refuses_a_non_citing_retry_and_a_lawful_retry_still_succeeds() -> Bool {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_p12_lineage.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return false }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return false }
+  match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+    identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
+    HostRequestAccepted { request } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+      WorkRestored { work } => {
+        let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
+        let prior = FabricIdentity { principal: work.id.principal, key: "prior-attempt" as ExecutionAttemptKey }
+        let unbound = attempt_record_with_lineage(
+          principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
+          lineage: InfrastructureRetry { prior_attempt: prior, cause_receipt: "not-the-prior-key#lost" as NonEmptyStr },
+          unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+          state: AttemptReserved, owner: DirectInvocation { why: "non-citing retry" })
+        let refused = match controller_delegate(store: store, request: request, proposed: unbound) {
+          ControllerDelegationRefused { detail: _ } => true
+          ControllerDelegated { delegation: _ } => false
+        }
+        let lawful = match bound_proposed("lawful retry", "reservation-one", "unit-one") {
+          Absent => false
+          Present { value: good } => match controller_delegate(store: store, request: request, proposed: good) {
+            ControllerDelegated { delegation: _ } => true
+            ControllerDelegationRefused { detail: _ } => false
+          }
+        }
+        refused && lawful
+      }
+      WorkRestoreRefused { cause: _ } => false
+    }
+    _ => false
+  }
+}
+
+fn slim_wire() -> String {
+  let contract = WorkContract {
+    execution: MaterializedProgram { program: "p", source: "src", runtime_closure: "rc" },
+    steps: [WorkStep { step_id: "s1", resumability: ReceiptSatisfiable }],
+    inputs: "in",
+    effect_contract: "ef",
+    output_contract: "oc",
+    output_obligations: declared_terminal_obligations(ids: ["oc"]),
+  }
+  let requirements = ExecutionRequirements {
+    capacity_class: ControlPlaneCapacity,
+    shape: Shape { hard: HardRequirements { threads: hardware_thread_count(1) }, envelope: memory_envelope(min_bytes: byte_size(count: 1)) },
+    capabilities: "ca",
+    trust_domain: "td",
+    isolation: shared_kernel_sandbox_profile(),
+    revocation: WarmResidencyRequired,
+  }
+  match work_persist(work: work_for(principal: "gunbc" as NonEmptyStr, contract: contract, requirements: requirements)) {
+    WorkPersisted { wire } => wire
+    WorkPersistRefused { axes: _ } => ""
+  }
+}
+
+fn legacy_envelope_v1(attempt_key: String, work_wire: String, attempt_wire: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/1")),
+    json_kv(key: "request", value: json_string(s: "r")),
+    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
+    json_kv(key: "work", value: json_string(s: work_wire)),
+    json_kv(key: "attempt", value: json_string(s: attempt_wire)),
+    json_kv(key: "claim_kind", value: json_string(s: "free")),
+    json_kv(key: "claim_hold", value: json_string(s: "")),
+    json_kv(key: "claim_owner", value: json_string(s: "")),
+    json_kv(key: "claim_epoch", value: json_int(n: 0)),
+    json_kv(key: "waiting", value: json_string(s: controller_wait_wire(waiting: none))),
+    json_kv(key: "cancellation", value: json_string(s: "")),
+  ]))
+}
+
+fn spliced_envelope(request: String, schema: String, work_wire: String, attempt_wire: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: schema)),
+    json_kv(key: "request", value: json_string(s: request)),
+    json_kv(key: "work", value: json_string(s: work_wire)),
+    json_kv(key: "attempt", value: json_string(s: attempt_wire)),
+    json_kv(key: "claim_kind", value: json_string(s: "free")),
+    json_kv(key: "claim_hold", value: json_string(s: "")),
+    json_kv(key: "claim_owner", value: json_string(s: "")),
+    json_kv(key: "claim_epoch", value: json_int(n: 0)),
+    json_kv(key: "waiting", value: json_string(s: controller_wait_wire(waiting: none))),
+    json_kv(key: "cancellation", value: json_string(s: "")),
+  ]))
+}
+
+test fn a_stored_envelope_naming_a_foreign_work_key_is_refused_at_decode() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let foreign_key = attempt_record_initial(principal: work.id.principal, work_key: "x" as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "fk" })
+      match controller_attempt_decode(text: spliced_envelope(request: "r", schema: "gunbc.controller_attempt/2", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: foreign_key)), principal: "gunbc" as NonEmptyStr) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+test fn a_stored_envelope_naming_a_foreign_work_principal_is_refused_at_decode() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let foreign_principal = AttemptRecord {
+        attempt: Attempt {
+          id: FabricIdentity { principal: work.id.principal, key: "execution-one" as NonEmptyStr as ExecutionAttemptKey },
+          work: FabricIdentity { principal: "other-principal" as NonEmptyStr, key: work.id.key },
+          lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: work.id.principal, key: work.id.key as NonEmptyStr as DemandKey } },
+          created_at: "1800",
+        },
+        unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+        state: AttemptReserved, owner: DirectInvocation { why: "fp" },
+      }
+      match controller_attempt_decode(text: spliced_envelope(request: "r", schema: "gunbc.controller_attempt/2", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: foreign_principal)), principal: "gunbc" as NonEmptyStr) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+test fn a_stored_envelope_naming_the_accepted_work_still_decodes_and_round_trips() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let lawful_record = attempt_record_initial(principal: work.id.principal, work_key: work.id.key as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "ok" })
+      match controller_attempt_decode(text: spliced_envelope(request: "r", schema: "gunbc.controller_attempt/2", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record)), principal: "gunbc" as NonEmptyStr) {
+        Absent => false
+        Present { value: restored } => (restored.request as String) == "r"
+          && restored.record.attempt.work.principal == work.id.principal && restored.record.attempt.work.key == work.id.key
+      }
+    }
+  }
+}
+
+test fn the_decode_route_reads_identity_from_the_one_record() -> Bool {
+  match slim_delegated_fixture() {
+    Absent => false
+    Present { value: d } => match controller_attempt_wire_read(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
+      ControllerAttemptReadable { attempt } => fabric_identity_eq(left: attempt.record.attempt.id, right: d.initial.record.attempt.id) &&
+        attempt_record_reference(r: attempt.record) == attempt_record_reference(r: d.initial.record) &&
+        match attempt.record.state { AttemptReserved => true _ => false }
+      _ => false
+    }
+  }
+}
+
+test fn a_legacy_schema_envelope_is_refused_by_its_typed_name() -> Bool {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => {
+      let lawful_record = attempt_record_initial(principal: work.id.principal, work_key: work.id.key as NonEmptyStr,
+        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
+        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "ok" })
+      let legacy = legacy_envelope_v1(attempt_key: "r7-legacy-attempt-key", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
+      let current = spliced_envelope(request: "r", schema: "gunbc.controller_attempt/2", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
+      let malformed = spliced_envelope(request: "r", schema: "gunbc.controller_attempt/3", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
+      (match controller_attempt_wire_read(text: legacy, principal: "gunbc" as NonEmptyStr) {
+        ControllerAttemptLegacySchema { schema } => schema == "gunbc.controller_attempt/1"
+        _ => false
+      }) && match controller_attempt_decode(text: legacy, principal: "gunbc" as NonEmptyStr) {
+        Absent => match controller_attempt_wire_read(text: malformed, principal: "gunbc" as NonEmptyStr) {
+          ControllerAttemptUnreadable => match controller_attempt_wire_read(text: current, principal: "gunbc" as NonEmptyStr) {
+            ControllerAttemptReadable { attempt } => (attempt.request as String) == "r"
+            _ => false
+          }
+          _ => false
+        }
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+test fn a_lease_not_derived_from_the_stored_records_identity_is_refused() -> Bool {
+  match slim_fixture() {
+    Absent => false
+    Present { value: d } => {
+      let a = acquire_hold(d: d, owner: "A")
+      match controller_attempt_read(delegation: d) {
+        AttemptPayloadHeld { record, generation: _ } => match record.claim {
+          Present { value: c } => {
+            let foreign_record = AttemptRecord { attempt: Attempt { id: FabricIdentity { principal: "r7-foreign-principal" as NonEmptyStr, key: "r7-foreign-attempt-key" as ExecutionAttemptKey }, work: record.record.attempt.work, lineage: record.record.attempt.lineage, created_at: record.record.attempt.created_at }, unit: record.record.unit, granted: record.record.granted, opened_at: record.record.opened_at, launch_deadline: record.record.launch_deadline, state: record.record.state, owner: record.record.owner }
+            let foreign_lease = attempt_claim_lease(record: foreign_record, claim: c, observed: LeaseRunningExpected)
+            let foreign_refused = match controller_event_prepare(delegation: d, lease: foreign_lease, event: ControllerCancel { reason: "foreign-lease" }) {
+              AttemptFenceRefused { cause: AttemptFenceWrongOwner } => true
+              _ => false
+            }
+            let positive = committed(prepared: controller_event_prepare(delegation: d, lease: attempt_claim_lease(record: record.record, claim: c, observed: LeaseRunningExpected), event: ControllerCancel { reason: "lawful-lease" }))
+            a && foreign_refused && positive
+          }
+          Absent => false
+        }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn an_effect_attempt_authorized_for_one_intent_cannot_be_replayed_for_another() -> Bool {
+  match delegated_fixture() {
+    Absent => false
+    Present { value: d } => {
+      let id = controller_attempt_identity(r: d.initial)
+      let scope = AuthorizationScope { verb: Write, resource: NamespacePosition { tree: ServiceOpTree { service: "compute" }, path: ["attempts", "r7"] }, action: ("effect.submit" as NonEmptyStr) as AuthorizedAction }
+      let unrelated = AuthorizationScope { verb: Write, resource: NamespacePosition { tree: ServiceOpTree { service: "ledger" }, path: ["audit", "x"] }, action: ("effect.read" as NonEmptyStr) as AuthorizedAction }
+      let intent = EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }
+      let grant = OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" }
+      let replay_intent = EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-replay-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }
+      let replay_grant = OperatorGrant { escalation_id: "r7-esc-replay" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-replay-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" }
+      let other_intent = EffectAttemptIntent { attempt_id: "r7-effect-b" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-b-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }
+      let other_grant = OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-effect-b" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-b-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" }
+      let bound = EffectAttemptBinding { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: grant }
+      let observed = "2026-12-16T12:00:00Z"
+      let same = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let replay = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: replay_intent, authorization: Present { value: replay_grant } }, observed_at: observed)
+      let missing = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: none }, observed_at: observed)
+      let other_kind = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectPublication, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let foreign = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: FabricIdentity { principal: "r7-foreign" as NonEmptyStr, key: "r7-foreign-key" as ExecutionAttemptKey }, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let pair_swap = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: other_intent, authorization: Present { value: other_grant } }, observed_at: observed)
+      let esc_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc-other" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
+      let scope_replaced = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [unrelated], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
+      let intent_only = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: other_intent, authorization: Present { value: grant } }, observed_at: observed)
+      let intent_attempt_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-intruder" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
+      let grant_intent_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-forged-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
+      let grant_attempt_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-intruder" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
+      let hash_only = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: replay_intent, authorization: Present { value: grant } }, observed_at: observed)
+      let target_only = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-other-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
+      (match same { EffectAttemptAdmitted { kind: _, intent_hash: _ } => true _ => false }) &&
+        (match replay { EffectAttemptAdmitted { kind: _, intent_hash: _ } => false _ => true }) &&
+        (match missing { EffectAttemptRefusedMissingAuthorization { kind: _ } => true _ => false }) &&
+        (match other_kind { EffectAttemptRefusedKindMismatch { bound: _, presenting: _ } => true _ => false }) &&
+        (match foreign { EffectAttemptRefusedForeignAttempt { detail: _ } => true _ => false }) &&
+        (match pair_swap { EffectAttemptRefusedByAuthorization { cause: AuthorizationAttemptMismatch {} } => true _ => false }) &&
+        (match esc_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationEscalationMismatch { requested: _, granted: _ } } => true _ => false }) &&
+        (match scope_replaced { EffectAttemptRefusedByAuthorization { cause: AuthorizationScopeNotGranted { required: _, granted: _ } } => true _ => false }) &&
+        (match intent_only { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
+        (match intent_attempt_swapped { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
+        (match grant_intent_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: _, granted: _ } } => true _ => false }) &&
+        (match grant_attempt_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationAttemptMismatch { requested: _, granted: _ } } => true _ => false }) &&
+        (match hash_only { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
+        (match target_only { EffectAttemptRefusedTargetMismatch { bound: _, presenting: _ } => true _ => false })
     }
   }
 }

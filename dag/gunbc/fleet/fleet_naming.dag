@@ -24,12 +24,13 @@ import gunbc.hostname_allocation {
   LegacyHostname,
   allocated_canonical_hostname,
   allocation_selector_forms,
+  human_name_canonical_hostname,
 }
 import gunbc.fleet.fleet_naming_policy {
   BareLabel,
   CanonicalFirstLast,
   CanonicalFirstMiddleLast,
-  CanonicalFirstOnly,
+  CanonicalAsDrawn,
   FleetNamingPolicy,
   MemberLabelQualification,
   MemberLabelSource,
@@ -139,21 +140,21 @@ fn selected_member_spelling(
 
 fn human_name_spelling(name: HumanName, source: MemberLabelSource) -> Optional<String> {
   match name {
-    FirstOnly { first: f } =>
+    FirstOnly { first: _ } =>
       match source {
-        CanonicalFirstOnly => Present { value: f as String }
+        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
         CanonicalFirstLast => Absent
         CanonicalFirstMiddleLast => Absent
       }
     FirstLast { first: f, last: l } =>
       match source {
-        CanonicalFirstOnly => Present { value: f as String }
+        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
         CanonicalFirstLast => Present { value: join([f as String, "-", l as String], "") }
         CanonicalFirstMiddleLast => Absent
       }
     FirstMiddleLast { first: f, middle: m, last: l } =>
       match source {
-        CanonicalFirstOnly => Present { value: f as String }
+        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
         CanonicalFirstLast => Present { value: join([f as String, "-", l as String], "") }
         CanonicalFirstMiddleLast => Present {
           value: join([f as String, "-", m as String, "-", l as String], ""),

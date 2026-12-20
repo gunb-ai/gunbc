@@ -1,0 +1,801 @@
+module gunbc.fleet.site_router
+
+import std.types { Bool, List, NonEmptyStr, Secret, String }
+import std.nat { Nat }
+import std.integer { Int }
+import std.optional { Optional, Present, Absent }
+import std.measure { Second, second }
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
+import std.resources { Network }
+import std.error_primitives { Never }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.algebra { length, non_empty_to_list, Empty, Cons }
+import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
+import std.goal_assessment {
+  ObservationAttempt, ObservationEstablished, ObservationRefused,
+  GoalAssessment, GoalInspection, GoalInspected, GoalObservationRefused,
+  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
+  inspect_goal, assess_by_deviations,
+}
+import product.placement_supply { PhysicalAssetIdentity }
+import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal, RestTransportRefused }
+import extdeps.mikrotik.routeros
+import extdeps.mikrotik.routeros {
+  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
+  routeros_factory_admin_username, routeros_long_term_channel,
+}
+import extdeps.network.ipv4 { Ipv4CidrParsed, Ipv4CidrParseFailed, parse_ipv4_interface_address, ipv4_interface_addresses_overlap }
+import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
+import gunbc.fleet.site_router_site {
+  SiteRouterSite, site_router_01, site_routers, site_router_lan_rest_base, site_router_lan_interface_address, site_router_lan_overlaps,
+}
+import gunbc.fleet.site_router_credential {
+  SiteRouterCredentialReady, SiteRouterCredentialRefused, read_site_router_credential, read_site_router_tailscale_auth_key,
+}
+import gunbc.fleet.site_router_tailnet {
+  SiteRouterTailnetIntent, site_router_tailnet_intent,
+  SiteRouterTailnetWire, SiteRouterTailnetRead, SiteRouterTailnetReadTaken, SiteRouterTailnetReadRefused, read_site_router_tailnet,
+  SiteRouterTailnetObserved, observe_site_router_tailnet,
+  SiteRouterTailnetDeviation, TailscaleContainerStopped, TailscaleContainerInTransition, site_router_tailnet_deviations,
+  SiteRouterTailnetChange, site_router_tailnet_remedy, site_router_tailnet_change_needs_auth_key,
+  SiteRouterTailnetApplied, SiteRouterTailnetChangeApplied, SiteRouterTailnetChangeRefused, SiteRouterTailnetAuthKeyUnavailable,
+  apply_site_router_tailnet_change,
+}
+import gunbc.fleet.site_router_citizenship {
+  SiteRouterCitizenshipIntent, site_router_citizenship_intent,
+  SiteRouterCitizenshipWire, SiteRouterCitizenshipReadTaken, SiteRouterCitizenshipReadRefused, read_site_router_citizenship,
+  SiteRouterCitizenshipObserved, observe_site_router_citizenship,
+  SiteRouterCitizenshipDeviation, site_router_citizenship_deviations,
+  SiteRouterCitizenshipChange, site_router_citizenship_remedy,
+  SiteRouterCitizenshipChangeApplied, SiteRouterCitizenshipChangeRefused, apply_site_router_citizenship_change,
+}
+import gunbc.fleet.site_router_lan {
+  SiteRouterLanIntent, site_router_lan_intent,
+  SiteRouterLanWire, SiteRouterLanReadTaken, SiteRouterLanReadRefused, read_site_router_lan,
+  SiteRouterLanDeviation, RetiredLanStillLeased, site_router_lan_deviations,
+  SiteRouterLanChange, SiteRouterLanRemedied, SiteRouterLanAwaiting, SiteRouterLanUnremedied, site_router_lan_remedy,
+  SiteRouterLanChangeApplied, SiteRouterLanChangeRefused, apply_site_router_lan_change,
+}
+import gunbc.ensure {
+  ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable,
+}
+
+type SiteRouterIntent sole_constructor {
+  identity: NonEmptyStr
+  routeros_major_version: Nat
+  routeros_release: NonEmptyStr
+  update_channel: NonEmptyStr
+  ethernet_interfaces: Nat
+  container_mode: Bool
+  lan: SiteRouterLanIntent
+  tailnet: SiteRouterTailnetIntent
+  citizenship: SiteRouterCitizenshipIntent
+}
+
+data site_router_routeros_release: NonEmptyStr = "7.24.8"
+
+fn site_router_intent(site: SiteRouterSite) -> SiteRouterIntent {
+  SiteRouterIntent {
+    identity: site.router as NonEmptyStr,
+    routeros_major_version: rb5009_facts.routeros_major_version,
+    routeros_release: site_router_routeros_release,
+    update_channel: routeros_long_term_channel,
+    container_mode: true,
+    lan: site_router_lan_intent(site: site),
+    tailnet: site_router_tailnet_intent(site: site),
+    citizenship: site_router_citizenship_intent(),
+    ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
+      + rb5009_facts.multigigabit_ethernet_ports
+      + rb5009_facts.sfp_plus_ports,
+  }
+}
+
+type SiteRouterRead
+  = SiteRouterReadTaken {
+      identity: String,
+      board_name: String,
+      version: String,
+      ethernet: List<RouterOsEthernetWire>,
+      platform: SiteRouterPlatformWire,
+    }
+  | SiteRouterReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
+
+type SiteRouterPlatformWire {
+  free_hdd_space: String
+  total_hdd_space: String
+  packages: List<RouterOsPackageWire>
+  device_mode: RouterOsDeviceModeWire
+  routerboard: RouterOsRouterboardWire
+  tailnet: SiteRouterTailnetWire
+  citizenship: SiteRouterCitizenshipWire
+  lan: SiteRouterLanWire
+}
+
+fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
+  match routeros.Rest.GetIdentity(base: base, username: username, password: password) {
+    RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetIdentity", refusal: r }
+    RestAnswered { answer: identity } =>
+      match routeros.Rest.GetResource(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetResource", refusal: r }
+        RestAnswered { answer: resource } =>
+          match routeros.Rest.ListEthernet(base: base, username: username, password: password) {
+            RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.ListEthernet", refusal: r }
+            RestAnswered { answer: ethernet } =>
+              match routeros.Rest.ListPackages(base: base, username: username, password: password) {
+                RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.ListPackages", refusal: r }
+                RestAnswered { answer: packages } =>
+                  match routeros.Rest.GetDeviceMode(base: base, username: username, password: password) {
+                    RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetDeviceMode", refusal: r }
+                    RestAnswered { answer: device_mode } =>
+                     match routeros.Rest.GetRouterboard(base: base, username: username, password: password) {
+                      RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetRouterboard", refusal: r }
+                      RestAnswered { answer: board } =>
+                       match read_site_router_tailnet(base: base, username: username, password: password) {
+                        SiteRouterTailnetReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
+                        SiteRouterTailnetReadTaken { wire: tailnet } =>
+                         match read_site_router_citizenship(base: base, username: username, password: password) {
+                          SiteRouterCitizenshipReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
+                          SiteRouterCitizenshipReadTaken { wire: citizenship } =>
+                           match read_site_router_lan(base: base, username: username, password: password) {
+                            SiteRouterLanReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
+                            SiteRouterLanReadTaken { wire: lan } => SiteRouterReadTaken {
+                      identity: identity.name,
+                      board_name: resource.board_name,
+                      version: resource.version,
+                      ethernet: ethernet.interfaces,
+                      platform: SiteRouterPlatformWire {
+                        free_hdd_space: resource.free_hdd_space,
+                        total_hdd_space: resource.total_hdd_space,
+                        packages: packages.packages,
+                        device_mode: RouterOsDeviceModeWire { mode: device_mode.mode, container: device_mode.container },
+                        routerboard: RouterOsRouterboardWire { current_firmware: board.current_firmware, upgrade_firmware: board.upgrade_firmware },
+                        tailnet: tailnet,
+                        citizenship: citizenship,
+                        lan: lan,
+                      },
+                    }
+                           }
+                         }
+                       }
+                     }
+                  }
+              }
+          }
+      }
+  }
+}
+
+type ObservedEthernet {
+  name: String
+  enabled: Bool
+  running: Bool
+}
+
+type ObservedPackage {
+  name: String
+  version: String
+  enabled: Bool
+}
+
+type SiteRouterPlatform {
+  free_hdd_space: String
+  total_hdd_space: String
+  packages: List<ObservedPackage>
+  device_mode: String
+  container_mode: Bool
+  current_firmware: String
+  upgrade_firmware: String
+  tailnet: SiteRouterTailnetObserved
+  citizenship: SiteRouterCitizenshipObserved
+  lan: SiteRouterLanWire
+}
+
+type SiteRouterObserved sole_constructor {
+  identity: String
+  board_name: String
+  version: String
+  ethernet: List<ObservedEthernet>
+  platform: SiteRouterPlatform
+}
+
+type SiteRouterObserveRefusal
+  = SiteRouterUnread { operation: NonEmptyStr, refusal: RestRefusal }
+  | EthernetFieldUnmodelled { interface: String, field: NonEmptyStr, wire: String }
+  | PlatformFieldUnmodelled { subject: String, field: NonEmptyStr, wire: String }
+
+type EthernetDecode
+  = EthernetDecoded { port: ObservedEthernet }
+  | EthernetUndecoded { field: NonEmptyStr, wire: String }
+
+fn decode_ethernet(w: RouterOsEthernetWire) -> EthernetDecode {
+  match routeros_wire_bool(w: w.disabled) {
+    WireBoolUnmodelled { wire: d } => EthernetUndecoded { field: "disabled", wire: d }
+    WireBoolTrue => decode_running(w: w, enabled: false)
+    WireBoolFalse => decode_running(w: w, enabled: true)
+  }
+}
+
+fn decode_running(w: RouterOsEthernetWire, enabled: Bool) -> EthernetDecode {
+  match routeros_wire_bool(w: w.running) {
+    WireBoolUnmodelled { wire: r } => EthernetUndecoded { field: "running", wire: r }
+    WireBoolTrue => EthernetDecoded { port: ObservedEthernet { name: w.name, enabled: enabled, running: true } }
+    WireBoolFalse => EthernetDecoded { port: ObservedEthernet { name: w.name, enabled: enabled, running: false } }
+  }
+}
+
+type EthernetFold
+  = EthernetFoldOk { ports: List<ObservedEthernet> }
+  | EthernetFoldRefused { interface: String, field: NonEmptyStr, wire: String }
+
+fn decode_all_ethernet(wires: List<RouterOsEthernetWire>) -> EthernetFold {
+  fold(wires, init: EthernetFoldOk { ports: [] }, f: fn(acc, w) {
+    match acc {
+      EthernetFoldRefused { interface: i, field: f, wire: x } => acc
+      EthernetFoldOk { ports: ps } => match decode_ethernet(w: w) {
+        EthernetUndecoded { field: f, wire: x } => EthernetFoldRefused { interface: w.name, field: f, wire: x }
+        EthernetDecoded { port: p } => EthernetFoldOk { ports: ps + [p] }
+      }
+    }
+  })
+}
+
+type PlatformDecode
+  = PlatformDecoded { platform: SiteRouterPlatform }
+  | PlatformUndecoded { subject: String, field: NonEmptyStr, wire: String }
+
+type PackageFold
+  = PackageFoldOk { packages: List<ObservedPackage> }
+  | PackageFoldRefused { package: String, wire: String }
+
+fn decode_packages(wires: List<RouterOsPackageWire>) -> PackageFold {
+  fold(wires, init: PackageFoldOk { packages: [] }, f: fn(acc, w) {
+    match acc {
+      PackageFoldRefused { package: _, wire: _ } => acc
+      PackageFoldOk { packages: ps } => match routeros_wire_bool(w: w.disabled) {
+        WireBoolUnmodelled { wire: x } => PackageFoldRefused { package: w.name, wire: x }
+        WireBoolTrue => PackageFoldOk { packages: ps + [ObservedPackage { name: w.name, version: w.version, enabled: false }] }
+        WireBoolFalse => PackageFoldOk { packages: ps + [ObservedPackage { name: w.name, version: w.version, enabled: true }] }
+      }
+    }
+  })
+}
+
+fn decode_platform(w: SiteRouterPlatformWire) -> PlatformDecode {
+  match decode_packages(wires: w.packages) {
+    PackageFoldRefused { package: n, wire: x } => PlatformUndecoded { subject: n, field: "disabled", wire: x }
+    PackageFoldOk { packages: ps } =>
+      match routeros_wire_bool(w: w.device_mode.container) {
+        WireBoolUnmodelled { wire: x } => PlatformUndecoded { subject: "device-mode", field: "container", wire: x }
+        WireBoolTrue => PlatformDecoded { platform: platform_of(w: w, packages: ps, container_mode: true) }
+        WireBoolFalse => PlatformDecoded { platform: platform_of(w: w, packages: ps, container_mode: false) }
+      }
+  }
+}
+
+fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, container_mode: Bool) -> SiteRouterPlatform {
+  SiteRouterPlatform {
+    free_hdd_space: w.free_hdd_space,
+    total_hdd_space: w.total_hdd_space,
+    packages: packages,
+    device_mode: w.device_mode.mode,
+    container_mode: container_mode,
+    current_firmware: w.routerboard.current_firmware,
+    upgrade_firmware: w.routerboard.upgrade_firmware,
+    tailnet: observe_site_router_tailnet(w: w.tailnet),
+    citizenship: observe_site_router_citizenship(w: w.citizenship),
+    lan: w.lan,
+  }
+}
+
+fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> ObservationAttempt<SiteRouterObserved, SiteRouterObserveRefusal> {
+  match read {
+    SiteRouterReadRefused { operation: o, refusal: r } => ObservationRefused { cause: SiteRouterUnread { operation: o, refusal: r } }
+    SiteRouterReadTaken { identity: i, board_name: b, version: v, ethernet: es, platform: pw } =>
+      match decode_all_ethernet(wires: es) {
+        EthernetFoldRefused { interface: n, field: f, wire: x } =>
+          ObservationRefused { cause: EthernetFieldUnmodelled { interface: n, field: f, wire: x } }
+        EthernetFoldOk { ports: ps } =>
+          match decode_platform(w: pw) {
+            PlatformUndecoded { subject: n, field: f, wire: x } =>
+              ObservationRefused { cause: PlatformFieldUnmodelled { subject: n, field: f, wire: x } }
+            PlatformDecoded { platform: pl } =>
+              ObservationEstablished { observed: SiteRouterObserved { identity: i, board_name: b, version: v, ethernet: ps, platform: pl } }
+          }
+      }
+  }
+}
+
+type SiteRouterDeviation
+  = IdentityDiffers { desired: NonEmptyStr, reported: String }
+  | RouterOsMajorDiffers { desired: Nat, reported_version: String }
+  | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
+  | RouterBootFirmwareBehind { current: String, available: String }
+  | ContainerModeOff
+  | LanPartDiffers { deviation: SiteRouterLanDeviation }
+  | LanOverlapsUpstream { lan: NonEmptyStr, upstream: String, interface: String }
+  | UpstreamAddressUnread { address: String, interface: String }
+  | TailnetPartDiffers { deviation: SiteRouterTailnetDeviation }
+  | CitizenshipPartDiffers { deviation: SiteRouterCitizenshipDeviation }
+  | EthernetCountDiffers { desired: Nat, reported: Nat }
+
+type SiteRouterReceipt sole_constructor {
+  board_name: String
+  version: String
+  platform: SiteRouterPlatform
+}
+
+fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
+  let identity = if observed.identity == (goal.identity as String) { [] }
+    else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
+  let lan = map(site_router_lan_deviations(goal: goal.lan, addresses: observed.platform.tailnet.addresses, observed: observed.platform.lan), d => LanPartDiffers { deviation: d })
+  let upstream = site_router_upstream_deviations(goal: goal, observed: observed)
+  let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
+  let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
+  let major = if !on_major { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
+    else if on_pin { [] }
+    else { [RouterOsReleaseDiffers { desired: goal.routeros_release, reported_version: observed.version }] }
+  let firmware = if !(on_major && on_pin) { [] }
+    else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
+    else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
+  let citizenship = if !(on_major && on_pin) { [] }
+    else { map(site_router_citizenship_deviations(goal: goal.citizenship, observed: observed.platform.citizenship), d => CitizenshipPartDiffers { deviation: d }) }
+  let container = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware { [] }
+    else if observed.platform.container_mode == goal.container_mode { [] }
+    else { [ContainerModeOff] }
+  let tailnet = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware || !observed.platform.container_mode { [] }
+    else { map(site_router_tailnet_deviations(goal: goal.tailnet, observed: observed.platform.tailnet), d => TailnetPartDiffers { deviation: d }) }
+  let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
+    else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
+  identity + lan + upstream + major + firmware + citizenship + container + tailnet + count
+}
+
+fn site_router_upstream_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
+  let wan = filter(observed.platform.tailnet.list_members, m => m.list == (goal.citizenship.wan_list as String))
+  let upstream = filter(observed.platform.tailnet.addresses, a => any(wan, m => m.interface == a.interface))
+  flat_map(upstream, a => match parse_ipv4_interface_address(text: a.address) {
+    Ipv4CidrParseFailed { error: _ } => [UpstreamAddressUnread { address: a.address, interface: a.interface }]
+    Ipv4CidrParsed { value: v } =>
+      if ipv4_interface_addresses_overlap(a: v, b: goal.lan.lan) { [LanOverlapsUpstream { lan: goal.lan.address, upstream: a.address, interface: a.interface }] }
+      else { [] }
+  })
+}
+
+fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
+  assess_by_deviations(
+    evidence: SiteRouterReceipt { board_name: observed.board_name, version: observed.version, platform: observed.platform },
+    deviations: site_router_deviations(goal: goal, observed: observed),
+  )
+}
+
+type SiteRouterInspection = GoalInspection<PhysicalAssetIdentity, SiteRouterIntent, SiteRouterRead, SiteRouterObserved, SiteRouterReceipt, SiteRouterDeviation, Never, SiteRouterObserveRefusal, Never>
+
+fn inspect_site_router(site: SiteRouterSite, read: SiteRouterRead) -> SiteRouterInspection {
+  inspect_goal(
+    subject: site.router,
+    goal: site_router_intent(site: site),
+    request: read,
+    observe: observe_site_router,
+    assess: assess_site_router,
+  )
+}
+
+type SiteRouterChange
+  = SetRouterIdentity { name: NonEmptyStr }
+  | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
+  | UpgradeRouterBootFirmware
+  | ConvergeTailnetPart { change: SiteRouterTailnetChange }
+  | ConvergeCitizenshipPart { change: SiteRouterCitizenshipChange }
+  | ConvergeLanPart { change: SiteRouterLanChange }
+
+type SiteRouterRemedy
+  = SiteRouterRemedied { change: SiteRouterChange }
+  | SiteRouterAwaiting
+  | SiteRouterUnremedied { deviation: SiteRouterDeviation }
+
+fn site_router_remedy(goal: SiteRouterIntent, d: SiteRouterDeviation) -> SiteRouterRemedy {
+  match d {
+    IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
+    RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
+    RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
+    ContainerModeOff => SiteRouterUnremedied { deviation: d }
+    LanPartDiffers { deviation: l } => match site_router_lan_remedy(goal: goal.lan, d: l) {
+      SiteRouterLanRemedied { change: c } => SiteRouterRemedied { change: ConvergeLanPart { change: c } }
+      SiteRouterLanAwaiting => SiteRouterAwaiting
+      SiteRouterLanUnremedied => SiteRouterUnremedied { deviation: d }
+    }
+    LanOverlapsUpstream { lan: _, upstream: _, interface: _ } => SiteRouterUnremedied { deviation: d }
+    UpstreamAddressUnread { address: _, interface: _ } => SiteRouterUnremedied { deviation: d }
+    TailnetPartDiffers { deviation: t } => match site_router_tailnet_remedy(goal: goal.tailnet, d: t) {
+      Present { value: c } => SiteRouterRemedied { change: ConvergeTailnetPart { change: c } }
+      Absent => SiteRouterUnremedied { deviation: d }
+    }
+    CitizenshipPartDiffers { deviation: c } => SiteRouterRemedied { change: ConvergeCitizenshipPart { change: site_router_citizenship_remedy(goal: goal.citizenship, d: c) } }
+    RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
+    EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
+  }
+}
+
+type SiteRouterPlanFold
+  = SiteRouterPlanSoFar { changes: List<SiteRouterChange> }
+  | SiteRouterPlanBlocked { deviation: SiteRouterDeviation }
+
+fn site_router_plan(goal: SiteRouterIntent, deviations: List<SiteRouterDeviation>) -> EnsurePlan<List<SiteRouterChange>> {
+  let folded = fold(deviations, init: SiteRouterPlanSoFar { changes: [] }, f: fn(acc, d) {
+    match acc {
+      SiteRouterPlanBlocked { deviation: _ } => acc
+      SiteRouterPlanSoFar { changes: cs } => match site_router_remedy(goal: goal, d: d) {
+        SiteRouterUnremedied { deviation: u } => SiteRouterPlanBlocked { deviation: u }
+        SiteRouterAwaiting => acc
+        SiteRouterRemedied { change: c } => SiteRouterPlanSoFar { changes: cs + [c] }
+      }
+    }
+  })
+  match folded {
+    SiteRouterPlanBlocked { deviation: u } => EnsurePlanUnavailable { reason: concat("no modelled change remedies ", to_string(u)) }
+    SiteRouterPlanSoFar { changes: cs } =>
+      if length(xs: cs) == 0 { EnsurePlanUnavailable { reason: concat("awaiting: ", to_string(deviations)) } }
+      else { EnsurePlanAvailable { plan: cs } }
+  }
+}
+
+fn decide_site_router(i: SiteRouterInspection) -> UpsertDecision<List<SiteRouterChange>> {
+  match i {
+    GoalObservationRefused { subject: _, goal: _, request: _, cause: c } =>
+      ensure_decide(
+        policy: EnsureMayApply,
+        observation: EnsureInaccessible { reason: concat("the router could not be observed: ", to_string(c)) },
+        observation_satisfies: false,
+        mismatch_reason: "the router could not be observed",
+        plan: EnsurePlanUnavailable { reason: "the router could not be observed" },
+      )
+    GoalInspected { subject: _, goal: g, request: _, observed: o, assessment: a } =>
+      match a {
+        GoalSatisfied { evidence: _ } =>
+          ensure_decide(
+            policy: EnsureMayApply,
+            observation: EnsureObserved { evidence: o },
+            observation_satisfies: true,
+            mismatch_reason: "the router is converged",
+            plan: EnsurePlanUnavailable { reason: "the router is converged" },
+          )
+        GoalDiverged { deviations: ds } =>
+          ensure_decide(
+            policy: EnsureMayApply,
+            observation: EnsureObserved { evidence: o },
+            observation_satisfies: false,
+            mismatch_reason: to_string(ds),
+            plan: site_router_plan(goal: g, deviations: non_empty_to_list(xs: ds)),
+          )
+        GoalIndeterminate { known_deviations: _, unknowns: _ } => Refuse { reason: "unreachable: no unknown fact exists for this subject" }
+        GoalAssessmentRefused { cause: _ } => Refuse { reason: "unreachable: no refusal exists for this subject" }
+      }
+  }
+}
+
+type SiteRouterApplyOutcome
+  = SiteRouterApplied
+  | SiteRouterApplyRefused { change: SiteRouterChange, refusal: RestRefusal }
+  | SiteRouterUpgradeNotOffered { change: SiteRouterChange, offered: String }
+  | SiteRouterAuthKeyNotInCustody { change: SiteRouterChange }
+
+fn apply_site_router_change(base: String, username: String, password: Secret, auth_key: Optional<Secret>, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: Network {
+  match change {
+    SetRouterIdentity { name: n } =>
+      match routeros.Rest.SetIdentity(base: base, username: username, password: password, name: n as String) {
+        RestAnswered { answer: _ } => SiteRouterApplied
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+    UpgradeRouterBootFirmware =>
+      match routeros.Rest.UpgradeRouterboardFirmware(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+        RestAnswered { answer: _ } =>
+          match routeros.Rest.Reboot(base: base, username: username, password: password) {
+            RestAnswered { answer: _ } => SiteRouterApplied
+            RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+          }
+      }
+    ConvergeTailnetPart { change: t } =>
+      match apply_site_router_tailnet_change(base: base, username: username, password: password, auth_key: auth_key, change: t) {
+        SiteRouterTailnetChangeApplied => SiteRouterApplied
+        SiteRouterTailnetChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+        SiteRouterTailnetAuthKeyUnavailable => SiteRouterAuthKeyNotInCustody { change: change }
+      }
+    ConvergeLanPart { change: c } =>
+      match apply_site_router_lan_change(base: base, username: username, password: password, change: c) {
+        SiteRouterLanChangeApplied => SiteRouterApplied
+        SiteRouterLanChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+    ConvergeCitizenshipPart { change: c } =>
+      match apply_site_router_citizenship_change(base: base, username: username, password: password, change: c) {
+        SiteRouterCitizenshipChangeApplied => SiteRouterApplied
+        SiteRouterCitizenshipChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+    UpgradeRouterOs { channel: c, target_release: v } => apply_routeros_upgrade(base: base, username: username, password: password, change: change, channel: c, target_release: v)
+  }
+}
+
+fn apply_routeros_upgrade(base: String, username: String, password: Secret, change: SiteRouterChange, channel: NonEmptyStr, target_release: NonEmptyStr) -> SiteRouterApplyOutcome uses net: Network {
+  match routeros.Rest.SetPackageUpdateChannel(base: base, username: username, password: password, channel: channel as String) {
+    RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+    RestAnswered { answer: _ } =>
+      match routeros.Rest.CheckForUpdates(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+        RestAnswered { answer: _ } =>
+          match routeros.Rest.GetPackageUpdate(base: base, username: username, password: password) {
+            RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+            RestAnswered { answer: u } =>
+              match u.latest_version {
+                Absent => SiteRouterUpgradeNotOffered { change: change, offered: "(no latest-version after check-for-updates)" }
+                Present { value: offered } =>
+                  if offered != (target_release as String) {
+                    SiteRouterUpgradeNotOffered { change: change, offered: offered }
+                  } else {
+                    match routeros.Rest.InstallPackageUpdate(base: base, username: username, password: password) {
+                      RestAnswered { answer: _ } => SiteRouterApplied
+                      RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+                    }
+                  }
+              }
+          }
+      }
+  }
+}
+
+type SiteRouterReach {
+  base: String
+  read: SiteRouterRead
+}
+
+fn site_router_management_bases(site: SiteRouterSite) -> List<String> {
+  let lan = site_router_lan_rest_base(site: site)
+  let factory = concat("http://", rb5009_factory_setup_address as String)
+  if lan == factory { [lan] } else { [lan, factory] }
+}
+
+fn reach_site_router(bases: List<String>, last: SiteRouterReach, username: String, password: Secret) -> SiteRouterReach uses net: Network {
+  match bases {
+    Empty => last
+    Cons { head: b, tail: rest } => {
+      let r = read_site_router(base: b, username: username, password: password)
+      match r {
+        SiteRouterReadRefused { operation: _, refusal: _ } => reach_site_router(bases: rest, last: SiteRouterReach { base: b, read: r }, username: username, password: password)
+        _ => SiteRouterReach { base: b, read: r }
+      }
+    }
+  }
+}
+
+fn reach_site_router_at(site: SiteRouterSite, username: String, password: Secret) -> SiteRouterReach uses net: Network {
+  reach_site_router(
+    bases: site_router_management_bases(site: site),
+    last: SiteRouterReach { base: "", read: SiteRouterReadRefused { operation: "routeros.Rest.GetIdentity", refusal: RestTransportRefused { cause: "no management address" } } },
+    username: username,
+    password: password,
+  )
+}
+
+type SiteRouterReading {
+  base: String
+  inspection: SiteRouterInspection
+}
+
+fn site_router_reading(site: SiteRouterSite, username: String, password: Secret) -> SiteRouterReading uses net: Network {
+  let reach = reach_site_router_at(site: site, username: username, password: password)
+  SiteRouterReading { base: reach.base, inspection: inspect_site_router(site: site, read: reach.read) }
+}
+
+data site_router_readback_pace: Second = second(count: 20)
+data site_router_readback_reads: Int = 30
+
+fn read_back_site_router(site: SiteRouterSite, username: String, password: Secret, remaining: Int) -> SiteRouterReading uses net: Network {
+  let reading = site_router_reading(site: site, username: username, password: password)
+  match reading.inspection {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => reading
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+      if all(non_empty_to_list(xs: ds), d => awaits_a_start(d: d)) { reading }
+      else if remaining <= 1 { reading }
+      else if !sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
+      else { read_back_site_router(site: site, username: username, password: password, remaining: remaining - 1) }
+    _ =>
+      if remaining <= 1 { reading }
+      else if !sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
+      else { read_back_site_router(site: site, username: username, password: password, remaining: remaining - 1) }
+  }
+}
+
+fn site_router_only_awaiting(i: SiteRouterInspection) -> Bool {
+  match i {
+    GoalInspected { subject: _, goal: g, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+      all(non_empty_to_list(xs: ds), d => match site_router_remedy(goal: g, d: d) {
+        SiteRouterAwaiting => true
+        _ => false
+      })
+    _ => false
+  }
+}
+
+fn awaits_a_start(d: SiteRouterDeviation) -> Bool {
+  match d {
+    TailnetPartDiffers { deviation: TailscaleContainerStopped { id: _ } } => true
+    _ => false
+  }
+}
+
+fn apply_site_router_plan(base: String, username: String, password: Secret, auth_key: Optional<Secret>, changes: List<SiteRouterChange>) -> SiteRouterApplyOutcome uses net: Network {
+  fold(changes, init: SiteRouterApplied, f: fn(acc, c) {
+    match acc {
+      SiteRouterApplyRefused { change: _, refusal: _ } => acc
+      SiteRouterUpgradeNotOffered { change: _, offered: _ } => acc
+      SiteRouterAuthKeyNotInCustody { change: _ } => acc
+      SiteRouterApplied => apply_site_router_change(base: base, username: username, password: password, auth_key: auth_key, change: c)
+    }
+  })
+}
+
+fn plan_needs_auth_key(changes: List<SiteRouterChange>) -> Bool {
+  any(changes, c => match c {
+    ConvergeTailnetPart { change: t } => site_router_tailnet_change_needs_auth_key(c: t)
+    _ => false
+  })
+}
+
+data site_router_converge_rounds: Int = 3
+
+fn site_router_inspection_line(i: SiteRouterInspection) -> String {
+  match i {
+    GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
+      concat(join(["router ", s as String, " could not be observed: "], ""), to_string(c))
+    GoalInspected { subject: s, goal: _, request: _, observed: o, assessment: a } =>
+      match a {
+        GoalSatisfied { evidence: e } => join(["router ", s as String, " CONVERGED (board ", e.board_name, ", RouterOS ", e.version, "; ", to_string(e.platform), ")"], "")
+        GoalDiverged { deviations: ds } => join(["router ", s as String, " DIVERGED (board ", o.board_name, ", RouterOS ", o.version, "; ", to_string(o.platform), "): ", to_string(ds)], "")
+        GoalIndeterminate { known_deviations: _, unknowns: _ } => "unreachable: no unknown fact exists for this subject"
+        GoalAssessmentRefused { cause: _ } => "unreachable: no refusal exists for this subject"
+      }
+  }
+}
+
+data site_router_receipt_path: String = "target/site-router-router-01-receipt.txt"
+
+fn site_router_exit(line: String, ok: Bool) -> ProcessExit {
+  let w = Filesystem.Write(path: site_router_receipt_path, content: concat(line, "\n"))
+  if w.success == false {
+    exit_failure(reason: join(["site router: receipt write failed: ", w.error, "\n", line], ""))
+  } else if ok {
+    ExitSuccess
+  } else {
+    exit_failure(reason: line)
+  }
+}
+
+fn inspect_router_01() -> ProcessExit uses net: Network {
+  match read_site_router_credential(router: site_router_01.router) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { secret: p } => {
+      let reading = site_router_reading(site: site_router_01, username: routeros_factory_admin_username as String, password: p)
+      let inspection = reading.inspection
+      match inspection {
+        GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
+          site_router_exit(line: join(["at ", reading.base, ": ", site_router_inspection_line(i: inspection)], ""), ok: true)
+        GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } =>
+          site_router_exit(line: concat(site_router_inspection_line(i: inspection), site_router_access_hint()), ok: false)
+        _ => site_router_exit(line: join(["at ", reading.base, ": ", site_router_inspection_line(i: inspection)], ""), ok: false)
+      }
+    }
+  }
+}
+
+fn converge_router_01() -> ProcessExit uses net: Network {
+  converge_site_router(site: site_router_01)
+}
+
+fn converge_site_router(site: SiteRouterSite) -> ProcessExit uses net: Network {
+  match site_router_lan_overlaps(site: site, sites: site_routers) {
+    Empty => converge_site_router_admitted(site: site)
+    _ => exit_failure(reason: join([
+      "router ", site.router as String, " not converged: its LAN ", site_router_lan_interface_address(site: site) as String,
+      " overlaps the LAN of ", to_string(site_router_lan_overlaps(site: site, sites: site_routers)),
+      ", so the tailnet could not tell their advertised routes apart",
+    ], ""))
+  }
+}
+
+fn converge_site_router_admitted(site: SiteRouterSite) -> ProcessExit uses net: Network {
+  match read_site_router_credential(router: site.router) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { secret: p } => {
+      let username = routeros_factory_admin_username as String
+      let before = site_router_reading(site: site, username: username, password: p)
+      converge_site_router_round(site: site, username: username, password: p, before: before, rounds: site_router_converge_rounds, applied: [])
+    }
+  }
+}
+
+fn converge_site_router_round(site: SiteRouterSite, username: String, password: Secret, before: SiteRouterReading, rounds: Int, applied: List<SiteRouterChange>) -> ProcessExit uses net: Network {
+  let base = before.base
+  match decide_site_router(i: before.inspection) {
+    Noop => site_router_exit(line: join(["applied ", to_string(applied), "; no further change at ", base, ": ", site_router_inspection_line(i: before.inspection)], ""), ok: true)
+    Refuse { reason: r } =>
+      if site_router_only_awaiting(i: before.inspection) && rounds > 1 {
+        converge_site_router_round(site: site, username: username, password: password,
+          before: read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads),
+          rounds: rounds - 1, applied: applied)
+      } else {
+        site_router_exit(line: join(["applied ", to_string(applied), "; at ", base, ": ", site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
+      }
+    Apply { plan: changes } => {
+      let auth_key = if plan_needs_auth_key(changes: changes) {
+        match read_site_router_tailscale_auth_key(router: site.router) {
+          SiteRouterCredentialRefused { cause: _ } => Absent
+          SiteRouterCredentialReady { secret: k } => Present { value: k }
+        }
+      } else { Absent }
+      let auth_key_missing = match auth_key {
+        Absent => plan_needs_auth_key(changes: changes)
+        Present { value: _ } => false
+      }
+      if auth_key_missing {
+        site_router_exit(line: join([
+          "applied ", to_string(applied), "; nothing more applied, because the plan ", to_string(changes),
+          " needs the router's Tailscale auth key and it is not in custody: ", to_string(read_site_router_tailscale_auth_key(router: site.router)),
+        ], ""), ok: false)
+      } else {
+        let outcome = apply_site_router_plan(base: base, username: username, password: password, auth_key: auth_key, changes: changes)
+        let after = read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads)
+        let so_far = applied + changes
+        match after.inspection {
+          GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
+            site_router_exit(line: join(["applied ", to_string(so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: true)
+          _ =>
+            match outcome {
+              SiteRouterApplied =>
+                if rounds > 1 { converge_site_router_round(site: site, username: username, password: password, before: after, rounds: rounds - 1, applied: so_far) }
+                else { site_router_exit(line: join(["applied ", to_string(so_far), "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false) }
+              _ => site_router_exit(line: join(["applied ", to_string(so_far), " (", to_string(outcome), "); readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false)
+            }
+        }
+      }
+    }
+  }
+}
+
+fn enable_container_mode_router_01() -> ProcessExit uses net: Network {
+  match read_site_router_credential(router: site_router_01.router) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { secret: p } => {
+      let username = routeros_factory_admin_username as String
+      let before = site_router_reading(site: site_router_01, username: username, password: p)
+      if !container_mode_is_the_only_deviation(i: before.inspection) {
+        site_router_exit(line: concat("container mode not requested (it must be the only deviation): ", site_router_inspection_line(i: before.inspection)), ok: false)
+      } else {
+        let requested = routeros.Rest.UpdateDeviceModeContainer(base: before.base, username: username, password: p, container: "yes")
+        let after = read_back_site_router(site: site_router_01, username: username, password: p, remaining: site_router_readback_reads)
+        match after.inspection {
+          GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
+            site_router_exit(line: concat("container mode confirmed; readback: ", site_router_inspection_line(i: after.inspection)), ok: true)
+          _ => site_router_exit(line: join(["container mode requested (", to_string(requested), "); readback: ", site_router_inspection_line(i: after.inspection)], ""), ok: false)
+        }
+      }
+    }
+  }
+}
+
+fn container_mode_is_the_only_deviation(i: SiteRouterInspection) -> Bool {
+  match i {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+      match ds.head {
+        ContainerModeOff => match ds.tail { Empty => true  _ => false }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn site_router_access_hint() -> String {
+  join([
+    " (a factory RB5009 blocks all access on its internet port, ", rb5009_factory_internet_port as String,
+    "; enable the REST service and admit the reader there, or reach it from another port at ",
+    rb5009_factory_setup_address as String, ")",
+  ], "")
+}

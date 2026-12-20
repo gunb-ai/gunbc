@@ -102,6 +102,12 @@ fn new_server_bringup_body() -> List<MarkdownBlock> {
       li(text: "**Leaves deleted.** The srv3 boot-once, the mtjade1-only arrival row, the mtcollins1-only boot account and srv13 are gone, with the historical observations' provenance kept."),
       li(text: "**dan (h11-a16) in the fleet.** fleet-converge plan and apply run green with dan as subject, its access template is applied, and its serving memory is Read, with no step added for it alone."),
       li(text: "**srv1-srv4 as gunbc-runner.** Each host is cut over with its rollback, and CI is green after each cutover."),
+      li(text: "**An unseeded site** (section 10). An uninstalled, seeded unit plugged into a household network the fleet does not administer reaches its verified role with no change to that network and no person present after cabling."),
+      li(text: "**A peer supplies the bytes** (section 10.1). A second unit at that site boots from artifacts served by the first, admitted by content identity; corrupt, stale, substituted and unauthorized artifacts from that peer are each refused and the unit holds."),
+      li(text: "**Bootstrap dependencies are declared** (section 10.1). Every external dependency of a bootstrapping unit is enumerated with its own dependencies; with site zero offline, each remote site reaches its declared outcome; no unit depends on a service whose establishment needs that unit already established; with fresh authorization absent where it is required, the unit holds visibly."),
+      li(text: "**A guest on a foreign network** (section 10.2). At each lifecycle stage, unit and controller alike, the network shows only address allocation, resolution, the gateway and the declared outbound dependencies, and nothing they run answers from that network."),
+      li(text: "**Management per failure state** (section 10.2). For each host failure state -- system failed, hung, powered off -- management availability is the declared one, read live."),
+      li(text: "**Retirement holds** (section 10). A unit whose authority is withdrawn is refused enrollment and any further fleet-authorized service."),
     ]),
 
     h2(text: "7. Decided: no required CI for the PXE witnesses"),
@@ -182,6 +188,25 @@ fn new_server_bringup_body() -> List<MarkdownBlock> {
       li(text: "**Converge routes**: the earlier \"yes\" is settled by \"you can add converge routes as long as its according to approved planning\": gunbc.design_ruling::converge_route_admitted_under_approved_planning_2026_12_07. A route that changes a running host is not forbidden; it is admitted when an approved plan or roadmap item covers it. On the stateless path host configuration is still image input, because a host that never changes has nothing a route could apply."),
       li(text: "**GPU caps and drivers become part of the image's boot** (\"yes\"); see 9.5."),
       li(text: "**Separate the delivery dependencies whenever possible**; the per-item split is in 9.5."),
+    ]),
+
+    h2(text: "10. A unit establishes itself wherever it is plugged in (direction of 2026-12-16)"),
+    p(text: "**The intention.** A physical unit can establish and recover its authorized operational state from its own seed and its explicitly declared external dependencies. Its identity, authorization and verification stay independent of the network carrying its traffic, the location supplying its artifacts and the presence of any other fleet unit. What the unit must keep persistently follows from the responsibilities it must discharge without assistance. The positive network premise is an address allocation and outbound reachability to the declared dependencies; a network that is hostile or down may stop progress, and stopping, refusing and losing availability stay distinct outcomes."),
+    p(text: "**Why.** Every facility a site must provide -- a router, a port forward, a static address, a boot edge, a person on site -- is a dependency the fleet does not govern and a way to fail. The first off-site deployments made this concrete: router-01 (gunbc.fleet.site_router) was bought to reach one host from the tailnet, and it brought a container-mode power cycle, a second operating system's API and a per-site address plan. That path belongs to the unit, not to the site. The router stays an admitted realization where a site needs independent management today; it stops being a requirement. Section 9.4's stateful edge is the same dependency inside one site."),
+    p(text: "**What stays where it is.** The delivery rulings of section 1 stand unchanged: diskless preferred, a disk install with a stated reason and over PXE, virtual media as an evidenced exception, an install authorization one-shot (gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07, gunbc.design_ruling::pxe_default_install_and_no_standing_erase_2026_11_10). None of them names a site edge as the provider; srv4 is today's realization. A unit's RAM-resident root stays the realization section 9.6 selected."),
+    h3(text: "10.1 Three dependencies, kept apart"),
+    ul(items: [
+      li(text: "**Authority** decides what the unit may become. It may delegate bounded authorization in advance, with stated freshness and revocation, so a unit can proceed while the authority is unreachable; where fresh authorization is required and absent, the unit holds visibly."),
+      li(text: "**Rendezvous** is how the unit reaches the authority. A relay, a peer or a network may carry it; none of them may authorize anything."),
+      li(text: "**Materialization** is where the unit obtains the authorized bytes. Any supplier is admissible, a peer unit included, because the unit admits bytes by their content identity (section 9.2). Changing the supplier may change cost, speed or availability; it cannot change which image is authorized, which unit is admitted or which effects are permitted."),
+    ]),
+    h3(text: "10.2 The seed and the controller"),
+    p(text: "A unit is seeded before it is installed: its device identity, the trust anchor that recognizes its authority, where to seek rendezvous, a bootstrap that establishes connectivity and obtains an authorized image, and a recovery path back to that bootstrap independent of the installed system. Everything else is obtained. Where the seed lives -- firmware network boot, the controller, or a small persistent store -- is a realization chosen per unit family, not part of this intention."),
+    p(text: "The controller (BMC) is a small independent computer with privileged physical capabilities over its host: power and reset, sensors, console, boot selection and media, an independently reachable management endpoint, possibly the bootstrap itself. OpenBMC, MegaRAC and the Supermicro firmware are providers of whichever of these they demonstrably support (gunbc.machine_intake.bmc_firmware_family_discriminator). A controller attached to a network the fleet does not administer must itself meet the network citizenship rule (gunbc.design_ruling::network_citizenship_is_least_capability_at_every_stage_2026_12_16); a firewall in the host's system cannot establish that for an independent controller, so on such a network the controller is reached through a path that does meet it, or is not attached."),
+    h3(text: "10.3 Out of this intention"),
+    ul(items: [
+      li(text: "A unit providing network services to others -- gateway, address allocation, forwarding -- is a separate intention with no consumer yet. Serving authorized artifacts to a peer is inside this one, because bootstrap consumes it."),
+      li(text: "Surviving the loss of the site's internet connection is a redundancy choice made per service, not a condition of this intention."),
     ]),
   ]
 }

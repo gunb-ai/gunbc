@@ -117,6 +117,8 @@ import gunbc.live_deploy.release_locus {
   approval_broker_helper_root_principal,
   HelperLocus,
   helper_release_locus_record,
+  ReleaseReceiptMinted, ReleaseReceiptMintRefused,
+  release_locus_tree_receipt_mint,
 }
 import gunbc.live_deploy.emit {
   approval_broker_slice_unit_file,
@@ -139,7 +141,9 @@ import gunbc.runner.release_images_location { release_images_dir_name }
 import gunbc.live_deploy.spec { gunbc_device_crypto_sidecar_unit_name, gunbc_device_crypto_sidecar_unit_path }
 import gunbc.auth.approval_device_crypto_realization { approval_device_crypto_deployed_digest_env_name, device_crypto_gate, approval_device_crypto_realization }
 import gunbc.auth.approval_device_crypto_client { device_crypto_sidecar_readback, device_crypto_readback_expectation, SidecarReplied, SidecarReplyFailed }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import gunbc.cli_run_workspace_root_scaffold {
+  release_locus_tree_receipt_name,
+}
 import std.algebra { TotalOrder, Ordering, Less, Greater, Equal }
 import extdeps.dns.domain_name { DnsLabel }
 import std.effects { IdempotencyEvidence }
@@ -1460,8 +1464,6 @@ fn realize_bmcweb_token_extract_on_host(
   }
 }
 
-data toolchain_ensure_reconcile_located_note: String = "The refusal names the effect that produced it. This fold was written for OsInstallActuatorToolchainEnsure and hardcoded that effect in its failure header; when ProvisionBuildCache started reusing it (P1b:build-cache-provision), every build-cache refusal reported itself as an OS-install-actuator failure — a located diagnostic pointing at the wrong location, which is the gunbc.design_argument::fail_closed 'typed, located' bar failing at the second half. The header is now a parameter supplied by each realize arm."
-
 fn toolchain_ensure_reconcile(
   observed: ShellExecObserved,
   intent: HostEffectIntent,
@@ -1512,6 +1514,7 @@ fn provision_build_cache_reconcile(
     effect_label: "EnsureBuildCacheInstance",
   )
 }
+
 
 type CodexRuntimeStepResult
   = CodexRuntimeStepRan { observed: ShellExecObserved }
@@ -1845,6 +1848,8 @@ fn realize_provision_codex_runtime(
   }
 }
 
+
+
 type Srv3HostPredicate
   = Srv3PredicateHolds
   | Srv3PredicateFails
@@ -1887,6 +1892,7 @@ data srv3_nonroot_workdir_unobservable_reason: String = "typed_argv_exec over ss
 fn srv3_argv_with_bin(bin_path: String, args: List<String>) -> List<String> {
   list_append(left: [bin_path], right: args)
 }
+
 
 fn srv3_transport_witness_bin_success(
   transport: HostEffectTransport,
@@ -2985,6 +2991,9 @@ fn realize_os_install_actuator_toolchain_ensure(
   }
 }
 
+
+
+
 fn build_cache_provision_read_back_fails_closed() -> Bool {
   let owned = ServerManagedUnitOwned { unit: "sccache-server.service" as NonEmptyStr }
   build_cache_read_back_refuses_capture(
@@ -3098,6 +3107,7 @@ fn build_cache_classifier_covers_every_cited_fragment() -> Bool {
         },
   )
 }
+
 
 fn provision_build_cache_host_arch(effect_intent: HostEffectIntent) -> Architecture? {
   match effect_intent.target {
@@ -3289,6 +3299,7 @@ fn provision_build_cache_witness_intent() -> HostEffectIntent {
     privilege_denial: none,
   }
 }
+
 
 fn provision_build_cache_arch_unknown_host_fixture() -> ComputeHost {
   ComputeHost {
@@ -3955,6 +3966,7 @@ fn reconcile_ssh_argv_exec_outcome(
   }
 }
 
+
 fn run_typed_argv_transport(
   argv: List<String>,
   transport: HostEffectTransport,
@@ -4309,6 +4321,7 @@ fn realize_nbd_proxy_session_on_host(
   }
 }
 
+
 fn live_deploy_apply_candidate_locus_refusal(transport: HostEffectTransport) -> Optional<String> {
   match transport {
     LocalShell => none
@@ -4382,6 +4395,7 @@ fn observe_slot_population_over_host_effect_transport(
       )
   }
 }
+
 
 type LiveDeployPreambleStep
   = ScratchAcquire
@@ -6672,9 +6686,18 @@ fn approval_broker_tree_receipt_write(
     TreeDigestComputed { hex: digest } =>
       match tree_digest_lines(lines: metadata_lines, transport: transport) {
         TreeDigestRefused { reason: r } => TreeInstallRefused { step: TreeStepDigest, reason: join(["metadata digest: ", r], "") }
-        TreeDigestComputed { hex: metadata_digest } => {
-          let body = tree_receipt_body(revision: revision, installed_digest: digest, metadata_digest: metadata_digest)
-          match tree_realm_file_write(realm: realm, mode: install_file_shared_mode, source: "/dev/stdin", dest: join([locus, "/", release_locus_tree_receipt_name], "")) {
+        TreeDigestComputed { hex: metadata_digest } =>
+          match release_locus_tree_receipt_mint(
+            revision_hex: release_revision_execstart_text(binding: revision),
+            installed_digest: digest,
+            metadata_digest: metadata_digest,
+          ) {
+            ReleaseReceiptMintRefused { cause } => TreeInstallRefused {
+              step: TreeStepReceipt,
+              reason: join(["the tree receipt mint refused the pair it was handed: ", cause], ""),
+            }
+            ReleaseReceiptMinted { body } =>
+              match tree_realm_file_write(realm: realm, mode: install_file_shared_mode, source: "/dev/stdin", dest: join([locus, "/", release_locus_tree_receipt_name], "")) {
             TreeRealmWriteOutside { path: p } => TreeInstallRefused { step: TreeStepReceipt, reason: join(["the staged tree install refuses to write ", p, ": it is outside the staging root"], "") }
             TreeRealmWriteReady { commands: cs } =>
               fold(cs, init: TreeInstallConverged { installed_digest: digest, files_installed: files }, f: (v, c) => match v {
@@ -6710,10 +6733,6 @@ fn tree_digest_lines(lines: String, transport: HostEffectElevationRoute) -> Tree
         Present { value: d } => TreeDigestComputed { hex: d.hex as String }
       }
   }
-}
-
-fn tree_receipt_body(revision: ReleaseRevisionBinding, installed_digest: String, metadata_digest: String) -> String {
-  join(["candidate_revision=", release_revision_execstart_text(binding: revision), "\ninstalled_digest=", installed_digest, "\nmetadata_digest=", metadata_digest, "\n"], "")
 }
 
 type DarkInstallStep
@@ -8030,8 +8049,6 @@ fn host_effect_drive_directive(r: Reconciliation<HostEffectIntent, HostEffectEvi
   }
 }
 
-data provision_observes_before_it_acts_note: String = "THE PREFLIGHT IS NOW THE GATE, AND WHAT IT REPLACED WAS AN UNCONDITIONAL WRITE. Until this landed, realize_provision_build_cache had exactly one check ahead of it -- the catalog gate, which is pure id validation in a third module and never observes a host at all -- and then rendered the unit, installed it, and restarted it on every pass. The two authorities that were supposed to decide whether that was safe (gunbc.build_cache.build_cache_ensure admit_ensure_build_cache_instance, gunbc.host.host_build_cache_provision placement_verdict) had zero production callers, so the refusal named as the remedy for a measured CI-capacity incident was computed by nothing. That is the rung inflation gunbc.design_argument::guarantee_ladder calls worse than sitting low: the witnesses were green, and their greenness established that the fold was correct, not that the class was guarded.\n\nTHE ORDER IS OBSERVE, ADMIT, ACT, AND IT IS LOAD-BEARING RATHER THAN TIDY. Observing after acting would read back the state we just wrote, which is the same fabricated evidence gunbc.host.host_build_cache_provision build_cache_supervision_observation_note measured on srv3: a probe that greens on what it produced rather than on the state the lane exists to establish. Every read here happens BEFORE the first mutation, and the admission decides from those reads alone.\n\nWHAT THIS CHANGES ON A LIVE HOST, in the two arms that matter. A host whose managed unit already owns the endpoint AND IS OBSERVED LISTENING ON IT now converges WITHOUT reinstalling and restarting it (ownership alone is not enough, and was not enough here even before it was written down: gunbc.build_cache.build_cache_ensure ensure_is_a_reconcile_not_an_install_note records the 2026-08-22 correction, under which our own unit holding its socket open without listening REFUSES with the unit named instead of converging over an unreachable cache) -- the most expensive possible no-op, which used to fire on every convergence pass and re-cold every compile on the host. And a host whose endpoint is owned by a runner slot -- srv1 on 2026-08-01, srv1-02 again on 2026-08-07 -- now REFUSES with the owner located, where it previously wrote a unit beside the stranded server and reported success."
-
 fn build_cache_host_read(command: ArgvCommand, transport: HostEffectTransport) -> HostRead {
   match build_cache_host_read_observed(command: command, transport: transport) {
     BuildCacheReadRan { observed: o } =>
@@ -8057,6 +8074,7 @@ fn build_cache_host_read(command: ArgvCommand, transport: HostEffectTransport) -
 type BuildCacheReadResult
   = BuildCacheReadRan { observed: ShellExecObserved }
   | BuildCacheReadRefused { reason: String }
+
 
 fn build_cache_host_read_observed(
   command: ArgvCommand,
@@ -8129,6 +8147,7 @@ fn build_cache_path_kind_read(
       }
   }
 }
+
 
 type HostRemoveTarget
   = RemoveForce { paths: FreeSemigroup<NonEmptyStr> }
@@ -8631,7 +8650,9 @@ fn host_remove_on_host(
   }
 }
 
+
 data owner_facts_unread_detail: NonEmptyStr = "no single listening owner resolved at the endpoint, so the owner's cgroup, start time, principal and executable were not read"
+
 
 fn build_cache_listen_inode_read(
   instance: BuildCacheInstance,
@@ -8671,6 +8692,7 @@ fn build_cache_fd_holder_read(
       }
   }
 }
+
 
 fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> NonEmptyStr? {
   match build_cache_host_read_observed(command: stat_inode_command(path: path as String), transport: transport) {
@@ -8764,6 +8786,7 @@ fn build_cache_reads_without_owner(
   }
 }
 
+
 fn build_cache_unlink_then_ensure(
   instance: BuildCacheInstance,
   preflight: EndpointPreflight,
@@ -8823,6 +8846,7 @@ fn build_cache_unlink_then_ensure(
       }
   }
 }
+
 
 fn build_cache_stats_read_present(
   command: ArgvCommand,
@@ -8916,6 +8940,7 @@ fn build_cache_ensure_step(
       )
   }
 }
+
 
 fn compile_pool_observation_subject(placement: CompilePoolPlacement) -> NonEmptyStr {
   match placement {
@@ -9300,6 +9325,7 @@ fn build_cache_already_converged(
     applied: effect_intent,
   }
 }
+
 
 type MicrovmControllerInstallStep
   = MicrovmControllerArgvStep {

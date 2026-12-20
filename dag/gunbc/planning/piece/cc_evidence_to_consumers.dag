@@ -1,13 +1,18 @@
 module gunbc.planning.piece.cc_evidence_to_consumers
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, owed_tests, NewModule, new_module }
+
+data candidate_qualified_evidence_witness_module: NewModule = new_module(path: "test.claim.candidate_qualified_evidence_witness")
 
 data cc_evidence_to_consumers: Piece = Piece {
   id: pid(s: "cc-evidence-to-consumers"),
+  identity: minted(s: "rn_6XYMKSJ1TTTE4XQ1RTZMFG19GM"),
+  owner: CiControlOwner,
   name: "A step proceeds only on a result that qualifies its exact candidate",
-  produces: [creates(module_path: "test.claim.candidate_qualified_evidence_witness")],
+  produces: [creates(module_path: candidate_qualified_evidence_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.candidate_qualified_evidence_witness"),
+    owed_tests(module_path: candidate_qualified_evidence_witness_module),
   ],
 }

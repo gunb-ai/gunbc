@@ -1,13 +1,32 @@
 module gunbc.planning.piece.v1_checks_in_declaration_order
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.full_path_direct_read { full_path_direct_read }
 import gunbc.planning.piece.v1_one_type_checker { v1_one_type_checker }
 
+data generic_parameter_lexical_scope_witness_module: NewModule = new_module(path: "test.claim.generic_parameter_lexical_scope_witness")
+
+data v1_declaration_order_check_witness_module: NewModule = new_module(path: "test.claim.v1_declaration_order_check_witness")
+
 data v1_checks_in_declaration_order: Piece = Piece {
   id: pid(s: "v1-checks-in-declaration-order"),
+  identity: minted(s: "rn_MH1M7K2WPY653X2P524JE4STRP"),
+  owner: NamespaceOwner,
   name: "v1 checks declarations in dependency order, whatever file holds them",
-  produces: [creates(module_path: "test.claim.v1_declaration_order_check_witness")],
+  produces: [
+    creates(module_path: v1_declaration_order_check_witness_module),
+    creates(module_path: generic_parameter_lexical_scope_witness_module),
+    changes(module_path: "v1.compiler.infer", decl_name: "rewire_func_env_parent_links"),
+    changes(module_path: "v1.compiler.infer", decl_name: "call_target_for_direct_call"),
+    changes(module_path: "v1.compiler.infer", decl_name: "typecheck_module_demanded"),
+    changes(module_path: "v1.compiler.infer_lookup", decl_name: "qualified_owner_callable_candidates"),
+    changes(module_path: "v1.compiler.infer_lookup", decl_name: "lookup_func_sig"),
+    changes(module_path: "v1.compiler.infer_lookup", decl_name: "func_env_declared_func_sig"),
+    changes(module_path: "v1.compiler.infer_lookup", decl_name: "callable_lookup_over_candidates"),
+    changes(module_path: "v1.compiler.infer_sigs", decl_name: "resolve_func_sigs"),
+    changes(module_path: "v1.compiler.infer_sigs", decl_name: "ResolvedFuncEnv"),
+  ],
+  delivers: [],
   needs: [full_path_direct_read.id, v1_one_type_checker.id],
-  checks: [owed_tests(module_path: "test.claim.v1_declaration_order_check_witness")],
+  checks: [owed_tests(module_path: v1_declaration_order_check_witness_module), owed_tests(module_path: generic_parameter_lexical_scope_witness_module)],
 }

@@ -1,13 +1,14 @@
 module gunbc.gunbc_cli_command
 
+import std.env_binding { EnvUnset }
+import extdeps.tools.env { env_absolute_program, env_chdir_flag, env_prefixed_args }
+import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
 import std.types { String, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.optional { Present, Absent, Optional }
 import extdeps.exec.command { ArgvCommand, argv_command }
-import gunbc.compute.unit_bounds { gunbc_user_work_scope_command }
-import extdeps.systemd.systemd_run { SystemdRunCommandReading }
 import gunbc.cli_invoke {
   InvocationWord, LiteralWord,
   invocation_words_bare,
@@ -25,6 +26,16 @@ fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
 
 fn gunbc_program() -> ProgramIdentity {
   uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
+}
+
+fn gunbc_installed_workspace_command(binary: NonEmptyStr, source: String, arguments: List<String>) -> ArgvCommand {
+  argv_command(
+    program: env_absolute_program(),
+    arguments: concat([env_chdir_flag as String, source], env_prefixed_args(
+      bindings: [EnvUnset { name: gunbc_workspace_root_env_name }],
+      command_argv: concat([binary as String], arguments),
+    )),
+  )
 }
 
 fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {
@@ -95,20 +106,6 @@ fn gunbc_command_argv(cmd: ArgvCommand) -> List<String> {
   concat([cmd.program.invocation as String], cmd.arguments)
 }
 
-fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_command(label: label)),
-  )
-}
-
-fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_run_command(entry: entry, functions: functions)),
-  )
-}
-
 type TestBatchMode
   = HermeticBatch
   | WetBatch
@@ -168,18 +165,5 @@ fn gunbc_test_batch_command(
     arguments: invocation_words_bare(
       words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: source_roots)
     ),
-  )
-}
-
-fn gunbc_test_batch_user_work_scope_command(
-  operands: List<String>,
-  mode: TestBatchMode,
-  source_roots: List<String>
-) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_batch_command(
-      operands: operands, mode: mode, source_roots: source_roots
-    )),
   )
 }

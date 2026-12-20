@@ -14,9 +14,9 @@ import v2.compiler.self_host.generation {
   GenerationIdentity,
   MaterializedArtifactAxis,
   generation_axis_symbol,
-  generation_identity_mismatched_axes
+  generation_identity_mismatched_axes,
+  sha256_digest_text
 }
-import v2.std.node { symbol_identity_digest }
 import std.algebra { trim, for_all, length }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -30,10 +30,6 @@ data crate_manifest: String = "[package]\nname = \"gunbc-artifact-axis-fixture\"
 data crate_main: String = "fn main() \{ println!(\"gunbc artifact axis fixture\"); \}\n"
 
 data fixture_target_name: String = "gunbc-artifact-axis-fixture"
-
-data mktemp_path_is_untrimmed_note: String = "shell.Mktemp.Dir models path as FilePath taken straight from stdout, and mktemp prints a trailing newline, so the value carries it. Interpolating it into a longer path therefore puts a newline INSIDE the path and every subsequent write refuses — which is how this witness first failed, at the fixture write rather than anywhere near the subject. Trimming here is a call-site repair, not the fix: the modeling gap is that the operation projects a line of stdout to FilePath without saying the projection strips the terminator. It is left alone deliberately because the same field is consumed raw at other call sites whose transports tolerate it, so changing the shared operation is a separate change with its own blast radius, not a rider on this one."
-
-data digest_identity_claim_is_permanent_note: String = "the_digest_is_of_the_file_cargo_named_not_of_some_other_real_file DOES NOT RETIRE, and this note exists because it will one day look redundant. Today it is the only claim in this file that fails when the producer digests the WRONG REAL FILE: materialization, the carried path, and the refusal arms all stay green under that mutation, because none of them is a function of which file was read. ObservedArtifactDigest is sole_constructor over a validated digest and carries no referent, so wrong-file is writable at the mint and invisible to every consumer downstream of it — forgery-from-text is closed, forgery-from-a-different-real-file is not. RUNG, HONESTLY: mechanically preventable, and this claim IS the mechanism — not a backstop to a construction wall, because no such wall exists here. Three were proposed and all three were measured and abandoned, which is why the rung is stated rather than promised. Sealing the mint to an observation binding digest to subject would make 39 hermetic claims unconstructible across two lanes; sealing this producer's input is worse, because Sha512FileObservation is an extdeps type with 35 construction sites and two production consumers (gunbc.package_delivery, gunbc.provider_wire_evidence) that have no stake in this lane and would pay for a guarantee they did not ask for; and a narrower sealed observation closes the production hole only to require an admitted test-construction path, which is the escape hatch gunbc.design_argument::fail_closed forbids wearing a better name. The circle is not an accident of these carriers: wrong-file is unforgeable only if an observation cannot be hand-authored, and every hermetic arm exists BECAUSE it can be. NEXT-RUNG TRIGGER, and it is the repository's already-tracked one rather than a coined local one: gunbc.design_argument::guarantee_ladder unforgeable construction for carrier-borne invariants, whose candidate wall sole_constructor is recorded as UNVERIFIED for generic refinement carriers and construction forms. This lane is downstream of that wall, not a reason for it. If it lands, this claim becomes the executed evidence that the higher rung stays real (gunbc.design_argument::guarantee_ladder dissolution-on-climb: production machinery dissolves, discriminating evidence stays enrolled) — deleting it then would recreate specification-without-execution one rung up."
 
 type BuiltFixture
   = BuiltFixture { outcome: ArtifactMaterializationOutcome }
@@ -131,7 +127,6 @@ test fn a_target_the_build_never_produced_refuses_and_does_not_materialize() -> 
   }
 }
 
-
 test fn the_digest_is_of_the_file_cargo_named_not_of_some_other_real_file() -> Bool {
   match build_fixture_once(target_name: fixture_target_name) {
     FixtureSetupRefused { cause: _ } => false
@@ -201,12 +196,12 @@ fn axis_is_materialized(a: GeneratedArtifactIdentity) -> Bool {
 
 fn axis_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
   GenerationIdentity {
-    producer_compiler: symbol_identity_digest(sym: "axis-derivation-producer-compiler"),
-    source_closure: symbol_identity_digest(sym: "axis-derivation-source-closure"),
-    target_model: symbol_identity_digest(sym: "axis-derivation-target-model"),
-    toolchain: symbol_identity_digest(sym: "axis-derivation-toolchain"),
-    build_configuration: symbol_identity_digest(sym: "axis-derivation-build-configuration"),
-    required_lens_contract: symbol_identity_digest(sym: "axis-derivation-required-lens-contract"),
+    producer_compiler: sha256_digest_text(text: "axis-derivation-producer-compiler"),
+    source_closure: sha256_digest_text(text: "axis-derivation-source-closure"),
+    target_model: sha256_digest_text(text: "axis-derivation-target-model"),
+    toolchain: sha256_digest_text(text: "axis-derivation-toolchain"),
+    build_configuration: sha256_digest_text(text: "axis-derivation-build-configuration"),
+    required_lens_contract: sha256_digest_text(text: "axis-derivation-required-lens-contract"),
     materialized_artifact: artifact
   }
 }

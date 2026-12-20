@@ -1,14 +1,23 @@
 module gunbc.planning.piece.install_holds_one_store_and_edge_reconciles_attempts
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data concurrent_install_attempts_witness_module: NewModule = new_module(path: "test.claim.host.concurrent_install_attempts_witness")
 
 data install_holds_one_store_and_edge_reconciles_attempts: Piece = Piece {
   id: pid(s: "install-holds-one-store-and-edge-reconciles-attempts"),
+  identity: minted(s: "rn_6Z95K94JKGXGDR6EFN1VX6TWW6"),
+  owner: FleetOwner,
   name: "One unit has one hold in one store; the edge serializes installs",
-  produces: [changes(module_path: "gunbc.host.network_install_store", decl_name: "network_install_hold_slot_key")],
+  produces: [changes(module_path: "gunbc.host.network_install_store", decl_name: "network_install_hold_slot_key"), creates(module_path: concurrent_install_attempts_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
+    owed_tests(module_path: concurrent_install_attempts_witness_module),
     seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "w_a_held_slot_names_its_holder"),
     seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_hold_held_by_another_dispatch_refuses"),
+    seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "arrivals_and_install_attempts_share_exactly_one_slot_per_unit"),
+    seed_tests(module_path: "test.claim.host.network_install_store_witness", anchor: "w_a_slot_nobody_can_read_is_never_free"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_completed_install_refuses_the_second_dispatch"),
   ],
 }

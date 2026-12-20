@@ -1,0 +1,86 @@
+module gunbc.runner.runner_machine_name
+
+import std.types { List, String }
+import std.optional { Absent, Present }
+import std.allocation_roster { AllocationAdmission, AllocationAdmitted, allocation_lookup }
+import extdeps.dns.domain_name { DnsLabel }
+import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { fleet_name_admission }
+import gunbc.runner.runner_registration_bindings {
+  RetainedRunnerBinding, retained_runner_bindings, pre_cutover_runner_keys,
+}
+
+fn rekey_runner_bindings(
+  bindings: List<RetainedRunnerBinding>,
+  before: HostIdentity,
+  after: HostIdentity,
+) -> List<RetainedRunnerBinding> {
+  map(bindings, row =>
+    if row.host == before { RetainedRunnerBinding { host: after, label: row.label } } else { row })
+}
+
+fn runner_name_for_allocation(host: HostIdentity, name: DnsLabel, retained: List<RetainedRunnerBinding>) -> String? {
+  let matches = filter(retained, row => row.host == host)
+  match matches.first() {
+    Absent =>
+      if any(pre_cutover_runner_keys, key => key == host) || any(retained, row => row.label == name) {
+        Absent
+      } else {
+        Present { value: name as String }
+      }
+    Present { value: binding } =>
+      if count(matches) != 1 || (binding.label as String) == "" || count(filter(retained, row => row.label == binding.label)) != 1 {
+        Absent
+      } else {
+        Present { value: binding.label as String }
+      }
+  }
+}
+
+fn runner_host_label_in(
+  names: AllocationAdmission<DnsLabel>,
+  retained: List<RetainedRunnerBinding>,
+  host: HostIdentity,
+) -> String? {
+  match names {
+    AllocationAdmitted { roster: roster } =>
+      match allocation_lookup(roster: roster, wanted: host as String) {
+        Absent => none
+        Present { value: name } =>
+          match runner_name_for_allocation(host: host, name: name, retained: retained) {
+            Absent => none
+            Present { value: label } =>
+              if label != (name as String) && map_get(roster.secondary_claimed, label) == Present { value: true } {
+                Absent
+              } else {
+                Present { value: label }
+              }
+          }
+      }
+    _ => none
+  }
+}
+
+fn runner_host_label(host: HostIdentity) -> String? {
+  runner_host_label_in(names: fleet_name_admission, retained: retained_runner_bindings, host: host)
+}
+
+fn runner_dispatch_selector(hosts: List<HostIdentity>, input: String) -> String {
+  runner_dispatch_selector_in(hosts: hosts, input: input, names: fleet_name_admission, retained: retained_runner_bindings)
+}
+
+fn runner_dispatch_selector_in(
+  hosts: List<HostIdentity>,
+  input: String,
+  names: AllocationAdmission<DnsLabel>,
+  retained: List<RetainedRunnerBinding>,
+) -> String {
+  fold(hosts, init: input, f: (acc, host) =>
+    match runner_host_label_in(names: names, retained: retained, host: host) {
+      Absent => ""
+      Present { value: label } =>
+        if acc == "" || label == (host as String) { acc } else {
+          join([input, " == '", host as String, "' && '", label, "' || ", acc], "")
+        }
+    })
+}

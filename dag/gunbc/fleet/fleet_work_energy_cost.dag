@@ -98,18 +98,18 @@ fn cpu_ceiling_gap_for(m: CpuFreqCapMechanism, host: NonEmptyStr) -> DrawAttribu
   }
 }
 
-fn cpu_ceiling_gap_on(host: NonEmptyStr) -> DrawAttributionGap? {
-  match cpu_freq_cap_mechanisms_on(host: host as HostIdentity).first() {
+fn cpu_ceiling_gap_on(host: HostIdentity) -> DrawAttributionGap? {
+  match cpu_freq_cap_mechanisms_on(host: host).first() {
     Absent => Absent
     Present { value: m } =>
       match m.standing {
         CeilingStands { applied_on: _ } => Absent
         CeilingSuperseded {
           applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _,
-        } => Present { value: cpu_ceiling_gap_for(m: m, host: host) }
+        } => Present { value: cpu_ceiling_gap_for(m: m, host: host as NonEmptyStr) }
         CeilingStandingUnsaid {
           applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _,
-        } => Present { value: cpu_ceiling_gap_for(m: m, host: host) }
+        } => Present { value: cpu_ceiling_gap_for(m: m, host: host as NonEmptyStr) }
       }
   }
 }
@@ -135,9 +135,10 @@ fn moved_power_state_gap_on(host: NonEmptyStr, profile: HostPowerProfile) -> Dra
   }
 }
 
-fn host_draw_power_state_attribution(host: NonEmptyStr, profile: HostPowerProfile) -> DrawPowerStateAttribution {
+fn host_draw_power_state_attribution(profile: HostPowerProfile) -> DrawPowerStateAttribution {
+  let host = profile.host as NonEmptyStr
   let gaps = concat(
-    match cpu_ceiling_gap_on(host: host) {
+    match cpu_ceiling_gap_on(host: profile.host) {
       Absent => []
       Present { value: g } => [g]
     },
@@ -158,7 +159,7 @@ fn work_energy_cost(host: NonEmptyStr, duration: Second) -> WorkEnergyCostOutcom
     Absent => EnergyCostRefused { cause: NoPowerProfileDeclared { host: host } }
     Present { value } =>
       if list_cover(
-        held: host_installed_components(host: host as HostIdentity),
+        held: host_installed_components(host: value.host),
         expected: value.applies_to,
         eq: physical_asset_identity_eq,
       ) {
@@ -169,11 +170,11 @@ fn work_energy_cost(host: NonEmptyStr, duration: Second) -> WorkEnergyCostOutcom
             draw: value.draw,
             amount: money_amount_micro(count: marginal_energy_micros(draw: value.draw, duration: duration)),
             power_provenance: value.provenance,
-            power_state_attribution: host_draw_power_state_attribution(host: host, profile: value),
+            power_state_attribution: host_draw_power_state_attribution(profile: value),
           }
         }
       } else {
-        EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: host_installed_components(host: host as HostIdentity)) }
+        EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: host_installed_components(host: value.host)) }
       }
   }
 }

@@ -912,15 +912,6 @@ pub struct TypeEnvCacheMergeConflict {
     pub same_tree: bool,
 }
 
-pub fn source_tree_partition_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Tree partition for the binding-fork ledger (lane ruling REVISED 2026-07-11: NOVELTY, not TREE, is the refusal axis). Tree does NOT decide refuse-vs-ledger anymore - it only LABELS the dissolution partition of an already-ledgered fork: same-tree (both decls under one tree, incl. dag-vs-dag across dirs) = a homonym/fork to consolidate within that tree; cross-tree (dag/ vs src/v2/) = the v1-seed-vs-v2 whole-file duplication the namespace census named; kernel-synthetic sites (<kernel:...>) are their own tree = the kernel-shadow class. ALL of these are LEDGERED (pre-existing forks already resolved on main by overlay-wins; refusing retroactively would regress working resolution), keeping the pre-guard import-order winner. Refusal is reserved for forks a PR NEWLY introduces (the novelty gate, a separate follow-up comparing this ledger to a drift-gated baseline). Partition on tree, never dir.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn source_tree_of(file: String) -> String {
     if v1_rt::contains(file.clone(), "<kernel:".to_string()) {
         "kernel".to_string()
@@ -953,15 +944,6 @@ pub fn binding_same_authority(a: Rc<TypeBinding>, b: Rc<TypeBinding>) -> bool {
     } else {
         (a.clone() == b.clone())
     }
-}
-
-pub fn union_base_choice_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "M1a base-choice (M0 receipt dup_factor=1.00): each union walks the SMALLER side's keys into the LARGER side's HAMT, so the result Rc-shares the large spine instead of freshly path-copying it key-by-key (the pre-cut accumulator was always the first parent - typically a small leaf - so every module materialized ~its whole closure's name surface fresh, across four maps). The winner is ORIENTATION-INDEPENDENT: each public union dispatches on count (O(1) on the persistent map) between an into-acc body (the pre-cut walk) and an into-overlay mirror whose conflict winner is identical (overlay-wins for str_bindings/deps_map/variant_locals, acc-wins for cycle_set_str); same-authority keys keep the retained side's copy - the span fast path declares the copies the same binding, and the whole-corpus fingerprint oracle is the drift check. Fold order stays import-order; conflict rows keep semantic roles (existing = accumulated side, incoming = overlay side) regardless of walk direction - the ledger's consumers are count/partition-grain, row order is not load-bearing.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn guarded_union_str_bindings_into_acc(
@@ -2658,15 +2640,6 @@ pub fn inductive_fields_for(env: Rc<TypeEnv>, type_name: String) -> Rc<Vec<Rc<In
     })
 }
 
-pub fn put_inductive_field_guard_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "M1a base-case guard (PR #6528 review commitment): the merge layer (merge_inductive_fields below) keeps lists duplicate-free by induction, but its base case - the local collection through these two put functions - was OBSERVED duplicate-free, not constructed (a source declaring the same (variant, field, shape, element) fact twice within one module would seed a duplicate the merge then faithfully preserves). The guarded append closes the last hand-concat site of the class: a fact already present by identity is a skip, so duplicate-freedom holds by construction at every layer (gunbc.design_argument::fail_closed - construction, not validation). Local lists are per-(module, type) and small, so the linear any-scan per insert is bounded by per-type field count.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn append_inductive_field_absent(
     existing: Rc<Vec<Rc<InductiveField>>>,
     incoming: Rc<InductiveField>,
@@ -2981,6 +2954,20 @@ pub fn census_declaration_type_env(
 ) -> Rc<TypeEnv> {
     {
         let owner_imports = owner_import_visibility_map(census.clone(), module_path.clone());
+        let visible =
+            if (v1_rt::map_is_empty(&owner_imports) && ((tp_names.clone().len() as i64) == 0)) {
+                owner_imports.clone()
+            } else {
+                match v1_rt::map_get(&census.module_imports.clone(), module_path.clone()) {
+                    Some(rows) => rows.iter().cloned().fold(
+                        owner_imports.clone(),
+                        |acc: Rc<HashMap<String, bool>>, row: Rc<CensusImportRow>| {
+                            v1_rt::rc_map_merge(acc, row.names.clone())
+                        },
+                    ),
+                    std::option::Option::None => owner_imports.clone(),
+                }
+            };
         let base = Rc::new(TypeEnv {
             module_path: module_path.clone(),
             bindings: v1_rt::rc_empty_map::<i64, Rc<TypeBinding>>(),
@@ -2992,7 +2979,7 @@ pub fn census_declaration_type_env(
             inductive_fields: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<InductiveField>>>>(),
             source_indices: source_indices.clone(),
             intern_table: crate::v1_std_core::empty_intern_table(),
-            source_visible_names: owner_imports.clone(),
+            source_visible_names: visible.clone(),
             authored_import_names: owner_imports.clone(),
             symbol_index: census.clone(),
             unit_variant_index: v1_rt::rc_empty_map::<
@@ -3002,7 +2989,7 @@ pub fn census_declaration_type_env(
             unit_variant_index_observed: false,
             equality_by_target: v1_rt::rc_empty_map::<String, bool>(),
         });
-        env_with_type_variable_bindings(base, tp_names)
+        env_with_type_variable_bindings(base, tp_names.clone())
     }
 }
 

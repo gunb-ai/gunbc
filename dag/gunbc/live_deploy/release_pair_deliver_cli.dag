@@ -23,7 +23,14 @@ import gunbc.command_runner { run_shell_command_capture, run_shell_command_obser
 import std.env_binding { EnvSet }
 import extdeps.tools.env { env_absolute_program, env_bindings_argv }
 import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
-import gunbc.live_deploy.apply { live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user }
+import gunbc.live_deploy.desired {
+  desired_deployment_for_instance_id,
+  desired_roster_refusal_detail,
+  DesiredDeploymentFound,
+  DesiredDeploymentUnknownInstanceId,
+  DesiredDeploymentRosterRefused,
+  selected_deployment_spec,
+}
 import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_path,
   deployment_execution_under_lease_argv,
@@ -31,10 +38,11 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseAcquiredRan,
   LeaseHeldByOther,
   LeaseCommandFailed,
-  SelfImageUnobservable,
-  SelfImageObserved,
   deployment_execution_lease_admit_child,
   deployment_execution_lease_bind,
+  deployment_execution_lease_self_image,
+  SelfImageObserved,
+  SelfImageUnobservable,
   LeaseBound,
   BindRefused,
   deployment_execution_lease_child_role_env,
@@ -114,6 +122,7 @@ import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name, fleet_c
 import gunbc.fleet.fleet_release_bins_key { release_bins_manifest_name }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import gunbc.live_deploy.spec {
+  deployment_allowed_base_root_owners,
   release_pair_deliver_base_root_env,
   release_pair_deliver_serve_unit_env,
   release_pair_deliver_repo_root_env,
@@ -759,24 +768,37 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
         ),
       ) {
         RouteWrapAsOuter {} =>
-          match deployment_execution_lease_bind(
-            lock_path: lock_path,
-            host_identity: instance.host_identity,
-            deployment_name: instance.deployment.name,
-            instance_id: instance.instance_id,
-            base_root: base_root,
-            allowed_base_root_owners: [live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user],
-          ) {
-            BindRefused { cause: cause } =>
-              exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-            LeaseBound {} =>
-              release_pair_deliver_outer_wrap(
-                base_root: base_root,
-                serve_unit: serve_unit,
-                repo_root: repo_root,
-                instance: instance,
-                lock_path: lock_path,
-              )
+          match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+              exit_failure(reason: join(["pair-deliver: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster, so its service user cannot stand as an allowed base-root owner — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            DesiredDeploymentRosterRefused { refusal: refusal } =>
+              exit_failure(reason: join(["pair-deliver: the desired roster refuses (", desired_roster_refusal_detail(refusal: refusal), "), so no base-root owner policy can be derived — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            DesiredDeploymentFound { row: row } =>
+              match deployment_execution_lease_self_image() {
+                SelfImageUnobservable { cause: cause } =>
+                  exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                SelfImageObserved { pid: pid, path: _, digest: _ } =>
+                  match deployment_execution_lease_bind(
+                    lock_path: lock_path,
+                    host_identity: instance.host_identity,
+                    deployment_name: instance.deployment.name,
+                    instance_id: instance.instance_id,
+                    base_root: base_root,
+                    mint_token: pid,
+                    allowed_base_root_owners: deployment_allowed_base_root_owners(spec: selected_deployment_spec(row: row)),
+                  ) {
+                    BindRefused { cause: cause } =>
+                      exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                    LeaseBound {} =>
+                      release_pair_deliver_outer_wrap(
+                        base_root: base_root,
+                        serve_unit: serve_unit,
+                        repo_root: repo_root,
+                        instance: instance,
+                        lock_path: lock_path,
+                      )
+                  }
+              }
           }
         RouteChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
@@ -931,6 +953,7 @@ fn release_pair_deliver_run_continuation(
 ) -> DeliverStep {
   match exec_run_activation_continuation(
     base_root: base_root,
+    serve_binary: instance.serve_binary as String,
     head: head,
     expected_digest: expected_digest,
     pack_member: pack_member,
@@ -1026,13 +1049,24 @@ fn release_pair_launch_admit_cli() -> ProcessExit {
       if trim(s: base_root) == "" {
         exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
       } else {
-        release_pair_launch_admit_run(base_root: base_root)
+        match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
+          Absent =>
+            exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
+          Present { value: binary } =>
+            if trim(s: binary) == "" {
+              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+            } else if !starts_with(s: binary, prefix: "/") {
+              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+            } else {
+              release_pair_launch_admit_run(base_root: base_root, serve_binary: binary)
+            }
+        }
       }
   }
 }
 
-fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
-  match exec_launcher_admit(base_root: base_root) {
+fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> ProcessExit {
+  match exec_launcher_admit(base_root: base_root, serve_binary: serve_binary) {
     StartupAdmissionRefused { cause: cause } =>
       exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
     StartupAdmissionBound { plan: plan, revision: _ } =>

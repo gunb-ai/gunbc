@@ -24,9 +24,6 @@ pub enum Commands {
         /// Module imports are resolved transitively from these roots.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
-        /// Legacy: single source directory (all .dag files loaded, no import resolution)
-        #[arg(long)]
-        source_dir: Option<String>,
         #[arg(long)]
         output_dir: String,
         /// Target language: rust, python, go, dag, or + separated set such as rust+dag
@@ -78,6 +75,16 @@ pub enum Commands {
         #[arg(long)]
         toolchain: String,
     },
+    /// Print the build-slice identity of a checkout, and the one this binary carries.
+    /// Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and
+    /// `carried <identity>` stamped into this executable at build. They are the two sides of
+    /// the freshness equality `gunbc test` judges, from the one derivation that equality uses,
+    /// so a caller keys a binary store on the checkout line instead of re-spelling the hash.
+    BuildSliceIdentity {
+        /// Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)
+        #[arg(long)]
+        checkout: String,
+    },
     /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
@@ -127,14 +134,22 @@ pub enum Commands {
     },
     /// Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:
     /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
-    /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a
-    /// full roster refuses rather than queues, and the receipt names every host tried and its answer. A test
+    /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A
+    /// host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else
+    /// the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test
     /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
     Remote {
         /// compile | test
         #[arg(value_name = "OPERATION")]
         operation: String,
-        /// compile: the .dag entry, relative to the worktree root and under dag/. test: a target pattern, as for `gunbc test`
+        /// compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:
+        /// `//test/claim/<module>:<test_fn>`: one claim;
+        /// `//test/claim/<module>:all`: every claim of one module;
+        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
+        /// `//test/claim/<module>`: the one claim named like the module's last segment;
+        /// `<module>` is the declared module path after test.claim with `.` written `/`
+        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
+        /// storage path: `//dag/test/claim:<file>` is refused.
         #[arg(value_name = "TARGET")]
         target: String,
         /// SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build
@@ -159,12 +174,16 @@ pub enum Commands {
     /// A form the pattern grammar does not admit, or an unbound or unknown target,
     /// refuses rather than reporting a pass.
     Test {
-        /// Names of the claims to run: an exact label (`//test/claim/x:the_claim`),
-        /// every claim of one module (`//test/claim/x:all`), or a module and everything
-        /// beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand
-        /// for the one claim `//test/claim/x:x`. Several operands run exactly the claims
-        /// they denote, together in ONE process; an identity two operands both denote
-        /// is selected once.
+        /// Names of the claims to run:
+        /// `//test/claim/<module>:<test_fn>`: one claim;
+        /// `//test/claim/<module>:all`: every claim of one module;
+        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
+        /// `//test/claim/<module>`: the one claim named like the module's last segment;
+        /// `<module>` is the declared module path after test.claim with `.` written `/`
+        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
+        /// storage path: `//dag/test/claim:<file>` is refused.
+        /// Several operands run exactly the claims they denote, together in ONE process;
+        /// an identity two operands both denote is selected once.
         #[arg(value_name = "TARGET_PATTERN", num_args = 1..)]
         operands: Vec<String>,
         /// Hermetic execution (the default): no clock, entropy, random, wall time,
@@ -192,6 +211,13 @@ pub enum Commands {
         /// Claim-route only.
         #[arg(long)]
         eval_step_standing: bool,
+        /// Run here instead of on a remote-build serving host. Without it, //test/claim
+        /// targets run as `gunbc remote test` does, and a remote refusal is the answer:
+        /// there is no local fallback. Also local: --wet, --record, a run under
+        /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
+        /// or GUNBC_TEST_ROUTE=local.
+        #[arg(long)]
+        local: bool,
     },
 }
 
@@ -199,7 +225,6 @@ pub trait CliDispatchHost {
     fn retained_host_kernel(
         &self,
         source_roots: Vec<String>,
-        source_dir: Option<String>,
         output_dir: String,
         target: String,
         dependency_pool_index: String,
@@ -215,6 +240,7 @@ pub trait CliDispatchHost {
         args: Vec<String>,
     ) -> !;
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> !;
+    fn build_slice_identity_verb(&self, checkout: String) -> !;
     fn stage0_verb(
         &self,
         operation_and_paths: Vec<String>,
@@ -230,6 +256,7 @@ pub trait CliDispatchHost {
         fixture_store: Option<String>,
         source_roots: Vec<String>,
         eval_step_standing: bool,
+        local: bool,
     ) -> !;
 }
 
@@ -242,7 +269,6 @@ pub fn dispatch<H: CliDispatchHost>(
         (
             Commands::Compile {
                 source_roots,
-                source_dir,
                 output_dir,
                 target,
                 dependency_pool_index,
@@ -253,7 +279,6 @@ pub fn dispatch<H: CliDispatchHost>(
             _,
         ) => __gunbc_dispatch_executor_0.retained_host_kernel(
             source_roots,
-            source_dir,
             output_dir,
             target,
             dependency_pool_index,
@@ -277,6 +302,9 @@ pub fn dispatch<H: CliDispatchHost>(
             },
             _,
         ) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
+        (Commands::BuildSliceIdentity { checkout }, _) => {
+            __gunbc_dispatch_executor_0.build_slice_identity_verb(checkout)
+        }
         (
             Commands::Stage0 {
                 operation_and_paths,
@@ -344,7 +372,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 wait_bound,
             },
             false,
-        ) => crate::cli_run::run_bootstrap_dag_operation(
+        ) => crate::cli_run::run_bootstrap_dag_operation_from_running_binary(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
             "gunbc.compute.remote_build_client",
@@ -369,6 +397,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 fixture_store,
                 source_roots,
                 eval_step_standing,
+                local,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -379,6 +408,7 @@ pub fn dispatch<H: CliDispatchHost>(
             fixture_store,
             source_roots,
             eval_step_standing,
+            local,
         ),
     }
 }

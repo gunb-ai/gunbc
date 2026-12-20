@@ -1,5 +1,7 @@
 module gunbc.build_cache.build_cache_instance
 
+import std.optional { Absent, Present }
+import gunbc.runner.runner_machine_name { runner_host_label }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.nat { Nat }
 import std.measure { ByteSize, Gibibyte, gibibyte, gibibyte_to_byte_size }
@@ -93,7 +95,22 @@ fn runner_slot_index_suffix(index: Nat) -> String {
 }
 
 fn runner_slot_instance_name_prefix(host: HostIdentity) -> String {
-  join([host as String, "-"], "")
+  match runner_host_label(host: host) {
+    Present { value: name } => runner_slot_prefix_for_name(name: name)
+    Absent => local_slot_key_prefix(host: host)
+  }
+}
+
+fn local_slot_key_prefix(host: HostIdentity) -> String {
+  runner_slot_prefix_for_name(name: host as String)
+}
+
+fn runner_slot_prefix_for_name(name: String) -> String {
+  join([name, "-"], "")
+}
+
+fn runner_slot_instance_from_prefix(prefix: String, index: Nat) -> String {
+  join([prefix, runner_slot_index_suffix(index: index)], "")
 }
 
 fn slot_name_could_belong_to_host(observed_name: String, host_name_prefix: String) -> Bool {
@@ -101,7 +118,11 @@ fn slot_name_could_belong_to_host(observed_name: String, host_name_prefix: Strin
 }
 
 fn runner_slot_instance_name(slot: RunnerSlotIdentity) -> String {
-  join([runner_slot_instance_name_prefix(host: slot.host), runner_slot_index_suffix(index: slot.slot_index)], "")
+  runner_slot_instance_from_prefix(prefix: runner_slot_instance_name_prefix(host: slot.host), index: slot.slot_index)
+}
+
+fn runner_slot_storage_key(slot: RunnerSlotIdentity) -> String {
+  runner_slot_instance_from_prefix(prefix: local_slot_key_prefix(host: slot.host), index: slot.slot_index)
 }
 
 fn runner_slot_identity_equal(a: RunnerSlotIdentity, b: RunnerSlotIdentity) -> Bool {
@@ -117,8 +138,6 @@ type CgroupMemoryLimits {
   memory_high: ByteSize
   memory_current: ByteSize
 }
-
-data endpoint_ownership_note: String = "ENDPOINT OWNERSHIP IS THE PRIMARY OBSERVATION; PROCESS NAME PLUS CGROUP IS NOT ENOUGH. The sccache binary is both client and server, so under RUSTC_WRAPPER every in-flight compile also runs a process named 'sccache' inside the cgroup of the runner that issued it. Those clients are HEALTHY and expected — srv1 carried three of them (ages 296s, 112s, 86s, under live slots 01/04/05) at the moment the receipt was taken — so a probe that selects sccache processes by name and reads a cgroup samples a client and reports the WRONG placement, and a probe that refuses on 'multiple sccache processes' produces a FALSE refusal in the ordinary case. The server is identified positively and uniquely as the process HOLDING THE LISTEN on the instance's configured endpoint. For the UDS shape the whole chain is non-mutating and needs no sccache invocation: the exact endpoint path in /proc/net/unix yields the listening socket inode, /proc/*/fd resolves that inode to one owning pid, and /proc/pid/\{exe,environ,cgroup,stat\} yields executable, principal, unit and cgroup. It depends on no pgrep, head -1, ss or lsof, and it refuses naturally when the path, the inode, or the owner is not exactly one."
 
 type EndpointObservationUnavailableReason
   = ReachRefused { detail: NonEmptyStr }

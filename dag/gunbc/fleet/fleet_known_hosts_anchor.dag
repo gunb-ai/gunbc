@@ -3,12 +3,12 @@ import std.optional { Absent, Optional, Present }
 
 import std.types { String, Bool, List, NonEmptyStr, PathSegment, path_segment_is_safe, brand, FilePath }
 import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
 import extdeps.shell
 import extdeps.linux.unix_socket { linux_unix_socket_pathname_max_length }
 import std.measure { Second, second, measure_scale_fraction_floor, ByteSize, byte_size, byte_size_count }
 import std.algebra { trim, list_head, skip }
 import std.content_hash {
+  sha256_hex_of_text,
   ContentHash,
   content_hash_of_value,
   serialize_content_hash,
@@ -262,22 +262,30 @@ fn fleet_known_hosts_fragment() -> String {
   canonical_known_hosts_fragment(rows: known_hosts_file_rows())
 }
 
+data enrolled_known_hosts_identity: ContentHash = canonical_known_hosts_identity(rows: known_hosts_file_rows())
+
 fn fleet_known_hosts_registry_identity() -> ContentHash {
-  canonical_known_hosts_identity(rows: known_hosts_file_rows())
+  enrolled_known_hosts_identity
+}
+
+data fleet_ssh_attempt_state_default_root: String = "target"
+
+fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+  join([
+    root, "/fleet-ssh-attempt-", attempt as String,
+    "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
+  ], "") as NonEmptyStr
 }
 
 fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
-  join([
-    "target/fleet-ssh-attempt-", attempt as String,
-    "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
-  ], "") as NonEmptyStr
+  known_hosts_anchor_path_under(root: fleet_ssh_attempt_state_default_root, attempt: attempt, registry_identity: registry_identity)
 }
 
 fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptyStr {
   known_hosts_anchor_path(attempt: attempt, registry_identity: fleet_known_hosts_registry_identity())
 }
 
-fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
   if length(rows) == 0 {
     KnownHostsRefused {
@@ -292,7 +300,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
     Absent => {
     let fragment = canonical_known_hosts_fragment(rows: rows)
     let registry_identity = canonical_known_hosts_identity(rows: rows)
-    let path = known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity)
+    let path = known_hosts_anchor_path_under(root: root, attempt: attempt, registry_identity: registry_identity)
     let existing = Filesystem.Read(path: path as String)
     let already = existing.success && existing.content == fragment
     let written = if already { true } else {
@@ -363,7 +371,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
 }
 
 fn materialize_fleet_known_hosts_anchor(attempt: FleetSshAttemptIdentity) -> KnownHostsMaterializationOutcome {
-  materialize_known_hosts_anchor(attempt: attempt, rows: known_hosts_file_rows())
+  materialize_known_hosts_anchor(root: fleet_ssh_attempt_state_default_root, attempt: attempt, rows: known_hosts_file_rows())
 }
 
 fn known_hosts_anchor_of(outcome: KnownHostsMaterializationOutcome) -> KnownHostsAnchor? {
@@ -1106,7 +1114,7 @@ fn fleet_ssh_multiplex_binding_preimage(context: FleetSshExecutionContext, targe
 }
 
 fn fleet_ssh_multiplex_socket_name(preimage: String, multiplexing: FleetSshMultiplexing) -> String {
-  substring(s: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: preimage))), start: 0, end: multiplexing.socket_name_hex_length)
+  substring(s: sha256_hex_of_text(text: preimage), start: 0, end: multiplexing.socket_name_hex_length)
 }
 
 fn fleet_ssh_multiplex_control_path(context: FleetSshExecutionContext, target: SshTarget) -> NonEmptyStr {

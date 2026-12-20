@@ -1,0 +1,74 @@
+module test.claim.host_seam_diagnostic_census_family_witness
+
+fn census_seam_decl(decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: decl_name)
+}
+
+fn planted_seam_row(primitive_name: String, declaration: std.decl_ref.DeclarationRef) -> std.primitive_projection.PrimitiveProjection {
+  std.primitive_projection.PrimitiveProjection {
+    primitive: std.primitive_projection.primitive_identity_slug(name: primitive_name),
+    declaration: declaration,
+    fidelity: std.primitive_projection.HostRealizedSeam,
+  }
+}
+
+test fn compile_dag_diagnostic_census_is_not_a_host_seam_and_is_not_bridged() -> Bool {
+  let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: census) {
+    extdeps.languages.rust.emit.NotAHostSeam { declaration: unrostered } =>
+      unrostered.module_path == "gunbc.compile_diagnostic_census"
+        && unrostered.decl_name == "compile_dag_diagnostic_census"
+        && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: census) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
+           }
+        && !extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: "compile_dag_diagnostic_census")
+    _ => false
+  }
+}
+
+test fn shell_transport_operation_rows_is_refused_at_emission_not_bridged() -> Bool {
+  let transport = census_seam_decl(decl_name: "shell_transport_operation_rows")
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: transport) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
+      refused.decl_name == "shell_transport_operation_rows"
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "shell_transport_operation_rows"
+        && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: transport) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
+           }
+        && !extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: "shell_transport_operation_rows")
+    _ => false
+  }
+}
+
+test fn a_rostered_seam_with_a_shape_row_selects_its_bridge() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_push")) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } => bridge.bridge_name == "rc_list_push"
+    _ => false
+  }
+}
+
+test fn the_census_emission_refusal_is_located_not_a_name_bridge() -> Bool {
+  let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
+  let reason = extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
+    declaration: census,
+    primitive: std.primitive_projection.primitive_identity_slug(name: "compile_dag_diagnostic_census"),
+  )
+  let message = extdeps.languages.rust.emit.rust_host_seam_call_refusal(scope_module: "gunbc.compile_diagnostic_census", reason: reason)
+  std.algebra.string_contains(s: message, pattern: "EMIT REFUSED")
+    && std.algebra.string_contains(s: message, pattern: "compile_dag_diagnostic_census")
+    && std.algebra.string_contains(s: reason, pattern: "not a realization")
+    && !std.algebra.string_contains(s: message, pattern: "v1_rt::")
+}
+
+test fn a_planted_bridge_row_for_the_census_seam_selects_its_bridge() -> Bool {
+  let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: census },
+    projection_rows: [planted_seam_row(primitive_name: "list_push", declaration: census)],
+  ) {
+    std.optional.Present { value: extdeps.languages.rust.emit.SeamRealized { bridge: bridge } } => bridge.bridge_name == "rc_list_push"
+    _ => false
+  }
+}

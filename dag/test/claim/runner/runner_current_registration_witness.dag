@@ -1,5 +1,6 @@
 module test.claim.runner.runner_current_registration_witness
 
+import test.fixture.synthetic_runner_slots { synthetic_slot }
 import std.types { Bool, String, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { string_contains, list_head }
@@ -18,8 +19,8 @@ import test.claim.runner.runner_host_cap_bracket_witness {
   bracket_run, Leg, shell_ok, ledger_of, count_containing, BracketRunReturned,
 }
 
-data witness_minted_name: String = "srv3-02-1792746455-1106408"
-data witness_stale_name: String = "srv3-02-1792727100-199001"
+data witness_minted_name: String = "fixture-west-02-1792746455-1106408"
+data witness_stale_name: String = "fixture-west-02-1792727100-199001"
 
 fn witness_unit(n: String) -> NonEmptyStr {
   concat("actions-runner@", n, ".service") as NonEmptyStr
@@ -47,38 +48,38 @@ fn registration_leg_unreadable_bytes(instance: String) -> Leg {
 fn registration_leg_command_failed(instance: String) -> Leg {
   Leg {
     needle: registration_file_path(instance: instance),
-    answer: ShellProcessExited { exit_code: 1, stdout: "", stderr: "cat: /opt/actions-runner/srv3-02/.runner: Permission denied" },
+    answer: ShellProcessExited { exit_code: 1, stdout: "", stderr: "cat: /opt/actions-runner/fixture-west-02/.runner: Permission denied" },
   }
 }
 
 test fn the_read_asks_the_host_for_the_slot_s_registration_file_by_path() -> Bool {
-  let argv = slot_registration_file_command(instance: "srv3-02" as NonEmptyStr)
-  length(argv) == 2 && argv == ["cat", registration_file_path(instance: "srv3-02")]
+  let argv = slot_registration_file_command(instance: synthetic_slot(index: 2) as NonEmptyStr)
+  length(argv) == 2 && argv == ["cat", registration_file_path(instance: synthetic_slot(index: 2))]
 }
 
 test fn the_host_s_minted_name_is_returned_untouched_though_the_slot_name_is_bare() -> Bool {
   let r = bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_minted_name)],
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-02" as NonEmptyStr) },
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_minted_name)],
+    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: synthetic_slot(index: 2) as NonEmptyStr) },
   )
   let asked_once = match list_head(xs: ledger_of(r: r)) {
     Present { value: cmd } =>
-      string_contains(s: cmd, pattern: "cat /opt/actions-runner/srv3-02/.runner")
+      string_contains(s: cmd, pattern: "cat /opt/actions-runner/fixture-west-02/.runner")
         && count_containing(legs: ledger_of(r: r), needle: "cat ") == 1
         && count_containing(legs: ledger_of(r: r), needle: "systemctl") == 0
     Absent => false
   }
   match r {
     BracketRunReturned { value: RegistrationIdentityRead { instance: i, name: n }, legs: _, calls: _ } =>
-      (i as String) == "srv3-02" && (n as String) == witness_minted_name && asked_once
+      (i as String) == "fixture-west-02" && (n as String) == witness_minted_name && asked_once
     _ => false
   }
 }
 
 test fn an_earlier_mint_is_returned_as_itself_and_never_as_a_current_name() -> Bool {
   match bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_stale_name)],
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-02" as NonEmptyStr) },
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_stale_name)],
+    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: synthetic_slot(index: 2) as NonEmptyStr) },
   ) {
     BracketRunReturned { value: RegistrationIdentityRead { instance: _, name: n }, legs: _, calls: _ } =>
       (n as String) == witness_stale_name && (n as String) != witness_minted_name
@@ -89,24 +90,24 @@ test fn an_earlier_mint_is_returned_as_itself_and_never_as_a_current_name() -> B
 fn refuses_naming_the_slot(leg: Leg) -> Bool {
   match bracket_run(
     legs: [leg],
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-02" as NonEmptyStr) },
+    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: synthetic_slot(index: 2) as NonEmptyStr) },
   ) {
     BracketRunReturned { value: SlotRegistrationUnreadable { instance: i, cause: c }, legs: _, calls: _ } =>
-      (i as String) == "srv3-02" && string_contains(s: c, pattern: "srv3-02")
+      (i as String) == "fixture-west-02" && string_contains(s: c, pattern: "fixture-west-02")
     _ => false
   }
 }
 
 test fn a_host_that_holds_no_readable_identity_refuses_naming_the_slot() -> Bool {
-  refuses_naming_the_slot(leg: registration_leg_command_failed(instance: "srv3-02"))
-    && refuses_naming_the_slot(leg: registration_leg_unreadable_bytes(instance: "srv3-02"))
-    && refuses_naming_the_slot(leg: registration_leg_without_agent_name(instance: "srv3-02"))
+  refuses_naming_the_slot(leg: registration_leg_command_failed(instance: synthetic_slot(index: 2)))
+    && refuses_naming_the_slot(leg: registration_leg_unreadable_bytes(instance: synthetic_slot(index: 2)))
+    && refuses_naming_the_slot(leg: registration_leg_without_agent_name(instance: synthetic_slot(index: 2)))
 }
 
 test fn a_registration_file_without_an_agent_name_names_the_member_it_is_missing() -> Bool {
   match bracket_run(
-    legs: [registration_leg_without_agent_name(instance: "srv3-02")],
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-02" as NonEmptyStr) },
+    legs: [registration_leg_without_agent_name(instance: synthetic_slot(index: 2))],
+    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: synthetic_slot(index: 2) as NonEmptyStr) },
   ) {
     BracketRunReturned { value: SlotRegistrationUnreadable { instance: _, cause: c }, legs: _, calls: _ } =>
       string_contains(s: c, pattern: "AgentName")
@@ -116,18 +117,18 @@ test fn a_registration_file_without_an_agent_name_names_the_member_it_is_missing
 
 test fn a_unit_is_read_to_the_registration_its_own_instance_holds() -> Bool {
   match bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_minted_name)],
-    body: fn(target, context) { slot_current_registration_over_unit(target: target, context: context, unit: witness_unit(n: "srv3-02")) },
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_minted_name)],
+    body: fn(target, context) { slot_current_registration_over_unit(target: target, context: context, unit: witness_unit(n: synthetic_slot(index: 2))) },
   ) {
     BracketRunReturned { value: UnitRegistrationRead { unit: u, instance: i, name: n }, legs: _, calls: _ } =>
-      (u as String) == "actions-runner@srv3-02.service" && (i as String) == "srv3-02" && (n as String) == witness_minted_name
+      (u as String) == "actions-runner@fixture-west-02.service" && (i as String) == "fixture-west-02" && (n as String) == witness_minted_name
     _ => false
   }
 }
 
 test fn a_unit_that_is_not_a_runner_unit_refuses_without_costing_a_leg() -> Bool {
   match bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_minted_name)],
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_minted_name)],
     body: fn(target, context) { slot_current_registration_over_unit(target: target, context: context, unit: "nginx.service" as NonEmptyStr) },
   ) {
     BracketRunReturned { value: UnitRegistrationUnreadable { unit: u, cause: _ }, legs: l, calls: _ } =>
@@ -138,26 +139,26 @@ test fn a_unit_that_is_not_a_runner_unit_refuses_without_costing_a_leg() -> Bool
 
 test fn the_observe_receipt_reports_the_identity_and_apply_costs_no_leg() -> Bool {
   let observed = bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_minted_name)],
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_minted_name)],
     body: fn(target, context) {
       runner_host_current_registration_line(
         mode: FleetHostFilesObserveOnly, target: target, context: context,
-        units: [witness_unit(n: "srv3-02")],
+        units: [witness_unit(n: synthetic_slot(index: 2))],
       )
     },
   )
   let applied = bracket_run(
-    legs: [registration_leg(instance: "srv3-02", name: witness_minted_name)],
+    legs: [registration_leg(instance: synthetic_slot(index: 2), name: witness_minted_name)],
     body: fn(target, context) {
       runner_host_current_registration_line(
         mode: FleetHostFilesApply, target: target, context: context,
-        units: [witness_unit(n: "srv3-02")],
+        units: [witness_unit(n: synthetic_slot(index: 2))],
       )
     },
   )
   let line = match observed {
     BracketRunReturned { value: text, legs: _, calls: _ } =>
-      string_contains(s: text, pattern: concat("slot-registration unit=actions-runner@srv3-02.service agent_name=", witness_minted_name))
+      string_contains(s: text, pattern: concat("slot-registration unit=actions-runner@fixture-west-02.service agent_name=", witness_minted_name))
     _ => false
   }
   let applied_silent = match applied {

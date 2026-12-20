@@ -1,5 +1,6 @@
 module gunbc.live_deploy.release_pair_activation
 
+
 import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List, FreeMonoid }
 import std.algebra { length, list_at_optional, string_contains, Empty }
 import std.integer { int_to_decimal_string }
@@ -20,14 +21,16 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryPresentByLookup,
   FilesystemEntryAbsentByLookup,
   FilesystemEntryUnobservable,
+  FilesystemReadOutcome,
+  FilesystemReadSucceeded,
+  FilesystemReadRefused,
 }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
-import gunbc.cli_run_workspace_root_scaffold {
-  release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key,
-}
 import gunbc.live_deploy.release_locus {
   release_locus_dir,
   RevisionBoundAtEmission,
+  ReleaseReceiptParse,
+  release_locus_parse_receipt,
 }
 import gunbc.live_deploy.release_pair_delivery {
   PairInvocationSelection,
@@ -37,6 +40,8 @@ import gunbc.live_deploy.release_pair_delivery {
   release_pair_serving_dir,
 }
 import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
+
+
 
 type PairSelectorObservation
   = SelectorNamesTarget { target: NonEmptyStr }
@@ -93,6 +98,9 @@ fn release_pair_process_pid(pid_text: String) -> Optional<Nat> {
     Present { value: n } => checked_int_to_nat(n: n)
   }
 }
+
+
+
 
 type PairJudgedSubject
   = JudgedAgainstAbsent {}
@@ -259,6 +267,7 @@ fn release_pair_selector_switch(
   }
 }
 
+
 type PairLocusAdmission
   = LocusAdmitted { head: CommitSha, locus: NonEmptyStr }
   | LocusRefused { cause: NonEmptyStr }
@@ -322,6 +331,7 @@ fn release_pair_head_of_parts(parts: List<String>) -> Optional<String> {
 }
 
 
+
 type PairSelectionPrecedence
   = PrecedenceRepetition
   | PrecedenceForwardPublication
@@ -362,6 +372,7 @@ fn release_pair_selection_precedence(
     }
   }
 }
+
 
 type PairReconcileDecision
   = ReconcileRestartOnly { locus: NonEmptyStr, reason: NonEmptyStr }
@@ -470,15 +481,18 @@ fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPub
   }
 }
 
+
+
 type PairReceiptObservation
   = ReceiptEstablishedAbsent { path: NonEmptyStr }
   | ReceiptUnreadable { cause: NonEmptyStr }
   | ReceiptDisagrees { cause: NonEmptyStr }
+  | ReceiptForPredecessor { locus: NonEmptyStr }
   | ReceiptMatching { revision: CommitSha, digest: NonEmptyStr }
 
 fn release_pair_receipt_observation(
   presence: FilesystemEntryLookup,
-  read: ProcessOutcome,
+  read: FilesystemReadOutcome,
   expected_head: CommitSha,
   expected_digest: NonEmptyStr
 ) -> PairReceiptObservation {
@@ -491,19 +505,17 @@ fn release_pair_receipt_observation(
       }
     FilesystemEntryPresentByLookup { path: path } =>
       match read {
-        ProcessOutputAbsent =>
+        FilesystemReadRefused { error: error } =>
           ReceiptUnreadable {
-            cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+            cause: concat("the receipt read was refused: ", error) as NonEmptyStr
           }
-        ProcessRefused { exit_code: code, stderr: stderr } =>
-          ReceiptUnreadable {
-            cause: concat(
-              "the receipt read was refused (exit ",
-              concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-            ) as NonEmptyStr
-          }
-        ProcessOutputPresent { text: text } =>
-          match release_pair_receipt_admission(body: text) {
+        FilesystemReadSucceeded { content: text } =>
+          if text == "" {
+            ReceiptUnreadable {
+              cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+            }
+          } else {
+            match release_pair_receipt_admission(body: text) {
             ReceiptMalformed { cause: cause } =>
               ReceiptDisagrees {
                 cause: concat("the receipt at the captured locus is malformed (", cause) as NonEmptyStr
@@ -520,6 +532,7 @@ fn release_pair_receipt_observation(
               } else {
                 ReceiptMatching { revision: revision as CommitSha, digest: digest }
               }
+            }
           }
       }
   }
@@ -599,6 +612,47 @@ fn release_pair_selector_names_locus(reading: PairSelectorObservation, locus: No
   }
 }
 
+fn release_pair_resume_placement(
+  member: PairStableMemberObservation,
+  bound_locus: NonEmptyStr,
+  expected_digest: NonEmptyStr,
+  expected_exe: NonEmptyStr
+) -> PairPublicationResume {
+  match member {
+    MemberEstablishedAbsent { path: _ } =>
+      ResumeCompletePlacement { locus: bound_locus }
+    MemberDisagrees { path: path } =>
+      ResumeRefused {
+        cause: concat(
+          "the incoming receipt is absent while a stable member disagrees at ",
+          concat(path, "; completion may repair an established absence, never a disagreement")
+        ) as NonEmptyStr
+      }
+    MemberUnobservable { cause: cause } =>
+      ResumeRefused {
+        cause: concat("the incoming receipt is absent and the stable member could not be verified: ", cause) as NonEmptyStr
+      }
+    MemberVerified { path: path, digest: member_digest } =>
+      if member_digest != expected_digest {
+        ResumeRefused {
+          cause: concat(
+            "the incoming receipt is absent while the placed member carries digest ",
+            concat(member_digest, concat(", not the admitted ", expected_digest))
+          ) as NonEmptyStr
+        }
+      } else if path != expected_exe {
+        ResumeRefused {
+          cause: concat(
+            "the incoming receipt is absent while the placed member was admitted under another selection: ",
+            concat(path, concat(" is not this release's stable member ", expected_exe))
+          ) as NonEmptyStr
+        }
+      } else {
+        ResumeCompletePlacement { locus: bound_locus }
+      }
+  }
+}
+
 fn release_pair_publication_resume(
   base_root: String,
   incoming: CommitSha,
@@ -623,40 +677,14 @@ fn release_pair_publication_resume(
           ResumeRefused {
             cause: concat("the receipt at the delivered locus disagrees with the delivered pair: ", cause) as NonEmptyStr
           }
-        ReceiptEstablishedAbsent { path: _ } =>
-          match member {
-            MemberEstablishedAbsent { path: _ } =>
-              ResumeCompletePlacement { locus: bound_locus }
-            MemberDisagrees { path: path } =>
-              ResumeRefused {
-                cause: concat(
-                  "the receipt is established absent while a stable member disagrees at ",
-                  concat(path, "; completion may repair an established absence, never a disagreement")
-                ) as NonEmptyStr
-              }
-            MemberUnobservable { cause: cause } =>
-              ResumeRefused {
-                cause: concat("the receipt is established absent and the stable member could not be verified: ", cause) as NonEmptyStr
-              }
-            MemberVerified { path: path, digest: member_digest } =>
-              if member_digest != expected_digest {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member carries digest ",
-                    concat(member_digest, concat(", not the admitted ", expected_digest))
-                  ) as NonEmptyStr
-                }
-              } else if path != expected_exe {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member was admitted under another selection: ",
-                    concat(path, concat(" is not this release's stable member ", expected_exe))
-                  ) as NonEmptyStr
-                }
-              } else {
-                ResumeCompletePlacement { locus: bound_locus }
-              }
+        ReceiptForPredecessor { locus: previous } =>
+          if previous == bound_locus || !release_pair_selector_names_locus(reading: reading, locus: previous) {
+            ResumeRefused { cause: "the predecessor receipt does not describe the selected prior release" as NonEmptyStr }
+          } else {
+            release_pair_resume_placement(member: member, bound_locus: bound_locus, expected_digest: expected_digest, expected_exe: expected_exe)
           }
+        ReceiptEstablishedAbsent { path: _ } =>
+          release_pair_resume_placement(member: member, bound_locus: bound_locus, expected_digest: expected_digest, expected_exe: expected_exe)
         ReceiptMatching { revision: revision, digest: digest } =>
           if revision != incoming {
             ResumeRefused {
@@ -724,68 +752,19 @@ fn release_pair_publication_resume(
   }
 }
 
+
 type PairReceiptAdmission
   = ReceiptAdmitted { revision: CommitSha, digest: NonEmptyStr }
   | ReceiptMalformed { cause: NonEmptyStr }
 
 fn release_pair_receipt_admission(body: String) -> PairReceiptAdmission {
-  let rev_lines = filter_lines(body: body, key: release_locus_tree_receipt_revision_key)
-  let dig_lines = filter_lines(body: body, key: release_locus_tree_receipt_digest_key)
-  if length(xs: rev_lines) != 1 {
-    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: rev_lines)), " candidate_revision lines; admission needs exactly one, because a receipt that says two revisions says nothing (fail-closed)")) }
-  }
-  if length(xs: dig_lines) != 1 {
-    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: dig_lines)), " installed_digest lines; admission needs exactly one, because a receipt that says two digests says nothing (fail-closed)")) }
-  }
-  match release_pair_receipt_value(line: first_of(xs: rev_lines), key: release_locus_tree_receipt_revision_key) {
-    Absent => ReceiptMalformed { cause: "the tree receipt's candidate_revision value is not a 40-digit lower-hex revision" as NonEmptyStr }
-    Present { value: r } =>
-      match release_pair_receipt_value(line: first_of(xs: dig_lines), key: release_locus_tree_receipt_digest_key) {
-        Absent => ReceiptMalformed { cause: "the tree receipt's installed_digest value is not a 64-digit lower-hex SHA-256" as NonEmptyStr }
-        Present { value: d } => ReceiptAdmitted { revision: r as CommitSha, digest: d as NonEmptyStr }
-      }
+  match release_locus_parse_receipt(body: body) {
+    ReceiptParseRefused { cause } => ReceiptMalformed { cause: cause }
+    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      ReceiptAdmitted { revision: revision as CommitSha, digest: installed_digest }
   }
 }
 
-fn release_pair_receipt_value(line: Optional<String>, key: String) -> Optional<String> {
-  match line {
-    Absent => Absent
-    Present { value: l } =>
-      let marker = concat(key, "=")
-      if !l.starts_with(prefix: marker) {
-        Absent
-      } else {
-        let value = substring(s: l, start: string_length(s: marker), end: string_length(s: l))
-        if key == release_locus_tree_receipt_revision_key {
-          if lower_hex_40(value: value) { Present { value: value } } else { Absent }
-        } else if lower_hex_64(value: value) {
-          Present { value: value }
-        } else {
-          Absent
-        }
-      }
-  }
-}
-
-fn filter_lines(body: String, key: String) -> FreeMonoid<String> {
-  filter_lines_go(lines: string_split_on(s: body, delimiter: "\n"), marker: concat(key, "="))
-}
-
-fn filter_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<String> {
-  match lines {
-    Empty => Empty
-    Cons { head: h, tail: t } =>
-      if h.starts_with(prefix: marker) {
-        Cons { head: h, tail: filter_lines_go(lines: t, marker: marker) }
-      } else {
-        filter_lines_go(lines: t, marker: marker)
-      }
-  }
-}
-
-fn first_of(xs: FreeMonoid<String>) -> Optional<String> {
-  list_at_optional(xs: xs, index: 0)
-}
 
 type PairCandidateSelection
   = CandidateSelected { selection: PairInvocationSelection }
@@ -796,7 +775,7 @@ data pair_candidate_no_selector_reason: NonEmptyStr = "pair candidate has no sel
 fn release_pair_candidate_selection(
   base_root: String,
   reading: PairSelectorObservation,
-  receipt_read: ProcessOutcome
+  receipt_read: FilesystemReadOutcome
 ) -> PairCandidateSelection {
   match reading {
     SelectorEstablishedAbsent { path: path } =>
@@ -811,19 +790,17 @@ fn release_pair_candidate_selection(
           }
         LocusAdmitted { head: head, locus: locus } =>
           match receipt_read {
-            ProcessOutputAbsent =>
+            FilesystemReadRefused { error: error } =>
               CandidateRefused {
-                cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+                cause: concat("the receipt read at the captured locus was refused: ", error) as NonEmptyStr
               }
-            ProcessRefused { exit_code: code, stderr: stderr } =>
-              CandidateRefused {
-                cause: concat(
-                  "the receipt read at the captured locus was refused (exit ",
-                  concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-                ) as NonEmptyStr
-              }
-            ProcessOutputPresent { text: text } =>
-              match release_pair_receipt_admission(body: text) {
+            FilesystemReadSucceeded { content: text } =>
+              if text == "" {
+                CandidateRefused {
+                  cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+                }
+              } else {
+                match release_pair_receipt_admission(body: text) {
                 ReceiptMalformed { cause: cause } =>
                   CandidateRefused { cause: concat("the receipt at the selected locus cannot be admitted: ", cause) as NonEmptyStr }
                 ReceiptAdmitted { revision: revision, digest: digest } =>
@@ -843,11 +820,13 @@ fn release_pair_candidate_selection(
                       )
                     }
                   }
+                }
               }
           }
       }
   }
 }
+
 
 type PairExecutableVerification
   = ExecVerified { digest: NonEmptyStr }
@@ -869,6 +848,7 @@ fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLa
     source_root: selection.source_root,
   }
 }
+
 
 data pair_launch_plan_frame_header: NonEmptyStr = "gunbc-pair-launch-plan/1"
 data pair_launch_plan_field_executable_word: NonEmptyStr = "executable"
@@ -1075,6 +1055,7 @@ fn release_pair_startup_admission(
       }
   }
 }
+
 
 type PairLaunchRevision
   = LaunchRevisionFromPairAdmission { revision: CommitSha }

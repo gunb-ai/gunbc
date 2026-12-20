@@ -145,11 +145,18 @@ fn dip_rows_write(rows: List<DeclFact>, candidate: DeclFact) -> Bool {
 }
 
 fn dip_row_is_the_written_one(row: DeclFact, candidate: DeclFact) -> Bool {
-  row.qualified_name == candidate.qualified_name
-    && row.name == candidate.name
-    && row.rel_path == candidate.rel_path
-    && dip_item_kinds_agree(left: row.kind, right: candidate.kind)
-    && node_equal_ignoring_provenance(a: row.node, b: candidate.node)
+  match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: row) {
+    Absent => false
+    Present { value: row_path } =>
+      match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: candidate) {
+        Absent => false
+        Present { value: candidate_path } =>
+          row_path == candidate_path
+            && row.rel_path == candidate.rel_path
+            && dip_item_kinds_agree(left: row.kind, right: candidate.kind)
+            && node_equal_ignoring_provenance(a: row.node, b: candidate.node)
+      }
+  }
 }
 
 fn dip_item_kinds_agree(left: ItemKind, right: ItemKind) -> Bool {
@@ -304,7 +311,10 @@ fn dip_build_rows(
                           qualified_name: qualified_name,
                           name: binding.name as String,
                           kind: DataItem,
-                          node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
+                          node: dip_row_identity_add(
+                            node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
+                            path: member_path
+                          ),
                           rel_path: read_at
                         }
                       )
@@ -424,7 +434,7 @@ fn dip_binding_path(binding: OccurrenceResolution) -> DipBoundIdentity {
     BoundByLanguageModelMint { identity: _ } => DipNotBound
     BoundByLexicalBinder { binding: _ } => DipNotBound
     BoundCollectionRosterRung { identity: _ } => DipNotBound
-    BoundToParameter { path: _ } => DipNotBound
+    BoundToParameter { path: _, identity: _ } => DipNotBound
     BoundToTypeParameter { canonical: _ } => DipNotBound
   }
 }
@@ -590,7 +600,9 @@ fn dip_field_value_reference_projection(resolved: ResolvedTree, reference: Node)
 fn dip_declaration_identity(path: QualifiedName) -> Node {
   dip_projection(
     kind: ^DeclarationIdentityProjection,
-    edges: [dip_atom_edge(label: "qualified_name", text: dip_path_text(path: path))]
+    edges: [
+      dip_named_edge(label: "qualified_name", target: v2.std.qualified_name.canonical_introduction_reference(t: path))
+    ]
   )
 }
 
@@ -598,7 +610,8 @@ fn dip_variant_identity(coproduct: QualifiedName, arm: QualifiedName) -> Node {
   dip_projection(
     kind: ^VariantDeclarationIdentityProjection,
     edges: [
-      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_named_edge(label: "parent_qualified_name", target: v2.std.qualified_name.canonical_introduction_reference(t: coproduct)),
+      dip_named_edge(label: "arm_qualified_name", target: v2.std.qualified_name.canonical_introduction_reference(t: arm)),
       dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
       dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
       dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
@@ -620,7 +633,8 @@ fn dip_resolved_variant_value(coproduct: QualifiedName, arm: QualifiedName) -> N
   dip_projection(
     kind: ^ResolvedVariantValueProjection,
     edges: [
-      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_named_edge(label: "parent_qualified_name", target: v2.std.qualified_name.canonical_introduction_reference(t: coproduct)),
+      dip_named_edge(label: "arm_qualified_name", target: v2.std.qualified_name.canonical_introduction_reference(t: arm)),
       dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
       dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
       dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
@@ -637,6 +651,17 @@ fn dip_projection(kind: Symbol, edges: List<Edge>) -> Node {
     kind: TypeNode { connective: Atom { identity: kind } },
     children: edges,
     occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn dip_row_identity_add(node: Node, path: QualifiedName) -> Node {
+  Node {
+    kind: node.kind,
+    children: list_snoc_item(
+      xs: node.children,
+      item: dip_named_edge(label: "declaration_identity", target: dip_declaration_identity(path: path))
+    ),
+    occurrence_id: node.occurrence_id
   }
 }
 

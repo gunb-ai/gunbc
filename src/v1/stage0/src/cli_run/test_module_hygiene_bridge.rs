@@ -87,56 +87,6 @@ fn resolve_hygiene_ctx(source_roots: &[String]) -> Result<InterpContext, String>
     ))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FailureReceiptCompanionLookup {
-    Declared(String),
-    AuthorityRefused { cause: String },
-}
-
-pub(crate) fn failure_receipt_companion_from_authority(
-    function: &str,
-) -> FailureReceiptCompanionLookup {
-    companion_from_authority("failure_receipt_companion", function)
-}
-
-pub(crate) fn witness_verdict_diagnostic_companion_from_authority(
-    function: &str,
-) -> FailureReceiptCompanionLookup {
-    companion_from_authority("witness_verdict_diagnostic_companion", function)
-}
-
-fn companion_from_authority(projection: &str, function: &str) -> FailureReceiptCompanionLookup {
-    let roots = super::default_source_roots();
-    let ctx = match resolve_hygiene_ctx(&roots) {
-        Ok(ctx) => ctx,
-        Err(detail) => {
-            return FailureReceiptCompanionLookup::AuthorityRefused { cause: detail };
-        }
-    };
-    let args = [(
-        Some("function".to_string()),
-        str_value(function.to_string()),
-    )];
-    let result = match v1_interpreter::run_in_context_with_args(&ctx, projection, &args, false) {
-        Ok(value) => value,
-        Err(detail) => {
-            return FailureReceiptCompanionLookup::AuthorityRefused {
-                cause: detail.to_string(),
-            };
-        }
-    };
-    // The authority's projection is TOTAL: it returns String, so there is no Absent to
-    // decode and no not-declared arm to fall through. A witness whose companion does not
-    // exist is distinguished later, by the companion lookup itself returning empty -- not
-    // here, by its name.
-    match &result {
-        Value::Str(companion) => FailureReceiptCompanionLookup::Declared(companion.to_string()),
-        other => FailureReceiptCompanionLookup::AuthorityRefused {
-            cause: format!("returned {}, expected String", ctx.format_value(other)),
-        },
-    }
-}
-
 pub(crate) fn enumerate_entry_test_fns(entry_path: &str) -> Result<Vec<String>, String> {
     let content = std::fs::read_to_string(entry_path)
         .map_err(|e| format!("file-grain enumerate: read {entry_path}: {e}"))?;
@@ -184,13 +134,9 @@ pub(crate) fn expand_explicit_entries(
         Some("inputs".to_string()),
         v1_interpreter::list_value(inputs),
     )];
-    let result = v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "expand_explicit_pairs_or_refuse",
-        &args,
-        false,
-    )
-    .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
+    let result =
+        v1_interpreter::run_in_context_with_args(&ctx, "expand_explicit_pairs_or_refuse", &args)
+            .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
     match &result {
         Value::Variant {
             type_name,
@@ -318,24 +264,30 @@ fn plain_only() -> Bool {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn failure_receipt_companion_derives_the_suffix_for_both_witness_forms() {
-        // Direct coverage for the one convention that survived the orphan-census
-        // deletion. It used to be exercised only through the whole-corpus walk in
-        // `check_orphan_helpers_or_err`, so without this the fn would have lost its
-        // executing consumer along with the machinery it was tested inside.
-        assert_eq!(
-            failure_receipt_companion_from_authority("w_thing_holds"),
-            FailureReceiptCompanionLookup::Declared("w_thing_failure_receipt".to_string()),
-        );
-        assert_eq!(
-            failure_receipt_companion_from_authority("w_thing_passes"),
-            FailureReceiptCompanionLookup::Declared("w_thing_failure_receipt".to_string()),
-        );
-        // The eligibility predicate is deleted: a name carrying neither suffix is no longer
-        // "not declared", it simply projects to its own stem. This row is the regression
-        // control for that, and it is RED against the pre-change authority.
-        assert_eq!(
-            failure_receipt_companion_from_authority("ordinary_fn"),
-            FailureReceiptCompanionLookup::Declared("ordinary_fn_failure_receipt".to_string()),
-        );
+        let ctx = resolve_hygiene_ctx(&super::super::default_source_roots()).unwrap();
+        for (function, stem) in [
+            ("w_thing_holds", "w_thing"),
+            ("w_thing_passes", "w_thing"),
+            ("ordinary_fn", "ordinary_fn"),
+        ] {
+            let args = [(
+                Some("function".to_string()),
+                str_value(function.to_string()),
+            )];
+            for (projection, suffix) in [
+                ("failure_receipt_companion", "_failure_receipt"),
+                (
+                    "witness_verdict_diagnostic_companion",
+                    "_verdict_diagnostic",
+                ),
+            ] {
+                let result =
+                    v1_interpreter::run_in_context_with_args(&ctx, projection, &args).unwrap();
+                let Value::Str(name) = &result else {
+                    panic!("{projection} must return a string");
+                };
+                assert_eq!(name.to_string(), format!("{stem}{suffix}"));
+            }
+        }
     }
 }
