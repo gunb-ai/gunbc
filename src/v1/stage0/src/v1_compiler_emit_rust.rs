@@ -35756,16 +35756,7 @@ pub fn emit_typed_method_call(
                 } else {
                     method_name_raw.clone()
                 };
-                let algebra_field_call = rust_callable_field_method_call(
-                    method_name.clone(),
-                    receiver.clone(),
-                    args.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                    depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                );
+                let algebra_field_call: std::option::Option<String> = std::option::Option::None;
                 if (algebra_field_call.clone() != std::option::Option::None) {
                     match algebra_field_call.clone() {
                         Some(field_call) => field_call.clone(),
@@ -35964,16 +35955,7 @@ if spec.wraps_result.clone() {
                 }
             }
             crate::v1_std_core::MethodSemantics::PlainMethodSemantics => {
-                let plain_field_call = rust_callable_field_method_call(
-                    method.clone(),
-                    receiver.clone(),
-                    args.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                    depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                );
+                let plain_field_call: std::option::Option<String> = std::option::Option::None;
                 match plain_field_call.clone() {
                     Some(field_call) => field_call.clone(),
                     std::option::Option::None => {

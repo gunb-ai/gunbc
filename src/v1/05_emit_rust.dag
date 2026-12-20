@@ -13335,7 +13335,7 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
       let method_name = if method_name_raw == "length" {
         if is_host_text_typed_expr(e: receiver, source_indices: scope.type_env.source_indices) { "string_length" } else { "count" }
       } else { method_name_raw }
-      let algebra_field_call = rust_callable_field_method_call(method_name: method_name, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      let algebra_field_call: String? = none
       if algebra_field_call != none {
         match algebra_field_call { Present { value: field_call } => field_call  Absent => "" }
       } else if method_name == "fold" {
@@ -13384,7 +13384,7 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
     }
     }
     PlainMethodSemantics => {
-      let plain_field_call = rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      let plain_field_call: String? = none
       match plain_field_call {
         Present { value: field_call } => field_call
         Absent => if method == "get" && is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
