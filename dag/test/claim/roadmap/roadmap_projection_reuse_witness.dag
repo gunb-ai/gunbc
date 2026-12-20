@@ -1,0 +1,202 @@
+module test.claim.roadmap.roadmap_projection_reuse_witness
+
+import std.types { String, Int, Bool }
+import std.optional { Present }
+import std.host_text { replace }
+import gunbc.roadmap.roadmap_event_carrier { AllEventsRead, AllEventsReadRefused, RoadmapAllEventsRead }
+import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, Released }
+import gunbc.roadmap.roadmap_served_observation {
+  ServedObservationAccount, ServedObservationSource, ServedObservationSnapshot, ServedObservationSurface,
+  ServedProjectionInputs, ProjectionJson, served_projection_inputs, served_projection_previous_entry,
+  served_observation_index_wire, served_observation_index_of_snapshot, served_observation_body_digest,
+  served_observation_decode, ServedObservationPresent,
+}
+import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_workflow_plan_of, belt_workflow_plan_lookup, ObserveServedWorkflow, NodeFound, NodeMissing, AuthorityProjectionRefused,
+}
+import gunbc.roadmap.roadmap_session_placement { SessionSlotsAbsent, SessionSlotsRefused, session_snapshot_worker_ordinal }
+import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
+import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace }
+import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of }
+import test.claim.roadmap.roadmap_standings_document_test {
+  forked_row, retired_row, plan_refused, witness_instance,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
+import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows }
+import test.claim.roadmap.roadmap_node_fixture { fx_authored }
+import test.claim.roadmap.roadmap_work_item_projection_witness { envelope }
+
+data read_at: String = "2026-12-20T01:00:00Z"
+
+fn inputs_for(
+  observed_at: String = read_at, workers: Int = 6, findings: Int = 4,
+  source: ServedObservationSource = fixture_source(),
+  standings: RoadmapStandings = StandingsObserved { rows: [] },
+  events: RoadmapAllEventsRead = AllEventsRead { envelopes: [] },
+) -> ServedProjectionInputs? {
+  served_projection_inputs(
+    account: ServedObservationAccount { source: source, standings: standings, events: events },
+    observed_at: observed_at, worker_count: workers, findings_count: findings,
+  )
+}
+
+fn projection_snapshot(status: Int = 200) -> ServedObservationSnapshot {
+  ServedObservationSnapshot {
+    observed_at: read_at, source: fixture_source(),
+    surfaces: [ServedObservationSurface { kind: ProjectionJson, status: status, body: "prior projection" }],
+  }
+}
+
+fn wire(status: Int = 200) -> String {
+  served_observation_index_wire(
+    index: served_observation_index_of_snapshot(snapshot: projection_snapshot(status: status)),
+    projection_inputs: inputs_for(),
+  )
+}
+
+test fn a_later_tick_on_the_same_day_can_reuse_the_indexed_projection() -> Bool {
+  match inputs_for(observed_at: "2026-12-20T23:59:59Z") {
+    Absent => false
+    Present { value: inputs } => match served_projection_previous_entry(raw: wire(), inputs: inputs) {
+      Absent => false
+      Present { value: entry } => entry.kind == ProjectionJson && entry.status == 200
+        && entry.digest == served_observation_body_digest(body: "prior projection")
+        && (match served_observation_decode(raw: wire()) {
+          ServedObservationPresent { index } => index.observed_at == read_at
+          _ => false
+        })
+    }
+  }
+}
+
+test fn a_different_calendar_day_capacity_or_findings_count_misses() -> Bool {
+  let previous = wire()
+  all([inputs_for(observed_at: "2026-12-21T00:00:00Z"), inputs_for(workers: 7), inputs_for(findings: 5)], next =>
+    match next {
+      Absent => false
+      Present { value: inputs } => served_projection_previous_entry(raw: previous, inputs: inputs) == none
+    })
+}
+
+fn changed_source(head: String, artifact: String) -> ServedObservationSource {
+  let s = fixture_source()
+  ServedObservationSource {
+    source_head: s.source_head, release_identity: s.release_identity,
+    acceptance_log_head: head, acceptance_log_refusal: "",
+    release_record_standing: s.release_record_standing,
+    release_record_source: s.release_record_source,
+    release_record_artifact: artifact,
+  }
+}
+
+test fn moving_the_event_head_artifact_rows_or_envelopes_changes_the_inputs() -> Bool {
+  let s = fixture_source()
+  let prior = inputs_for()
+  let changes = [
+    inputs_for(source: changed_source(head: "2222222222222222222222222222222222222222", artifact: s.release_record_artifact)),
+    inputs_for(source: changed_source(head: s.acceptance_log_head, artifact: "3333333333333333333333333333333333333333333333333333333333333333")),
+    inputs_for(standings: StandingsObserved { rows: [retired_row(node: "a")] }),
+    inputs_for(events: AllEventsRead { envelopes: [envelope(node: "a", kind: Released, at: read_at)] }),
+  ]
+  prior != none && all(changes, next => next != none && next != prior)
+    && inputs_for(standings: StandingsObserved { rows: [retired_row(node: "a")] })
+       != inputs_for(standings: StandingsObserved { rows: [forked_row(node: "a")] })
+}
+
+test fn a_refused_read_or_unbound_source_never_admits_reuse() -> Bool {
+  inputs_for(events: AllEventsReadRefused { step: "snapshot-close", reason: "close refused" }) == none
+    && inputs_for(standings: StandingsUnobserved { reason: "fold refused" }) == none
+    && inputs_for(source: changed_source(head: "", artifact: fixture_source().release_record_artifact)) == none
+    && inputs_for(source: changed_source(head: fixture_source().acceptance_log_head, artifact: "")) == none
+    && inputs_for(observed_at: "invalid") == none
+}
+
+test fn a_non_success_old_index_or_damaged_receipt_falls_back() -> Bool {
+  match inputs_for() {
+    Absent => false
+    Present { value: inputs } => {
+      let old = served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: projection_snapshot()))
+      let raw = wire()
+      let damaged = replace(s: raw, from: "projection_receipt", to: "unrecognized_receipt")
+      let changed = replace(s: raw, from: read_at, to: "2026-12-20T02:00:00Z")
+      all([old, damaged, changed, wire(status: 503), "unreadable"], text =>
+        served_projection_previous_entry(raw: text, inputs: inputs) == none)
+    }
+  }
+}
+
+fn projection_node(name: String) -> RoadmapNode {
+  fx_authored(identity: name, id: name, content: name)
+}
+
+fn projection_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+      title: "projection",
+      elements: [section_group(label: "", nodes: [projection_node(name: "first"), projection_node(name: "second")], edges: [])],
+    }] },
+    accepted: [], withheld: [], receipt_mismatched: [],
+  }
+}
+
+test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Bool {
+  let instance = witness_instance()
+  let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: projection_plan()), slots: SessionSlotsAbsent }
+  let refused = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_refused()), slots: SessionSlotsAbsent }
+  let name = "first"
+  (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: name) {
+    NodeFound { node } => (node.node as String) == name
+    _ => false
+  })
+  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: "omitted") {
+    NodeMissing => true
+    _ => false
+  })
+  && (match belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: name) {
+    AuthorityProjectionRefused { detail } => detail == "plan refused in the witness"
+    _ => false
+  })
+}
+
+test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
+  let projection = daily_workspace_projection(
+    proj: projection_plan(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
+    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [], memberships: [],
+  )
+  match issue_query_snapshot_for_workspace(projection: projection) {
+    Absent => false
+    Present { value: body } => match issue_query_rows_of(body: body) {
+      Absent => false
+      Present { value: rows } =>
+        count(rows) == 2 && map(rows, r => r.node_id) == map(projection.workspace.table, r => r.view.node_id)
+    }
+  }
+}
+
+test fn an_unavailable_plan_yields_no_issue_search_snapshot() -> Bool {
+  issue_query_snapshot_for_workspace(projection: daily_workspace_projection(
+    proj: plan_refused(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
+    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [], memberships: [],
+  )) == none
+}
+
+test fn a_refused_slot_listing_cannot_default_a_worker_to_ordinal_zero() -> Bool {
+  session_snapshot_worker_ordinal(snapshot: SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "n", attempt_key: "a") == none
+    && session_snapshot_worker_ordinal(snapshot: SessionSlotsAbsent, host: "h", node_id: "n", attempt_key: "a") == Present { value: 0 }
+}
+
+test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -> Bool {
+  let node = "first"
+  let other = "second"
+  let rows = roadmap_standings_document_rows(
+    declared: [projection_node(name: node)],
+    rows: [forked_row(node: node), retired_row(node: other), retired_row(node: node), forked_row(node: other)],
+    plan: projection_plan(),
+  )
+  map(rows, r => r.node) == [node, other, other]
+    && map(rows, r => r.standing_key) == ["forked", "retired", "forked"]
+    && all(rows, r => r.issue_page)
+}

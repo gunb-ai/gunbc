@@ -3814,12 +3814,9 @@ mod fixture_demand_closure_tests {
 }
 
 /// The rendered `(expected, got)` pair of a census group, projected from the host fold.
-/// The pair-bearing population is closed by construction:
-/// `compile_clean_diagnostic_rendered_pair` is a TOTAL match over `CompilerDiagnostic` (the
-/// same shape and home as `compile_clean_diagnostic_histogram_key` / the fold already consults),
-/// so a class outside its pair arms yields `None` (the model's `Absent`) — never a pair-shaped
-/// stand-in for "the pair was equal": an equal pair is `Uniform` with `expected == got`
-/// (gunbc.design_argument::fail_closed, fail-open). `Uniform` is the group's single rendered pair; `Varied` counts the
+/// The same exhaustive match supplies the class, subject and optional type pair.
+/// Equal rendered types still yield a pair. A class with no type pair yields None.
+/// `Uniform` is the group's single rendered pair; `Varied` counts the
 /// distinct pairs the group folded (`distinct_pair_count > 1`; a count below two never reaches
 /// this arm — the fold only opens `Varied` once a second distinct pair exists, so it is
 /// unreachable by construction rather than refused). The pair TEXT is the producer
@@ -3833,7 +3830,7 @@ pub enum RenderedPair {
 
 /// One aggregated row of the synthetic-source diagnostic census: a `(class, name, severity)`
 /// key and how many times the compile produced it. `diagnostic_class` and `subject_name` are
-/// exactly the two halves of [`compile_clean_diagnostic_histogram_key`], whose total match over
+/// exactly the first two outputs of [`compile_clean_diagnostic_histogram_key`], whose total match over
 /// `CompilerDiagnostic` is the single authority for naming a variant (gunbc.design_argument::single_authority — this is a projection,
 /// never a second diagnostic vocabulary).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3995,9 +3992,9 @@ fn compile_diagnostic_census_rows(
     // group is never mixed: pairless and pair-carrying observations cannot share a key.
     let mut order: Vec<(String, String, bool)> = Vec::new();
     let mut counts: HashMap<(String, String, bool), i64> = HashMap::new();
-    let mut pairs: HashMap<(String, String, bool), Vec<(String, String)>> = HashMap::new();
+    let mut pairs: HashMap<(String, String, bool), Vec<(&str, &str)>> = HashMap::new();
     for d in diagnostics.iter() {
-        let (class, name) = compile_clean_diagnostic_histogram_key(d);
+        let (class, name, pair) = compile_clean_diagnostic_histogram_key(d);
         let blocking = compile_clean_diagnostic_is_hard(d);
         let key = (class, name, blocking);
         let entry = counts.entry(key.clone()).or_insert(0);
@@ -4005,7 +4002,7 @@ fn compile_diagnostic_census_rows(
             order.push(key.clone());
         }
         *entry += 1;
-        if let Some(pair) = compile_clean_diagnostic_rendered_pair(d) {
+        if let Some(pair) = pair {
             let seen = pairs.entry(key).or_default();
             if !seen.contains(&pair) {
                 seen.push(pair);
@@ -4019,8 +4016,8 @@ fn compile_diagnostic_census_rows(
                 None => None,
                 Some(seen) => match seen.as_slice() {
                     [only] => Some(RenderedPair::Uniform {
-                        expected: only.0.clone(),
-                        got: only.1.clone(),
+                        expected: only.0.to_owned(),
+                        got: only.1.to_owned(),
                     }),
                     many => Some(RenderedPair::Varied {
                         distinct_pair_count: many.len() as i64,
@@ -9087,18 +9084,6 @@ pub fn render_typecheck_concluded_line_mirror(
 /// Victim selection is arbitrary (first `HashMap` key), not LRU or load-aware:
 /// correctness is preserved by content-key recompute on miss; only cost/frequency
 /// is affected if a hot entry is dropped.
-/// Conservative per-entry estimate for deriving a typed-cache cap from the host
-/// memory envelope (v1-run-stability M0/M1 receipts: ~2–11 MiB/module; 3 MiB is
-/// the interim declared fraction denominator until measured space lands).
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_bytes_per_entry_estimate`.
-/// Written as a canonical decimal literal (3 * 1024 * 1024) so the mirror lens can join it to
-/// its authority row; see `test.claim.seed_mirror_constant_lens_witness`.
-const TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE: u64 = 3145728;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_floor`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR: usize = 100;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_ceiling`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL: usize = 4000;
-
 fn enforce_typed_cache_entry_cap(index: &MultiEntryIndex) -> Result<(), String> {
     let cap = typed_module_cache_cap(index)?;
     let mut cache = index.typed_module_cache.borrow_mut();
@@ -12829,7 +12814,7 @@ fn enter_loaded_program(
         fixture_store,
     );
     match loaded.route {
-        LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
+        LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
             started.elapsed(),
             source_roots,
@@ -12930,8 +12915,13 @@ impl ProgramEntry<'_> {
 }
 
 pub(crate) enum LoadRoute {
-    Stored { lookup: std::time::Duration },
-    Resolved { resolve: std::time::Duration },
+    Stored {
+        lookup: std::time::Duration,
+        key: String,
+    },
+    Resolved {
+        resolve: std::time::Duration,
+    },
 }
 
 pub(crate) struct LoadedProgram {
@@ -13002,14 +12992,7 @@ pub(crate) fn load_program(
                     facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
-                let mut held = demand_acquire::AcquiredReads::default();
-                for fact in facts {
-                    if fact.kind == "dir" || fact.kind == "file" {
-                        held.observed
-                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
-                    }
-                    held.facts.insert((fact.kind, fact.path));
-                }
+                let held = resolved_program_store::acquired_reads(facts);
                 demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
@@ -13020,6 +13003,7 @@ pub(crate) fn load_program(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 });
             }
@@ -13213,6 +13197,7 @@ fn load_entry_from_binary_slice(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 };
                 let subject = loaded.subject.clone();
