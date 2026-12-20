@@ -128,9 +128,10 @@ pub fn required_emit_compile_entries() -> Vec<String> {
 
 /// What cargo did, at the grain the phase can act on.
 ///
-/// The three arms `PartitionCompileOutcome` already separates, for the reason recorded there: a
-/// process killed without an exit status reports an empty diagnostic population, which reads as
-/// a clean build unless the disposition says otherwise.
+/// The three arms separate a toolchain never invoked, one launched and killed without an exit
+/// status, and one that reported its own: a process killed without an exit status reports an
+/// empty diagnostic population, which reads as a clean build unless the disposition says
+/// otherwise.
 #[derive(Debug, Clone)]
 pub enum CargoVerdict {
     /// The toolchain was never invoked.
