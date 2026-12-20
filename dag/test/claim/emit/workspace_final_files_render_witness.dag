@@ -227,12 +227,14 @@ fn slice_fn_body(text: String, header: String) -> String {
   }
 }
 
-test fn the_lib_rs_lane_structure_is_correct() -> Bool {
+fn lane_source_text() -> String {
   let read = Filesystem.Read(path: emit_rust_subject_file, expect: ExpectSuccess)
-  if !read.success {
-    false
-  } else {
-    let text = read.content
+  if read.success { read.content } else { "" }
+}
+
+test fn the_lib_rs_lane_structure_is_correct() -> Bool {
+  {
+    let text = lane_source_text()
     let sel = slice_fn_body(text: text, header: "fn emit_rust_selected(")
     let std = slice_fn_body(text: text, header: "fn emit_standalone_rust_lane(")
     let wsl = slice_fn_body(text: text, header: "fn emit_workspace_final_lane(")
