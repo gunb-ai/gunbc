@@ -33,11 +33,16 @@ fn interpreter_back_doors_body() -> List<MarkdownBlock> {
     h2(text: "4. Done when"),
     p(text: "Each is assessed against the tree or a named claim run."),
     ul(items: [
-      li(text: "No interpreter dispatch arm answers a `.dag` declaration that has a body, and every remaining arm is generated from an emitter literal."),
+      li(text: "No interpreter dispatch arm answers a `.dag` declaration that has a body, and every remaining arm is generated from an emitter literal -- excepting exactly the two arms named in section 5, which are retained until that section's trigger fires."),
       li(text: "A planted function with both a body and a literal, a planted self-call host body, and a planted interpreter-only override each refuse at compile time."),
-      li(text: "`v1_bridge_family_arms`, `v1_native_intercept_arms`, `v1_map_grounding_arms`, `try_resolved_declaration_realization` and `try_witness_evaluation_dispatch` have no definition in `src/v1/stage0`."),
+      li(text: "`v1_bridge_family_arms`, `v1_native_intercept_arms`, `v1_map_grounding_arms`, `try_resolved_declaration_realization` and `try_witness_evaluation_dispatch` have no definition in `src/v1/stage0`, save for the two arms excepted in section 5 while that section's trigger is unmet."),
       li(text: "Every check lost along the way is listed on the pull request that removed it."),
     ]),
+    h2(text: "5. Named exception: `fold_list` and `fold_list_right`"),
+    p(text: "**Recorded once, here** (in this intention's own carrier, not in a ledger), under the operator's decision of 2026-12-20 recorded at `gunbc.design_ruling::fold_list_arms_retained_until_the_native_route_runs_std_algebra_bodies_2026_12_20`: these two arms are retained as a named exception until the native route runs std.algebra's bodies. **No extension of the emitter-literal family is made for them.**"),
+    p(text: "**The two arms, by symbol.** In `src/v1/stage0/src/v1_interpreter.rs` the `v1_native_intercept_arms!` family table (`:13159`) carries `arm \"native_intercept.fold_list\" { \"fold_list\" } => eval_fold_list_native(..)` and `arm \"native_intercept.fold_list_right\" { \"fold_list_right\" } => eval_fold_list_right_native(..)` (`:13163-13166`); their handlers are `eval_fold_list_native` (`:14185`) and `eval_fold_list_right_native` (`:14218`). Their arm identities are generated in `src/v1/stage0/src/v1_interpreter_dispatch_generated.rs` as `EvalCallNativeInterceptArm::NativeInterceptFoldList` and `::NativeInterceptFoldListRight` (`:470-471`, with the selector rows at `:477-478` and the CSSL keys at `:485-486`). The `.dag` bodies they answer instead of running stay where they are: `fold_list` (`dag/std/algebra.dag:952`) and `fold_list_right` (`dag/std/algebra.dag:974`)."),
+    p(text: "**Reason, with the figures from #6371 itself.** That pull request's receipt records `datetime.dag` (657 lines) at \"DNF >1200s / 4.3GB RSS\", falling to 88 s wall once the named drivers were killed, and one named driver was on exactly this route: v2's `length()` is a `.dag` `fold_list` body, so the seed's `native_len` fast path never fired there. Interpreting these two bodies is therefore a measured cost class, not a hypothetical; deleting these arms before the trigger below re-opens it in the interpreter."),
+    p(text: "**Trigger, as a capability.** The native route executes std.algebra's bodies: `fold_list` and `fold_list_right` run there, rather than being answered by a Rust intercept. When that holds, this exception is spent and nothing of it survives: the two arms, their two handlers and their generated identities are deleted, and section 4 is assessed without the exception."),
   ]
 }
 
