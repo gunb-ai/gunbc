@@ -114,7 +114,7 @@ match type_arg_kind_inhabitance(arg.clone(), kind_node.clone(), env.clone(), mod
     type_name: type_name.clone(),
     param_name: param_name.clone(),
     kind_name: kind_name.clone(),
-    supplied: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(type_arg_display_spelling(arg.clone(), env.clone()), " [".to_string()), kind_lookup_trace(kind_decl_for_message(kind_node.clone(), env.clone()), env.clone())), "]".to_string()), binder_kind_trace(binders.clone(), env.clone())),
+    supplied: v1_rt::concat(v1_rt::concat(v1_rt::concat(type_arg_display_spelling(arg.clone(), env.clone()), " [".to_string()), kind_lookup_trace(kind_decl_for_message(kind_node.clone(), env.clone()), env.clone())), "]".to_string()),
     span: arg.span.clone(),
 }), module_name.clone())]),
     crate::v1_compiler_infer_resolve::KindInhabitance::KindDeclarationUnresolved => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeArgumentKindMismatch {
@@ -353,50 +353,6 @@ pub fn kind_lookup_trace(kind_decl: Rc<Node>, env: Rc<TypeEnv>) -> String {
             "' children=".to_string(),
         ),
         (kind_decl.children.clone().len() as i64).to_string(),
-    )
-}
-
-pub fn binder_kind_trace(binders: Rc<Vec<Rc<Node>>>, env: Rc<TypeEnv>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            " binders=[".to_string(),
-            v1_rt::concat(
-                binders
-                    .iter()
-                    .cloned()
-                    .fold("".to_string(), |acc: String, b: Rc<Node>| {
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                acc.clone(),
-                                if (acc.clone() == "".to_string()) {
-                                    "".to_string()
-                                } else {
-                                    ",".to_string()
-                                },
-                            ),
-                            v1_rt::concat(
-                                node_authored_or_own_name(b.clone(), env.clone()),
-                                v1_rt::concat(
-                                    ":kind=".to_string(),
-                                    match crate::v1_std_core::find_property(
-                                        b.properties.clone(),
-                                        crate::v1_std_core::type_param_kind_property_name(),
-                                        env.source_indices.clone(),
-                                    ) {
-                                        std::option::Option::None => "none".to_string(),
-                                        Some(k) => crate::v1_compiler_infer_env::authored_name(
-                                            env.clone(),
-                                            k.clone(),
-                                        ),
-                                    },
-                                ),
-                            ),
-                        )
-                    }),
-                "] count=".to_string(),
-            ),
-        ),
-        (binders.clone().len() as i64).to_string(),
     )
 }
 
