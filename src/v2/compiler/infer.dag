@@ -9425,7 +9425,8 @@ fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: Inf
           TypeNode { connective: _ } => infer_frame_inherited(frame: frame)
         }
       }
-    Authored { name: _ } => infer_frame_inherited(frame: frame)
+    Authored { name: field } =>
+      infer_construct_field_child_frame(parent: parent, frame: frame, field: field, resolved: resolved)
     StructuralLabel { label: _ } => infer_arrow_body_child_frame(parent: parent, frame: frame, edge: edge)
   }
   }
@@ -9440,6 +9441,48 @@ fn infer_application_actual_is_callback(application: Node, edge: Edge) -> Bool {
       }
     ComputationNode { behavior: _ } => false
     TypeNode { connective: _ } => false
+  }
+}
+
+fn infer_construct_field_declared_type(pairs: List<InhabitanceFormalArg>, field: Symbol) -> Optional<Node> {
+  match fold(pairs, init: Absent, f: fn(acc, pair) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if pair.formal.parameter_identity == field {
+          Present { value: pair.formal.declared }
+        } else {
+          Absent
+        }
+    }
+  }) {
+    Present { value: declared } => Present { value: declared }
+    Absent => Absent
+  }
+}
+
+fn infer_construct_field_child_frame(parent: Node, frame: InferFrame, field: Symbol, resolved: ResolvedTree) -> InferFrame {
+  match infer_record_construct_read(node: parent, resolved: resolved) {
+    ConstructIsRecord { construct: record } =>
+      if length(xs: record.type_params) != 0 {
+        infer_frame_inherited(frame: frame)
+      } else {
+        match infer_record_field_binding(node: parent, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
+          RecordFieldsBound { pairs: pairs } =>
+            match infer_construct_field_declared_type(pairs: pairs, field: field) {
+              Present { value: declared } =>
+                infer_frame_with_declared_position_expected(frame: frame, expected: Present { value: declared })
+              Absent => infer_frame_inherited(frame: frame)
+            }
+          RecordFieldsRefused { diagnostic: _ } => infer_frame_inherited(frame: frame)
+          RecordPayloadUnread => infer_frame_inherited(frame: frame)
+        }
+      }
+    ConstructIsVariantArm { construct: _ } => infer_frame_inherited(frame: frame)
+    ConstructNotARecord => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmBodyUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityContested { claimants: _ } => infer_frame_inherited(frame: frame)
   }
 }
 
