@@ -4,8 +4,8 @@ import std.types { String, NonEmptyStr, Bool }
 import std.nat { Nat }
 import extdeps.access.posix { FileMode, file_mode_octal }
 import extdeps.linux.cgroup_v2_memory { MemoryEvents, MemoryEventsLocal, cgroup_memory_interface_file_name }
-import std.symbols { Tier, Emoji, Unicode, StatusBlocked }
-import std.measure { Nanosecond, Millisecond, ByteSize, millisecond, millisecond_count, millisecond_to_nanosecond, byte_size, byte_size_count, basis_point }
+import std.symbols { Tier, Emoji, Unicode }
+import std.measure { Nanosecond, Millisecond, ByteSize, millisecond, millisecond_count, millisecond_to_nanosecond, byte_size, byte_size_count }
 import gunbc.host.memory_stall_refusal { MemoryStallObservation }
 import std.measure { nanosecond, nanosecond_count }
 import std.disposition { Disposition, Terminal }
@@ -28,10 +28,6 @@ import std.observation {
   ClockBasis,
   Final,
   AttentionBasis,
-  Anomaly,
-  SchedulerHold,
-  PsiPressure,
-  CurrentHighWater,
   observation_wall,
   observation_durations_wall,
   observation_durations_wall_unavailable,
@@ -56,11 +52,9 @@ import gunbc.observation_ci_render {
   ci_event_line,
   ci_render_line,
   ci_heartbeat_line,
-  ci_hold_cause_text,
   ci_measurement_rss_line,
   ci_file_effect_line,
   HeartbeatSample,
-  RenderedLine,
 }
 
 fn seed_tier(emoji: Bool) -> Tier {
@@ -441,34 +435,6 @@ fn seed_heartbeat_line(
       }
     }),
     tier: seed_tier(emoji: emoji)
-  )
-}
-
-fn seed_governor_hold_line(hold: SchedulerHold, emoji: Bool) -> String {
-  ci_render_line(
-    line: RenderedLine {
-      glyph: StatusBlocked,
-      text: ci_hold_cause_text(hold: hold),
-      attention: Anomaly
-    },
-    tier: seed_tier(emoji: emoji)
-  )
-}
-
-fn seed_psi_hold_line(avg10_bp: Nat, emoji: Bool) -> String {
-  seed_governor_hold_line(
-    hold: PsiPressure { avg10: basis_point(count: avg10_bp) },
-    emoji: emoji
-  )
-}
-
-fn seed_high_water_hold_line(current_bytes: Nat, high_water_bytes: Nat, emoji: Bool) -> String {
-  seed_governor_hold_line(
-    hold: CurrentHighWater {
-      current: byte_size(current_bytes),
-      high_water: byte_size(high_water_bytes)
-    },
-    emoji: emoji
   )
 }
 
