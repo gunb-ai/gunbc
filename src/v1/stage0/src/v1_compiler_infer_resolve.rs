@@ -4471,8 +4471,14 @@ pub fn resolve_item_types(
     item: Rc<Node>,
     env: Rc<TypeEnv>,
     module_name: String,
+    binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<ItemResolveResult> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let scope_binders = if ((item.params.clone().len() as i64) > 0) {
+            item.params.clone()
+        } else {
+            binders.clone()
+        };
         let tp_names = if ((item.connective.clone() != Connective::NoConnective)
             && (item.transport.clone() == std::option::Option::None))
         {
@@ -4656,7 +4662,7 @@ pub fn resolve_item_types(
                 item.transport.clone().clone().unwrap(),
                 env.clone(),
                 module_name.clone(),
-                item.params.clone(),
+                scope_binders.clone(),
             )
         };
         let resolved_transport = if (item.transport.clone() == std::option::Option::None) {
@@ -4672,7 +4678,7 @@ pub fn resolve_item_types(
                     p.clone(),
                     env.clone(),
                     module_name.clone(),
-                    item.params.clone(),
+                    scope_binders.clone(),
                 ));
             }
             __result
@@ -4703,7 +4709,7 @@ pub fn resolve_item_types(
                             authored_type.clone(),
                             env.clone(),
                             module_name.clone(),
-                            item.params.clone(),
+                            scope_binders.clone(),
                         );
                         let type_diags = v1_rt::concat(
                             tr.diagnostics.clone(),
@@ -4772,7 +4778,7 @@ pub fn resolve_item_types(
                                             authored_type.clone(),
                                             env.clone(),
                                             module_name.clone(),
-                                            item.params.clone(),
+                                            scope_binders.clone(),
                                         );
                                         let type_diags = v1_rt::concat(
                                             tr.diagnostics.clone(),
@@ -4882,6 +4888,7 @@ pub fn resolve_item_types(
                             child.clone(),
                             env.clone(),
                             module_name.clone(),
+                            scope_binders.clone(),
                         ));
                     }
                     __result

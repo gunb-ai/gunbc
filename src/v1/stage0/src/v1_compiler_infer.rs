@@ -37880,6 +37880,7 @@ pub fn analyze_item(item: Rc<Node>, env: Rc<TypeEnv>, module_name: String) -> Rc
             item,
             env.clone(),
             module_name.clone(),
+            Rc::new(vec![]),
         );
         let ritem = resolved.item.clone();
         let is_func = ((ritem.params.clone().len() as i64) > 0);
