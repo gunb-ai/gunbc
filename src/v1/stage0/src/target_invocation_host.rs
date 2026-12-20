@@ -5852,9 +5852,7 @@ fn unanimous_promotion_refusal(
     // remains necessary. The shared pure root check lives in `reading_outcome` alone (round 6,
     // review P2-1): a blank spelled root is already refused by non-claim admission and by the
     // claim branch of the very same enumeration, so a fallback here would be unreachable.
-    if reading_outcome(classes, options).is_none() {
-        return None;
-    }
+    reading_outcome(classes, options)?;
     let promoted_refused = reading_outcome(&promoted, options)?;
     // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
     // every path through this arm, so the qualification always names at least one label. The
@@ -5927,9 +5925,9 @@ fn claim_route_option_refusal(
 /// mirror the .dag ONE FOR ONE:
 ///   - `ClaimBatch`                  claim nonempty, native empty, exact empty
 ///   - `NativeBatch`                 native NONEMPTY (any count), claim empty, exact empty —
-///       a two-native batch is NOT mixed (the route says so); the separate single-operand
-///       rule refuses it naming its count, and that refusal depends on the route calling it
-///       `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
+///     a two-native batch is NOT mixed (the route says so); the separate single-operand
+///     rule refuses it naming its count, and that refusal depends on the route calling it
+///     `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
 ///   - `InstrumentRegistryBatch`     exact nonempty, native empty, claim empty
 ///   - `NoOperandsSelected`          everything empty
 ///   - `MixedBatch`                  every other combination, with the three counts
