@@ -51,11 +51,12 @@ import gunbc.live_deploy.emit {
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, ApplyLegCommand, ApplyLegInstallFile, ApplyLegRetract,
   ApplyLegRootHelperSnapshot, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, apply_staged_leg, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands, ApplyLegHostProvision,
+  ApplyLegCredstoreCopy, credstore_copy_legs, credstore_copy_stage_command, credstore_copy_commands, ApplyLegHostProvision,
 }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
 import gunbc.live_deploy.retract_legs { RetractRemoveForce }
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 import std.algebra { non_empty_to_list }
 import std.dissolution { UnboundDissolution, BoundDissolution }
 import gunbc.live_deploy.spec {
@@ -1243,16 +1244,18 @@ fn worker_start_words(instance: HostDashboardInstance) -> List<String> {
 }
 
 test fn the_dedicated_worker_starts_trusting_only_its_own_worktree() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let lab_words = worker_start_words(instance: lab)
+  let dedicated = dedicated_worker_probe_instance()
+  let dedicated_words = worker_start_words(instance: dedicated)
+  let lab_words = worker_start_words(instance: srv1_lab_dashboard_instance())
   let live_words = worker_start_words(instance: srv1_live_dashboard_instance())
-  let worktree = dispatch_worktree_path_for_instance(instance: lab, node_id: "n1" as RoadmapNodeId, attempt_key: "k1")
-  count(lab_words) > 0 && count(live_words) > 0
-    && any(lab_words, w => w == "--setenv=GIT_CONFIG_COUNT=1")
-    && any(lab_words, w => w == "--setenv=GIT_CONFIG_KEY_0=safe.directory")
-    && any(lab_words, w => w == join(["--setenv=GIT_CONFIG_VALUE_0=", worktree], ""))
-    && count(filter(lab_words, w => starts_with(s: w, prefix: "--setenv=GIT_CONFIG_"))) == 3
-    && !any(lab_words, w => w == "--setenv=GIT_CONFIG_VALUE_0=*")
+  let worktree = dispatch_worktree_path_for_instance(instance: dedicated, node_id: "n1" as RoadmapNodeId, attempt_key: "k1")
+  count(dedicated_words) > 0 && count(lab_words) > 0 && count(live_words) > 0
+    && any(dedicated_words, w => w == "--setenv=GIT_CONFIG_COUNT=1")
+    && any(dedicated_words, w => w == "--setenv=GIT_CONFIG_KEY_0=safe.directory")
+    && any(dedicated_words, w => w == join(["--setenv=GIT_CONFIG_VALUE_0=", worktree], ""))
+    && count(filter(dedicated_words, w => starts_with(s: w, prefix: "--setenv=GIT_CONFIG_"))) == 3
+    && !any(dedicated_words, w => w == "--setenv=GIT_CONFIG_VALUE_0=*")
+    && !any(lab_words, w => starts_with(s: w, prefix: "--setenv=GIT_CONFIG_"))
     && !any(live_words, w => starts_with(s: w, prefix: "--setenv=GIT_CONFIG_"))
 }
 
@@ -1263,12 +1266,12 @@ fn credstore_copy_legs_of(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
   })
 }
 
-test fn the_lab_apply_installs_exactly_the_credstore_file_the_worker_start_loads() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let legs = full_install_legs(spec: selected_deployment_spec(row: srv1_lab_desired_deployment()))
+test fn the_dedicated_worker_installs_exactly_the_credstore_files_its_unit_loads() -> Bool {
+  let dedicated = dedicated_worker_probe_instance()
+  let legs = credstore_copy_legs(instance: dedicated)
   let copies = credstore_copy_legs_of(legs: legs)
-  let creds = dispatch_worker_credentials(instance: lab)
-  let words = worker_start_words(instance: lab)
+  let creds = dispatch_worker_credentials(instance: dedicated)
+  let words = worker_start_words(instance: dedicated)
   let loads = filter(words, w => starts_with(s: w, prefix: "LoadCredential="))
   count(creds) == 2 && count(copies) == count(creds) && count(loads) == count(creds)
     && leg_index(legs: legs, step: "worker-credstore-dir") >= 0
@@ -1279,6 +1282,8 @@ test fn the_lab_apply_installs_exactly_the_credstore_file_the_worker_start_loads
           && !any(words, w => string_contains(s: w, pattern: s as String))
       _ => false
     })
+    && count(credstore_copy_legs_of(legs: full_install_legs(spec: selected_deployment_spec(row: srv1_lab_desired_deployment())))) == 0
+    && !any(worker_start_words(instance: srv1_lab_dashboard_instance()), w => starts_with(s: w, prefix: "LoadCredential="))
     && count(credstore_copy_legs_of(legs: full_install_legs(spec: deployment_spec_srv1()))) == 0
     && !any(worker_start_words(instance: srv1_live_dashboard_instance()), w => starts_with(s: w, prefix: "LoadCredential="))
 }
@@ -1391,7 +1396,7 @@ fn harness_worker_pinned(ordinal: Int) -> Bool {
                 let words = argv_words(command: command)
                 any(words, w => w == concat("WorkingDirectory=", helper)) &&
                   any(words, w => w == concat("--setenv=GUNBC_WORKSPACE_ROOT=", helper)) &&
-                  any(words, w => w == concat("--setenv=GIT_CONFIG_VALUE_0=", original.attempt_worktree)) &&
+                  !any(words, w => starts_with(s: w, prefix: "--setenv=GIT_CONFIG_")) &&
                   any(words, w => w == concat("ExecStopPost=", original.exit_hook as String)) &&
                   count(filter(words, w => starts_with(s: w, prefix: "LoadCredential="))) == count(dispatch_worker_credentials(instance: lab)) &&
                   any(words, w => w == "--wait") == (ordinal == 0)
