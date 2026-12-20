@@ -2304,7 +2304,7 @@ fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
 fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
   let pol = pol_in
   let stub_loop = "; j=\"$*\"; auth=0; listed=0; mrule=\"\"; POL=\""
-  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=\"${rule%% *}\"; if [ \"$rc\" = \"$c\" ]; then listed=1; rp=\"${rule#* }\"; if [ \"$rp\" = \"$rule\" ]; then rp=\"\"; fi; hit=0; if [ -z \"$rp\" ]; then hit=1; else case \"$rp\" in ^*) if [[ \"$j\" =~ $rp ]]; then hit=1; fi ;; *) case \"$j\" in $rp) hit=1 ;; esac ;; esac; fi; if [ \"$hit\" = \"1\" ]; then auth=1; mrule=\"$rule\"; break; fi; fi; done; IFS=\" \"; "
+  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=\"$\{rule%% *}\"; if [ \"$rc\" = \"$c\" ]; then listed=1; rp=\"$\{rule#* }\"; if [ \"$rp\" = \"$rule\" ]; then rp=\"\"; fi; hit=0; if [ -z \"$rp\" ]; then hit=1; else case \"$rp\" in ^*) if [[ \"$j\" =~ $rp ]]; then hit=1; fi ;; *) case \"$j\" in $rp) hit=1 ;; esac ;; esac; fi; if [ \"$hit\" = \"1\" ]; then auth=1; mrule=\"$rule\"; break; fi; fi; done; IFS=\" \"; "
   let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ] || [ \"$1\" = \"-ll\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"0\" ]; then echo \"LIST-REFUSED $c $*\" >> ")
   let list_arm_mid = concat(concat(list_arm, log), "; exit 1; fi; printf 'Sudoers entry: stub\\n    RunAsUsers: root\\n    Options: !authenticate\\n    Commands:\\n\\t%s\\n    Matched: %s\\n' \"$mrule\" \"$c $j\"; echo \"LIST-OK $c $*\" >> ")
   let list_arm_line = concat(concat(list_arm_mid, log), "; exit 0; fi")
