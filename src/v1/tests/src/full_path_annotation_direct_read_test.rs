@@ -206,3 +206,116 @@ fn right_kind_full_path_annotation_is_accepted() {
         "accepted twin must not be refused; got {msgs:?}"
     );
 }
+
+/// (B') generic-argument position: a full-path reference written INSIDE type
+/// arguments is a full path too, so the direct read owns it. The outer path is in
+/// the census; the argument is not. Exactly one diagnostic names the argument, and
+/// it is the direct read's - the per-name search must not answer it a second time
+/// (the pre-change tree answered it there and nowhere else).
+#[test]
+fn missing_full_path_inside_type_arguments_refuses_once_by_the_direct_read() {
+    let msgs = error_diag_messages(vec![
+        src("dr_garg.dag", "module sk11.dr.garg\ntype Box<T> { v: T }\n"),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\nfn pick(o: sk11.dr.garg.Box<sk11.dr.zg.Nope>) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[arg] error messages:\n{}", msgs.join("\n"));
+
+    let refuses: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.zg.Nope"))
+        .collect();
+
+    assert!(
+        refuses.len() == 1,
+        "the direct read must be the ONE answerer for a missing full path in a type argument (exactly one diagnostic naming sk11.dr.zg.Nope); got {refuses:?} in {msgs:?}"
+    );
+    assert!(
+        refuses[0].contains("refused by the declaration-census direct read"),
+        "the single refusal for a type argument must be the direct read's own sentence; got {refuses:?}"
+    );
+}
+
+/// (B') return-type position: `-> <full path>` is a declared type position, so the
+/// direct read answers it once. Pre-change, only the search refused here.
+#[test]
+fn missing_full_path_return_type_refuses_once_by_the_direct_read() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_use.dag",
+        "module sk11.dr.use_mod\nfn bad() -> sk11.dr.rt.Nope { 1 }\n",
+    )]);
+    eprintln!("[return] error messages:\n{}", msgs.join("\n"));
+
+    let refuses: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.rt.Nope"))
+        .collect();
+
+    assert!(
+        refuses.len() == 1,
+        "the direct read must be the ONE answerer for a missing full-path return type (exactly one diagnostic naming sk11.dr.rt.Nope); got {refuses:?} in {msgs:?}"
+    );
+    assert!(
+        refuses[0].contains("refused by the declaration-census direct read"),
+        "the single refusal for a return type must be the direct read's own sentence; got {refuses:?}"
+    );
+}
+
+/// (B') field position of a `type` declaration: `field: <full path>` is a declared
+/// type position. Pre-change the search refused it and the sweep was silent.
+#[test]
+fn missing_full_path_field_refuses_once_by_the_direct_read() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_use.dag",
+        "module sk11.dr.use_mod\ntype W {\n  w: sk11.dr.fld.Nope\n}\n",
+    )]);
+    eprintln!("[field] error messages:\n{}", msgs.join("\n"));
+
+    let refuses: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.fld.Nope"))
+        .collect();
+
+    assert!(
+        refuses.len() == 1,
+        "the direct read must be the ONE answerer for a missing full path in a field (exactly one diagnostic naming sk11.dr.fld.Nope); got {refuses:?} in {msgs:?}"
+    );
+    assert!(
+        refuses[0].contains("refused by the declaration-census direct read"),
+        "the single refusal for a field must be the direct read's own sentence; got {refuses:?}"
+    );
+}
+
+/// Accepted twin covering all three new positions at once: the return type, the field
+/// type and the type argument each name a real census declaration under that exact full
+/// path. Nothing may be refused - this is what pins the three witnesses above to
+/// missingness rather than to qualification.
+#[test]
+fn found_full_paths_in_return_field_and_argument_positions_are_accepted() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_ok.dag",
+            "module sk11.dr.okall\ntype Box<T> { v: T }\ntype Leaf { x: Int }\n",
+        ),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\nfn pick(o: sk11.dr.okall.Box<sk11.dr.okall.Leaf>) -> sk11.dr.okall.Leaf { sk11.dr.okall.Leaf { x: 1 } }\ntype W {\n  w: sk11.dr.okall.Leaf\n}\n",
+        ),
+    ]);
+    eprintln!("[accepted-all] error messages:\n{}", msgs.join("\n"));
+
+    let refuses: Vec<&String> = msgs
+        .iter()
+        .filter(|m| {
+            m.contains("sk11.dr.okall.")
+                || m.contains("refused by the declaration-census direct read")
+        })
+        .collect();
+
+    assert!(
+        refuses.is_empty(),
+        "census-backed full paths in return, field and type-argument positions must raise nothing; got {refuses:?} in {msgs:?}"
+    );
+}
