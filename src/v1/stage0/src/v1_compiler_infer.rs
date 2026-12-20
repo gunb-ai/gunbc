@@ -12015,6 +12015,17 @@ pub fn callable_applied_argument_disagrees(
     {
         false
     } else {
+        if (callable_node_is_unresolved_binder(
+            left.clone(),
+            source_indices.clone(),
+            env.clone(),
+        ) || callable_node_is_unresolved_binder(
+            right.clone(),
+            source_indices.clone(),
+            env.clone(),
+        )) {
+            false
+        } else {
         if (callable_node_is_owner_binder(
             left.clone(),
             owner.clone(),
@@ -12055,6 +12066,20 @@ pub fn callable_applied_argument_disagrees(
                     }
                 },
             }
+        }
+        }
+    }
+}
+
+pub fn callable_node_is_unresolved_binder(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> bool {
+    match callable_node_declaration_reference(n, source_indices, env) {
+        std::option::Option::None => false,
+        std::option::Option::Some(reference) => {
+            crate::std_decl_ref::declaration_ref_is_type_parameter(reference)
         }
     }
 }
