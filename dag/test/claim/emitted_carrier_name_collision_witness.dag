@@ -1,0 +1,78 @@
+module test.claim.emitted_carrier_name_collision_witness
+
+import std.types { String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  manifest_fixture,
+  inline_fixture_module_at,
+  row_refused,
+  row_with_emitted_text,
+  row_completed_emission,
+  row_count,
+  selector_classes,
+  selector_all_blocking,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
+  rows_all,
+  measure_occurrences
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data self_named_coproduct_source: String = "module esc.probe\n\ntype Running\n  = Running\n  | Finished\n\nfn is_running(state: Running) -> Bool {\n  match state {\n    Running {} => true\n    Finished {} => false\n  }\n}\n"
+
+data arm_names_service_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\nservice Ready {\n  operation Go {\n    input { path: String }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+fn self_named_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("esc/probe.dag", self_named_coproduct_source)], "esc/probe.dag")
+}
+
+fn arm_names_service_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("esc/probe.dag", arm_names_service_source)], "esc/probe.dag")
+}
+
+test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_completed_emission(self_named_manifest()),
+    row_with_emitted_text(self_named_manifest(), "src/esc_probe.rs", ["pub enum Running {", "crate::esc_probe::Running::Running => true"], ["pub struct Running;"]),
+  ])
+}
+
+test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_symbol_fold() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_refused(arm_names_service_manifest(), "src/esc_probe.rs"),
+    row_count(fixture: arm_names_service_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(arm_names_service_manifest(), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
+  ])
+}
+
+data carrier_alone_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n"
+
+fn carrier_alone_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("esc/probe.dag", carrier_alone_source)], "esc/probe.dag")
+}
+
+test fn the_carrier_a_foreign_named_arm_owes_is_claimed_by_the_fold() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_completed_emission(carrier_alone_manifest()),
+    row_with_emitted_text(carrier_alone_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], ["pub struct Ready {"]),
+    row_count(carrier_alone_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+  ])
+}
+
+data twin_arm_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
+
+fn twin_arm_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
+}
+
+test fn two_coproducts_sharing_an_arm_name_owe_one_carrier() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_completed_emission(twin_arm_manifest()),
+    row_with_emitted_text(twin_arm_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], []),
+    row_count(twin_arm_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+  ])
+}
