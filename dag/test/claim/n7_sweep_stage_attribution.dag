@@ -4,9 +4,10 @@ import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.workflow.roster_import_sweep {
   DryRunParsed,
+  DryRunRefused,
   DryRunUnreadable,
-  DryRunUnparseable,
-  roster_dry_run_verdict_of_text
+  roster_dry_run_verdict_of_text,
+  roster_refusal_text
 }
 import std.algebra { length, string_contains }
 import std.integer { int_to_decimal_string }
@@ -24,7 +25,7 @@ fn nsat_verdict_text(text: String) -> String {
       match roster_dry_run_verdict_of_text(path: "probe/n7sa.dag", text: text, prepared: grammar, lex: dag_prepared_lex()) {
         DryRunParsed { path: _, heads: heads } => "parsed:" + int_to_decimal_string(value: length(xs: heads))
         DryRunUnreadable { path: _ } => "unreadable"
-        DryRunUnparseable { path: _ } => "unparseable"
+        DryRunRefused { path: _, reason: reason } => roster_refusal_text(reason: reason)
       }
   }
 }
