@@ -905,8 +905,10 @@ fn prepare_emitted_compiler_for_entry(
     let prepare = || {
         let resolve =
             || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
-        let (prepared, reads) = if store.is_some() && super::native_product_cache::writer_standing()
-        {
+        let (prepared, reads) = if store.is_some()
+            && super::native_product_cache::event_may_publish(
+                std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+            ) {
             let (result, reads) = super::demand_acquire::with_read_facts(resolve);
             (result, Some(reads))
         } else {

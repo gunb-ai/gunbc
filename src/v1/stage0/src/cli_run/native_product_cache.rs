@@ -733,7 +733,7 @@ pub(super) fn record_outcome(
     }
 }
 
-fn event_may_publish(event: Option<&str>) -> bool {
+pub(super) fn event_may_publish(event: Option<&str>) -> bool {
     event == Some("merge_group")
 }
 
