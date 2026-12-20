@@ -20,6 +20,12 @@ import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.integer { Int }
 import std.optional { Present, Absent }
 import std.algebra { skip }
+import gunbc.invocation_termination {
+  InvocationTermination,
+  InvocationObservationHeld, InvocationObservationDidNotHold,
+  InvocationSubjectUnreached, InvocationRefused,
+  invocation_exit_status,
+}
 import extdeps.bazel.target_pattern { TargetPattern, SingleTarget, target_pattern_within }
 import gunbc.test_operands { TestOperandSelection, TestOperandsSelected, TestOperandsEmpty, TestOperandsRefused }
 
@@ -74,41 +80,71 @@ type TestModeFlags {
   hermetic: Bool
   wet: Bool
   record: Bool
+  dry_run: Bool
+  eval_step_standing: Bool
+  store_spelled: Bool
+  store_nonblank: Bool
+  source_roots_nonempty: Bool
   fixture_store: String
 }
 
 type TestExecutionModeRefusal
-  = ModeFlagsConflict { first: String, second: String }
+  = OptionOnOtherRoute { option: String }
+  | TwoModeFlags { first: String, second: String }
+  | DryRunRequestsWetEffects
+  | DryRunRequestsRecordedEffects
   | RecordWithoutFixtureStore
-  | FixtureStoreWithoutRecordOrHermetic
-  | ModeOptionOnNonClaimBatch
+  | FixtureStoreWithoutMode
 
 type TestExecutionModeAdmission
-  = TestExecutionModeGranted { mode: ExecutionMode, fixture_store: String }
+  = TestExecutionModeGranted { mode: ExecutionMode }
+  | TestExecutionModeGrantedUnspelled
   | TestExecutionModeDenied { cause: TestExecutionModeRefusal }
 
 fn admit_test_execution_mode(
   batch: TestBatchRoute,
   flags: TestModeFlags
 ) -> TestExecutionModeAdmission {
-  if batch != ClaimBatch {
-    TestExecutionModeDenied { cause: ModeOptionOnNonClaimBatch }
-  } else if flags.wet && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--wet", second: "--record" } }
-  } else if flags.wet && flags.hermetic {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--wet" } }
-  } else if flags.hermetic && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--record" } }
-  } else if flags.record && length(flags.fixture_store) == 0 {
-    TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
-  } else if length(flags.fixture_store) > 0 && !flags.record && !flags.hermetic {
-    TestExecutionModeDenied { cause: FixtureStoreWithoutRecordOrHermetic }
-  } else if flags.record {
-    TestExecutionModeGranted { mode: Record, fixture_store: flags.fixture_store }
+  if batch == ClaimBatch {
+    if flags.hermetic && flags.wet {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--hermetic", second: "--wet" } }
+    } else if flags.hermetic && flags.record {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--hermetic", second: "--record" } }
+    } else if flags.wet && flags.record {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--wet", second: "--record" } }
+    } else if flags.dry_run && flags.wet {
+      TestExecutionModeDenied { cause: DryRunRequestsWetEffects }
+    } else if flags.dry_run && flags.record {
+      TestExecutionModeDenied { cause: DryRunRequestsRecordedEffects }
+    } else if flags.record && !flags.store_nonblank {
+      TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
+    } else if flags.store_nonblank && !flags.record && !flags.hermetic {
+      TestExecutionModeDenied { cause: FixtureStoreWithoutMode }
+    } else if flags.record {
+      TestExecutionModeGranted { mode: Record }
+    } else if flags.wet {
+      TestExecutionModeGranted { mode: Wet }
+    } else if flags.hermetic {
+      TestExecutionModeGranted { mode: Hermetic }
+    } else {
+      TestExecutionModeGrantedUnspelled
+    }
+  } else if flags.hermetic {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--hermetic" } }
   } else if flags.wet {
-    TestExecutionModeGranted { mode: Wet, fixture_store: "" }
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--wet" } }
+  } else if flags.record {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--record" } }
+  } else if flags.store_spelled {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--fixture-store" } }
+  } else if flags.source_roots_nonempty {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--source-root" } }
+  } else if flags.eval_step_standing {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--eval-step-standing" } }
+  } else if flags.dry_run {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--dry-run" } }
   } else {
-    TestExecutionModeGranted { mode: Hermetic, fixture_store: flags.fixture_store }
+    TestExecutionModeGrantedUnspelled
   }
 }
 
@@ -478,21 +514,6 @@ fn route_target_invocation(
         TargetBindingIndexReady { index: idx } =>
           route_target_invocation_in(index: idx, target: l)
       }
-  }
-}
-
-type InvocationTermination
-  = InvocationObservationHeld
-  | InvocationObservationDidNotHold
-  | InvocationSubjectUnreached
-  | InvocationRefused
-
-fn invocation_exit_status(t: InvocationTermination) -> Int {
-  match t {
-    InvocationObservationHeld => 0
-    InvocationObservationDidNotHold => 1
-    InvocationSubjectUnreached => 2
-    InvocationRefused => 2
   }
 }
 
