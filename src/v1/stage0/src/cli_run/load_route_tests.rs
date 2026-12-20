@@ -461,3 +461,258 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
         ),
     }
 }
+
+fn cust_name(role: &str) -> String {
+    format!(
+        "cust_probe_{role}_{}_{}.m",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+struct TempTree(PathBuf);
+
+impl TempTree {
+    fn create(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-load-{tag}-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp tree");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn load_with(
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    store: Option<&Path>,
+) -> Result<LoadedProgram, super::LoadEntryRefusal> {
+    load_program(session, entry, functions, store, &workspace_root())
+}
+
+#[test]
+fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_directory_moves() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_contain");
+    let tree = TempTree::create("contain");
+    let corpus = tree.path().join("corpus");
+    let provider_dir = corpus.join("fixture");
+    std::fs::create_dir_all(&provider_dir).expect("the provider's directory under the corpus");
+    let provider = cust_name("hold");
+    let body = format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(provider_dir.join(format!("{provider}.dag")), &body).expect("provider bytes");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(corpus.to_string_lossy().into_owned());
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(
+        &first,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    )
+    .expect("the provider lies at a located path under the corpus, so the entry resolves");
+    assert!(!stored(&cold), "the first load resolves");
+
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(
+        &second,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    )
+    .expect("the store serves the same tree");
+    assert!(stored(&warm), "the second load is served by the store");
+
+    let outside = tree.path().join("outside");
+    std::fs::create_dir_all(&outside).expect("the directory no root names");
+    std::fs::rename(
+        provider_dir.join(format!("{provider}.dag")),
+        outside.join(format!("{provider}.dag")),
+    )
+    .expect("the provider's bytes move out, unchanged");
+    std::fs::remove_dir(&provider_dir).expect("the directory leaves");
+    std::os::unix::fs::symlink(&outside, &provider_dir).expect("the directory becomes a link out");
+
+    let acquirer = DemandAcquisition::for_entry(&all, CustomRootDuplicate::Refuse)
+        .expect("the corpus is a run's worth of custom roots");
+    let cold_again = acquirer
+        .read(&provider)
+        .expect("asking a root that no longer holds the provider is not an error");
+    assert!(
+        cold_again.is_none(),
+        "the cold acquisition must refuse a provider whose located directory resolves outside every root"
+    );
+    let warm_again = load_with(
+        &third,
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        Some(package.store.as_path()),
+    );
+    match warm_again {
+        Err(_) => {}
+        Ok(loaded) => panic!(
+            "the store served a provider the cold acquisition refuses: route {:?}, the containment \
+             dependency of the located directory is missing from the read set",
+            loaded.route
+        ),
+    }
+}
+
+struct OrderCorpus {
+    _tree: TempTree,
+    corpus: PathBuf,
+    alias: PathBuf,
+    module: String,
+}
+
+impl OrderCorpus {
+    fn create() -> Self {
+        let tree = TempTree::create("orders");
+        let dir = tree.path().to_path_buf();
+        let corpus = dir.join("corpus");
+        std::fs::create_dir_all(&corpus).expect("the corpus");
+        let module = cust_name("orders");
+        std::fs::write(
+            corpus.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn base() -> Int {{ 3 }}\n"),
+        )
+        .expect("the corpus' module");
+        let alias = dir.join("alias");
+        std::os::unix::fs::symlink(&corpus, &alias).expect("the alias stands for the corpus");
+        Self {
+            _tree: tree,
+            corpus,
+            alias,
+            module,
+        }
+    }
+
+    fn roots(&self, order: &[&str]) -> Vec<String> {
+        let mut all = enter_workspace();
+        for name in order {
+            let path = match *name {
+                "corpus" => &self.corpus,
+                "alias" => &self.alias,
+                other => panic!("unknown root cell {other}"),
+            };
+            all.push(path.to_string_lossy().into_owned());
+        }
+        all
+    }
+}
+
+#[test]
+fn each_order_of_the_same_roots_is_its_own_store_scope_and_is_never_served_the_other_answer() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let corpus = OrderCorpus::create();
+    let package = Package::create("zz_load_orders");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module,
+            provider = corpus.module
+        ),
+    );
+    let entry = package.rel("a.dag");
+    let functions = vec!["a_holds".to_string()];
+    let store = package.store.as_path();
+
+    let load = |order: &[&str]| {
+        let roots = corpus.roots(order);
+        let session = EntrySession::per_entry(&roots);
+        load_with(
+            &session,
+            ProgramEntry::Path(&entry),
+            &functions,
+            Some(store),
+        )
+        .unwrap_or_else(|refusal| panic!("{order:?} must load: {refusal}"))
+    };
+
+    let cold = load(&["corpus", "alias"]);
+    assert!(!stored(&cold), "the first walk of [corpus, alias] resolves");
+    assert!(
+        cold.source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("corpus/{}.dag", corpus.module))),
+        "the first-walked root's located spelling keys the answer, got {:?}",
+        cold.source_indices.keys().collect::<Vec<_>>()
+    );
+    let repeat = load(&["corpus", "alias"]);
+    assert!(
+        stored(&repeat),
+        "the same argv in the same order must reach the stored program"
+    );
+
+    let flipped = load(&["alias", "corpus"]);
+    assert!(
+        !stored(&flipped),
+        "[alias, corpus] must not be served the graph the [corpus, alias] walk built: the answer \
+         carries the first-walked root's spelling"
+    );
+    assert!(
+        flipped
+            .source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("alias/{}.dag", corpus.module))),
+        "the flipped order answers with the alias spelling it walked first, got {:?}",
+        flipped.source_indices.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        cold.subject, flipped.subject,
+        "both orders resolve the same program; only the walk's answer differs"
+    );
+    let flipped_repeat = load(&["alias", "corpus"]);
+    assert!(
+        stored(&flipped_repeat),
+        "the flipped order hits its own stored program on its own repeat"
+    );
+
+    let one = load(&["corpus"]);
+    assert!(
+        !stored(&one),
+        "one root named alone is another argv and another key"
+    );
+    let one_repeat = load(&["corpus"]);
+    assert!(stored(&one_repeat), "the single root hits its own key");
+    let one_by_alias = load(&["alias"]);
+    assert!(
+        !stored(&one_by_alias),
+        "the same directory spoken through the alias is a second key, never a shared hit"
+    );
+    assert!(
+        one_by_alias
+            .source_indices
+            .keys()
+            .any(|k| k.ends_with(&format!("alias/{}.dag", corpus.module))),
+        "the alias-named run answers through the alias spelling"
+    );
+    let one_by_alias_repeat = load(&["alias"]);
+    assert!(
+        stored(&one_by_alias_repeat),
+        "the alias-named run hits its own key on its own repeat"
+    );
+}

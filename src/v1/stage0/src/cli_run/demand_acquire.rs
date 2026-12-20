@@ -38,7 +38,7 @@ use std::rc::Rc;
 // consumes is recorded: a file it read, a path it probed and found absent (or could not admit), and a
 // directory it enumerated. A change to any recorded path -- or under any recorded directory -- can change
 // what this process acquires; a change to no recorded path cannot. When `GUNBC_READ_SET_OUT` names a file,
-// each new fact is appended to it as one `<kind> <workspace-relative path>` line (kinds: file, probe, dir);
+// each new fact is appended to it as one `<kind> <workspace-relative path>` line (kinds: file, probe, dir, contain);
 // unset, nothing is recorded or written. Appending as facts arrive (rather than at exit) keeps the receipt
 // complete on every exit route, including process::exit and a refusal.
 thread_local! {
@@ -236,6 +236,10 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
             &workspace_root(),
             path,
             consumed,
+        )),
+        "contain" if held => Some(super::resolved_program_store::containment_observation(
+            &workspace_root(),
+            path,
         )),
         _ => None,
     };
@@ -1266,6 +1270,33 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
+fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
+    if existing == candidate {
+        return true;
+    }
+    if super::same_canonical_file(existing, candidate) {
+        return true;
+    }
+    let ws = workspace_root();
+    let a = workspace_anchored(&ws, Path::new(existing));
+    let b = workspace_anchored(&ws, Path::new(candidate));
+    if a.file_name() != b.file_name()
+        || a.file_name()
+            != Some(std::ffi::OsStr::new(
+                super::derived_row_roster::ROSTER_BASENAME,
+            ))
+    {
+        return false;
+    }
+    if a.exists() || b.exists() {
+        return false;
+    }
+    let dir = |p: &Path| {
+        std::fs::canonicalize(p.parent().unwrap_or(p)).unwrap_or_else(|_| p.to_path_buf())
+    };
+    dir(&a) == dir(&b)
+}
+
 fn custom_root_census_walk(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
@@ -1307,7 +1338,7 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if super::same_canonical_file(&existing.path, &src.path) {
+                if same_custom_census_identity(&existing.path, &src.path) {
                     continue;
                 }
                 match duplicates {
@@ -1485,7 +1516,7 @@ pub(super) fn read_derived_roster_module_under(
     let dir = workspace
         .join(LAYOUT_DEFAULT_TREE_DIRECTORY)
         .join(roster.row_dir_rel);
-    if !admit(&dir) {
+    if !admit(&dir.join(super::derived_row_roster::ROSTER_BASENAME)) {
         return Ok(None);
     }
     read_set_record(
@@ -1522,13 +1553,21 @@ pub(super) fn read_derived_roster_module_under(
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
-    let located_dir = match located.parent() {
-        Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
-        None => located.clone(),
-    };
-    source_roots
+    let located_dir = located_directory_identity(&located);
+    let held = source_roots
         .iter()
-        .any(|root| located_dir.starts_with(source_root_identity(root)))
+        .any(|root| located_dir.starts_with(source_root_identity(root)));
+    if held {
+        read_set_record("contain", &workspace_relative_repo_path(&located));
+    }
+    held
+}
+
+pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {
+    match located.parent() {
+        Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        None => located.to_path_buf(),
+    }
 }
 
 fn module_graph_facts_from_acquired(
@@ -2137,7 +2176,7 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_program_scope_follows_the_directory_a_root_names_not_its_spelling() {
+    fn the_stored_program_scope_keys_each_root_by_its_directory_and_the_name_it_was_given() {
         use crate::cli_run::resolved_program_store::program_scope;
         let ws = crate::cli_run::process_workspace_root();
         let dir = ws.join("target").join(format!(
@@ -2176,38 +2215,37 @@ mod tests {
         std::os::unix::fs::symlink(&first, &alias).expect("the alias points at the first corpus");
         let alias_root = alias.to_string_lossy().into_owned();
         let first_as_alias = scope_under(&[alias_root.clone()]);
-        // SAME DIRECTORY, SAME ANSWER: the key cannot depend on how the directory is spelled, so a
-        // second spelling of the same directory is the same scope.
         let first_by_name = scope_under(&[first.to_string_lossy().into_owned()]);
-        assert_eq!(
+        assert_ne!(
             first_as_alias.scope, first_by_name.scope,
-            "one directory spoken two ways must be one program scope"
+            "the result depends on the spelling the walk followed, so one directory spoken two ways is \
+             two keys; each still keys its own answer, and a run that repeats its own argv repeats its \
+             key"
         );
-        // RETARGET: the alias now stands for a different corpus. The admission changed, so the key must
-        // change; a program stored under the first corpus names providers the second never admitted.
+        assert_eq!(
+            first_as_alias.scope,
+            scope_under(&[alias_root.clone()]).scope,
+            "the same argv must key the same scope, or a reuse could never be reached at all"
+        );
         fs::remove_file(&alias).expect("remove the alias before retargeting it");
         std::os::unix::fs::symlink(&second, &alias).expect("the alias points at the second corpus");
-        // RETARGETED THROUGH THE ALIAS, NOT THROUGH ITS NAME: the run still speaks the alias, so the alias
-        // is the spelling whose answer this control owes. Recomputing through the second directory's own
-        // name -- as this control did -- compares one corpus's alias against another corpus's name and
-        // calls the difference the retarget, which a scope that keyed the spelling would also pass.
         let second_by_alias = scope_under(&[alias_root.clone()]);
         let second_by_name = scope_under(&[second.to_string_lossy().into_owned()]);
-        assert_eq!(
+        assert_ne!(
             second_by_alias.scope, second_by_name.scope,
-            "the alias retargeted onto the second corpus and the second corpus named directly are one \
-             directory, so the retargeted alias must key the scope that directory itself keys"
+            "an alias standing for the second corpus and the second corpus named directly are two names, \
+             so two keys, even though they key one directory"
+        );
+        assert_eq!(
+            second_by_alias.scope,
+            scope_under(&[alias_root.clone()]).scope,
+            "the retargeted alias repeated is the same argv and must key the same scope"
         );
         assert_ne!(
             first_as_alias.scope, second_by_alias.scope,
             "an alias retargeted from one corpus to another is a different admission, and reusing the \
              first corpus's stored program hands back providers the second never admitted"
         );
-        // THE REFUSAL ASKS THE SAME IDENTITY: a store planted inside the corpus is inside that root
-        // whoever spells it, alias included. The alias stands for the SECOND corpus by now -- that is the
-        // retarget the assertion above just made -- so the corpus this store is planted in is the second
-        // one: a store inside a corpus no root names any more is not inside any root, and refusing it
-        // would prove nothing about the identity under test.
         let planted = second.join("store");
         fs::create_dir_all(&planted).expect("the planted store");
         let refusal = program_scope(

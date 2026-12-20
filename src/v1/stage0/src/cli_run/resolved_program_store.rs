@@ -49,11 +49,13 @@
 //!   moved it.
 //! - CLOSURE: the facts the resolve CONSULTED, read off the seed's one read-set receipt
 //!   (`demand_acquire::read_set_record`): every file it read with its content digest, every path it
-//!   probed with the state it found, every directory it enumerated with its listing digest. A file the
+//!   probed with the state it found, every directory it enumerated with its listing digest, every
+//!   admitted path with the directory identity containment answered under. A file the
 //!   resolve never read is not in the key, so editing it still hits; one byte of a file it did read
 //!   misses. The closure axis is the digest of that manifest.
 //! - SCOPE: what argv makes of the run -- the format version, the workspace root, the source roots in
-//!   order, the entry and the requested functions in order.
+//!   order, each by the directory it is and the spelling it was given, the entry and the requested
+//!   functions in order.
 //!
 //! The closure axis is known only after a resolve, so a lookup reads the MANIFESTS stored under the
 //! run's scope, re-observes each recorded fact against the filesystem, and takes the first manifest
@@ -326,8 +328,6 @@ pub(super) fn program_scope(
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
-    // BOTH SIDES OF THE REFUSAL PASS THROUGH THE RELATION TOO, as in containment: a store reached
-    // through a symlink and a root spoken as a symlink are still the two directories they are.
     let store_identity =
         super::demand_acquire::canonical_under_workspace(workspace_root, store_root);
     for root in source_roots {
@@ -354,6 +354,7 @@ pub(super) fn program_scope(
                 .to_string_lossy()
                 .as_bytes(),
         );
+        field(&mut h, root.as_bytes());
     }
     field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
@@ -457,6 +458,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Err(e) if is_absent(&e) => Ok("absent".to_string()),
             Err(e) => Err(format!("inspecting {}: {e}", at.display())),
         },
+        "contain" => Ok(containment_observation(workspace_root, path)),
         "probe" => Ok(path_kind(&at)?),
         "dir" => match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => {
@@ -483,6 +485,15 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
+/// The identity a located path's directory answers containment under, resolved through the one
+/// helper the predicate uses.
+pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
+    let at = anchored(workspace_root, path);
+    super::demand_acquire::located_directory_identity(&at)
+        .to_string_lossy()
+        .into_owned()
+}
+
 pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
     observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
 }
@@ -568,7 +579,7 @@ pub(super) fn parse_manifest(
         let mut parts = line.splitn(3, ' ');
         match (parts.next(), parts.next(), parts.next()) {
             (Some(kind), Some(observation), Some(path))
-                if matches!(kind, "file" | "probe" | "dir") && !path.is_empty() =>
+                if matches!(kind, "file" | "probe" | "dir" | "contain") && !path.is_empty() =>
             {
                 facts.push(ObservedFact {
                     kind: kind.to_string(),
@@ -618,6 +629,7 @@ pub(super) fn observe_read_set(
         }
         let held = recorded.observed(kind, path);
         if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "contain" && held != Some(observation.as_str()))
             || (kind == "file" && held.is_some_and(|held| held != observation))
         {
             return Err(format!(
