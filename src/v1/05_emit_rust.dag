@@ -3203,17 +3203,6 @@ type EmitRustContext {
   closure_source_indices: Map<String, NewlineIndex>
 }
 
-// THE CORPUS-RECORDED BINDER EVIDENCE (DP-M6 #17729, ruling A: def site and call site key on the
-// SAME recorded entry, including cross-module and nested generic calls). The per-module fold in
-// emit_module_full can only seed a table with what its own module folds, and cross-module call
-// sites read that table while it was still empty: a def in one module emitted a hidden KeyRetention
-// parameter while a call in another module supplied the plain argument list -- E0061, measured in
-// the v2-bootstrap emit of v2.std.demand_engine::demand_engine_request called from
-// v2.compiler.source_root_eval. The record is therefore built ONCE here over the whole corpus,
-// through the one demand walker (v1_key_retention_demand_for_fn in 04_infer) on the same
-// declaration nodes, and flows to every module emission through ctx.emit_info. The per-module fold
-// that used to re-seed this table was deleted (manager ruling 12-12: no walker beside the record);
-// the def site and the call site both read ONLY this table.
 fn v1_corpus_fn_key_retention_record(modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, Map<String, String>> {
   let corpus_fn_decls = modules |> fold(init: empty_map(), f: (acc,tm) =>
     let mod_name = authored_name(env: tm.type_env, node: tm.module)
@@ -3241,9 +3230,6 @@ fn v1_corpus_fn_key_retention_record(modules: List<TypedModule>, source_indices:
               depth: 0,
               local_inits: map_key_retention_collect_let_inits(node: fn_body, acc: empty_map())
             )
-            // EVERY generic fn gets an entry -- an EMPTY one when the body carries no keyed
-            // demand -- so absence from the record means the declaration was never enumerated,
-            // which the def site refuses loudly instead of re-deriving an answer.
             map_insert(inner, concat(mod_name, "::", authored_name_at(source_indices: source_indices, node: item)),
               demand |> sort_by(b => b) |> fold(init: empty_map(), f: (m,b) => map_insert(m, b, map_key_retention_param_name(binder: b))))
           }
@@ -3292,13 +3278,13 @@ fn build_emit_rust_context(typed: ResolvedGraph, declarations: EmitDeclarations?
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_decl_leaf_identity: base_info.fn_decl_leaf_identity,
     fn_map_key_bounds: map_key_bound_build.table,
-    fn_equality_bounds: equality_bound_build.table,
-    fn_call_forwarding: call_forwarding,
-    fn_call_forwarding_sites: [],
     fn_key_retention_binders: v1_corpus_fn_key_retention_record(modules: typed.modules, source_indices: closure_source_indices),
     frame_key_retention_binders: [],
     frame_value_params: [],
     frame_let_inits: empty_map(),
+    fn_equality_bounds: equality_bound_build.table,
+    fn_call_forwarding: call_forwarding,
+    fn_call_forwarding_sites: [],
     fn_constructor_tag_bounds: ctor_tag_bounds,
     fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
@@ -4793,13 +4779,6 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       concat(row.occurrences, from_decl_children))
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
-  // THE RECORDED BINDER EVIDENCE is the ONE corpus-wide record built in build_emit_rust_context
-  // (v1_corpus_fn_key_retention_record): the def site and every call site read that same table,
-  // so a parameter and its hidden arguments are one entry seen twice, never two computations that
-  // could disagree (manager ruling 12-12: no walker beside the record). The per-module fold that
-  // used to re-seed this table here was deleted: it re-stated the relation with module-local
-  // fn_decls, which can only differ from the corpus record by MISSING a cross-module nested
-  // callee -- a second route to one answer, and the wrong answer when it disagreed.
   let wire_context_items = concat(typed_module.items, contracts_items_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
   let wire_context_imports = concat(module_import_items, module_contract_imports)
   let wire_contract_item = wire_context_items
@@ -7148,14 +7127,6 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
   concat("\nimpl", type_params, " ", name, type_application_params, " {\n", fns_str, "\n}")
 }
 
-// The delegating PartialEq/Eq/Hash for a map-key carrier whose key realization is admitted. Renders
-// NOTHING unless this type is (a) a map key, (b) non-generic, and (c) the ONE key-realization judgment
-// says Admitted -- then the Eq delegates to the route's current comparison and the Hash to the admitted
-// realization's String projection. NotAdmitted (no admission row, or generic, or not a key) renders "",
-// which the caller reads as "ordinary derive eligibility stands". Ambiguous or Inconsistent renders a
-// located `compile_error!`: an explicit-but-broken admission REFUSES, it never falls back to the derived
-// field PartialEq (the caller also suppresses the ordinary derives because this string is non-empty).
-// The Eq NEVER compares fields, so it never re-implements the recursion as a second authority.
 fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
   if !map_key_required || (generic_param_names |> count) != 0 { "" }
   else {
@@ -7177,41 +7148,12 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
   }
 }
 
-// THE CALL-SITE JOIN FOR ADMITTED MAP WRITE OPS (node routed-carrier-key-equality-realization).
-// A map's key realization is decided ONCE by the checker (key_realization_judgment, consumed through
-// map_key_realization_evidence in 04_infer); this CONSUMES that decision at the position the write op
-// is lowered, on the map argument's instantiated type: an admitted carrier's insert rides the
-// representative-preserving authority in v1_rt (rc_map_insert_admitted), so an equivalent-key overwrite
-// keeps the ORIGINAL key on the emitted route exactly as the interpreted route does. (An admitted MERGE
-// authority was deleted before this head per manager ruling msg_00c45061, consumption rule: every
-// v1-dialect map_merge merges Map<String, _>, whose kernel-spelled keys take the Structural arm, so no
-// call site reaches an admitted merge; a future one consumes the insert authority, fold-shaped.)
-// The override redirects only the plain map-write bridge that was already selected
-// for this call -- every read op (which rides the carrier's realized Eq/Hash), every other bridge, and
-// every unadmitted map keeps the bridge the rows chose (adding a map-key demand changes no other
-// call's meaning). A key type the checker has not grounded -- a generic binder (the generic frontier's
-// call-site handoff supplies that evidence, not this site) or an argument carrying no resolved type --
-// is UNJUDGED here, never assumed admitted: the plain bridge stands, the standing the draft ruling
-// allows, and the generic/free-standing controls keep exposing it. A Refused judgment is REFUSED AT
-// THIS SITE TOO: the delegating impls' compile_error! does not dominate every write site (it renders
-// only when the carrier's own type is emitted, map-key-required and parameter-free), so a Refused
-// judgment that reached a write op through a path its impl never emitted would lower to the plain
-// bridge -- an admitted key silently answered by derive, the exact silent fallback this verdict type
-// exists to prevent (`gunbc.design_ruling::bad_process_is_worse_than_no_process`; the shape mirrors
-// `witness_ctor_path_verdict`: a refusal is an expression the CALLER renders as the whole call).
 type MapWriteBridgeVerdict
   = KeepSelectedBridge
   | AdoptAdmittedBridge
   | RefuseMapWriteAt { carrier: String, reason: String }
   | BranchOnGenericKeyRetention { binder: String }
 
-// THE ONE READING of a frame-supplied binder for a write's map operand: the parameter-declared
-// reading with the local-binding flow (map_key_retention_binder_from_param_name in 04_infer --
-// the same authority the demand walker uses). Consulted whenever the resolved annotation does not
-// itself speak (absent, or resolved to something the evidence judgment reads as NoOpinion -- the
-// checker keeps the substituted annotation on the instantiated copy, not on the body being
-// emitted). A binder the frame supplies branches; anything else keeps the selected bridge exactly
-// as an unjudged key does -- unjudged is never admitted.
 fn map_key_retention_branch_from_frame(
   operand: Node,
   frame_value_params: List<Node>,
@@ -7229,20 +7171,6 @@ fn map_key_retention_branch_from_frame(
   )
   match supplied |> first {
     Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
-    // THE RECORD ANSWERS WHAT THE OPERAND CANNOT (DP-M6 #17729 round 8, manager msg_4f41e77a):
-    // the operand reading is silent -- a map the frame built under its own binder (empty_map() in
-    // a generic body) or a local bound to a pass-through call (the per-activation seeds). Demand
-    // and site-selection answer ONE question, so the site reads the demand authority's recorded
-    // answer for this frame (frame_key_retention_binders, the corpus record of
-    // v1_key_retention_demand_for_fn -- the same map_get the def site and call site read; no
-    // second tracer, no spelling filter). Exactly one demanded binder: every keyed write of this
-    // frame rides that binder's disposition, decided where the instantiation is known. Zero:
-    // undemanded, unjudged, the selected bridge stands (never admitted -- unchanged). More than
-    // one: the record does not bind THIS operand to one binder and this site cannot tell -- a
-    // located refusal, never the ordinary insert (round-4 direction: the only unresolved outcome
-    // is a located refusal; a demanded frame silently taking the plain bridge is the fallback
-    // this verdict type exists to prevent, measured: the emitted per-activation recursion and
-    // fresh-map deep claims answered through a re-keying the interpreted route refuses).
     Absent => match generic_retention |> count {
       0 => KeepSelectedBridge
       1 => match generic_retention |> first {
@@ -7268,9 +7196,6 @@ fn admitted_map_write_bridge_verdict(selected_bridge: String, map_arg: Node?, so
           MapKeyEvidenceNoOpinion => map_key_retention_branch_from_frame(operand: arg, frame_value_params: frame_value_params, frame_let_inits: frame_let_inits, generic_retention: generic_retention, source_indices: source_indices)
           MapKeyEvidenceStructural { basis: _ } => KeepSelectedBridge
           MapKeyEvidenceGenericBinder =>
-            // A key the frame has NOT supplied stays exactly where it was: today's bridge.
-            // A key the frame HAS supplied (a hidden retention parameter rides it, DP-M6 #17729
-            // narrowed ruling B) takes the runtime branch that obeys the call site's disposition.
             match map_key_retention_binder(map_type_node: ty, retention_names: generic_retention) {
               Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
               Absent => KeepSelectedBridge
@@ -7278,29 +7203,13 @@ fn admitted_map_write_bridge_verdict(selected_bridge: String, map_arg: Node?, so
           MapKeyEvidenceRefused { at: _, carrier: carrier, reason: reason } =>
             RefuseMapWriteAt { carrier: carrier, reason: reason }
         }
-      // TypeVariable / CompilerError / Divergent and an absent inference carry no resolved key type:
-      // unjudged from the annotation -- the frame reading above decides, never a default.
       _ => map_key_retention_branch_from_frame(operand: arg, frame_value_params: frame_value_params, frame_let_inits: frame_let_inits, generic_retention: generic_retention, source_indices: source_indices)
     }
-    // No map argument to judge: unjudged, not admitted.
     Absent => KeepSelectedBridge
   }
 }
 
-// ── KEY-RETENTION DISPOSITION ACROSS GENERIC BOUNDARIES (DP-M6 #17729, narrowed ruling B) ──
-// A generic frame cannot resolve the ONE key judgment at emit time -- the binder is unresolved
-// where its body is written -- so the disposition travels as a hidden RUNTIME parameter, one per
-// key-supplying binder, DECIDED AT THE CALL SITE where the instantiation IS resolved and
-// forwarded unchanged through nested generic calls. Only the retention disposition travels:
-// comparison and hash are realized by the existing K: Eq + Hash bounds through monomorphization
-// (side-chat ruling -- no comparison/hash parameters, no v1 monomorphization of our own). An
-// unresolved or refused instantiation NEVER silently picks the ordinary insert: it lowers to the
-// located refusal below.
 fn map_key_retention_param_name(binder: String) -> String {
-  // Rust's snake-case lint is deny-by-default in the emitted crate, and binders are
-  // conventionally uppercase: the parameter name lowercases the binder segment. A frame
-  // declaring both `K` and `k` would collide HERE, at the name boundary, where the emitted
-  // crate refuses loudly -- never silently.
   concat("__kc_ret_", ascii_lowercase(s: binder))
 }
 
@@ -7311,8 +7220,6 @@ fn map_key_retention_unsupplied_refusal(binder: String, cause: String) -> String
 }
 
 
-// Join hidden disposition arguments onto a call's rendered arguments. A zero-value-parameter
-// generic callee carries ONLY the hidden arguments: a leading comma would be a syntax error.
 fn map_key_retention_args_join(args_str: String, hidden: List<String>) -> String {
   if (hidden |> count) == 0 { args_str }
   else if args_str == "" { hidden |> join(separator: ", ") }
@@ -7324,22 +7231,12 @@ fn map_key_retention_hidden_params(binders: List<String>) -> String {
     |> join(separator: ", ")
 }
 
-// The whole-call branch a binder-keyed write lowers to. The two symbols are the SAME pair the
-// concrete verdicts adopt -- the branch adds a decision, never a third realization.
 fn map_key_retention_bridge_expr(binder: String, args_csv: String) -> String {
   concat("(match ", map_key_retention_param_name(binder: binder),
     " { v1_rt::KeyRetention::AdmittedRetention => v1_rt::rc_map_insert_admitted(", args_csv,
     "), v1_rt::KeyRetention::OrdinaryInsert => v1_rt::rc_map_insert(", args_csv, ") })")
 }
 
-// The hidden arguments a CALLER appends: one per supplied binder of the callee, decided from the
-// positional argument that supplies it. A variable bound to the caller's own supplied binder
-// FORWARDS its parameter (evidence survives generic-to-generic calls); a variable of resolved key
-// type is judged by the same evidence reader the concrete write-site verdict consumes; anything
-// else is refused loudly, never defaulted to the ordinary insert.
-// One candidate instantiated type for a binder: the typed argument's own resolved type (inference
-// resolved it under the call's substitution), read through the named-argument wrapper; failing that,
-// a named binding's resolved type. Absent means the call site shows no instantiation to decide from.
 fn map_key_retention_candidate_type(arg: Node, source_indices: Map<String, NewlineIndex>, type_env: TypeEnv?) -> Node? {
   let value = arg_value(n: arg)
   match value.inferred {
@@ -7366,8 +7263,6 @@ fn map_key_retention_nth(xs: List<Node>, idx: Int) -> Node? {
   }
 }
 
-// The position of a named value parameter among the frame's value parameters, declaration order --
-// the slot its positional actual fills, per the one formal/actual correspondence.
 fn map_key_retention_value_param_position(value_params: List<Node>, pname: String, si: Map<String, NewlineIndex>) -> Int {
   match value_params |> enumerate |> filter(pair => param_node_name_at(n: pair.second, source_indices: si) == pname) |> map(pair => pair.first) |> first {
     Absent => -1
@@ -7375,20 +7270,7 @@ fn map_key_retention_value_param_position(value_params: List<Node>, pname: Strin
   }
 }
 
-// The disposition argument a call appends for one binder, decided on the candidate instantiated
-// type: the enclosing frame's own supplied binder FORWARDS its parameter (generic-to-generic calls
-// carry the evidence unchanged); an admitted key takes the representative-preserving insert; a
-// structural key takes today's insert. Anything the call site cannot ground -- a still-unbound
-// binder, an unreadable key, a refused carrier -- is a LOCATED REFUSAL, never a silent ordinary
-// insert (the disposition parameter exists precisely because the judgment is decidable here; if it
-// is not decidable, saying so is the only honest answer).
 fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>, binder: String, si: Map<String, NewlineIndex>, owner_module: String) -> String {
-  // THE KEY-POSITION CHAIN (amendment (2), the fold case): a keyed write can reach its key
-  // one product layer down -- `map_entry_insert(acc, entry)` inside the std.algebra
-  // map_from_entries fold carries the map's key K at the key position of
-  // MapIntroductionEntry<K, V>, and the retention question of that write is K's. Follow the
-  // frame's binder chain through the key position -- the same walk the demand walker used to
-  // DEMAND this parameter, one authority -- and forward the frame's own hidden parameter.
   let ty_shown = if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }
   let chain_forward = match map_key_retention_keyed_chain_binder(fty: ty, generics: frame_binders, source_indices: si, hops: 2) {
     Present { value: b } => Present { value: map_key_retention_param_name(binder: b) }
@@ -7397,11 +7279,6 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
   match map_key_retention_binder(map_type_node: ty, retention_names: frame_binders) {
     Present { value: forwarded } => map_key_retention_param_name(binder: forwarded)
     Absent =>
-      // BARE-NAME FORWARDING: a carrier the frame itself binds arrives at its own binder
-      // grain - a generic forwarding its parameter map to an inner generic names the key
-      // type by one of THIS frame's binders (measured: kgr_inner_write passes occ1/occ2 at
-      // grain K1/K2 to kgr_dual_binder_write, whose substituted keys are exactly this
-      // frame's binders). The forwarded hidden argument is the frame's own.
       if (ty.children |> count) == 0 && (frame_binders |> any(nm => nm == (if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }))) {
         map_key_retention_param_name(binder: if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name })
       } else if (match chain_forward { Present { value: _ } => true Absent => false }) {
@@ -7410,21 +7287,8 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
           Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-position chain vanished mid-decision")
         }
       } else if is_type_variable_name(name: ty_shown) {
-        // A still-unbound binder name at the position: only the enclosing frame can
-        // supply it (handled above by forwarding). Nothing else may decide it -- least
-        // of all an ordinary insert, which is exactly what the hidden disposition
-        // parameter exists to forbid (ruling: unresolved must not silently pick
-        // ordinary insert).
         map_key_retention_unsupplied_refusal(binder: binder, cause: "the argument's key binder was not supplied by the enclosing frame")
       } else {
-        // A concrete type at the position is judged on its declaration: a keyed carrier
-        // (node_is_keyed_collection, the emitter's one keyed-shape predicate) on its key
-        // child; a bare key type by name - the way the type's own emission judges it
-        // (key_realization_delegating_impls asks key_realization_judgment on the owner
-        // module and the shown name). A substitution node can carry its spelling only in
-        // the source map, so the carried-declaration walk alone returns NoOpinion on a
-        // name the module resolves fine (measured: KgrProbeKey arriving at the call site
-        // of driver #gunbc.crate_partition::assignment_has_scc_split's claim).
         let evidence =
           if node_is_keyed_collection(n: ty, source_indices: si) { map_key_realization_evidence(map_type_node: ty, source_indices: si) }
           else {
@@ -7454,18 +7318,6 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
   }
 }
 
-// THE HIDDEN ARGUMENTS A CALLER APPENDS: one per binder in the callee's RECORDED demand (the same
-// entry the def site parameterized on -- both read fn_key_retention_binders, which the def site
-// filled from the one demand walker). The binder's actual is found through the checker's own
-// formal-to-argument correspondence (the resolved call plan's declared_type, falling back to the
-// callee's typed parameters by name-or-position), NEVER by assuming the parameter is spelled like
-// the binder. A callee that binds the key type only in its result (a generic `fn build<K>()` that
-// constructs and returns the map) is decided on the call's own instantiated result type.
-// THE ONE call-site disposition procedure, read by BOTH consumers of the recorded table: the
-// direct-call lowering (which supplies its own scope's type env for the named-binding fallback)
-// and the function-value formation below (which has no typing scope -- its actuals are the
-// binding's own resolved signature nodes, so the fallback is not consulted and `type_env` is
-// Absent). The DECISION is one function; only the lookup context differs.
 fn map_key_retention_call_args(
   callee_key: String,
   owner_module: String,
@@ -7477,17 +7329,10 @@ fn map_key_retention_call_args(
   type_env: TypeEnv?,
   emit_info: EmitGraphInfo
 ) -> List<String> {
-  // Forwarding is decided by the ENCLOSING FRAME's binders (its hidden parameters are what a
-  // forwarded argument must name), never by the callee's binder spellings: a caller whose binder
-  // is `T` calling a callee whose formal is `K` forwards `__kc_ret_T`. The callee's own binder
-  // names locate the key-carrying FORMAL; the frame's names locate the actual's binder.
   let frame_key_retention = emit_info.frame_key_retention_binders
   match map_get(emit_info.fn_key_retention_binders, callee_key) {
     Absent => []
     Present { value: binder_map } =>
-      // Same published order as the def-site parameters (see key_retention_binders):
-      // read back through the map, then sort -- map iteration order is randomized per
-      // process and must never decide which hidden argument means which binder.
       let frame_binders = map_keys(binder_map) |> sort_by(b => b)
       let plan = match call_semantics {
         Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } } => plan
@@ -7497,37 +7342,11 @@ fn map_key_retention_call_args(
         Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)
         Absent => []
       }
-      // THE CALL'S SUBSTITUTION (gunbc#17729). The frontier carries the callee's resolved
-      // substitutions, INCL. INFERRED, for every binder that supplies keyed evidence. The
-      // emitted tree does not always annotate a map argument with its call's substituted key
-      // type: a carrier argument can arrive at the generic's own binder grain (measured:
-      // driver #gunbc.crate_partition::assignment_has_scc_split's map argument to
-      // kgr_store_and_probe arrives Map<K,V> while the sibling key argument says K =
-      // NodeOccurrence). Solve the demanded binders across EVERY actual with the checker's
-      // OWN unification authority (unify_generics: first-wins, non-concrete refined by
-      // concrete) - one relation, no re-statement. Nothing speaking for a binder is a
-      // refusal at that position below, never a default.
-      // THE CALL'S SUBSTITUTION (gunbc#17729). The frontier carries the callee's resolved
-      // substitutions, INCL. INFERRED, for every binder that supplies keyed evidence. The
-      // resolved call plan reads its formals at CALL grain, where the checker already
-      // substituted the binder away (measured: kgr_store_and_probe's plan formal for k
-      // reads NodeOccurrence, never K), so it binds nothing; the callee's DEFINITION-grain
-      // declared parameter types paired with the call's actuals - named arguments by label
-      // first, positional actuals by position, the same correspondence bind_call_arguments
-      // enforces - are where a binder meets its instantiation. Solve with the checker's
-      // OWN unification authority (unify_generics: first-wins, non-concrete refined by
-      // concrete) - one relation, no re-statement. Nothing speaking for a binder is a
-      // refusal below, never a default.
       let key_retention_value_params = typed_params |> filter(p => match p.children |> first {
         Absent => false
         Present { value: te } => authored_name_at(source_indices: si, node: te) != authored_name_at(source_indices: si, node: p)
       })
       let key_retention_positional_actuals = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) { Absent => true  Present { value: _ } => false })
-      // FIRST SOURCE: the resolved call plan's formals at CALL grain, paired by name with
-      // the callee's definition-grain declared types. Where the definition grain names a
-      // demanded binder and the call grain is the checker's own substituted type
-      // (measured: kgr_store_and_probe's plan formal for k reads NodeOccurrence while the
-      // parameter reads K), the pair IS the instantiation - no re-inference, one relation.
       let key_retention_subst_plan = plan |> fold(
         init: (empty_map() as Map<String, Node>),
         f: (acc,app) =>
@@ -7578,16 +7397,9 @@ fn map_key_retention_call_args(
           }
       )
       frame_binders |> flat_map(binder =>
-        // (1) The checker's correspondence: the formal whose DECLARED type mentions the binder.
         let planned = plan |> filter(app => map_key_type_node_mentions_binder(n: app.formal.declared_type, binder: binder)) |> first
-        // The call's own substitution speaks first when it solved this binder to
-        // something decidable: forwarding if it names an enclosing frame binder, the
-        // declaration's judgment if concrete. An uninformative solution defers to the
-        // formal-grain and candidate paths below; nothing ever defaults.
         let subst_decided = match map_get(map: key_retention_subst, key: binder) {
           Present { value: solved } =>
-            // A binder node may carry its spelling only in the source map: read the shown
-            // name the way unify_binding_is_concrete does.
             let solved_authored = authored_name_at(source_indices: si, node: solved)
             let solved_shown = if solved_authored != "" { solved_authored } else { solved.name }
             if frame_key_retention |> any(nm => nm == solved_shown) {
@@ -7614,9 +7426,6 @@ fn map_key_retention_call_args(
             }
           }]
           Absent =>
-            // (2) The authored correspondence: a typed value parameter that mentions the binder,
-            // matched by label first and by position within the positional actuals second -- the
-            // same correspondence bind_call_arguments enforces.
             let value_params = typed_params |> filter(p => match p.children |> first {
               Absent => false
               Present { value: te } => authored_name_at(source_indices: si, node: te) != authored_name_at(source_indices: si, node: p)
@@ -7643,8 +7452,6 @@ fn map_key_retention_call_args(
                     }
                   }
                 }]
-              // (3) No formal carries the binder: a frame that binds the key type only in its
-              // RESULT (`fn build<K>() -> Map<K, V>`) is decided on the call's instantiated type.
               Absent => match call_inferred {
                 Present { value: Resolved { node: ty } } =>
                   if node_is_keyed_collection(n: ty, source_indices: si) {
@@ -7652,8 +7459,6 @@ fn map_key_retention_call_args(
                   } else {
                     [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call's result is not a keyed collection")]
                   }
-                // A call error, an unresolved type variable or a divergent result carries no
-                // decidable instantiation: the disposition stays a located refusal, never a guess.
                 _ => [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call carries no resolved result type")]
               }
             }
@@ -7663,19 +7468,6 @@ fn map_key_retention_call_args(
 }
 
 
-// THE CALL-ARGUMENT FUNCTION-VALUE JOIN (side-chat P1-2, DP-M6 #17729). A demanded generic fn
-// passed as a call argument (FunctionValueBinding -- generic callable-signature substitution,
-// v1.compiler.infer) would emit a bare Rust path whose definition now takes one hidden
-// KeyRetention argument more than the authored callable interface offers. The join happens HERE,
-// not at the variable reference: this is the one position where the CHECKER'S OWN call-grain
-// instantiation is in hand -- the resolved application plan's formal for this argument position
-// carries the substituted callable type, the same node the checker unified against the callee's
-// declared parameter (one relation, no re-inference). The value becomes a closure over the
-// AUTHORED interface that supplies, at its invocation, the hidden dispositions this instantiation
-// decides -- the same recorded table and the same one decision procedure a direct call consumes
-// (map_key_retention_call_args). A fn value NOT demanded keeps its plain rendering: the recorded
-// table (v1_corpus_fn_key_retention_record, the one record) names no binder, nothing changed
-// arity. A demanded fn value whose plan entry is missing refuses located, never guesses.
 fn map_key_retention_fn_value_argument_form(
   arg: Node,
   idx: Int,
@@ -7697,14 +7489,6 @@ fn map_key_retention_fn_value_argument_form(
               if (map_keys(binder_map) |> count) == 0 {
                 Absent
               } else {
-                // THE POSITION, NOT THE ORIGINAL INDEX (side-chat P1-2, round 2): `idx` is this
-                // argument's position in the FILLED, FORMAL-ORDER list -- ordered_args takes one
-                // argument per SUPPLIED plan entry in plan order, and fill_default_args APPENDS
-                // the defaults -- so the formal paired with this position is the idx-th supplied
-                // plan entry. Matching the ORIGINAL matched_argument_index read the wrong formal
-                // the moment named arguments arrived out of declaration order (or a default
-                // shifted a position): the adapter would pair a Map formal with a callable
-                // argument and refuse an instantiation the checker had decided.
                 let formal_entry = application_plan
                   |> filter(app => app.matched_argument_index != none)
                   |> enumerate
@@ -7732,22 +7516,6 @@ fn map_key_retention_fn_value_argument_form(
   }
 }
 
-// THE FUNCTION-VALUE ARITY JOIN (side-chat P1-2, DP-M6 #17729). A demanded generic fn's emitted
-// DEFINITION carries one hidden `v1_rt::KeyRetention` parameter per demanded binder. Bound as a
-// VALUE (FunctionValueBinding -- generic callable-signature substitution, v1.compiler.infer), the
-// bare path would demand one argument more than the AUTHORED callable interface offers: every
-// function-value position (emit's function-value call, the argument adaptation, a callable
-// parameter) supplies only the authored arguments, so the emitted crate would fail with an arity
-// mismatch on an existing supported language path. The value is therefore FORMED HERE as a closure
-// over the authored interface that carries the instantiated disposition -- decided from the SAME
-// recorded table (emit_info.fn_key_retention_binders) and the SAME call-site procedure a direct
-// call consumes (map_key_retention_call_args), with the binding's substituted signature standing
-// where a call's actuals would be. The interface the callable position sees keeps its authored
-// arity; the disposition rides through the closure. Absent -- the plain identifier -- exactly when
-// the recorded table names no binder for this callee. A disposition that cannot be decided at this
-// position is a LOCATED REFUSAL, never a silently dropped hidden argument (an unbound demanded
-// generic fn value is exactly that: the consumer holds no instantiation, so nothing speaks for the
-// binder -- where today's route only compiles because it never added a parameter to begin with).
 fn map_key_retention_function_value_form(ident: String, callee_key: String, module_name: String, callee: ItemInfo?, resolved: InferredNode?, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String? {
   match map_get(emit_info.fn_key_retention_binders, callee_key) {
     Absent => Absent
@@ -7759,8 +7527,6 @@ fn map_key_retention_function_value_form(ident: String, callee_key: String, modu
           Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)
           Absent => []
         }
-        // The authored VALUE parameters, declaration order: the closure's parameter list, and the
-        // same list map_key_retention_call_args pairs with positional actuals.
         let value_params = typed_params |> filter(p => match p.children |> first {
           Absent => false
           Present { value: te } => authored_name_at(source_indices: source_indices, node: te) != authored_name_at(source_indices: source_indices, node: p)
@@ -7769,16 +7535,6 @@ fn map_key_retention_function_value_form(ident: String, callee_key: String, modu
           Absent => ""
           Present { value: p } => authored_name_at(source_indices: source_indices, node: p)
         }
-        // THE CALL-GRAIN INSTANTIATION (supplied by the caller): the resolved plan's formal for
-        // this argument position -- the checker's substituted callable type, its POSITIONED
-        // PARAMETERS in `params`, each carrying its typed declaration. The definition-grain
-        // signature would decide nothing (it speaks only the callee's own binders), so the
-        // caller passes the plan's node, not the binding's inferred Callable; if it ever fails
-        // to pair, the unification below speaks nothing and the decision falls through to its
-        // located refusal, never a default.
-        // The substituted signature replicates the authored parameter list INCLUDING the
-        // binder-declaration entries; keep the value positions with the same predicate that
-        // built value_params, so the two lists pair position for position.
         let sub_value_params = match resolved {
           Present { value: Resolved { node: ty } } => ty.params |> filter(q => match q.children |> first {
             Absent => false
@@ -7858,13 +7614,7 @@ fn map_key_retention_function_value_form(ident: String, callee_key: String, modu
   }
 }
 
-// The located emission refusal a Refused write-site verdict renders: the whole call becomes this
-// expression, naming the carrier and the checker's cause. Same idiom as
-// `unrealized_seam_emission_refusal` -- an emission refusal, loud and located, never a silent bridge.
 fn map_key_retention_unrecorded_refusal(module_name: String, fn_name: String) -> String {
-  // Reaches the parameter list as a binder name that can never occur: the def site pairs it with
-  // a refusal emission below, so no hidden parameter and no call argument are ever produced from
-  // it -- the emitted crate refuses at the definition with the located message, naming the gap.
   emit_rust_compile_error_expr(message: concat(
     concat("EMIT REFUSED: generic fn ", concat(module_name, concat("::", fn_name))),
     " has no binder evidence in the corpus key-retention record -- the record and this definition diverged"
@@ -7881,12 +7631,6 @@ fn map_write_site_emission_refusal(carrier: String, reason: String) -> String {
 fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, sealed: Bool, deserialize_forbidden: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
   let map_key_required = set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: name))
-  // KEY REALIZATION JOIN: the Eq/Hash of a map-key carrier come from the ONE key_realization_judgment
-  // (04_infer), consumed here -- not from the field list. Admitted delegates to the route's comparison and
-  // the admitted hash; Ambiguous/Inconsistent render a located compile_error! (so key_realization_delegated
-  // is set below and the ordinary derives are suppressed -- a broken admission never falls back to derived
-  // field equality); NotAdmitted renders "" and the ordinary derive eligibility stands. The consumer-
-  // migration gate that refuses a bare Node/Edge KEY outright is a separate obligation, not made here.
   let key_realization_impls = key_realization_delegating_impls(
     name: name,
     map_key_required: map_key_required,
@@ -10339,25 +10083,6 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   let body_scope = build_params_scope(scope: scope, params: value_params)
   let depth = 0
   let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
-  // THE RECORDED BINDER EVIDENCE for this frame (DP-M6 #17729, ruling A): the frame's binders that
-  // supply a map-key operation's key position somewhere in the body -- THE ONE demand walker the
-  // interpreted route consults for the same per-instantiation decision (v1_key_retention_demand_for_fn
-  // in 04_infer), so def site, call site and interpreter all key on the same recorded entry. A
-  // declared `Map<K, V>` parameter with no keyed operation in the body is NOT binder evidence: the
-  // frame carries no parameter and no call appends one (the def/call asymmetry that refused to
-  // compile `empty_map<K, V>()` died here -- neither side derives its set from declaration shape).
-  // Each evidenced binder rides a hidden KeyRetention parameter; the CALL SITES decide the
-  // disposition. A demanded frame never takes the cursor paths: those carry no hidden parameters,
-  // and a demanded binder silently keeping today's bridge would be the ordinary-insert fallback this
-  // row exists to prevent -- so a frame with demand emits as ordinary recursion instead.
-  // THE RECORD IS THE ONLY SOURCE (manager ruling 12-12): every top-level generic fn's binder
-  // evidence comes from the ONE corpus-wide record built in build_emit_rust_context through the
-  // one demand walker -- the SAME map_get the call site performs (map_key_retention_call_args),
-  // so def and call cannot state two answers, across modules or through nested generic calls.
-  // A generic frame with NO entry means the corpus pass never enumerated this declaration:
-  // that is a located emission refusal, never a second walker call (a def site re-deriving its
-  // own answer beside the record is the two-routes-to-one-answer shape this row exists to kill).
-  // A non-generic frame has no binder to evidence: no parameter, no record read.
   let key_retention_frame_inits = map_key_retention_collect_let_inits(node: body, acc: empty_map())
   let key_retention_recorded = map_get(emit_info.fn_key_retention_binders, concat(scope.module_name, "::", name))
   let key_retention_unrecorded = (generic_param_names |> count) > 0
@@ -10369,22 +10094,12 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     Present { value: recorded } => recorded |> map_keys
     Absent => []
   }
-  // ONE ORDER, BOTH SIDES: the def site parameterizes in this order and the call site
-  // appends its hidden arguments in the same one. The demand walker's output order is
-  // walk order, but the call site can only read the binders back through the recorded
-  // MAP, whose iteration is randomized per process (measured: two_binders_with_nested_
-  // forwarding flaked between runs -- the two hidden arguments arrived in the map's
-  // order, not the signature's). Sorting both sides to one published order is the fix:
-  // the binder namespace is unique, so the order is total.
   let key_retention_binders = key_retention_binders |> sort_by(b => b)
   let carries_key_retention = (key_retention_binders |> count) > 0
   let plain_tco = !realized_seam && !carries_key_retention && is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   let use_trmc = !realized_seam && !plain_tco && !carries_key_retention && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
   let hidden_params_str = map_key_retention_hidden_params(binders: key_retention_binders)
-  // A generic frame may declare NO value parameters (`fn seed<K>() -> Map<K,V>`): the hidden
-  // parameter then leads the list. Joining with a leading comma would emit `(, __kc_ret_K: ...)`
-  // -- a syntax error the self-compile refuses.
   let params_str = if (key_retention_binders |> count) == 0 { params_str } else if params_str == "" { hidden_params_str } else { concat(params_str, ", ", hidden_params_str) }
   let key_retention_body_emit_info = with(body_emit_info, {
     fn_key_retention_binders: if (key_retention_binders |> count) == 0 {
@@ -10393,14 +10108,14 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       map_insert(emit_info.fn_key_retention_binders, concat(scope.module_name, "::", name),
         key_retention_binders |> fold(init: empty_map(), f: (acc, b) => map_insert(acc, b, map_key_retention_param_name(binder: b))))
     },
-    // ALWAYS overwritten: a nested fn must not inherit its enclosing frame's binders.
     frame_key_retention_binders: key_retention_binders,
-    // The frame's own value parameters and top-level let bindings: the operands the keyed-write
-    // verdict judges when the resolved annotation on the emitted tree does not speak (DP-M6 #17729).
     frame_value_params: value_params,
     frame_let_inits: key_retention_frame_inits
   })
   let needs_stacker = !realized_seam && is_self_recursive(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
+  if key_retention_unrecorded {
+    return map_key_retention_unrecorded_refusal(module_name: scope.module_name, fn_name: name)
+  }
   let seam_definition_refusal_reason = rust_host_seam_definition_refusal_reason(
     declaration: decl_ref(module_path: scope.module_name, decl_name: name))
   if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
@@ -12068,17 +11783,6 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
               }
               let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
               let ident_str = if is_function_value {
-                // THE FUNCTION-VALUE ARITY JOIN, NON-ARGUMENT POSITIONS (side-chat P1-2, #17729).
-                // A demanded generic fn's emitted definition carries hidden KeyRetention
-                // parameters, so a bare path bound as a value needs one argument more than the
-                // authored callable interface offers. Inside a CALL ARGUMENT the join happens
-                // where the checker's call-grain instantiation is in hand (emit_source_call,
-                // map_key_retention_fn_value_argument_form); away from a call there is NO
-                // instantiation to carry -- a value formed at a let binding or a return position
-                // would have to invent one -- so a demanded fn value outside call arguments is a
-                // located refusal, never a bare path with the wrong arity and never an invented
-                // disposition. The plain identifier stands whenever the recorded table names no
-                // binder for this reference (v1_corpus_fn_key_retention_record, the one record).
                 match map_get(emit_info.fn_key_retention_binders, concat(info.module_name, "::", info.name)) {
                   Absent => ident
                   Present { value: binder_map } =>
@@ -13450,11 +13154,6 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   let arg_strs = filled_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
-    // THE FUNCTION-VALUE ARITY JOIN AT THE CALL ARGUMENT (side-chat P1-2, #17729): a demanded
-    // generic fn bound as a value needs its hidden retention arguments supplied at invocation;
-    // the closure is formed HERE because this is where the checker's call-grain instantiation
-    // (the plan's substituted formal for this position) is in hand. Absent renders the argument
-    // normally: undemanded fns and non-fn-value arguments are untouched.
     let fn_value_form = if is_rt {
       Absent
     } else {
@@ -13502,12 +13201,6 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     Absent => rust_runtime_bridge_name(function_name: runtime_primitive_name)
   }
   let si = scope.type_env.source_indices
-  // ADMITTED MAP WRITE OPS: the one key judgment decides, at this position, whether the selected
-  // plain map-write bridge becomes the representative-preserving one (see
-  // admitted_map_write_bridge_verdict). The map is the first positional argument; when the call is
-  // not a runtime bridge, or carries no arguments, there is nothing to judge and the override is inert.
-  // The callee's qualified key, reconstructed from the ONE call-target identity the arm below
-  // already reads; the hidden-parameter inventory is keyed by the same identity the definition set.
   let call_owner_key = match call_target {
     SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => concat(owner, "::", decl)
     _ => ""
@@ -13571,21 +13264,11 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       emit_nested_rt_concat(remaining: all_args, acc: "", shared_types: shared_types)
     } else {
       match map_write_verdict {
-        // THE WHOLE CALL BECOMES THE REFUSAL: a Refused write-site judgment never lowers to a
-        // bridge, so the emitted crate fails to build with one located row naming the carrier and
-        // the checker's cause (the caller-renders-the-expression shape of `witness_ctor_path_verdict`).
         RefuseMapWriteAt { carrier: carrier, reason: reason } => map_write_site_emission_refusal(carrier: carrier, reason: reason)
         BranchOnGenericKeyRetention { binder: binder } => map_key_retention_bridge_expr(
           binder: binder,
           args_csv: map_key_retention_args_join(args_str: args_str, hidden: map_key_retention_call_args(callee_key: call_owner_key, owner_module: scope.module_name, callee: callee, call_semantics: call_semantics, call_inferred: inferred, filled_args: filled_args, si: si, type_env: Present { value: scope.type_env }, emit_info: emit_info)))
         _ =>
-          // USER GENERIC CALL: when the callee's RECORDED binder evidence names binders (the same
-          // recorded entry its def site parameterized on -- one table, both sides), the call appends
-          // the hidden retention arguments beside the authored ones; the call site decides each
-          // disposition from the actual's type, forwarding the enclosing frame's own hidden
-          // parameter for a frame-supplied binder. An ordinary call -- no recorded entry, a runtime
-          // bridge rendering its own arguments, or a callee with no declared identity -- keeps the
-          // authored argument list exactly.
           if is_rt || call_owner_key == "" {
             concat(func_name, "(", args_str, ")")
           } else {
@@ -14235,9 +13918,6 @@ fn emit_rust_generic_method_call(method_name: String, receiver: Node, args: List
     "list_concat"
   } else { function_name }
   let bridge_name_base = rust_runtime_bridge_name(function_name: bridge_function_name)
-  // ADMITTED MAP WRITE OPS, method spelling: same one judgment, same verdict, judged on the
-  // receiver's instantiated type (see admitted_map_write_bridge_verdict). A Refused verdict lowers
-  // the whole call to the located emission refusal, never to a bridge.
   let method_frame_retention = emit_info.frame_key_retention_binders
   let map_write_verdict = admitted_map_write_bridge_verdict(selected_bridge: bridge_name_base, map_arg: Present { value: receiver }, source_indices: scope.type_env.source_indices, generic_retention: method_frame_retention, frame_value_params: emit_info.frame_value_params, frame_let_inits: emit_info.frame_let_inits)
   let bridge_name = match map_write_verdict {

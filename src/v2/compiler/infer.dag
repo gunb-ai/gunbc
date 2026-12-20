@@ -1494,17 +1494,17 @@ fn infer_facts_denoting(o: Outcome<InferredFacts>, declaration: Node) -> Outcome
   )
 }
 
-fn inferred_facts_index_enter(index: Map<Node, List<InferredFacts>>, entry: InferredFactsEntry) -> Map<Node, List<InferredFacts>> {
-  match map_lookup(m: index, key: entry.node) {
-    Present { value: xs } => map_insert(m: index, key: entry.node, value: list_snoc_item(xs: xs, item: entry.facts))
-    Absent => map_insert(m: index, key: entry.node, value: [entry.facts])
+fn inferred_facts_index_enter(index: Map<NodeOccurrence, List<InferredFacts>>, entry: InferredFactsEntry) -> Map<NodeOccurrence, List<InferredFacts>> {
+  match map_lookup(m: index, key: node_occurrence(entry.node)) {
+    Present { value: xs } => map_insert(m: index, key: node_occurrence(entry.node), value: list_snoc_item(xs: xs, item: entry.facts))
+    Absent => map_insert(m: index, key: node_occurrence(entry.node), value: [entry.facts])
   }
 }
 
-fn inferred_facts_index_enter_first(index: Map<Node, List<InferredFacts>>, entry: InferredFactsEntry) -> Map<Node, List<InferredFacts>> {
-  match map_lookup(m: index, key: entry.node) {
-    Present { value: xs } => map_insert(m: index, key: entry.node, value: Cons { head: entry.facts, tail: xs })
-    Absent => map_insert(m: index, key: entry.node, value: [entry.facts])
+fn inferred_facts_index_enter_first(index: Map<NodeOccurrence, List<InferredFacts>>, entry: InferredFactsEntry) -> Map<NodeOccurrence, List<InferredFacts>> {
+  match map_lookup(m: index, key: node_occurrence(entry.node)) {
+    Present { value: xs } => map_insert(m: index, key: node_occurrence(entry.node), value: Cons { head: entry.facts, tail: xs })
+    Absent => map_insert(m: index, key: node_occurrence(entry.node), value: [entry.facts])
   }
 }
 
@@ -1522,7 +1522,7 @@ fn lookup_inferred_facts_in_entries(
   }
 }
 
-fn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> std.algebra.PartialFunction<Node, InferredFacts> {
+fn facts_partial_function_of_index(index: Map<NodeOccurrence, List<InferredFacts>>) -> std.algebra.PartialFunction<Node, InferredFacts> {
   PartialFunction {
     lookup: fn(key) {
       lookup_inferred_facts_in_entries(entries: index, key: key)
@@ -2038,7 +2038,7 @@ fn infer_match_bool_arm_body_type(
   }
 }
 
-fn infer_match_arm_body_refusal_at_expected(match_node: Node, body: Node, entries: Map<Node, List<InferredFacts>>, expected: Optional<Node>, resolved: ResolvedTree, rigid_binders: List<Symbol>) -> Optional<NonEmptyDiagnostics> {
+fn infer_match_arm_body_refusal_at_expected(match_node: Node, body: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, expected: Optional<Node>, resolved: ResolvedTree, rigid_binders: List<Symbol>) -> Optional<NonEmptyDiagnostics> {
   match expected {
     Absent => Absent
     Present { value: e } =>
@@ -3348,7 +3348,7 @@ fn infer_arm_body_type_read(row: InferCoproductArmRow, entries: Map<NodeOccurren
   }
 }
 
-fn infer_arm_declaring_type(rows: List<InferCoproductArmRow>, entries: Map<Node, List<InferredFacts>>, instances: List<TypeVariableInstance>, resolved: ResolvedTree) -> Optional<Node> {
+fn infer_arm_declaring_type(rows: List<InferCoproductArmRow>, entries: Map<NodeOccurrence, List<InferredFacts>>, instances: List<TypeVariableInstance>, resolved: ResolvedTree) -> Optional<Node> {
   infer_declaring_among(types: fold(rows, init: Empty, f: fn(acc, row) {
     match infer_arm_body_type_read(row: row, entries: entries, instances: instances, resolved: resolved) {
       Absent => acc
@@ -3411,7 +3411,7 @@ fn infer_arm_type_closed_at(t: Node, declaring: Optional<Node>, resolved: Resolv
 
 fn infer_type_is_open(t: Node) -> Bool { !is_empty(xs: infer_produced_open_type_params(produced: t)) }
 
-fn infer_coproduct_any_open(rows: List<InferCoproductArmRow>, entries: Map<Node, List<InferredFacts>>, instances: List<TypeVariableInstance>, resolved: ResolvedTree) -> Bool {
+fn infer_coproduct_any_open(rows: List<InferCoproductArmRow>, entries: Map<NodeOccurrence, List<InferredFacts>>, instances: List<TypeVariableInstance>, resolved: ResolvedTree) -> Bool {
   fold(rows, init: false, f: fn(any, row) {
     any || match infer_arm_body_type_read(row: row, entries: entries, instances: instances, resolved: resolved) {
       Absent => false
@@ -4296,7 +4296,7 @@ fn infer_pairing_formal(p: InferFormalPairing) -> InhabitanceFormal {
   p.formal
 }
 
-fn infer_application_type_params(node: Node, entries: Map<Node, List<InferredFacts>>) -> List<Symbol> {
+fn infer_application_type_params(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>) -> List<Symbol> {
   match infer_application_callee_arrow_with_facts(node: node, entries: entries) {
     Absent => []
     Present { value: arrow } => type_param_names(n: arrow)
@@ -5669,7 +5669,7 @@ fn infer_judged_site_node(site: InferJudgedSite, actual: Node) -> Node {
   }
 }
 
-fn infer_expected_return_seed(site: InferJudgedSite, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, type_params: List<Symbol>, expected: Optional<Node>) -> List<TypeVariableInstance> {
+fn infer_expected_return_seed(site: InferJudgedSite, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, type_params: List<Symbol>, expected: Optional<Node>) -> List<TypeVariableInstance> {
   match expected {
     Absent => infer_no_type_variable_instances()
     Present { value: declared } =>
@@ -6516,7 +6516,7 @@ fn infer_gather_transform_frontier_on_entries(
   }
 }
 
-fn infer_list_element_type(element: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Node> {
+fn infer_list_element_type(element: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Node> {
   match lookup_inferred_facts_in_entries(entries: entries, key: element) {
     Absent => outcome_rejected(infer_facts_lookup_miss_diagnostic(key: element))
     Present { value: facts } =>
@@ -6804,7 +6804,7 @@ fn infer_unsolved_constructor_type_variable_diagnostic(node: Node) -> Diagnostic
   }
 }
 
-fn infer_unannotated_let_unsolved_refusal(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_unannotated_let_unsolved_refusal(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
     Absent => outcome_accepted(entries)
     Present { value: bound } =>
@@ -6824,7 +6824,7 @@ fn infer_unannotated_let_unsolved_refusal(node: Node, entries: Map<Node, List<In
   }
 }
 
-fn infer_bind_annotation_check(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree, rigid_binders: List<Symbol>) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_bind_annotation_check(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, resolved: ResolvedTree, rigid_binders: List<Symbol>) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match type_annotation_optional(n: node) {
     Absent => outcome_accepted(entries)
     Present { value: annotation } =>
@@ -7824,7 +7824,7 @@ fn infer_gather_hand_up_failed(node: Node, start: InferHoldResolution, r: NonEmp
   )
 }
 
-fn infer_branch_condition_refusal(node: Node, entries: Map<Node, List<InferredFacts>>) -> Optional<Diagnostic> {
+fn infer_branch_condition_refusal(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>) -> Optional<Diagnostic> {
   if !all_edges_positional(children: node.children) {
     Present { value: infer_branch_shape_invalid_diagnostic(node: node) }
   } else {
@@ -8915,7 +8915,7 @@ fn infer_gather_settled_row(
   }
 }
 
-fn infer_declared_position_check(node: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>, instances: List<TypeVariableInstance>) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_declared_position_check(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>, instances: List<TypeVariableInstance>) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match binder_node_parts(n: node) {
     Present { value: parts } => infer_binder_default_check(parts: parts, entries: entries, declarations: declarations, bindings: bindings, rigid_binders: rigid_binders)
     Absent =>
@@ -8988,7 +8988,7 @@ fn infer_binder_default_generic_unmodeled_diagnostic(default: Node) -> Diagnosti
   }
 }
 
-fn infer_binder_default_check(parts: BinderParts, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_binder_default_check(parts: BinderParts, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match parts.default {
     Absent => outcome_accepted(entries)
     Present { value: default } =>
@@ -9007,7 +9007,7 @@ fn infer_binder_default_check(parts: BinderParts, entries: Map<Node, List<Inferr
   }
 }
 
-fn infer_arrow_declared_return_check(node: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>, instances: List<TypeVariableInstance>) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_arrow_declared_return_check(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, rigid_binders: List<Symbol>, instances: List<TypeVariableInstance>) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match node.kind {
     TypeNode { connective: Arrow } =>
       match arrow_body_target_lookup(children: node.children) {
@@ -9488,7 +9488,7 @@ type InferCallbackExpectation {
   type_params: List<Symbol>
 }
 
-fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, expected: Optional<Node>) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation(application: Node, callback: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, expected: Optional<Node>) -> Optional<InferCallbackExpectation> {
   match infer_application_formals(node: application, entries: entries) {
     FormalsUnresolved => optional_absent()
     FormalsOrderRefused { reason: _ } => optional_absent()
@@ -9511,11 +9511,11 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
   }
 }
 
-fn infer_callback_expectation_over(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation_over(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
   infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances }, seed: infer_no_type_variable_instances())
 }
 
-fn infer_instances_with_bound_generators(application: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, instances: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
+fn infer_instances_with_bound_generators(application: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, instances: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
   match infer_application_callee_arrow_with_facts(node: application, entries: entries) {
     Absent => instances
     Present { value: arrow } =>
@@ -9593,7 +9593,7 @@ fn infer_callback_formal_arg(pairs: List<InhabitanceFormalArg>, callback: Node) 
   })
 }
 
-fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex, seed: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
+fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<NodeOccurrence, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex, seed: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
   fold(pairs, init: seed, f: fn(instances, pair) {
       match lookup_inferred_facts_in_entries(entries: entries, key: pair.arg) {
         Absent => instances
@@ -9871,7 +9871,7 @@ fn infer_pairs_callbacks_last(pairs: List<InhabitanceFormalArg>) -> List<Inhabit
   )
 }
 
-fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Map<Node, List<InferredFacts>> {
+fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<InhabitanceFormalArg>, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Map<NodeOccurrence, List<InferredFacts>> {
   fold(pairs, init: entries, f: fn(acc, pair) {
     if infer_node_is_function_literal(n: pair.arg) {
       infer_entries_at_callback_signature(
@@ -9888,7 +9888,7 @@ fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<
   })
 }
 
-fn infer_entries_with_construct_callback_arity_refutations(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Map<Node, List<InferredFacts>> {
+fn infer_entries_with_construct_callback_arity_refutations(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, entries: Map<NodeOccurrence, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Map<NodeOccurrence, List<InferredFacts>> {
   fold(pairs, init: entries, f: fn(acc, pair) {
     if infer_node_is_function_literal(n: pair.arg) {
       infer_entries_at_callback_signature(
@@ -10296,7 +10296,7 @@ fn infer_settled_type_at(target: Node, entries: Map<NodeOccurrence, List<Inferre
   }
 }
 
-fn infer_fold_bind_check(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Bool> {
+fn infer_fold_bind_check(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Bool> {
   match bind_value(n: node) {
     Absent => Accepted { value: true, diagnostics: Some { diagnostics: infer_fold_member_advisory(reason: ^infer_reason_fold_carrier_type_not_derived, at: node) } }
     Present { value: init } =>
@@ -10397,7 +10397,7 @@ fn infer_gather_fold_bind_row_on_entries(
   }
 }
 
-fn infer_fold_init_closed(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<Node, List<InferredFacts>>> {
+fn infer_fold_init_closed(node: Node, entries: Map<NodeOccurrence, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<NodeOccurrence, List<InferredFacts>>> {
   match bind_value(n: node) {
     Absent => outcome_accepted(entries)
     Present { value: init } =>
@@ -10428,7 +10428,7 @@ fn infer_fold_init_closed(node: Node, entries: Map<Node, List<InferredFacts>>, r
   }
 }
 
-fn infer_fold_step_produced(step: Node, entries: Map<Node, List<InferredFacts>>) -> Optional<Node> {
+fn infer_fold_step_produced(step: Node, entries: Map<NodeOccurrence, List<InferredFacts>>) -> Optional<Node> {
   match fold_step_declared_return(step: step) {
     Present { value: declared_return } => Present { value: infer_declared_type_denotation(declared: declared_return) }
     Absent =>
