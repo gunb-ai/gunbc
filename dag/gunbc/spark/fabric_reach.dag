@@ -1,5 +1,6 @@
 module gunbc.spark.fabric_reach
 
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed }
 import std.types { String, Bool, List, NonEmptyStr }
 import std.algebra { trim }
 import product.host_identity { HostIdentity }
@@ -25,7 +26,7 @@ fn spark_reach_path_wire(p: SparkReachPath) -> String {
 }
 
 fn fabric_lane_for_spark_hostname(short_hostname: String) -> FabricLaneObserved? {
-  first(filter(fabric_lane_observations, o => (o.spark_hostname as String) == short_hostname))
+  first(filter(fabric_lane_observations, o => (o.spark_hostname as String) == short_hostname && !dgx_spark_host_disposed(host: o.host)))
 }
 
 fn spark_reach_path_for_executor(executor_short_hostname: String) -> SparkReachPath {
@@ -36,18 +37,24 @@ fn spark_reach_path_for_executor(executor_short_hostname: String) -> SparkReachP
 }
 
 fn spark_reach_endpoint(host: HostIdentity, path: SparkReachPath) -> String? {
-  match path {
-    ReachManagementLan => Present { value: fleet_probe_endpoint_for(host: host as String) }
-    ReachFabricRail =>
-      match fabric_lane_for_host(host: host) {
-        Absent => none
-        Present { value: o } => Present { value: render_ipv4_address(addr: fabric_rail_address_of(o: o)) as String }
-      }
+  if dgx_spark_host_disposed(host: host) {
+    none
+  } else {
+    match path {
+      ReachManagementLan =>
+        let endpoint = fleet_probe_endpoint_for(host: host as String)
+        if endpoint == "" { none } else { Present { value: endpoint } }
+      ReachFabricRail =>
+        match fabric_lane_for_host(host: host) {
+          Absent => none
+          Present { value: o } => Present { value: render_ipv4_address(addr: fabric_rail_address_of(o: o)) as String }
+        }
+    }
   }
 }
 
 fn fabric_rail_known_host_rows() -> List<KnownHostKeyRow> {
-  flat_map(fleet_host_key_enrollments, k =>
+  flat_map(filter(fleet_host_key_enrollments, k => !dgx_spark_host_disposed(host: k.host)), k =>
     match fabric_lane_for_host(host: k.host) {
       Absent => [] as List<KnownHostKeyRow>
       Present { value: o } => [KnownHostKeyRow {

@@ -18,11 +18,24 @@ type UbuntuTunKernelProvider {
   kernel_release: LinuxKernelRelease
 }
 
+type TunKernelBinding {
+  host: HostIdentity
+  provider: UbuntuTunKernelProvider
+}
+
+data tun_kernel_bindings: List<TunKernelBinding> = [
+  TunKernelBinding {
+    host: operator_host_srv1,
+    provider: UbuntuTunKernelProvider {
+      package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
+      architecture: "arm64", kernel_release: "7.0.0-38-generic" as LinuxKernelRelease,
+    },
+  },
+]
+
 fn tun_kernel_provider_for_host(host: HostIdentity) -> UbuntuTunKernelProvider? {
-  if host == operator_host_srv1 { Present { value: UbuntuTunKernelProvider {
-    package: "linux-generic-hwe-24.04", version: "7.0.0-38.38~24.04.4",
-    architecture: "arm64", kernel_release: "7.0.0-38-generic" as LinuxKernelRelease,
-  } } } else { none }
+  let bindings = filter(tun_kernel_bindings, binding => binding.host == host)
+  if count(bindings) == 1 { map(bindings, binding => binding.provider).first() } else { none }
 }
 
 fn kernel_provider_package_names(provider: UbuntuTunKernelProvider) -> List<NonEmptyStr> {

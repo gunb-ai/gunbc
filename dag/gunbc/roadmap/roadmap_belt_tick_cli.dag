@@ -23,10 +23,10 @@ import gunbc.host.host_layout { attempt_unit_spool_stall_record_path }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import gunbc.live_deploy.release_locus {
-  ReleaseRecordReport, ReleaseRecordUnreadable, release_record_report_of, release_record_sibling_dir,
+  ReleaseRecordReport, ReleaseRecordUnreadable, release_record_report_of,
   observe_release_tree_receipt,
 }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import gunbc.live_deploy.release_locus { release_locus_sibling_tree_receipt_path }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import extdeps.shell
 import extdeps.languages.json.emit { serialize_json, JsonValue, json_object, json_kv, json_string }
@@ -283,11 +283,10 @@ fn belt_pair_serve_gate_at(instance: HostDashboardInstance, observation: Deploye
 
 fn belt_release_record_read(instance: HostDashboardInstance) -> ReleaseRecordReport {
   let serve_binary = instance.serve_binary as String
-  let dir = release_record_sibling_dir(serve_binary: serve_binary)
-  if dir == "" {
+  let receipt_path = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  if receipt_path == "" {
     ReleaseRecordUnreadable { cause: join(["the instance declares no serve binary directory: ", serve_binary], "") }
   } else {
-    let receipt_path = join([dir, "/", release_locus_tree_receipt_name], "")
     let read = Filesystem.Read(path: receipt_path)
     release_record_report_of(
       read: observe_release_tree_receipt(

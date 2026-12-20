@@ -26,7 +26,7 @@ import gunbc.workspace_commissioning_executor_plan {
   WorkspaceExecutorPlanBytes, workspace_executor_plan_bytes, WorkspaceExecutorPlanBytesVerified,
 }
 import gunbc.workspace_commissioning_executor_helper { workspace_executor_actor_observe, WorkspaceExecutorActorObserved, WorkspaceExecutorActorRefused }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_microvm_slot_unit { microvm_controller_root }
 import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmission }
 import gunbc.runner.runner_microvm_slot_controller {
@@ -71,7 +71,7 @@ fn workspace_executor_input_observe(slot: NonEmptyStr, executor: NonEmptyStr) ->
 }
 
 fn workspace_executor_input_from_plan(plan: WorkspaceExecutorPlanBytes) -> WorkspaceExecutorInputRead {
-  let slot = runner_slot_instance_name(slot: plan.provenance.slot)
+  let slot = runner_slot_storage_key(slot: plan.provenance.slot)
   match bind_slot_host(slot: plan.provenance.slot) {
     MicrovmHostBound { spec, host: _ } => match resolve_network_subject(slot: plan.provenance.slot) {
       NetworkSubjectResolved { subject } => {

@@ -1,5 +1,8 @@
 module test.claim.fleet.fleet_converge_serving_subject_split_witness
+import test.fixture.machine_identity { fixture_handle, SyntheticSrvNotInTheRegistry }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14 }
 
+import gunbc.hostname_allocation { fleet_machine_registry, allocated_canonical_hostname }
 import std.types { Bool, String, List }
 import std.algebra { string_contains }
 import std.optional { Optional, Present, Absent }
@@ -55,7 +58,6 @@ import gunbc.fleet.fleet_converge_workflow {
   ExecutorDomain,
   fleet_converge_mode_facts, fleet_converge_subject_rule_expression, fleet_converge_workflow_mode_wire, fleet_converge_workflow_modes }
 import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, SshTargetResolved, SshTargetRefused }
-import product.host_identity { HostIdentity }
 import extdeps.github.actions { Step, RunStep, UsesStep }
 
 test fn the_split_gate_covers_exactly_the_subject_roster() -> Bool {
@@ -186,15 +188,15 @@ test fn a_serving_dispatch_that_names_no_machine_refuses() -> Bool {
 }
 
 test fn a_serving_subject_that_resolves_to_no_endpoint_refuses() -> Bool {
-  match anchored_ssh_target(host: "srv-not-in-the-registry" as HostIdentity, principal: executor_bootstrap_principal.login) {
+  match anchored_ssh_target(host: fixture_handle(key: SyntheticSrvNotInTheRegistry), principal: executor_bootstrap_principal.login) {
     SshTargetRefused { endpoint: _, refusal: why } => string_contains(s: ssh_target_refusal_text(endpoint: "srv-not-in-the-registry", refusal: why), pattern: "anchor row")
     _ => false
   }
-    && match anchored_ssh_target(host: "srv14" as HostIdentity, principal: executor_bootstrap_principal.login) {
+    && match anchored_ssh_target(host: operator_host_srv14, principal: executor_bootstrap_principal.login) {
       SshTargetResolved { target: t } => ssh_target_wire(target: t) as String != ""
       _ => false
     }
-    && match anchored_ssh_target(host: "srv1" as HostIdentity, principal: executor_bootstrap_principal.login) {
+    && match anchored_ssh_target(host: operator_host_srv1, principal: executor_bootstrap_principal.login) {
       SshTargetResolved { target: t } => ssh_target_wire(target: t) as String != ""
       _ => false
     }
@@ -358,4 +360,17 @@ fn appears_before(names: List<String>, before: String, after: String) -> Bool {
     Present { value: n } => n == before
     Absent => false
   }
+}
+
+test fn self_drain_refuses_runner_names_under_both_allocated_and_legacy_spellings() -> Bool {
+  count(fleet_machine_registry) > 0 && all(fleet_machine_registry, machine =>
+    all([machine.fleet_slot as String, allocated_canonical_hostname(allocation: machine) as String], name =>
+      all([concat("actions-runner@", name, "-01"), concat(name, "-01-1764067000-4213")], runner =>
+        match fleet_converge_split_precheck(
+          executor_runner_name: Present { value: runner },
+          subject_host: Present { value: machine.fleet_slot as String },
+        ) {
+          SplitRefused { reason: _ } => true
+          _ => false
+        })))
 }

@@ -11,7 +11,7 @@ import gunbc.workspace_commissioning_location { workspace_commissioning_store_lo
 import gunbc.durable_cas_file_store { observe_cas_slot_state, cas_file_slot_path, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, file_compare_and_set, OwnerOnlyCreateOnly, DerivedPayloadKeyNotSlotAddressable }
 import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
 import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 
 type WorkspaceCommissioningInputBytes {
   body: String
@@ -77,7 +77,7 @@ fn workspace_commissioning_input_read(slot: NonEmptyStr) -> WorkspaceCommissioni
       CasObservedReadable { readable: CasReadableAbsent } => WorkspaceCommissioningInputAbsent
       CasObservedReadable { readable: CasReadablePresent { version } } => match read_store_ownership(path: cas_file_slot_path(root: root, key: key, generation: version.generation)) {
         OwnershipRead { ownership: StoreRootOwned } => match workspace_commissioning_input_decode(text: version.value as String) {
-          WorkspaceCommissioningInputPresent { bytes, plan } => if runner_slot_instance_name(slot: plan.provenance.slot) == slot {
+          WorkspaceCommissioningInputPresent { bytes, plan } => if runner_slot_storage_key(slot: plan.provenance.slot) == slot {
             WorkspaceCommissioningInputPresent { bytes: bytes, plan: plan }
           } else { WorkspaceCommissioningInputRefused { reason: "protected input belongs to another slot" } }
           refused => refused
@@ -97,7 +97,7 @@ fn workspace_commissioning_input_publish(bytes: WorkspaceCommissioningInputBytes
 {
   match workspace_commissioning_input_decode(text: workspace_commissioning_input_text(bytes: bytes)) {
     WorkspaceCommissioningInputPresent { bytes: _, plan } => {
-      let slot = runner_slot_instance_name(slot: plan.provenance.slot)
+      let slot = runner_slot_storage_key(slot: plan.provenance.slot)
       match workspace_commissioning_input_read(slot: slot) {
         WorkspaceCommissioningInputPresent { bytes: stored, plan: existing } => if stored == bytes {
           WorkspaceCommissioningInputPresent { bytes: stored, plan: existing }

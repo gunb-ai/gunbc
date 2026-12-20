@@ -30,6 +30,7 @@ import gunbc.live_deploy.deployed_tree_scope {
 import gunbc.live_deploy.spec {
   DeploymentSpec,
   DeploymentDependencyStep,
+  deployment_allowed_base_root_owners,
   deployment_plan_listen_port,
   deployment_plan_host_identity,
   deployment_tailnet_door_socket,
@@ -171,7 +172,7 @@ import gunbc.runner.runner_microvm_slot_unit {
   microvm_slot_unit_instance_name, microvm_slot_reserve_unit_name,
 }
 import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot, srv1_deploy_slot, microvm_slots_releasing_their_charge }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import extdeps.systemd { systemd_unit_property_wire, LoadState }
 import std.algebra { trim, length }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
@@ -907,7 +908,7 @@ fn microvm_controller_install_wet() -> ProcessExit
 {
   let releasing = microvm_slots_releasing_their_charge()
   if length(xs: releasing) > 0 {
-    exit_failure(reason: join(["microvm_controller_install: refused; nothing ran: the realization rows still release the memory charge of ", join(map(releasing, s => runner_slot_instance_name(slot: s)), ", "), ", whose memory is committed to CI width; set those rows to MicrovmSlotRealized (or delete them) in gunbc.runner.runner_slot_allocation microvm_slot_realization_rows so the committed width drops first"], ""))
+    exit_failure(reason: join(["microvm_controller_install: refused; nothing ran: the realization rows still release the memory charge of ", join(map(releasing, s => runner_slot_storage_key(slot: s)), ", "), ", whose memory is committed to CI width; set those rows to MicrovmSlotRealized (or delete them) in gunbc.runner.runner_slot_allocation microvm_slot_realization_rows so the committed width drops first"], ""))
   } else {
   match srv1_root_mutation_inherited_grant(required: microvm_controller_install_root_scopes) {
     Srv1InheritedGrantRefused { reason: r } => exit_failure(reason: concat("microvm_controller_install: not authorized; nothing ran: ", r))
@@ -1018,7 +1019,7 @@ fn microvm_controller_install_readback_exit(candidate: CandidateRelease) -> Proc
         match microvm_controller_vmm_readback_exit(revision: revision) {
           ExitSuccess => if workspace_executor_installed_adapter_matches(
             release_dir: release_locus_dir(root: microvm_controller_root, revision: revision),
-            slot: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot())) {
+            slot: runner_slot_storage_key(slot: srv1_microvm_shakedown_slot())) {
             match workspace_installed_image(release_dir: release_locus_dir(root: microvm_controller_root, revision: revision), identity: workspace_demo_image_identity()) {
               WorkspaceImageVerified { image: _ } => ExitSuccess
               WorkspaceImageRefused { reason } => exit_failure(reason: concat("microvm_controller_install: ", reason))
@@ -1060,9 +1061,9 @@ fn microvm_commissioning_store_substrate_readback_exit() -> ProcessExit {
 }
 
 fn microvm_slot_unit_load_readback_exit() -> ProcessExit {
-  match microvm_unit_load_readback(unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()))) {
+  match microvm_unit_load_readback(unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: srv1_microvm_shakedown_slot()))) {
     ExitSuccess => match microvm_unit_load_readback(unit: workspace_executor_unit_instance_name(
-      slot: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()))) {
+      slot: runner_slot_storage_key(slot: srv1_microvm_shakedown_slot()))) {
       ExitSuccess => if microvm_controller_requires_ci_reservation_unit() {
         microvm_unit_load_readback(unit: microvm_slot_reserve_unit_name)
       } else { ExitSuccess }
@@ -1203,9 +1204,6 @@ fn live_deploy_prod_role_gate_verdict_exit(
   }
 }
 
-data live_deploy_base_root_owner_root: NonEmptyStr = "root"
-data live_deploy_base_root_owner_ci_job_user: NonEmptyStr = "ghrunner"
-
 data live_deploy_apply_entry_file: NonEmptyStr = "dag/gunbc/live_deploy/apply.dag"
 
 fn live_deploy_deployment_execution_gate(
@@ -1222,11 +1220,7 @@ fn live_deploy_deployment_execution_gate(
     wait: belt_tick_run_bound,
     expected_entry_file: live_deploy_apply_entry_file,
     expected_entry_function: entry_function,
-    allowed_base_root_owners: [
-      live_deploy_base_root_owner_root,
-      live_deploy_base_root_owner_ci_job_user,
-      spec.service.service_user,
-    ],
+    allowed_base_root_owners: deployment_allowed_base_root_owners(spec: spec),
     self_digest: shell.Env.Get(name: deployment_execution_lease_self_digest_env as String).value,
   )
 }
