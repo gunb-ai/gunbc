@@ -28,8 +28,6 @@ pub enum TargetProducer {
     EmittedCrateWorkspace,
     /// `gunbc.target_binding` `TypedGraphExclusiveBytesProducer`: the typed-graph exclusive-bytes instrument.
     TypedGraphExclusiveBytes,
-    /// `gunbc.target_binding` `TypedGraphExclusiveBytesFloorSubjectProducer`: the same instrument as the floor reads it.
-    TypedGraphExclusiveBytesFloorSubject,
     /// `gunbc.target_binding` `SelfHostBehavioralEquivalenceProducer`: emitted-versus-interpreted behavioural equivalence.
     SelfHostBehavioralEquivalence,
     /// `gunbc.target_binding` `SelfHostFrontierProducer`: the self-host frontier walk.
@@ -124,13 +122,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "typed-graph-exclusive-bytes".to_string(),
             },
             TargetProducer::TypedGraphExclusiveBytes,
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "typed-graph-exclusive-bytes-floor-subject".to_string(),
-            },
-            TargetProducer::TypedGraphExclusiveBytesFloorSubject,
         ),
         (
             Label {
