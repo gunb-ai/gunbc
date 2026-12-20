@@ -4207,7 +4207,12 @@ fn parse_compiler_import_sources(
                 path.display()
             )
         })?;
-        super::demand_acquire::read_set_record("file", &rel);
+        // Recorded with the bytes this walk consumed, after the read: a closure file is opened once
+        // and its digest comes from what is in hand. Bytes that are not text cannot be digested as
+        // source, so they are not recorded here; the refusal for a roots file below still names them.
+        if let Ok(content) = std::str::from_utf8(&bytes) {
+            super::demand_acquire::read_set_record_consumed(&rel, content);
+        }
         // The module graph carries declared imports of files in these roots. A named
         // entry outside them still contributes its own bytes, as the old closure did.
         if roots.iter().any(|root| path.starts_with(root)) {
