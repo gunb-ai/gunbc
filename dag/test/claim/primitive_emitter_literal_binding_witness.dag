@@ -22,6 +22,13 @@ import extdeps.languages.rust.emit {
   CarriesProgram,
   render_native_emitter_definition,
   rust_host_bridge_by_primitive,
+  NativeEmitterDefinitionDecision,
+  DefinitionRendered,
+  NoEmitterLiteral,
+  InadmissibleBodyKind,
+  native_emitter_definition_decision,
+  native_emitter_definition_refusal_message,
+  native_emitter_body_kind_name,
 }
 import gunbc.v1.v1_interpreter_primitive_surface {
   InterpreterPrimitiveDispatchArm,
@@ -35,11 +42,6 @@ import gunbc.v1.v1_interpreter_dispatch_emit {
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn literal_rows_named(name: String) -> List<NativeEmitterLiteral> {
-  native_emitter_literals
-    |> filter(l => primitive_identity_runtime_name(identity: l.primitive) == name)
-}
 
 fn generated_dispatch_text() -> String {
   match expected_v1_interpreter_dispatch_generated_rs() {
@@ -64,11 +66,18 @@ fn bridge_row_agrees_with_literal(literal: NativeEmitterLiteral) -> Bool {
   }
 }
 
-fn literal_backed_arm_has_one_literal(row: InterpreterPrimitiveDispatchArm) -> Bool {
+fn literal_rows_for_arm(row: InterpreterPrimitiveDispatchArm) -> List<NativeEmitterLiteral> {
   match row.literal_primitive {
-    Present { value: primitive } => count(literal_rows_named(name: primitive_identity_runtime_name(identity: primitive))) == 1
-    Absent => false
+    Present { value: primitive } =>
+      native_emitter_literals |> filter(literal =>
+        primitive_identity_runtime_name(identity: literal.primitive) == primitive_identity_runtime_name(identity: primitive)
+          && literal.arm_identity == row.arm.identity)
+    Absent => []
   }
+}
+
+fn literal_backed_arm_has_one_literal(row: InterpreterPrimitiveDispatchArm) -> Bool {
+  count(literal_rows_for_arm(row: row)) == 1
 }
 
 fn generated_dispatch_operands(name: String, operands: String) -> Bool {
@@ -81,6 +90,12 @@ fn generated_dispatch_bridge_call(bridge: String, arguments: String) -> Bool {
     pattern: concat(concat("crate::v1_rt::", bridge), concat("(", concat(arguments, ");"))))
 }
 
+fn generated_dispatch_carrier_call(receiver: String, method: String, arguments: String) -> Bool {
+  string_contains(s: generated_dispatch_text(),
+    pattern: concat("let answer = ",
+      concat(receiver, concat(".", concat(method, concat("(", concat(arguments, ");")))))))
+}
+
 fn occurrences_in(haystack: String, needle: String) -> Int {
   count(string_split_on(s: haystack, delimiter: needle)) - 1
 }
@@ -88,6 +103,10 @@ fn occurrences_in(haystack: String, needle: String) -> Int {
 data interpreter_arm_path: String = "src/v1/stage0/src/v1_interpreter.rs"
 
 data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs"
+
+data emitter_source_path: String = "src/v1/05_emit_rust.dag"
+
+data trim_emitter_definition_text: String = "pub fn trim(s: String) -> String {\n    v1_rt::trim(s)\n}\n"
 
 
 fn mirror_text(path: String) -> String {
@@ -116,14 +135,14 @@ type InterpreterAnswerSpan {
 }
 
 data interpreter_answer_spans: List<InterpreterAnswerSpan> = [
-  InterpreterAnswerSpan { symbol: "string_length", span: "            arm \"free_call.string_length\" \{ \"string_length\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"string_length\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(" },
-  InterpreterAnswerSpan { symbol: "substring", span: "            arm \"free_call.substring\" \{ \"substring\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"substring\")?;\n                let start = expect_int($positional.get(1).copied(), \"substring start\")?;\n                let end = expect_int($positional.get(2).copied(), \"substring end\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(" },
-  InterpreterAnswerSpan { symbol: "char_at", span: "            arm \"free_call.char_at\" \{ \"char_at\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"char_at\")?;\n                let pos = expect_int($positional.get(1).copied(), \"char_at pos\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(" },
-  InterpreterAnswerSpan { symbol: "string_contains", span: "            arm \"free_call.string_contains\" \{ \"string_contains\" \} => \{\n                let s = expect_str($positional.first().copied(), \"contains\")?;\n                let sub = expect_str($positional.get(1).copied(), \"contains sub\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(" },
-  InterpreterAnswerSpan { symbol: "trim", span: "            arm \"free_call.trim\" \{ \"trim\" \} => \{\n                let s = expect_str($positional.first().copied(), \"trim\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))" },
-  InterpreterAnswerSpan { symbol: "concat_separated", span: "    let mut parts: Vec<String> = Vec::new();\n    for (index, item) in fields.iter().enumerate() \{\n        parts.push(expect_str_free_monoid(\n            Some(item),\n            &format!(\"concat_separated field at index \{index\}\"),\n        )?);\n    \}\n    Ok(\n        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(" },
-  InterpreterAnswerSpan { symbol: "text_concat", span: "    let left = expect_str(\n        formal_binding(&facts, &bindings, args, \"left\").as_ref(),\n        \"text_concat left\",\n    )?;\n    let right = expect_str(\n        formal_binding(&facts, &bindings, args, \"right\").as_ref(),\n        \"text_concat right\",\n    )?;\n    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)" },
-  InterpreterAnswerSpan { symbol: "char_at_optional", span: "    let text = expect_str_free_monoid(\n        formal_binding(&facts, &bindings, args, \"text\").as_ref(),\n        \"char_at\",\n    )?;\n    let position = expect_int(\n        formal_binding(&facts, &bindings, args, \"pos\").as_ref(),\n        \"char_at position\",\n    )?;\n    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(" }
+  InterpreterAnswerSpan { symbol: "string_length", span: "            arm \"free_call.string_length\" \{ \"string_length\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"string_length\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(\n                    &s,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "substring", span: "            arm \"free_call.substring\" \{ \"substring\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"substring\")?;\n                let start = expect_int($positional.get(1).copied(), \"substring start\")?;\n                let end = expect_int($positional.get(2).copied(), \"substring end\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(\n                    &s,\n                    start,\n                    end,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "char_at", span: "            arm \"free_call.char_at\" \{ \"char_at\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"char_at\")?;\n                let pos = expect_int($positional.get(1).copied(), \"char_at pos\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(\n                    &s,\n                    pos,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "string_contains", span: "            arm \"free_call.string_contains\" \{ \"string_contains\" \} => \{\n                let s = expect_str($positional.first().copied(), \"contains\")?;\n                let sub = expect_str($positional.get(1).copied(), \"contains sub\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(\n                    &s,\n                    sub,\n                )?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "trim", span: "            arm \"free_call.trim\" \{ \"trim\" \} => \{\n                let s = expect_str($positional.first().copied(), \"trim\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))\n            \}," },
+  InterpreterAnswerSpan { symbol: "concat_separated", span: "    let mut parts: Vec<String> = Vec::new();\n    for (index, item) in fields.iter().enumerate() \{\n        parts.push(expect_str_free_monoid(\n            Some(item),\n            &format!(\"concat_separated field at index \{index\}\"),\n        )?);\n    \}\n    Ok(\n        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(\n            Rc::new(parts.into()),\n            separator,\n        )?,\n    )\n\}" },
+  InterpreterAnswerSpan { symbol: "text_concat", span: "    let left = expect_str(\n        formal_binding(&facts, &bindings, args, \"left\").as_ref(),\n        \"text_concat left\",\n    )?;\n    let right = expect_str(\n        formal_binding(&facts, &bindings, args, \"right\").as_ref(),\n        \"text_concat right\",\n    )?;\n    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)\n\}" },
+  InterpreterAnswerSpan { symbol: "char_at_optional", span: "    let text = expect_str_free_monoid(\n        formal_binding(&facts, &bindings, args, \"text\").as_ref(),\n        \"char_at\",\n    )?;\n    let position = expect_int(\n        formal_binding(&facts, &bindings, args, \"pos\").as_ref(),\n        \"char_at position\",\n    )?;\n    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(\n        &text, position,\n    )?;\n    match answer \{\n        Some(scalar) => Ok(optional_present(str_value(scalar), ctx)),\n        None => Ok(optional_absent(ctx)),\n    \}" },
 ]
 
 fn interpreter_answer_span_is_verbatim_in_dispatch(symbol: String) -> Bool {
@@ -141,7 +160,9 @@ data text_family_dispatch_names: List<String> = ["string_length", "substring", "
 
 fn roster_row_is_backed_as(row: InterpreterPrimitiveDispatchArm, name: String) -> Bool {
   match row.literal_primitive {
-    Present { value: primitive } => primitive_identity_runtime_name(identity: primitive) == name
+    Present { value: primitive } =>
+      primitive_identity_runtime_name(identity: primitive) == name
+        && count(literal_rows_for_arm(row: row)) == 1
     Absent => false
   }
 }
@@ -161,20 +182,20 @@ test fn the_roster_join_is_the_only_authority_for_a_generated_dispatch_function(
 
 
 test fn string_length_dispatch_is_generated_from_its_literal() -> Bool {
-  generated_dispatch_operands(name: "string_length", operands: "text: &str")
-    && generated_dispatch_bridge_call(bridge: "string_length", arguments: "text")
+  generated_dispatch_operands(name: "string_length", operands: "text: &crate::v1_rt::RcStr")
+    && generated_dispatch_carrier_call(receiver: "text", method: "string_length", arguments: "")
     && string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::Value::Int(answer))")
 }
 
 test fn substring_dispatch_is_generated_from_its_literal() -> Bool {
-  generated_dispatch_operands(name: "substring", operands: "text: &str, start: i64, end: i64")
-    && generated_dispatch_bridge_call(bridge: "substring", arguments: "text, start, end")
+  generated_dispatch_operands(name: "substring", operands: "text: &crate::v1_rt::RcStr, start: i64, end: i64")
+    && generated_dispatch_carrier_call(receiver: "text", method: "substring", arguments: "start, end")
     && string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::str_value(answer))")
 }
 
 test fn char_at_adapter_dispatch_is_generated_from_its_literal() -> Bool {
-  generated_dispatch_operands(name: "char_at", operands: "text: &str, pos: i64")
-    && generated_dispatch_bridge_call(bridge: "char_at", arguments: "text, pos")
+  generated_dispatch_operands(name: "char_at", operands: "text: &crate::v1_rt::RcStr, pos: i64")
+    && generated_dispatch_carrier_call(receiver: "text", method: "char_at", arguments: "pos")
 }
 
 test fn char_at_optional_dispatch_is_generated_from_its_literal() -> Bool {
@@ -273,7 +294,7 @@ test fn trim_emitter_definition_is_rendered_from_its_literal() -> Bool {
   match native_emitter_literal_by_primitive(primitive: primitive_identity_slug(name: "trim")) {
     Present { value: literal } =>
       render_native_emitter_definition(name: "trim", literal: literal)
-        == "pub fn trim(s: String) -> String {\n    v1_rt::trim(s)\n}\n"
+        == trim_emitter_definition_text
     Absent => false
   }
 }
@@ -359,3 +380,91 @@ test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() 
     && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
 }
 
+
+test fn both_trim_declarations_are_realized_by_their_emitter_literal() -> Bool {
+  match native_emitter_definition_for_declaration(
+    declaration: decl_ref(module_path: "std.algebra", decl_name: "trim")) {
+    Present { value: algebra_definition } => algebra_definition == trim_emitter_definition_text
+    Absent => false
+  }
+    && match native_emitter_definition_for_declaration(
+      declaration: decl_ref(module_path: "std.host_text", decl_name: "trim")) {
+      Present { value: host_text_definition } => host_text_definition == trim_emitter_definition_text
+      Absent => false
+    }
+}
+
+test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> Bool {
+  match native_emitter_definition_decision(
+    declaration: decl_ref(module_path: "std.algebra", decl_name: "trim"),
+    kind: CarriesProgram) {
+    InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>
+      refused.module_path == "std.algebra"
+        && refused.decl_name == "trim"
+        && primitive_identity_runtime_name(identity: refused_primitive) == "trim"
+        && native_emitter_body_kind_name(kind: refused_kind) == "carries_program"
+        && string_contains(
+          s: native_emitter_definition_refusal_message(
+            declaration: refused,
+            primitive: refused_primitive,
+            kind: refused_kind
+          ),
+          pattern: "This is a refusal, not a realization.")
+    DefinitionRendered { definition: _ } => false
+    NoEmitterLiteral { declaration: _ } => false
+  }
+    && match native_emitter_definition_decision(
+      declaration: decl_ref(module_path: "std.algebra", decl_name: "trim"),
+      kind: DeclaredUnreachableMarker) {
+      DefinitionRendered { definition: rendered } => rendered == trim_emitter_definition_text
+      NoEmitterLiteral { declaration: _ } => false
+      InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    }
+    && match native_emitter_definition_decision(
+      declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: DeclaredUnreachableMarker) {
+      NoEmitterLiteral { declaration: unbacked } =>
+        unbacked.module_path == "planted.not.host_text" && unbacked.decl_name == "trim"
+      DefinitionRendered { definition: _ } => false
+      InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    }
+}
+
+test fn the_emitter_routes_literal_backed_declarations_through_the_decision() -> Bool {
+  let emitter_text = mirror_text(path: emitter_source_path)
+  string_contains(s: emitter_text, pattern: "native_emitter_definition_decision(")
+    && string_contains(
+      s: emitter_text,
+      pattern: "InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>")
+    && string_contains(
+      s: emitter_text,
+      pattern: "let literal_body_refusal = emitter_literal_body_refusal(name: name, body: body, scope: scope)")
+    && string_contains(s: emitter_text, pattern: "native_emitter_definition_refusal_message(")
+}
+
+test fn every_literal_row_agrees_with_the_bridge_row_of_its_primitive() -> Bool {
+  count(native_emitter_literals |> filter(literal => bridge_row_agrees_with_literal(literal: literal)))
+    == count(native_emitter_literals)
+    && count(native_emitter_literals) == 8
+}
+
+test fn every_literal_authors_dispatch_for_the_roster_arm_that_names_it() -> Bool {
+  v1_interpreter_literal_backed_arms() |> all(row => count(literal_rows_for_arm(row: row)) == 1)
+    && count(native_emitter_literals |> filter(literal =>
+         count(v1_interpreter_literal_backed_arms() |> filter(row => match row.literal_primitive {
+             Present { value: primitive } =>
+               literal.arm_identity == row.arm.identity
+                 && primitive_identity_runtime_name(identity: primitive)
+                   == primitive_identity_runtime_name(identity: literal.primitive)
+             Absent => false
+           })) == 1)) == count(native_emitter_literals)
+}
+
+test fn the_positionally_indexed_literals_answer_from_the_carrier() -> Bool {
+  count(native_emitter_literals |> filter(literal => literal.carrier_method)) == 3
+    && count(native_emitter_literals |> filter(literal => !(literal.carrier_method))) == 5
+    && native_emitter_literals |> filter(literal => literal.carrier_method) |> all(literal =>
+         primitive_identity_runtime_name(identity: literal.primitive) == "string_length"
+           || primitive_identity_runtime_name(identity: literal.primitive) == "substring"
+           || primitive_identity_runtime_name(identity: literal.primitive) == "char_at")
+}

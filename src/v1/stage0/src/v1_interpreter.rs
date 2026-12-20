@@ -27007,7 +27007,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.string_length" { "string_length" } => {
                 let s = expect_value_str($positional.first().copied(), "string_length")?;
                 Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(
-                    s.as_str(),
+                    &s,
                 )?))
             },
 
@@ -27037,7 +27037,7 @@ macro_rules! v1_builtin_arms {
                 let start = expect_int($positional.get(1).copied(), "substring start")?;
                 let end = expect_int($positional.get(2).copied(), "substring end")?;
                 Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(
-                    s.as_str(),
+                    &s,
                     start,
                     end,
                 )?))
@@ -27047,7 +27047,7 @@ macro_rules! v1_builtin_arms {
                 let s = expect_value_str($positional.first().copied(), "char_at")?;
                 let pos = expect_int($positional.get(1).copied(), "char_at pos")?;
                 Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(
-                    s.as_str(),
+                    &s,
                     pos,
                 )?))
             },

@@ -42,7 +42,6 @@ import extdeps.languages.rust.emit {
   rust_seam_bridge_for_declaration_with_rows,
   rust_host_seam_call_ambiguity_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
-  rust_host_string_op_override_applies_with_rows,
 }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -467,37 +466,35 @@ fn string_contains_seam_row() -> PrimitiveProjection {
   seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
 }
 
-fn string_override_modeled_first_rows() -> List<PrimitiveProjection> {
+fn string_seam_modeled_first_rows() -> List<PrimitiveProjection> {
   [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
     string_contains_seam_row()]
 }
 
-fn string_override_seam_first_rows() -> List<PrimitiveProjection> {
+fn string_seam_first_rows() -> List<PrimitiveProjection> {
   [string_contains_seam_row(),
     modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
 }
 
-test fn the_string_op_override_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
-  let modeled_first = rust_host_string_op_override_applies_with_rows(
+test fn the_literal_definition_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
+  rust_seam_bridge_for_declaration_with_rows(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: string_override_modeled_first_rows())
-  let seam_first = rust_host_string_op_override_applies_with_rows(
-    declaration: mixed_fidelity_declaration(),
-    projection_rows: string_override_seam_first_rows())
-  modeled_first == false && seam_first == false
+    projection_rows: string_seam_modeled_first_rows()) == none
+    && rust_seam_bridge_for_declaration_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: string_seam_first_rows()) == none
 }
 
-test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
-  let selected = rust_host_string_op_override_applies_with_rows(
+test fn the_literal_definition_fires_only_for_the_single_seam_row() -> Bool {
+  rust_seam_bridge_for_declaration_with_rows(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: [string_contains_seam_row()])
-  let lone_modeled = rust_host_string_op_override_applies_with_rows(
-    declaration: mixed_fidelity_declaration(),
-    projection_rows: only_the_modeled_row())
-  let wrong_declaration = rust_host_string_op_override_applies_with_rows(
-    declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
-    projection_rows: [string_contains_seam_row()])
-  selected == true && lone_modeled == false && wrong_declaration == false
+    projection_rows: [string_contains_seam_row()]) != none
+    && rust_seam_bridge_for_declaration_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: only_the_modeled_row()) == none
+    && rust_seam_bridge_for_declaration_with_rows(
+      declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
+      projection_rows: [string_contains_seam_row()]) == none
 }
 
 fn host_text_family_declaration(declaration: DeclarationRef) -> Bool {

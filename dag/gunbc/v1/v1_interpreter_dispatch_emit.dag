@@ -370,7 +370,7 @@ fn literal_argument_formal(argument: RustHostLiteralArgument) -> String {
     HostTextArgument { formal: name, by_ref: _ } => name
     HostTextScalarArgument { formal: name, by_ref: _ } => name
     HostTextListArgument { formal: name, by_ref: _ } => name
-    IntArgument { formal: name, cast_to: _ } => name
+    IntArgument { formal: name } => name
     BoolArgument { formal: name } => name
   }
 }
@@ -380,17 +380,50 @@ fn literal_operand_type(argument: RustHostLiteralArgument) -> String {
     HostTextArgument { formal: _, by_ref: flag } => if flag { "&str" } else { "String" }
     HostTextScalarArgument { formal: _, by_ref: flag } => if flag { "&str" } else { "String" }
     HostTextListArgument { formal: _, by_ref: _ } => "std::rc::Rc<im::Vector<String>>"
-    IntArgument { formal: _, cast_to: _ } => "i64"
+    IntArgument { formal: _ } => "i64"
     BoolArgument { formal: _ } => "bool"
   }
 }
 
-fn literal_operands(arguments: List<RustHostLiteralArgument>) -> String {
+fn literal_argument_is_host_text(argument: RustHostLiteralArgument) -> Bool {
+  match argument {
+    HostTextArgument { formal: _, by_ref: _ } => true
+    HostTextScalarArgument { formal: _, by_ref: _ } => true
+    HostTextListArgument { formal: _, by_ref: _ } => false
+    IntArgument { formal: _ } => false
+    BoolArgument { formal: _ } => false
+  }
+}
+
+fn literal_carrier_operand_type(argument: RustHostLiteralArgument) -> String {
+  if literal_argument_is_host_text(argument: argument) {
+    "&crate::v1_rt::RcStr"
+  } else {
+    literal_operand_type(argument: argument)
+  }
+}
+
+fn literal_operands(arguments: List<RustHostLiteralArgument>, carrier: Bool) -> String {
   let state = arguments |> fold(init: LiteralArgumentJoinState { text: "", is_first: true }, f: fn(acc, argument) {
-    let rendered = concat(literal_argument_formal(argument: argument),
-      concat(": ", literal_operand_type(argument: argument)))
+    let operand_type = if acc.is_first && carrier {
+      literal_carrier_operand_type(argument: argument)
+    } else {
+      literal_operand_type(argument: argument)
+    }
+    let rendered = concat(literal_argument_formal(argument: argument), concat(": ", operand_type))
     LiteralArgumentJoinState {
       text: if acc.is_first { rendered } else { concat(concat(acc.text, ", "), rendered) },
+      is_first: false,
+    }
+  })
+  state.text
+}
+
+fn literal_carrier_receiver(arguments: List<RustHostLiteralArgument>, carrier: Bool) -> String {
+  let state = arguments |> fold(init: LiteralArgumentJoinState { text: "", is_first: true }, f: fn(acc, argument) {
+    let is_receiver = acc.is_first && carrier && literal_argument_is_host_text(argument: argument)
+    LiteralArgumentJoinState {
+      text: if is_receiver { literal_argument_formal(argument: argument) } else { acc.text },
       is_first: false,
     }
   })
@@ -405,12 +438,13 @@ fn literal_call_argument(argument: RustHostLiteralArgument) -> String {
   }
 }
 
-fn literal_call_arguments(arguments: List<RustHostLiteralArgument>) -> String {
+fn literal_call_arguments(arguments: List<RustHostLiteralArgument>, carrier: Bool) -> String {
   let state = arguments |> fold(init: LiteralArgumentJoinState { text: "", is_first: true }, f: fn(acc, argument) {
+    let skipped = acc.is_first && carrier && literal_argument_is_host_text(argument: argument)
     let rendered = literal_call_argument(argument: argument)
     LiteralArgumentJoinState {
-      text: if acc.is_first { rendered } else { concat(concat(acc.text, ", "), rendered) },
-      is_first: false,
+      text: if skipped { acc.text } else if acc.is_first { rendered } else { concat(concat(acc.text, ", "), rendered) },
+      is_first: if skipped { true } else { false },
     }
   })
   state.text
@@ -442,12 +476,19 @@ fn v1_interpreter_literal_dispatch_symbol(primitive: PrimitiveIdentity) -> Strin
 }
 
 fn render_literal_dispatch_fn(name: String, literal: NativeEmitterLiteral) -> String {
+  let carrier = literal.carrier_method
   let signature = concat("pub fn ", concat(name,
-    concat("(", concat(literal_operands(arguments: literal.arguments),
+    concat("(", concat(literal_operands(arguments: literal.arguments, carrier: carrier),
       concat(") -> crate::v1_interpreter::InterpResult<",
         concat(literal_answer_type(answer: literal.answer), "> {\n"))))))
-  let call = concat("    let answer = crate::v1_rt::", concat(literal.bridge,
-    concat("(", concat(literal_call_arguments(arguments: literal.arguments), ");\n"))))
+  let call_head = if carrier && literal_carrier_receiver(arguments: literal.arguments, carrier: carrier) != "" {
+    concat("    let answer = ", concat(literal_carrier_receiver(arguments: literal.arguments, carrier: carrier),
+      concat(".", literal.bridge)))
+  } else {
+    concat("    let answer = crate::v1_rt::", literal.bridge)
+  }
+  let call = concat(call_head, concat("(",
+    concat(literal_call_arguments(arguments: literal.arguments, carrier: carrier), ");\n")))
   concat("#[rustfmt::skip]\n", concat(signature, concat(call, render_literal_answer_return(answer: literal.answer))))
 }
 

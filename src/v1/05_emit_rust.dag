@@ -97,7 +97,9 @@ import extdeps.languages.rust.emit {
   rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
-  native_emitter_definition_for_declaration, NativeEmitterBodyKind, native_emitter_definition_body_allowed,
+  NativeEmitterBodyKind,
+  NativeEmitterDefinitionDecision, DefinitionRendered, NoEmitterLiteral, InadmissibleBodyKind,
+  native_emitter_definition_decision, native_emitter_definition_refusal_message,
   RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
   RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
   rust_host_seam_call_decision,
@@ -9374,15 +9376,42 @@ fn v1_fn_signature_bound_forwarding_rows(
   }
 }
 
+fn emitter_literal_definition_decision(name: String, body: Node, scope: InferScope) -> NativeEmitterDefinitionDecision {
+  native_emitter_definition_decision(
+    declaration: decl_ref(module_path: scope.module_name, decl_name: name),
+    kind: rust_body_kind(name: name, body: body, source_indices: scope.type_env.source_indices)
+  )
+}
+
 fn emitter_literal_definition(name: String, body: Node, scope: InferScope) -> String? {
-  if native_emitter_definition_body_allowed(kind: rust_body_kind(name: name, body: body, source_indices: scope.type_env.source_indices)) {
-    native_emitter_definition_for_declaration(declaration: decl_ref(module_path: scope.module_name, decl_name: name))
-  } else {
-    none
+  match emitter_literal_definition_decision(name: name, body: body, scope: scope) {
+    DefinitionRendered { definition: rendered } => Present { value: rendered }
+    NoEmitterLiteral { declaration: _ } => none
+    InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => none
+  }
+}
+
+fn emitter_literal_body_refusal(name: String, body: Node, scope: InferScope) -> String {
+  match emitter_literal_definition_decision(name: name, body: body, scope: scope) {
+    InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>
+      rust_host_seam_call_refusal(
+        scope_module: scope.module_name,
+        reason: native_emitter_definition_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive,
+          kind: refused_kind
+        )
+      )
+    DefinitionRendered { definition: _ } => ""
+    NoEmitterLiteral { declaration: _ } => ""
   }
 }
 fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
+  let literal_body_refusal = emitter_literal_body_refusal(name: name, body: body, scope: scope)
+  if literal_body_refusal != "" {
+    return concat(literal_body_refusal, "\n")
+  }
   let literal_definition = emitter_literal_definition(name: name, body: body, scope: scope)
   if literal_definition != none {
     return match literal_definition {
