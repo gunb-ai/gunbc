@@ -12,7 +12,7 @@ fn sfx(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerF
 }
 
 fn aliashom_manifest(second_owner_path: String, second_owner_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  manifest_fixture(modules: [inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), inline_fixture_module_at(path: second_owner_path, content: second_owner_source), inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag")
+  manifest_fixture(modules: [inline_fixture_module_at(path: "fx_aliashom_alias_owner.dag", content: aliashom_alias_owner_source), inline_fixture_module_at(path: second_owner_path, content: second_owner_source), inline_fixture_module_at(path: "fx_aliashom_read.dag", content: aliashom_read_source)], entry: "fx_aliashom_read.dag")
 }
 
 data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn card_of() -> Int \{ 1 \}\n"
@@ -53,7 +53,7 @@ test data w_homonym_marking_differs_emits_by_declaration_not_by_leaf: gunbc.inst
   row_count(fixture: sfx(homonym_const_clash_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "DeclarationRef", severity: SeverityBlocking }, cmp: CountEq, k: 0, measure: MeasureRows)
 
 test data w_homonym_marking_differs_foreign_compile_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_const_clash_source)))
+  row_completed_emission(manifest_fixture(modules: [inline_fixture_module_at(path: "fx/homonym/const_clash.dag", content: homonym_const_clash_source)], entry: "fx/homonym/const_clash.dag"))
 
 test data w_homonym_marking_differs_foreign_declaration_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_const_clash_source)), "src/fx_homonym_const_clash.rs", ["pub struct DeclarationRef {", "pub count: i64,", "pub fn make_local() -> DeclarationRef"], ["Rc<DeclarationRef>"])
@@ -111,12 +111,12 @@ data aliashom_read_source: String = "module fx_aliashom_read\n\nimport std.types
 
 test data w_aliashom_declarers_agreeing_on_sharing_complete_without_the_guard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   rows_all(rows: [
-    row_completed_emission(aliashom_manifest("fx/aliashom/alias_twin.dag", aliashom_alias_twin_source)),
-    row_count(fixture: aliashom_manifest("fx/aliashom/alias_twin.dag", aliashom_alias_twin_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: SeverityBlocking }, cmp: CountEq, k: 0, measure: MeasureRows),
+    row_completed_emission(aliashom_manifest("fx_aliashom_alias_twin.dag", aliashom_alias_twin_source)),
+    row_count(fixture: aliashom_manifest("fx_aliashom_alias_twin.dag", aliashom_alias_twin_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: SeverityBlocking }, cmp: CountEq, k: 0, measure: MeasureRows),
   ])
 
 test data w_aliashom_declarers_disagreeing_on_sharing_are_blocked_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  row_count(fixture: aliashom_manifest("fx/aliashom/record_owner.dag", aliashom_record_owner_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: SeverityBlocking }, cmp: CountAtLeast, k: 1, measure: MeasureRows)
+  row_count(fixture: aliashom_manifest("fx_aliashom_record_owner.dag", aliashom_record_owner_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: SeverityBlocking }, cmp: CountAtLeast, k: 1, measure: MeasureRows)
 
 test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
