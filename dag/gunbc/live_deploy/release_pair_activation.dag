@@ -1218,32 +1218,55 @@ data pair_activation_unobserved_invocation_reason: NonEmptyStr = "pair activatio
 
 data pair_activation_pending_readiness_reason: NonEmptyStr = "pair activation awaiting readiness"
 
+type InstanceActivationTarget {
+  head: CommitSha
+  digest: NonEmptyStr
+  executable: String
+  source_root: String
+}
+
+fn pair_activation_target(selection: PairInvocationSelection) -> InstanceActivationTarget {
+  InstanceActivationTarget {
+    head: selection.head,
+    digest: selection.digest,
+    executable: selection.executable,
+    source_root: selection.source_root,
+  }
+}
+
 fn release_pair_activation_verdict(
   selection: PairInvocationSelection,
+  observed: PairProcessObservation
+) -> PairActivationVerdict {
+  instance_activation_verdict(expected: pair_activation_target(selection: selection), observed: observed)
+}
+
+fn instance_activation_verdict(
+  expected: InstanceActivationTarget,
   observed: PairProcessObservation
 ) -> PairActivationVerdict {
   let invocation_present = !observed.invocation.is_empty()
   if !invocation_present {
     Refused { cause: "an activation observation without an invocation identity credits nothing: several reads that were never established to belong to one process are not evidence of a running pair" as NonEmptyStr }
-  } else if observed.exe != selection.executable {
+  } else if observed.exe != expected.executable {
     Refused {
       cause: concat(
         "the service invocation ",
         concat(
           observed.invocation,
           concat(" runs ",
-            concat(observed.exe, concat(" instead of the delivered executable ", selection.executable)))
+            concat(observed.exe, concat(" instead of the delivered executable ", expected.executable)))
         )
       ) as NonEmptyStr
     }
-  } else if observed.cwd != selection.source_root {
+  } else if observed.cwd != expected.source_root {
     Refused {
       cause: concat(
         "the service invocation ",
         concat(
           observed.invocation,
           concat(" runs with working root ",
-            concat(observed.cwd, concat(" instead of the delivered source root ", selection.source_root)))
+            concat(observed.cwd, concat(" instead of the delivered source root ", expected.source_root)))
         )
       ) as NonEmptyStr
     }
@@ -1257,14 +1280,14 @@ fn release_pair_activation_verdict(
           ) as NonEmptyStr
         }
       Present { value: digest } =>
-        if digest != selection.digest {
+        if digest != expected.digest {
           Refused {
             cause: concat(
               "the running invocation ",
               concat(
                 observed.invocation,
                 concat(" executes digest ",
-                  concat(digest, concat(" instead of the admitted digest ", selection.digest)))
+                  concat(digest, concat(" instead of the admitted digest ", expected.digest)))
               )
             ) as NonEmptyStr
           }
@@ -1278,19 +1301,19 @@ fn release_pair_activation_verdict(
                 ) as NonEmptyStr
               }
             Present { value: reported } =>
-              if reported != selection.head {
+              if reported != expected.head {
                 Refused {
                   cause: concat(
                     "the running invocation ",
                     concat(
                       observed.invocation,
                       concat(" reports revision ",
-                        concat(reported, concat(" while the admitted pair carries ", selection.head)))
+                        concat(reported, concat(" while the admitted pair carries ", expected.head)))
                     )
                   ) as NonEmptyStr
                 }
               } else {
-                ActivatedWithRevision { revision: selection.head }
+                ActivatedWithRevision { revision: expected.head }
               }
           }
         }

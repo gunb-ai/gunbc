@@ -156,6 +156,7 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+#[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
         package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
@@ -772,7 +773,7 @@ fn native_claim_child_deadline_from_binding(
             return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
         }
     };
-    let value = match crate::v1_interpreter::run_in_context_with_args(
+    let value = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         DEADLINE,
         &[(
@@ -855,7 +856,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
-    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
+    let plan_value = match crate::v1_interpreter::evaluate_entry(&ctx, PLAN, &[]) {
         Ok(value) => value,
         Err(cause) => return unreached(format!("instrument_plan failed: {cause}")),
     };
@@ -1065,7 +1066,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
             })
             .collect::<Vec<_>>(),
     );
-    let standing = match crate::v1_interpreter::run_in_context_with_args(
+    let standing = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         STANDING,
         &[(Some("observations".to_string()), observations)],
@@ -1167,7 +1168,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             crate::v1_interpreter::Value::Int(status),
         ),
     ];
-    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
@@ -1256,7 +1257,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1355,7 +1356,7 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1521,7 +1522,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let ask_entry = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1532,7 +1533,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
@@ -1540,7 +1541,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // bytes by the name the reader declares them under, as it does for every other reader call.
     let ask_one_arg =
         |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
-            crate::v1_interpreter::run_in_context_with_args(
+            crate::v1_interpreter::evaluate_entry(
                 &ctx,
                 function,
                 &[(
@@ -1551,7 +1552,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
         };
     let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
-        match crate::v1_interpreter::run_in_context_with_args(
+        match crate::v1_interpreter::evaluate_entry(
             &ctx,
             CASE_ROW,
             &[
@@ -1580,7 +1581,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                    door: &str,
                    store: &str|
      -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[
@@ -1667,7 +1668,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         need!(ask_plain(ANN_PREFIX)),
         "the announcement prefix"
     ));
-    let announce_suffix = match crate::v1_interpreter::run_in_context_with_args(
+    let announce_suffix = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         ANN_SUFFIX,
         &[
@@ -1828,7 +1829,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         match answer {
             None => binding_rows.push(format!("{template}|")),
             Some(body) => {
-                let binding = crate::v1_interpreter::run_in_context_with_args(
+                let binding = crate::v1_interpreter::evaluate_entry(
                     &ctx,
                     SUBJECT_OF,
                     &[
@@ -1899,7 +1900,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
     // contradicted each other on srv1 (2026-12-13) are gone with this argument.
     let disposition_rows = need!(a_string_list(
-        need!(crate::v1_interpreter::run_in_context_with_args(
+        need!(crate::v1_interpreter::evaluate_entry(
             &ctx,
             DISPOSITION_ROWS,
             &[
@@ -1979,7 +1980,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             staged_exe.display()
         ),
     };
-    let judgment = crate::v1_interpreter::run_in_context_with_args(
+    let judgment = crate::v1_interpreter::evaluate_entry(
         &ctx,
         JUDGE,
         &[
@@ -2099,7 +2100,7 @@ fn interpreted_serve_accepted_report(
                 .collect(),
         )
     };
-    match crate::v1_interpreter::run_in_context_with_args(
+    match crate::v1_interpreter::evaluate_entry(
         ctx,
         REPORT,
         &[
@@ -2260,7 +2261,7 @@ fn run_interpreted_serve_parity_witness(
                 .into_iter()
                 .map(|(name, value)| (Some(name.to_string()), value)),
         );
-        crate::v1_interpreter::run_in_context_with_args(&wctx, function, &args)
+        crate::v1_interpreter::evaluate_entry(&wctx, function, &args)
     };
     let expectation = match ask_witness(EXPECT, vec![]) {
         Ok(crate::v1_interpreter::Value::Int(n)) => n,
@@ -2427,7 +2428,7 @@ fn run_interpreted_serve_parity_witness(
         } else {
             vec![]
         };
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &args)
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &args)
     };
     let as_strings = |value: &crate::v1_interpreter::Value| -> Vec<String> {
         match value {
@@ -2463,7 +2464,7 @@ fn run_interpreted_serve_parity_witness(
          supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
          from a document a live arm fetched",
     );
-    let judgment = crate::v1_interpreter::run_in_context_with_args(
+    let judgment = crate::v1_interpreter::evaluate_entry(
         &ctx,
         JUDGE,
         &[
@@ -2601,7 +2602,7 @@ fn run_interpreted_serve_parity_witness(
             .into_iter()
             .map(|(name, value)| (Some(name.to_string()), value))
             .collect();
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled) {
+        match crate::v1_interpreter::evaluate_entry(&ctx, function, &spelled) {
             Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
             Err(cause) => Err(unreached(format!(
                 "{READER} {function} failed on the canned arm: {cause}"
@@ -3291,7 +3292,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let read = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
@@ -3310,7 +3311,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             .collect::<Vec<_>>()
             .into(),
     ));
-    let refusals = crate::v1_interpreter::run_in_context_with_args(
+    let refusals = crate::v1_interpreter::evaluate_entry(
         &ctx,
         PHASES,
         &[(Some("declared".to_string()), declared_value)],
@@ -3348,7 +3349,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     // is -1 for a row declaring no peer), so they are read from the reader module with that port as
     // its argument -- still every byte there.
     let requests_for_peer_port = |peer_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             REQUESTS,
             &[(
@@ -3368,7 +3369,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let deadline_requests_for_silent_port = |silent_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             DEADLINE_REQUESTS,
             &[(
@@ -3438,7 +3439,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             UNIX_LAUNCH,
             &[(
@@ -3602,7 +3603,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             )),
         ),
     ];
-    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
@@ -4325,9 +4326,9 @@ fn claim_eval_step_standing_of(
     identity: &str,
     eval_steps: u64,
 ) -> Result<ClaimEvalStepStanding, String> {
-    use crate::v1_interpreter::{run_in_context_with_args, str_value, Value};
+    use crate::v1_interpreter::{evaluate_entry, str_value, Value};
     let call = |function: &str, args: &[(Option<String>, Value)]| {
-        run_in_context_with_args(ctx, &format!("v2.workflow.required_floor.{function}"), args)
+        evaluate_entry(ctx, &format!("v2.workflow.required_floor.{function}"), args)
             .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
@@ -4711,6 +4712,7 @@ impl TestInvocationOptions {
         }
     }
 
+    #[cfg(test)]
     /// The first mode flag spelled, in the order `--hermetic --wet --record`: `None` means the mode is
     /// unspelled, which is a GRANT of Hermetic rather than a failure.
     fn spelled_mode_flag(&self) -> Option<&'static str> {
@@ -6273,7 +6275,7 @@ fn typed_graph_exclusive_bytes_over(
         Some("readings".to_string()),
         crate::v1_interpreter::list_value(readings),
     )];
-    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args) {
+    let report = match crate::v1_interpreter::evaluate_entry(&ctx, REPORT, &args) {
         Ok(v) => v,
         Err(cause) => {
             return InvocationOutcome {
@@ -7842,9 +7844,8 @@ mod registry_rows_identity_tests {
             None,
         )
         .expect("resolve instrument_bindings");
-        let value =
-            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
-                .expect("instrument_bindings");
+        let value = crate::v1_interpreter::evaluate_entry(&ctx, "instrument_bindings", &[])
+            .expect("instrument_bindings");
         let Value::List(bindings) = &value else {
             panic!("instrument_bindings is not a List")
         };
@@ -9227,7 +9228,7 @@ mod admission_differential {
                 }),
                 fields: Rc::new(vec![]),
             };
-            let out = v1_interpreter::run_in_context_with_args(
+            let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.target_invocation.admit_test_execution_mode",
                 &[
@@ -9295,7 +9296,7 @@ mod admission_differential {
                     ),
                 ]),
             };
-            let out = v1_interpreter::run_in_context_with_args(
+            let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.target_invocation.test_selection_batch_route",
                 &[(Some("selection".to_string()), selection)],

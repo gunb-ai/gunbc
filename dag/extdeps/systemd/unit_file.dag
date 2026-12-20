@@ -780,3 +780,13 @@ fn systemd_drop_in_lines(drop_in: SystemdDropIn) -> List<String> {
 fn serialize_systemd_drop_in(drop_in: SystemdDropIn) -> String {
   join(systemd_drop_in_lines(drop_in: drop_in), "\n")
 }
+
+fn systemd_execstart_replacement_drop_in(environment: List<SystemdServiceDirective>, command: NonEmptyStr) -> String {
+  join(concat(
+    [systemd_service_section_header],
+    concat(
+      map(environment, d => systemd_service_directive_line(directive: d)),
+      ["ExecStart=", systemd_service_directive_line(directive: ExecStart { command: command }), ""],
+    ),
+  ), "\n")
+}
