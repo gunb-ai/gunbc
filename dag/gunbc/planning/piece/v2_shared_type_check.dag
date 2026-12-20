@@ -1,6 +1,7 @@
 module gunbc.planning.piece.v2_shared_type_check
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates }
+import gunbc.planning.result.one_type_check_relation { one_type_check_relation, v2_shared_type_check_module }
 import gunbc.planning.piece.cross_module_declarations { cross_module_declarations }
 import gunbc.planning.piece.generic_records_from_context { generic_records_from_context }
 import gunbc.planning.piece.v2_inferred_tree_completeness { v2_inferred_tree_completeness }
@@ -9,8 +10,11 @@ import gunbc.planning.piece.v2_translate_underived_refusal { v2_translate_underi
 
 data v2_shared_type_check: Piece = Piece {
   id: pid(s: "v2-shared-type-check"),
+  identity: minted(s: "rn_QDPV7AJRJDYKTD4R22N67BRCXK"),
+  owner: SelfHostOwner,
   name: "v2 type-checks every construct with one relation",
-  produces: [creates(module_path: "test.claim.closing.v2_shared_type_check")],
+  produces: [creates(module_path: v2_shared_type_check_module)],
+  delivers: [one_type_check_relation.id],
   needs: [cross_module_declarations.id, generic_records_from_context.id, v2_inferred_tree_completeness.id, v2_self_grounding_frontier.id, v2_translate_underived_refusal.id],
-  checks: [owed_tests(module_path: "test.claim.closing.v2_shared_type_check")],
+  checks: [],
 }

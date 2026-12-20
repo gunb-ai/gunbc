@@ -1,12 +1,15 @@
 module gunbc.planning.piece.x86_hosts_serve_the_restricted_route
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
 import gunbc.planning.piece.restricted_compile_bundle_per_target_triple { restricted_compile_bundle_per_target_triple }
 
 data x86_hosts_serve_the_restricted_route: Piece = Piece {
   id: pid(s: "x86-hosts-serve-the-restricted-route"),
+  identity: minted(s: "rn_KJ4Z6RHK33DB1RWXX5FJ7TG756"),
+  owner: FleetOwner,
   name: "Each admitted x86 host serves pinned compiles on the restricted route",
   produces: [changes(module_path: "gunbc.runner.runner_slot_desired", decl_name: "ruled_build_pool_reservations")],
+  delivers: [],
   needs: [restricted_compile_bundle_per_target_triple.id],
   checks: [seed_tests(module_path: "test.claim.compute.restricted_compile_serve_binary_build_witness", anchor: "ken_builds_its_serve_binary_with_the_x86_64_build_row")],
 }

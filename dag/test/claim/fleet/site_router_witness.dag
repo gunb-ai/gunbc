@@ -4,7 +4,7 @@ import std.types { Bool, List, String }
 import std.integer { Int }
 import product.placement_supply { PhysicalAssetIdentity }
 import std.optional { Optional, Present, Absent }
-import std.algebra { Empty, Cons, length }
+import std.algebra { Empty, Cons, length, non_empty_to_list }
 import std.upsert_decision { Noop, Apply, Refuse }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.goal_assessment {
@@ -16,9 +16,19 @@ import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire,
   RouterOsBridgeWire, RouterOsAddressWire, RouterOsInterfaceListMemberWire, RouterOsVethWire, RouterOsBridgePortWire,
   RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
+  RouterOsAddressListEntryWire, RouterOsFilterRuleWire, RouterOsDnsWire, RouterOsDhcpClientWire, RouterOsUpnpWire,
+  RouterOsPoolWire, RouterOsDhcpNetworkWire, RouterOsDhcpServerWire, RouterOsDhcpLeaseWire,
+}
+import gunbc.fleet.site_router_lan {
+  SiteRouterLanWire, RetiredLanStillLeased,
+  AddLanAddress, AddLanPool, AddLanDhcpNetwork, SetLanDhcpServerPool, RemoveRetiredAddress, RemoveRetiredDhcpNetwork, RemoveRetiredPool,
+}
+import gunbc.fleet.site_router_citizenship {
+  SiteRouterCitizenshipWire, NonInternetRefusalMissing, UpnpEnabled,
+  AddNonInternetEntry, AddNonInternetRefusal, SetResolvers, StopPeerResolvers, DisableUpnp,
 }
 import gunbc.fleet.site_router_tailnet {
-  SiteRouterTailnetWire, TailscaleContainerStopped, TailscaleContainerDiffers, TailscaleContainerMissing,
+  SiteRouterTailnetWire, ReplaceTailscaleEnv, TailscaleContainerStopped, TailscaleContainerDiffers, TailscaleContainerMissing,
   AddContainerBridge, AddContainerBridgeAddress, AddContainerBridgeToLan, AddContainerVeth, AddContainerVethToBridge,
   SetContainerConfig, AddTailscaleEnv, AddTailscaleAuthKeyEnv, AddTailscaleStateMount, AddTailscaleContainer, StartTailscaleContainer,
 }
@@ -29,9 +39,9 @@ import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanAddressMissing, EthernetCountDiffers, TailnetPartDiffers,
+  SiteRouterDeviation, LanOverlapsUpstream, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanPartDiffers, EthernetCountDiffers, TailnetPartDiffers, CitizenshipPartDiffers,
   site_router_intent, inspect_site_router,
-  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, decide_site_router,
+  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, ConvergeCitizenshipPart, ConvergeLanPart, decide_site_router,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -64,19 +74,19 @@ fn tailscale_container(status: String, image: String) -> RouterOsContainerWire {
 }
 
 fn env(key: String, value: String) -> RouterOsContainerEnvWire {
-  RouterOsContainerEnvWire { list: "tailscale", key: key, value: Present { value: value } }
+  RouterOsContainerEnvWire { id: concat("*", key), list: "tailscale", key: key, value: Present { value: value } }
 }
 
 fn tailnet_with(containers: List<RouterOsContainerWire>) -> SiteRouterTailnetWire {
   SiteRouterTailnetWire {
     bridges: [RouterOsBridgeWire { name: "bridge" }, RouterOsBridgeWire { name: "containers" }],
-    addresses: [RouterOsAddressWire { address: "192.168.88.1/24", interface: "bridge" }, RouterOsAddressWire { address: "172.30.88.1/30", interface: "containers" }],
+    addresses: [RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }, RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
     list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }, RouterOsInterfaceListMemberWire { list: "LAN", interface: "containers" }],
     veths: [RouterOsVethWire { name: "veth-tailscale", address: Present { value: "172.30.88.2/30" }, gateway: Present { value: "172.30.88.1" } }],
     bridge_ports: [RouterOsBridgePortWire { bridge: "containers", interface: "veth-tailscale" }],
     config: RouterOsContainerConfigWire { registry_url: Present { value: "https://registry-1.docker.io" }, tmpdir: Present { value: "/containers/tmp" } },
     envs: [
-      env(key: "TS_HOSTNAME", value: "router-01"), env(key: "TS_ROUTES", value: "192.168.88.0/24"),
+      env(key: "TS_HOSTNAME", value: "router-01"), env(key: "TS_ROUTES", value: "10.57.165.0/24"),
       env(key: "TS_USERSPACE", value: "true"), env(key: "TS_STATE_DIR", value: "/var/lib/tailscale"),
       env(key: "TS_AUTH_ONCE", value: "true"), env(key: "TS_AUTHKEY", value: "tskey-auth-probe-secret"),
     ],
@@ -92,11 +102,46 @@ fn tailnet_converged() -> SiteRouterTailnetWire {
 fn tailnet_bare() -> SiteRouterTailnetWire {
   SiteRouterTailnetWire {
     bridges: [RouterOsBridgeWire { name: "bridge" }],
-    addresses: [RouterOsAddressWire { address: "192.168.88.1/24", interface: "bridge" }],
+    addresses: [RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }],
     list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }],
     veths: [], bridge_ports: [],
     config: RouterOsContainerConfigWire { registry_url: Absent, tmpdir: Present { value: "" } },
     envs: [], mounts: [], containers: [],
+  }
+}
+
+fn non_internet(address: String) -> RouterOsAddressListEntryWire {
+  RouterOsAddressListEntryWire { list: "non-internet", address: address }
+}
+
+fn citizenship_with(rule_disabled: String, upnp: String) -> SiteRouterCitizenshipWire {
+  SiteRouterCitizenshipWire {
+    address_list: [
+      non_internet(address: "10.0.0.0/8"), non_internet(address: "172.16.0.0/12"), non_internet(address: "192.168.0.0/16"),
+      non_internet(address: "100.64.0.0/10"), non_internet(address: "169.254.0.0/16"), non_internet(address: "127.0.0.0/8"),
+      non_internet(address: "224.0.0.0/4"),
+    ],
+    filter: [
+      RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } },
+      RouterOsFilterRuleWire { chain: "forward", action: "reject", out_interface_list: Present { value: "WAN" }, dst_address_list: Present { value: "non-internet" }, disabled: Present { value: rule_disabled } },
+    ],
+    dns: RouterOsDnsWire { servers: Present { value: "1.1.1.1" } },
+    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "false" } }],
+    upnp: RouterOsUpnpWire { enabled: Present { value: upnp } },
+  }
+}
+
+fn citizenship_converged() -> SiteRouterCitizenshipWire {
+  citizenship_with(rule_disabled: "false", upnp: "false")
+}
+
+fn citizenship_factory() -> SiteRouterCitizenshipWire {
+  SiteRouterCitizenshipWire {
+    address_list: [],
+    filter: [RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } }],
+    dns: RouterOsDnsWire { servers: Present { value: "" } },
+    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "true" } }],
+    upnp: RouterOsUpnpWire { enabled: Present { value: "false" } },
   }
 }
 
@@ -105,6 +150,39 @@ fn platform_with(current: String, available: String, container: String) -> SiteR
 }
 
 fn platform_with_tailnet(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterPlatformWire {
+  platform_with_parts(current: current, available: available, container: container, tailnet: tailnet, citizenship: citizenship_converged())
+}
+
+fn platform_with_parts(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire, citizenship: SiteRouterCitizenshipWire) -> SiteRouterPlatformWire {
+  platform_with_lan(current: current, available: available, container: container, tailnet: tailnet, citizenship: citizenship, lan: lan_converged())
+}
+
+fn pool(id: String, name: String, ranges: String) -> RouterOsPoolWire {
+  RouterOsPoolWire { id: id, name: name, ranges: ranges }
+}
+
+fn dhcp_network(id: String, address: String, gateway: String) -> RouterOsDhcpNetworkWire {
+  RouterOsDhcpNetworkWire { id: id, address: address, gateway: Present { value: gateway }, dns_server: Present { value: gateway } }
+}
+
+fn dhcp_server(pool: String) -> RouterOsDhcpServerWire {
+  RouterOsDhcpServerWire { id: "*S1", name: "defconf", interface: "bridge", address_pool: Present { value: pool } }
+}
+
+fn lease(address: String) -> RouterOsDhcpLeaseWire {
+  RouterOsDhcpLeaseWire { id: "*L1", address: address, mac_address: Present { value: "02:00:00:00:00:01" }, status: Present { value: "bound" } }
+}
+
+fn lan_converged() -> SiteRouterLanWire {
+  SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "10.57.165.253")],
+  }
+}
+
+fn platform_with_lan(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire, citizenship: SiteRouterCitizenshipWire, lan: SiteRouterLanWire) -> SiteRouterPlatformWire {
   SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
@@ -112,6 +190,8 @@ fn platform_with_tailnet(current: String, available: String, container: String, 
     device_mode: RouterOsDeviceModeWire { mode: "advanced", container: container },
     routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
     tailnet: tailnet,
+    citizenship: citizenship,
+    lan: lan,
   }
 }
 
@@ -249,6 +329,8 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
       device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
       routerboard: RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
+      citizenship: citizenship_converged(),
+      lan: lan_converged(),
     },
   }
   match inspect_site_router(site: site_router_01, read: odd) {
@@ -329,7 +411,7 @@ test fn witness_a_bare_router_plans_the_whole_tailscale_part_in_dependency_order
               (i as String) == "tailscale/tailscale:v1.104.7" && (v as String) == "veth-tailscale" && (h as String) == "router-01"
             _ => false })
         && (match cs.skip(n: 13).first() { Present { value: ConvergeTailnetPart { change: AddTailscaleContainer { name: _, remote_image: _, interface: _, envlists: _, mountlists: _, root_dir: _, hostname: _ } } } => true  _ => false })
-        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleEnv { list: _, key: k, value: v } } => (k as String) == "TS_ROUTES" && (v as String) == "192.168.88.0/24"  _ => false })
+        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleEnv { list: _, key: k, value: v } } => (k as String) == "TS_ROUTES" && (v as String) == "10.57.165.0/24"  _ => false })
         && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleAuthKeyEnv { list: _, key: _ } } => true  _ => false })
         && any(cs, c => match c { ConvergeTailnetPart { change: AddContainerBridgeToLan { list: l, interface: i } } => (l as String) == "LAN" && (i as String) == "containers"  _ => false })
     _ => false
@@ -374,7 +456,7 @@ test fn witness_the_auth_key_value_is_never_observed() -> Bool {
 
 test fn witness_the_tailnet_policy_auto_approves_the_router_subnet_for_its_tag() -> Bool {
   let policy = expected_tailscale_acl_json()
-  contains(policy, "\"autoApprovers\": {\"routes\": {\"192.168.88.0/24\": [\"tag:site-router\"]}}")
+  contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"]}}")
     && contains(policy, "\"tag:site-router\": [\"autogroup:admin\"]")
 }
 
@@ -398,24 +480,176 @@ test fn witness_two_sites_on_one_lan_are_refused_and_distinct_lans_are_admitted(
 
 test fn witness_the_advertised_route_is_the_sites_own_lan() -> Bool {
   let g = site_router_intent(site: site_at(router: "router-d", octet2: 168, octet3: 89, prefix: 24))
-  (g.lan_address as String) == "192.168.89.1/24"
+  (g.lan.address as String) == "192.168.89.1/24"
     && any(g.tailnet.env, e => (e.key as String) == "TS_ROUTES" && (e.value as String) == "192.168.89.0/24")
 }
 
-test fn witness_a_router_whose_lan_is_elsewhere_is_refused_not_readdressed() -> Bool {
-  let r = read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))
-  let moved = site_at(router: "router-01", octet2: 168, octet3: 89, prefix: 24)
-  let diverged = match inspect_site_router(site: moved, read: r) {
+fn tailnet_bridged(addresses: List<String>) -> SiteRouterTailnetWire {
+  let t = tailnet_converged()
+  SiteRouterTailnetWire {
+    bridges: t.bridges,
+    addresses: map(addresses, a => RouterOsAddressWire { id: concat("*", a), address: a, interface: "bridge" })
+      + [RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
+    list_members: t.list_members, veths: t.veths, bridge_ports: t.bridge_ports, config: t.config, envs: t.envs, mounts: t.mounts, containers: t.containers,
+  }
+}
+
+fn read_lan(addresses: List<String>, lan: SiteRouterLanWire) -> SiteRouterRead {
+  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+    platform: platform_with_lan(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_bridged(addresses: addresses), citizenship: citizenship_converged(), lan: lan) }
+}
+
+fn factory_lan() -> SiteRouterLanWire {
+  SiteRouterLanWire {
+    pools: [pool(id: "*P1", name: "default-dhcp", ranges: "192.168.88.10-192.168.88.254")],
+    networks: [dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    servers: [dhcp_server(pool: "default-dhcp")],
+    leases: [lease(address: "192.168.88.253")],
+  }
+}
+
+fn moving_lan(leased: String) -> SiteRouterLanWire {
+  SiteRouterLanWire {
+    pools: [pool(id: "*P1", name: "default-dhcp", ranges: "192.168.88.10-192.168.88.254"), pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: leased)],
+  }
+}
+
+test fn witness_a_router_on_its_factory_lan_gains_the_site_lan_beside_it() -> Bool {
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24"], lan: factory_lan()))) {
+    Apply { plan: Cons { head: ConvergeLanPart { change: AddLanAddress { address: a, interface: i } }, tail: Cons {
+        head: ConvergeLanPart { change: AddLanPool { name: n, ranges: r } }, tail: Cons {
+        head: ConvergeLanPart { change: AddLanDhcpNetwork { network: w, gateway: g } }, tail: Cons {
+        head: ConvergeLanPart { change: SetLanDhcpServerPool { id: si, pool: sp } }, tail: Empty } } } } } =>
+      (a as String) == "10.57.165.1/24" && (i as String) == "bridge" && (n as String) == "lan" && (r as String) == "10.57.165.10-10.57.165.254"
+        && (w as String) == "10.57.165.0/24" && (g as String) == "10.57.165.1" && si == "*S1" && (sp as String) == "lan"
+    _ => false
+  }
+}
+
+test fn witness_the_old_range_stays_while_a_lease_is_in_it() -> Bool {
+  let r = read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "192.168.88.253"))
+  let waits = match inspect_site_router(site: site_router_01, read: r) {
     GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
-      match ds.head {
-        LanAddressMissing { address: x, interface: i } => (x as String) == "192.168.89.1/24" && (i as String) == "bridge"
-        _ => false
-      }
+      any(non_empty_to_list(xs: ds), d => match d { LanPartDiffers { deviation: RetiredLanStillLeased { retired: x, lease: l } } => x == "192.168.88.1/24" && l == "192.168.88.253"  _ => false })
     _ => false
   }
-  let refused = match decide_site_router(i: inspect_site_router(site: moved, read: r)) {
-    Refuse { reason: _ } => true
+  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
+    Apply { plan: cs } =>
+      !any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredAddress { id: _ } } => true  _ => false })
+        && any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredDhcpNetwork { id: i } } => i == "*N1"  _ => false })
+        && any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredPool { id: i } } => i == "*P1"  _ => false })
     _ => false
   }
-  diverged && refused
+  waits && plan
+}
+
+test fn witness_a_lease_in_the_old_range_alone_is_awaited_not_refused_by_a_change() -> Bool {
+  let lan = SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "192.168.88.253")],
+  }
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
+    Refuse { reason: x } => contains(x as String, "RetiredLanStillLeased")
+    _ => false
+  }
+}
+
+test fn witness_the_old_address_goes_once_its_leases_have_moved() -> Bool {
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "10.57.165.253")))) {
+    Apply { plan: cs } =>
+      any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredAddress { id: i } } => i == "*192.168.88.1/24"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_a_changed_route_is_replaced_and_the_container_restarted() -> Bool {
+  let t = tailnet_converged()
+  let old = SiteRouterTailnetWire {
+    bridges: t.bridges, addresses: t.addresses, list_members: t.list_members, veths: t.veths, bridge_ports: t.bridge_ports, config: t.config,
+    envs: map(t.envs, e => if e.key == "TS_ROUTES" { env(key: "TS_ROUTES", value: "192.168.88.0/24") } else { e }),
+    mounts: t.mounts, containers: t.containers,
+  }
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_tailnet(container: "true", tailnet: old))) {
+    Apply { plan: Cons { head: ConvergeTailnetPart { change: ReplaceTailscaleEnv { id: i, key: k, value: v, restart: Present { value: c } } }, tail: Empty } } =>
+      i == "*TS_ROUTES" && (k as String) == "TS_ROUTES" && (v as String) == "10.57.165.0/24" && c == "*1"
+    _ => false
+  }
+}
+
+fn read_with_citizenship(citizenship: SiteRouterCitizenshipWire) -> SiteRouterRead {
+  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+    platform: platform_with_parts(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_converged(), citizenship: citizenship) }
+}
+
+test fn witness_a_factory_router_is_kept_off_the_neighbours_lan() -> Bool {
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_citizenship(citizenship: citizenship_factory()))) {
+    Apply { plan: cs } =>
+      length(xs: cs) == 10
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: l, address: a } } => (l as String) == "non-internet" && (a as String) == "192.168.0.0/16"  _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: _, address: a } } => (a as String) == "10.0.0.0/8"  _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetRefusal { chain: ch, action: act, wan_list: w, list: l } } =>
+              (ch as String) == "forward" && (act as String) == "reject" && (w as String) == "WAN" && (l as String) == "non-internet"
+            _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: StopPeerResolvers { id: i } } => i == "*1"  _ => false })
+        && (match cs.skip(n: 8).first() { Present { value: ConvergeCitizenshipPart { change: SetResolvers { servers: s } } } => (s as String) == "1.1.1.1"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_a_disabled_refusal_rule_does_not_count() -> Bool {
+  match only_deviation(r: read_with_citizenship(citizenship: citizenship_with(rule_disabled: "true", upnp: "false"))) {
+    Present { value: CitizenshipPartDiffers { deviation: NonInternetRefusalMissing } } => true
+    _ => false
+  }
+}
+
+test fn witness_upnp_on_the_router_is_switched_off() -> Bool {
+  let r = read_with_citizenship(citizenship: citizenship_with(rule_disabled: "false", upnp: "true"))
+  let deviation = match only_deviation(r: r) {
+    Present { value: CitizenshipPartDiffers { deviation: UpnpEnabled { reported: x } } } => x == "true"
+    _ => false
+  }
+  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
+    Apply { plan: Cons { head: ConvergeCitizenshipPart { change: DisableUpnp }, tail: Empty } } => true
+    _ => false
+  }
+  deviation && plan
+}
+
+fn tailnet_upstream(address: String) -> SiteRouterTailnetWire {
+  let t = tailnet_converged()
+  SiteRouterTailnetWire {
+    bridges: t.bridges,
+    addresses: t.addresses + [RouterOsAddressWire { id: "*U1", address: address, interface: "ether1" }],
+    list_members: t.list_members + [RouterOsInterfaceListMemberWire { list: "WAN", interface: "ether1" }],
+    veths: t.veths, bridge_ports: t.bridge_ports, config: t.config, envs: t.envs, mounts: t.mounts, containers: t.containers,
+  }
+}
+
+test fn witness_an_upstream_network_apart_from_the_lan_converges() -> Bool {
+  satisfied(r: read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "192.168.0.43/24")))
+    && satisfied(r: read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.0.0.17/24")))
+}
+
+test fn witness_an_upstream_network_over_the_lan_is_refused() -> Bool {
+  let r = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.57.165.50/24"))
+  let wider = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.57.1.9/16"))
+  let deviation = match only_deviation(r: r) {
+    Present { value: LanOverlapsUpstream { lan: l, upstream: u, interface: i } } => (l as String) == "10.57.165.1/24" && u == "10.57.165.50/24" && i == "ether1"
+    _ => false
+  }
+  let refused = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
+    Refuse { reason: x } => contains(x as String, "LanOverlapsUpstream")
+    _ => false
+  }
+  let wider_refused = match only_deviation(r: wider) {
+    Present { value: LanOverlapsUpstream { lan: _, upstream: u, interface: _ } } => u == "10.57.1.9/16"
+    _ => false
+  }
+  deviation && refused && wider_refused
 }

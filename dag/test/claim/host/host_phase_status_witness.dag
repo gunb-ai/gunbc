@@ -227,7 +227,7 @@ test fn witness_matrix_is_exact_join_over_participation_programs() -> Bool {
 }
 
 fn probed_target_count() -> Int {
-  filter(fleet_reach_probe_targets, t => match host_reach_identity_probe_receipt_for(host: t as HostIdentity) {
+  filter(fleet_reach_probe_targets, t => match host_reach_identity_probe_receipt_for(host: t) {
     Present { value: _ } => true
     Absent => false
   }).length()
@@ -260,14 +260,14 @@ test fn witness_remaining_work_counts_every_unfinished_cell() -> Bool {
 data synthetic_inference_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: inference_serving_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_ci_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: ci_runner_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
@@ -315,7 +315,7 @@ test fn witness_ci_program_selects_the_whole_spine() -> Bool {
   let both = HostEnrollmentIntent {
     host: synthetic_ci_enrollment.host,
     participation: ci_runner_and_session_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
   let ci_only = program_step_count(program: assimilation_program_for(intent: synthetic_ci_enrollment))
@@ -331,21 +331,21 @@ test fn witness_inference_program_is_strictly_smaller_than_the_spine() -> Bool {
 data synthetic_reordered_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [InferenceServingParticipation, CiRunnerParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_forward_order_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 data synthetic_duplicated_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
   host: operator_host_srv3,
   participation: [CiRunnerParticipation, CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
+  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
   apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
@@ -554,7 +554,7 @@ test fn witness_every_covered_cell_today_is_the_authored_one() -> Bool {
 }
 
 fn owned_backing(provisioning: OwnedProvisioning) -> HostBacking {
-  OwnedMachine { provisioning: provisioning, unit: Absent }
+  OwnedMachine { provisioning: provisioning }
 }
 
 test fn ram_image_boot_owes_no_install_phases() -> Bool {

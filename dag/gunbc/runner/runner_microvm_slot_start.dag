@@ -10,7 +10,7 @@ import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputA
 import extdeps.systemd { systemd_unit_property_wire, InvocationIDProperty, ExecMainStatus, ActiveState }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import gunbc.command_runner { run_shell_command_capture }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot }
 import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name, microvm_slot_unit_timeout_stop, microvm_slot_start_receipt_path, MicrovmReceiptWriter, ControllerReceipts, MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_store, MicrovmReceiptRead, MicrovmReceiptUnreadable, microvm_receipt_read }
 import gunbc.host_state_root { host_state_tree }
@@ -19,7 +19,7 @@ import gunbc.executor_privileged_operation { SystemdStartUnit }
 import gunbc.executor_privileged_apply { executor_privileged_operation_command }
 
 fn microvm_slot_start_unit() -> NonEmptyStr {
-  microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()) as String)
+  microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: srv1_microvm_shakedown_slot()) as String)
 }
 
 type MicrovmUnitStartSubject {
@@ -31,7 +31,7 @@ type MicrovmUnitStartSubject {
 fn microvm_slot_start_subject() -> MicrovmUnitStartSubject {
   MicrovmUnitStartSubject {
     unit: microvm_slot_start_unit(),
-    writer: ControllerReceipts { instance: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()) as String },
+    writer: ControllerReceipts { instance: runner_slot_storage_key(slot: srv1_microvm_shakedown_slot()) as String },
     bound: microvm_slot_unit_timeout_stop(),
   }
 }

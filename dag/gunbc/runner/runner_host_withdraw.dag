@@ -16,7 +16,7 @@ import gunbc.runner.runner_slot_actuation {
   slot_actuation_settled, slot_actuation_outcome_wire, SlotActuationOutcome,
 }
 import gunbc.runner.runner_host_file_converge {
-  runner_host_file_subject, RunnerHostFileSubjectAdmission, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused,
+  runner_host_file_subject_for_handle, RunnerHostFileSubjectAdmission, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused,
   RunnerHostFileSubject, runner_host_file_converge_attempt_raw, runner_slot_release_intakes_over,
 }
 import gunbc.runner.runner_host_cap_bracket {
@@ -188,7 +188,7 @@ fn runner_host_withdraw_ci_wet() -> ProcessExit {
   match fleet_converge_split_read() {
     SplitRefused { reason: why } => exit_failure(reason: fleet_converge_split_refusal_line(reason: why))
     SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
-      match runner_host_file_subject(host: raw_host as HostIdentity) {
+      match runner_host_file_subject_for_handle(raw: raw_host) {
         RunnerHostFileSubjectRefused { cause: c } => finish_withdraw(host: raw_host, context_receipt: "", outcome: WithdrawalRefused { refusal: WithdrawalRefusalSubject { cause: c }, left: HostLeftAsRead { detail: "the subject was refused before any leg was issued" } })
         RunnerHostFileSubjectAdmitted { subject: s } =>
           match prepare_fleet_ssh_agent_context(attempt_raw: runner_host_file_converge_attempt_raw) {
@@ -204,7 +204,7 @@ fn runner_host_restore_ci_wet() -> ProcessExit {
   match fleet_converge_split_read() {
     SplitRefused { reason: why } => exit_failure(reason: fleet_converge_split_refusal_line(reason: why))
     SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
-      match runner_host_file_subject(host: raw_host as HostIdentity) {
+      match runner_host_file_subject_for_handle(raw: raw_host) {
         RunnerHostFileSubjectRefused { cause: c } => finish_restore(host: raw_host, context_receipt: "", outcome: RestorationRefused { refusal: RestorationRefusalSubject { cause: c } })
         RunnerHostFileSubjectAdmitted { subject: s } =>
           match prepare_fleet_ssh_agent_context(attempt_raw: runner_host_file_converge_attempt_raw) {

@@ -1,5 +1,6 @@
 module gunbc.fleet.fleet_fan_wiring_witness
 
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import std.types { Bool, List, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import gunbc.fleet.fleet_fan_tach_expectation {
@@ -441,7 +442,7 @@ fn coverage_refuses_both_directions() -> Bool {
     wiring: srv4_fan_wiring,
   ) {
     WiringCoverageHostMismatch { expectation_host, wiring_host } =>
-      expectation_host == "srv3" && wiring_host == "srv4"
+      expectation_host == operator_host_srv3 && wiring_host == operator_host_srv4
     other => false
   }
   let duplicated = match fan_wiring_coverage(
@@ -744,7 +745,7 @@ fn catalog_selection_admits_this(standing: InstalledFanModelStanding) -> Bool {
 fn the_declaration_decides_which_headers_bind() -> Bool {
   let covers_declared = match declaration_reach(
     declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv4",
+    host: operator_host_srv4,
     header: "FAN3",
   ) {
     DeclarationCoversHeader => true
@@ -752,18 +753,18 @@ fn the_declaration_decides_which_headers_bind() -> Bool {
   }
   let silent_on_4u_host = match declaration_reach(
     declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv1",
+    host: operator_host_srv1,
     header: "FAN3",
   ) {
-    DeclarationSilentOnHost { host } => host == "srv1"
+    DeclarationSilentOnHost { host } => host == operator_host_srv1
     other => false
   }
   let silent_on_undeclared_bay = match declaration_reach(
     declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv3",
+    host: operator_host_srv3,
     header: "FAN1",
   ) {
-    DeclarationSilentOnHeader { host, header } => host == "srv3" && header == "FAN1"
+    DeclarationSilentOnHeader { host, header } => host == operator_host_srv3 && header == "FAN1"
     other => false
   }
   covers_declared
@@ -773,8 +774,8 @@ fn the_declaration_decides_which_headers_bind() -> Bool {
 }
 
 fn the_scope_check_refuses_an_undeclared_header() -> Bool {
-  let out_of_scope = chassis_bay_wiring_2u(host: "srv4", header: "FAN5")
-  let in_scope = chassis_bay_wiring_2u(host: "srv4", header: "FAN2")
+  let out_of_scope = chassis_bay_wiring_2u(host: operator_host_srv4, header: "FAN5")
+  let in_scope = chassis_bay_wiring_2u(host: operator_host_srv4, header: "FAN2")
   match out_of_scope.model {
     FanModelUnobserved => true
     other => false

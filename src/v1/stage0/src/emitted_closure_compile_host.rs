@@ -1568,20 +1568,12 @@ pub(crate) fn closure_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
     Ok(modules)
 }
 
-/// The subset of the crate's `lib.rs` declarations compiled into the seed BINARY: a `mod` item
-/// whose attribute run carries `#[cfg(test)]` is never in it, so reporting it as seed membership
-/// makes the regen model refuse its generated mirror (`NonSeedGeneratedOutput` over
-/// `SeedEmbedded`). Top-level only: the seed partition rows own the nested files.
-pub(crate) fn binary_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
-    let content = std::fs::read_to_string(lib_rs).map_err(|e| e.to_string())?;
-    Ok(declared_modules(&content, false))
-}
-
 struct ModDecl {
     name: String,
     path: Option<String>,
 }
 
+#[cfg(test)]
 fn declared_modules(content: &str, include_test_only: bool) -> Vec<String> {
     declared_mod_decls(content, include_test_only)
         .into_iter()

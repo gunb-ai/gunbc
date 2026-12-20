@@ -1,5 +1,6 @@
 module gunbc.fleet.fleet_host_power
 
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 import std.types { NonEmptyStr, Bool, Int, List }
 import std.measure { Watt, watt, watt_count }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -29,7 +30,7 @@ type HostPowerProfile {
 data srv1_observed_draw_note: NonEmptyStr = "Five samples at two-second intervals on srv1, 2026-09-05, from /sys/class/hwmon/hwmon1 power1_input + power2_input (sensor apm_xgene): 100, 93, 95, 94, 89 W, mean 94 W, taken while the one-minute load average was 42.77 across 128 cores. This is a single loaded operating point, NOT an idle-to-peak envelope and NOT a duty-cycle average."
 
 data srv1_power: HostPowerProfile = HostPowerProfile {
-  host: "srv1",
+  host: operator_host_srv1 as NonEmptyStr,
   draw: watt(count: 94),
   provenance: MeasuredOnHost {
     sample_count: 5,
@@ -42,23 +43,23 @@ data srv1_power: HostPowerProfile = HostPowerProfile {
 data similar_build_basis: NonEmptyStr = "same asrock_altrad8ud_1l2t baseboard catalog as srv1 in gunbc.fleet.fleet_intent, same Ampere Altra class part; operator direction 2026-09-05 to carry srv1's figure across the fleet pending per-host access"
 
 data srv2_power: HostPowerProfile = HostPowerProfile {
-  host: "srv2",
+  host: operator_host_srv2 as NonEmptyStr,
   draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: "srv1", basis_reason: similar_build_basis },
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host, basis_reason: similar_build_basis },
   applies_to: srv2_assembly_as_measured,
 }
 
 data srv3_power: HostPowerProfile = HostPowerProfile {
-  host: "srv3",
+  host: operator_host_srv3 as NonEmptyStr,
   draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: "srv1", basis_reason: similar_build_basis },
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host, basis_reason: similar_build_basis },
   applies_to: srv3_assembly_as_measured,
 }
 
 data srv4_power: HostPowerProfile = HostPowerProfile {
-  host: "srv4",
+  host: operator_host_srv4 as NonEmptyStr,
   draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: "srv1", basis_reason: similar_build_basis },
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host, basis_reason: similar_build_basis },
   applies_to: srv4_assembly_as_measured,
 }
 

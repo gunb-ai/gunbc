@@ -5,6 +5,7 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
+  operator_host_33d28b, operator_host_srv15, operator_host_c7692b,
   operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_enrollment {
@@ -209,7 +210,7 @@ fn vast_guest_row(row: PreReceiptAdmittedRow) -> HostEnrollmentIntent? {
             reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: row } },
             run_scoped_federation: g.run_scoped_federation,
           } }
-        OwnedMachine { provisioning: _, unit: _ } => Absent
+        OwnedMachine { provisioning: _ } => Absent
       }
   }
 }
@@ -240,13 +241,19 @@ fn stands_up_fresh(e: HostEnrollmentIntent) -> Bool {
   }
 }
 
-test fn srv3_is_the_only_host_the_roster_stands_up_fresh() -> Bool {
+data expected_fresh_hosts: List<HostIdentity> = [
+  operator_host_srv3, operator_host_33d28b, operator_host_srv15, operator_host_c7692b,
+]
+
+test fn each_fresh_host_has_one_standup_row() -> Bool {
   let fresh = filter(fleet_enrollments, e => stands_up_fresh(e: e))
-  length(fresh) == 1 && all(fresh, e => is_host(a: e.host, b: operator_host_srv3))
+  length(fresh) == length(expected_fresh_hosts)
+    && all(expected_fresh_hosts, host => count(filter(fresh, e => is_host(a: e.host, b: host))) == 1)
 }
 
 test fn every_other_row_reloads_quiescently() -> Bool {
-  all(fleet_enrollments, e => stands_up_fresh(e: e) == is_host(a: e.host, b: operator_host_srv3))
+  all(fleet_enrollments, e =>
+    stands_up_fresh(e: e) == any(expected_fresh_hosts, host => is_host(a: e.host, b: host)))
 }
 
 test fn the_srv3_mode_is_read_from_its_row() -> Bool {

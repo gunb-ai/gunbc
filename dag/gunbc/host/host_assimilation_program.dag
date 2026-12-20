@@ -56,6 +56,7 @@ import gunbc.fleet.fleet_enrollment {
   CiRunnerParticipation,
   InferenceServingParticipation,
   InteractiveSessionParticipation,
+  RemoteBuildServingParticipation,
   HostEnrollmentIntent,
   fleet_participation_label,
   participation_list_contains,
@@ -65,7 +66,7 @@ import std.algebra { fold_list }
 
 fn prefix_phase_applies(p: HostStandupPrefixPhase, backing: HostBacking) -> Bool {
   match backing {
-    OwnedMachine { provisioning: provisioning, unit: _ } => match p {
+    OwnedMachine { provisioning: provisioning } => match p {
       BmcCredentialConverge => match owned_provisioning_control(provisioning: provisioning) {
         Bmc => true
         NoOutOfBand => false
@@ -91,8 +92,8 @@ fn delivery_owes_install(d: OwnedOsDelivery) -> Bool {
 
 fn assimilation_phase_participations(p: HostStandupAssimilationPhase) -> List<FleetParticipation> {
   match p {
-    HostIdentityConverge => [CiRunnerParticipation, InferenceServingParticipation]
-    ReachSecretsNetwork => [CiRunnerParticipation, InferenceServingParticipation]
+    HostIdentityConverge => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
+    ReachSecretsNetwork => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
     RunnerDeploySlot => [CiRunnerParticipation]
     BuildCacheProvision => [CiRunnerParticipation]
     CodexRuntimeProvision => [CiRunnerParticipation]
@@ -100,7 +101,7 @@ fn assimilation_phase_participations(p: HostStandupAssimilationPhase) -> List<Fl
     GreenPlaceReadiness => [CiRunnerParticipation]
     SessionPlacementEnrollment => [InteractiveSessionParticipation]
     InferenceServingProvision => [InferenceServingParticipation]
-    StandupAssimilationComplete => [CiRunnerParticipation, InferenceServingParticipation]
+    StandupAssimilationComplete => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
   }
 }
 
@@ -151,6 +152,7 @@ data fleet_participation_canonical_roster: List<FleetParticipation> = [
   CiRunnerParticipation,
   InferenceServingParticipation,
   InteractiveSessionParticipation,
+  RemoteBuildServingParticipation,
 ]
 
 fn fleet_participation_in_canonical_roster(p: FleetParticipation) -> Bool {
@@ -161,6 +163,8 @@ fn fleet_participation_in_canonical_roster(p: FleetParticipation) -> Bool {
       participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InferenceServingParticipation)
     InteractiveSessionParticipation =>
       participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InteractiveSessionParticipation)
+    RemoteBuildServingParticipation =>
+      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: RemoteBuildServingParticipation)
   }
 }
 
@@ -237,6 +241,8 @@ fn assimilation_completion_inputs_for_one(p: FleetParticipation) -> List<Assimil
     InferenceServingParticipation =>
       shared_completion_inputs
     InteractiveSessionParticipation =>
+      shared_completion_inputs
+    RemoteBuildServingParticipation =>
       shared_completion_inputs
   }
 }

@@ -20,6 +20,7 @@ import gunbc.executor_privileged_operation {
   EnsureOwnedDirectory,
   RemoveDirectoryTree,
   SystemdMaskNowUnit,
+  SystemdMaskUnit,
   executor_managed_directory_mode,
   executor_privileged_operation_shell_command,
 }
@@ -59,8 +60,7 @@ import gunbc.command_runner {
 }
 import extdeps.tools.gnu_coreutils { ls_one_per_line_command }
 import gunbc.runner.runner_unit {
-  runner_unit_prefix,
-  runner_unit_suffix,
+  runner_unit_name_of_registration,
   read_runner_unit_name,
   RunnerUnitInstance,
   RunnerUnitInstanceMalformed,
@@ -74,6 +74,7 @@ import gunbc.runner.runner_slot_retirement {
   SlotRetirementEvidencePresent,
   RemovalRetirementRefused,
   RemovalActuationRequired,
+  RemovalAdmissionCloseRequired,
   RemovalRetirementPending,
   RemovalTeardownAuthorized,
   slot_removal_realization,
@@ -135,16 +136,31 @@ type RunnerSlotMember {
 }
 
 fn slot_member_unit_name(m: RunnerSlotMember) -> NonEmptyStr {
-  join([runner_unit_prefix, m.instance_name as String, runner_unit_suffix], "") as NonEmptyStr
+  runner_unit_name_of_registration(registration_name: m.instance_name)
 }
 
 fn retirement_mask_line(unit: String) -> String {
   executor_privileged_operation_shell_command(op: SystemdMaskNowUnit { unit: unit as NonEmptyStr })
 }
 
+fn retirement_admission_close_line(unit: String) -> String {
+  executor_privileged_operation_shell_command(op: SystemdMaskUnit { unit: unit as NonEmptyStr })
+}
+
+fn retirement_actuation_lines(evidence: SlotRetirementEvidence, unit: String) -> List<String> {
+  match slot_removal_realization(evidence: evidence, unit: unit) {
+    RemovalAdmissionCloseRequired { unit: u } => [retirement_admission_close_line(unit: u)]
+    RemovalActuationRequired { unit: u } => [retirement_mask_line(unit: u)]
+    RemovalRetirementPending { unit: _, cause: _ } => []
+    RemovalRetirementRefused { unit: _, cause: _ } => []
+    RemovalTeardownAuthorized { unit: _ } => []
+  }
+}
+
 fn realization_requires_actuation(evidence: SlotRetirementEvidence, unit: String) -> Bool {
   match slot_removal_realization(evidence: evidence, unit: unit) {
     RemovalActuationRequired { unit: _ } => true
+    RemovalAdmissionCloseRequired { unit: _ } => true
     RemovalRetirementRefused { unit: _, cause: _ } => false
     RemovalRetirementPending { unit: _, cause: _ } => false
     RemovalTeardownAuthorized { unit: _ } => false
@@ -172,7 +188,7 @@ fn membership_removed_unit_names(
 fn evidence_has_standing_for(evidence: SlotRetirementEvidence, unit: String) -> Bool {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => false
-    SlotRetirementEvidencePresent { authorization: _, standings: ss } =>
+    SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } =>
       any(ss, s => retirement_unit(s: s) == unit)
   }
 }
@@ -222,6 +238,12 @@ fn slot_removal_teardown_row(
         unit: u,
         cause: "retirement was actuated on this pass; the postcondition is observed independently on the next one",
         script: slot_removal_withheld_line(unit: u, tree: member.slot_dir, cause: "retirement was actuated on this pass; the postcondition is observed independently on the next one"),
+      }
+    RemovalAdmissionCloseRequired { unit: u } =>
+      TeardownWithheld {
+        unit: u,
+        cause: "admission was closed on this pass while the slot runs a job; the slot retires after that job ends, observed on a later pass",
+        script: slot_removal_withheld_line(unit: u, tree: member.slot_dir, cause: "admission was closed on this pass while the slot runs a job; the slot retires after that job ends, observed on a later pass"),
       }
     RemovalRetirementPending { unit: u, cause: c } =>
       TeardownWithheld {
@@ -334,6 +356,11 @@ fn obligation_withheld_scripts_over(
               unit: au,
               cause: "no retirement standing is bound for this required retiree, so neither mask nor deletion is authorized",
             )
+          RemovalAdmissionCloseRequired { unit: au } =>
+            obligation_withheld_line(
+              unit: au,
+              cause: "no retirement standing is bound for this required retiree, so neither mask nor deletion is authorized",
+            )
           RemovalRetirementPending { unit: pu, cause: c } =>
             obligation_withheld_line(unit: pu, cause: c)
           RemovalRetirementRefused { unit: ru, cause: c } =>
@@ -423,22 +450,6 @@ fn runner_slot_provenance_wire(p: RunnerSlotProvenance) -> String {
   }
 }
 
-fn runner_slot_name_in_host_grammar(host: HostIdentity, instance_name: NonEmptyStr) -> Bool {
-  let name = instance_name as String
-  let parts = name.split("-")
-  let index_text = fold(parts, init: "", f: (acc, p) => p)
-  if length(parts) != 2 || !starts_with(s: name, prefix: concat(host as String, "-")) {
-    false
-  } else {
-    match parse_int(s: index_text) {
-      Absent => false
-      Present { value: i } =>
-        i > 0
-          && (runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: i }) as String) == name
-    }
-  }
-}
-
 type RunnerSlotObservation
   = RunnerSlotsObserved { members: List<RunnerSlotMember> }
   | RunnerSlotsUnobserved { reason: NonEmptyStr }
@@ -466,7 +477,7 @@ fn runner_slot_member_observed(instance_name: String, provenance: RunnerSlotProv
 }
 
 fn desired_runner_slot_members(deploy: RunnerHostDeploy) -> List<RunnerSlotMember> {
-  let host = deploy.host_label as HostIdentity
+  let host = deploy.host
   map(
     filter(
       host_fleet_slot_indices(host: host, committed: deploy.runner_count),
@@ -615,8 +626,8 @@ fn runner_slot_provision_plan(
     artifact: artifact,
     observed: observed,
     retirement_evidence: retirement_evidence,
-    required: transition_required_retiring(host: deploy.host_label as HostIdentity),
-    maskable: host_maskable_units(host: deploy.host_label as HostIdentity),
+    required: transition_required_retiring(host: deploy.host),
+    maskable: host_maskable_units(host: deploy.host),
   )
 }
 
@@ -634,7 +645,7 @@ fn runner_slot_provision_plan_over(
   )
   let teardown_rows = slot_removal_teardown_rows(membership: membership, evidence: retirement_evidence)
   RunnerSlotProvisionPlan {
-    host_label: deploy.host_label,
+    host_label: deploy.host as NonEmptyStr,
     membership: membership,
     base_dir_script: actions_runner_base_dir_ensure_script(
       base_install_command: executor_privileged_operation_shell_command(
@@ -663,11 +674,11 @@ fn runner_slot_provision_plan_over(
             privileged: gunbc_runner_slot_privileged_commands(
               slot_dir: m.slot_dir,
               job_user: runner_instance_job_user(
-                host: deploy.host_label as HostIdentity,
+                host: deploy.host,
                 instance_name: m.instance_name,
                 ci_job_user: deploy.job_user,
               ),
-              mode: runner_instance_tree_mode(host: deploy.host_label as HostIdentity, instance_name: m.instance_name),
+              mode: runner_instance_tree_mode(host: deploy.host, instance_name: m.instance_name),
             ),
           )]
         MemberChanged { at: _, from: _, to: _ } => []
@@ -681,7 +692,7 @@ fn runner_slot_provision_plan_over(
       maskable: maskable,
       membership: membership,
       evidence: retirement_evidence,
-    ) |> map(u => retirement_mask_line(unit: u)),
+    ) |> flat_map(u => retirement_actuation_lines(evidence: retirement_evidence, unit: u)),
     teardown_rows: teardown_rows,
     teardown_scripts: concat(
       map(teardown_rows, r => slot_teardown_row_script(row: r)),

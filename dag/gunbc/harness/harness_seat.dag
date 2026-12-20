@@ -1484,16 +1484,12 @@ type HostedInflightSeat {
 }
 
 fn hosted_inflight_held(pool: Pool<Count, One>) -> List<HostedInflightSeat> {
-  let held = filter(pool.ledger.entries, e => match e.state {
+  let held = filter(pool.leases, l => match l.encumbrance.state {
     Held { maximum_liability: _ } => true
     Expended { actual: _, settled_at: _ } => false
     Released { reason: _, released_at: _ } => false
   })
-  fold(held, init: [] as List<HostedInflightSeat>, f: (acc, e) =>
-    match filter(pool.terms, t => (t.reference as String) == (e.reference as String)).first() {
-      Absent => acc
-      Present { value: t } => concat(acc, [HostedInflightSeat { reference: e.reference, acquired_at: t.acquired_at }])
-    })
+  map(held, l => HostedInflightSeat { reference: l.encumbrance.reference, acquired_at: l.acquired_at })
 }
 
 fn hosted_inflight_carried(pool: Pool<Count, One>, window_start: EpochSecs) -> Nat {

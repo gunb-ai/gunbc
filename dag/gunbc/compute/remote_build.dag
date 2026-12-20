@@ -22,6 +22,7 @@ import std.retry_law {
 import product.host_identity { HostIdentity }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
+import extdeps.ssh.session { openssh_unresolved_hostname }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
@@ -29,7 +30,7 @@ import gunbc.compute.work_request {
   WorkOperation, CompileEntry, RunClaims,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
+  CheckoutUnavailable, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused,
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
@@ -521,6 +522,7 @@ type RemoteBuildHostAnswer
   | HostLegOverran { deadline: Second }
   | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
   | HostRouteDoesNotServe { detail: String }
+  | HostNameUnresolved { name: String, detail: String }
 
 type RemoteBuildAttempt {
   host: HostIdentity
@@ -548,6 +550,7 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostLegOverran { deadline: _ } => proven_not_sent(cause: "the probe leg overran its wall clock")
     HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
     HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
+    HostNameUnresolved { name: _, detail: detail } => proven_not_sent(cause: detail)
   }
 }
 
@@ -594,6 +597,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostCapacityFull { detail, retry: _ } => ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
     HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
     HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
+    HostNameUnresolved { name: _, detail } => ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
   }
 }
 
@@ -729,9 +733,11 @@ data remote_build_admitted_public_keys: List<SshPublicKey> = map(remote_build_ad
 
 type RemoteBuildProbe
   = ProbeReady
+  | ProbeCapacityFull { detail: String, retry: RetryHint }
   | ProbeUnreachable { detail: String }
   | ProbeCannotServe { detail: String }
   | ProbeUnrecognized { exit_code: Int, detail: String }
+  | ProbeNameUnresolved { name: String, detail: String }
 
 fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildProbe {
   let answer = remote_build_split_answer(stdout: stdout)
@@ -742,11 +748,20 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
       } else {
         ProbeCannotServe { detail: join(["the probe answered ready but exited ", to_string(value: exit_code), ": ", stderr], "") }
       }
+    Present { value: ServeHostFull } =>
+      if exit_code == remote_build_serve_exit_code(e: ServeHostFull) {
+        ProbeCapacityFull { detail: concat(answer.body, stderr), retry: remote_build_retry_hint_of_body(body: answer.body) }
+      } else {
+        ProbeCannotServe { detail: join(["the probe answered full but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
+      }
     Present { value: other } =>
       ProbeCannotServe { detail: join(["the probe answered ", remote_build_serve_ending_word(e: other) as String, " (exit ", to_string(value: exit_code), "): ", answer.body, stderr], "") }
     Absent =>
       if exit_code == openssh_connection_failed_exit_code {
-        ProbeUnreachable { detail: stderr }
+        match openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
+          Present { value: name } => ProbeNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
+          Absent => ProbeUnreachable { detail: stderr }
+        }
       } else if exit_code == 0 || exit_code == 1 || exit_code == 2 {
         ProbeCannotServe { detail: join(["the probe exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
       } else {
@@ -761,17 +776,26 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
 fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
   match p {
     ProbeReady => none
+    ProbeCapacityFull { detail, retry } => Present { value: HostCapacityFull { detail: detail, retry: retry } }
     ProbeUnreachable { detail } => Present { value: HostUnreachable { detail: detail } }
     ProbeUnrecognized { exit_code, detail } => Present { value: HostUnknown { exit_code: exit_code, detail: detail } }
+    ProbeNameUnresolved { name, detail } => Present { value: HostNameUnresolved { name: name, detail: detail } }
     ProbeCannotServe { detail } => Present { value: HostCannotServe { detail: detail } }
   }
+}
+
+fn remote_build_name_unresolved_text(name: String, stderr: String) -> String {
+  join(["the client could not resolve ", name, ", so ssh opened no connection and nothing was sent; the host is passed over, not the request: ", trim(s: stderr)], "")
 }
 
 fn remote_build_answer_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildHostAnswer {
   let answer = remote_build_split_answer(stdout: stdout)
   match remote_build_ending_of_answer(stdout: stdout) {
     Absent =>
-      HostOutcomeUnknown { detail: join(["the request was sent and the serving command exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
+      match openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
+        Present { value: name } => HostNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
+        Absent => HostOutcomeUnknown { detail: join(["the request was sent and the serving command exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
+      }
     Present { value: ending } =>
       if remote_build_serve_exit_code(e: ending) != exit_code {
         HostOutcomeUnknown { detail: join(["the serving command answered ", remote_build_serve_ending_word(e: ending) as String, " but the request exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
@@ -802,6 +826,8 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     ComputeCapacityLedgerUnavailable { detail: _ } => ServeHostCannotServe
     CheckoutUnavailable { detail: _ } => ServeHostCannotServe
     StoreUnavailable { detail: _ } => ServeHostCannotServe
+    BuildEnvironmentMoved { before: _, after: _ } => ServeWorkEndedUnsuccessfully
+    BuildEnvironmentUnreread { reason: _ } => ServeWorkEndedUnsuccessfully
     MaterializationStoreUndeclared { instance_id: _ } => ServeHostCannotServe
     ToolchainUnobserved { detail: _ } => ServeHostCannotServe
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => ServeHostCannotServe

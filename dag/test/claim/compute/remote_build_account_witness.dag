@@ -14,7 +14,7 @@ import gunbc.fleet.fleet_posix_accounts {
 }
 import gunbc.fleet.fleet_root_equivalent_groups { fleet_root_equivalent_group_names }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv2_deploy_dashboard_instance,
+  HostDashboardInstance, srv2_deploy_dashboard_instance,
   dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown,
   dashboard_instance_is_disjoint_from_public_builtins, host_capacity_ledger_home,
   capacity_ledger_directory_owner, capacity_ledger_legacy_owner_frontier,
@@ -23,7 +23,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   capacity_ledger_frontier_confers_operator_ownership, ReOwnRulingNotYetMade, ReOwnRulingMade,
 }
 import std.decl_ref { decl_ref, declaration_ref_eq }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, SameUserRegroupToDeclaredGroup, ForeignOwnershipRefuses }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, SameUserRegroupToDeclaredGroup, ForeignOwnershipRefuses, SameUserRegroupFromPriorGroup }
 import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgidSticky, DirectoryOwnerAllEveryoneTraverse }
 import gunbc.compute.host_capacity { ComputeSubjectResolution, compute_capacity_root,
   compute_capacity_directories, compute_capacity_directories_carrier, ComputeLedgerSharing,
@@ -31,7 +31,7 @@ import gunbc.compute.host_capacity { ComputeSubjectResolution, compute_capacity_
   compute_ledger_sharing_carrier, compute_capacity_root_carrier, host_capacity_subject, host_capacity_subject_in,
   host_capacity_build_seat, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
 import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount, remote_build_serving_account }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -194,9 +194,8 @@ test fn every_roster_host_resolves_to_a_shared_ledger() -> Bool {
 }
 
 test fn a_ledger_off_the_serving_route_stays_the_service_users() -> Bool {
-  !w_shared(s: compute_ledger_sharing(instance: srv1_lab_dashboard_instance()))
-    && !w_shared(s: compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()))
-    && !w_shared(s: compute_ledger_sharing(instance: remote_build_serving_instance(host: "srv1" as HostIdentity)))
+  !w_shared(s: compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()))
+    && !w_shared(s: compute_ledger_sharing(instance: remote_build_serving_instance(host: operator_host_srv2)))
 }
 
 fn w_area_is_group_shared(t: OwnedDirectoryTarget) -> Bool {
@@ -205,7 +204,7 @@ fn w_area_is_group_shared(t: OwnedDirectoryTarget) -> Bool {
       owner.group as String == fleet_posix_compute_ledger_group_name as String
         && owner.user as String == fleet_posix_operator_user.name as String
         && match mode { DirectoryOwnerGroupWritableSetgidSticky => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => true  ForeignOwnershipRefuses => false }
+        && match group_adoption { SameUserRegroupToDeclaredGroup => true  ForeignOwnershipRefuses => false  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
     OwnedDirectoryManaged { directory: _ } => false
   }
 }
@@ -215,7 +214,7 @@ fn w_area_is_service_only(t: OwnedDirectoryTarget, instance: HostDashboardInstan
     OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
       owner.group as String == instance.directory_owner.group as String
         && match mode { DirectoryOwnerAllEveryoneTraverse => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => false  ForeignOwnershipRefuses => true }
+        && match group_adoption { SameUserRegroupToDeclaredGroup => false  ForeignOwnershipRefuses => true  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
     OwnedDirectoryManaged { directory: _ } => false
   }
 }
@@ -232,9 +231,9 @@ test fn the_shared_ledger_grants_exactly_its_two_areas() -> Bool {
 }
 
 test fn a_suspended_host_is_still_a_provisioned_candidate() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_srv1)
-    && !remote_build_host_is_serving_candidate(host: operator_host_srv1)
-    && match compute_ledger_sharing(instance: srv1_live_dashboard_instance()) {
+  !remote_build_host_is_serving(host: operator_host_srv2)
+    && !remote_build_host_is_serving_candidate(host: operator_host_srv2)
+    && match compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()) {
       ComputeLedgerSharedWithRemoteBuild => false
       ComputeLedgerServiceOnly => true
     }
@@ -252,8 +251,8 @@ test fn every_roster_hosts_ledger_is_the_host_home_not_an_instance_tree() -> Boo
 }
 
 test fn every_instance_on_a_host_reserves_in_the_one_host_ledger() -> Bool {
-  let srv2_home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: host_capacity_build_seat(host: "srv2" as HostIdentity))
-  let ledger = host_capacity_subject_in(requesting: remote_build_serving_instance(host: "srv2" as HostIdentity), host_home: srv2_home, pool: ComputeBuildPool)
+  let srv2_home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: host_capacity_build_seat(host: operator_host_srv2))
+  let ledger = host_capacity_subject_in(requesting: remote_build_serving_instance(host: operator_host_srv2), host_home: srv2_home, pool: ComputeBuildPool)
   (ledger.subject.home.instance_root as String) == "/opt/gunbc"
     && (compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
 }
