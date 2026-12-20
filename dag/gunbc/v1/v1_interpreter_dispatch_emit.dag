@@ -26,7 +26,7 @@ import extdeps.languages.rust.emit {
   OptionalHostTextAnswer,
   RustHostLiteralAnswer,
   RustHostLiteralArgument,
-  native_emitter_literal_by_primitive,
+  native_emitter_literal_for_arm,
 }
 import std.primitive_projection { PrimitiveIdentity, primitive_identity_runtime_name }
 import std.algebra { fold_list }
@@ -495,7 +495,7 @@ fn render_literal_dispatch_fn(name: String, literal: NativeEmitterLiteral) -> St
 fn render_literal_dispatch_fns(rows: List<InterpreterPrimitiveDispatchArm>) -> String {
   fold_list(rows, empty: "", cons: fn(acc, row) {
     let block = match row.literal_primitive {
-      Present { value: primitive } => match native_emitter_literal_by_primitive(primitive: primitive) {
+      Present { value: primitive } => match native_emitter_literal_for_arm(arm_identity: row.arm.identity, primitive: primitive) {
         Present { value: literal } => render_literal_dispatch_fn(
           name: literal_dispatch_fn_name(primitive: primitive),
           literal: literal)
@@ -517,6 +517,16 @@ fn bridge_family_module_of(row: InterpreterPrimitiveDispatchArm) -> Optional<Qua
     EvalMethodCallShortCircuitSite => optional_absent()
     EvalServiceCallCarveOutSite => optional_absent()
   }
+}
+
+fn any_literal_backed_arm_without_its_own_literal(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+  rows |> any(row => match row.literal_primitive {
+    Present { value: primitive } => match native_emitter_literal_for_arm(arm_identity: row.arm.identity, primitive: primitive) {
+      Present { value: _ } => false
+      Absent => true
+    }
+    Absent => false
+  })
 }
 
 fn any_bridge_family_naming_collision(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
@@ -544,6 +554,10 @@ fn expected_v1_interpreter_dispatch_generated_rs() -> V1InterpreterDispatchEmitO
   } else if any_roster_site_has_spelling_collision(rows: rows) {
     V1InterpreterDispatchGenerationRefused {
       reason: "two distinct arm identities share the same authored_spelling within one dispatch emit site — that spelling could never route to more than one of them through generated lookup"
+    }
+  } else if any_literal_backed_arm_without_its_own_literal(rows: rows) {
+    V1InterpreterDispatchGenerationRefused {
+      reason: "a roster arm claims a native emitter literal that does not name that arm identity; an emitter literal belongs to exactly one interpreter arm, so a claim reassigned onto another arm refuses generation instead of routing that arm's answer through a foreign literal"
     }
   } else {
     V1InterpreterDispatchGenerated { content: render_dispatch_generated_rs(rows: rows) }

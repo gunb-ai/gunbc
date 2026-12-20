@@ -3,7 +3,7 @@ module test.claim.primitive_emitter_literal_binding_witness
 import std.host_text { string_length, char_at, substring, concat_separated, text_concat, trim, string_split_on }
 import std.algebra { string_contains, fold_list }
 import std.optional { Absent, Present }
-import std.types { Bool, String }
+import std.types { Bool, NonEmptyStr, String }
 import std.integer { nat_to_int }
 import std.decl_ref { decl_ref }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -458,6 +458,42 @@ test fn every_literal_authors_dispatch_for_the_roster_arm_that_names_it() -> Boo
                    == primitive_identity_runtime_name(identity: literal.primitive)
              Absent => false
            })) == 1)) == count(native_emitter_literals)
+}
+
+test fn every_literal_backed_arm_generates_its_own_dispatch_without_refusal() -> Bool {
+  let arms = v1_interpreter_literal_backed_arms()
+  match expected_v1_interpreter_dispatch_generated_rs() {
+    V1InterpreterDispatchGenerated { content } =>
+      count(arms) == 8
+        && (arms |> all(row => match row.literal_primitive {
+            Present { value: primitive } =>
+              match native_emitter_literal_for_arm(arm_identity: row.arm.identity, primitive: primitive) {
+                Present { value: literal } =>
+                  literal.arm_identity == row.arm.identity
+                    && string_contains(s: content, pattern: concat("pub fn v1_dispatch_literal_",
+                         concat(primitive_identity_runtime_name(identity: primitive), "(")))
+                Absent => false
+              }
+            Absent => false
+          }))
+    V1InterpreterDispatchGenerationRefused { reason: _ } => false
+  }
+}
+
+test fn the_arm_bound_lookup_answers_only_for_the_literal_that_names_the_arm() -> Bool {
+  let trim_named_by_its_own_arm = match native_emitter_literal_for_arm(arm_identity: "free_call.trim" as NonEmptyStr, primitive: primitive_identity_slug(name: "trim")) {
+    Present { value: literal } => literal.arm_identity == "free_call.trim" as NonEmptyStr
+    Absent => false
+  }
+  let trim_not_named_by_a_foreign_arm = match native_emitter_literal_for_arm(arm_identity: "free_call.starts_with" as NonEmptyStr, primitive: primitive_identity_slug(name: "trim")) {
+    Present { value: _ } => false
+    Absent => true
+  }
+  let contains_not_named_by_the_trim_arm = match native_emitter_literal_for_arm(arm_identity: "free_call.trim" as NonEmptyStr, primitive: primitive_identity_slug(name: "string_contains")) {
+    Present { value: _ } => false
+    Absent => true
+  }
+  trim_named_by_its_own_arm && trim_not_named_by_a_foreign_arm && contains_not_named_by_the_trim_arm
 }
 
 test fn the_positionally_indexed_literals_answer_from_the_carrier() -> Bool {

@@ -569,6 +569,21 @@ fn native_emitter_definition_body_allowed(kind: NativeEmitterBodyKind) -> Bool {
   }
 }
 
+fn native_emitter_literal_for_arm(arm_identity: NonEmptyStr, primitive: PrimitiveIdentity) -> NativeEmitterLiteral? {
+  native_emitter_literals
+    |> fold(init: none, f: fn(acc, literal) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if host_seam_primitive_eq(left: literal.primitive, right: primitive)
+          && literal.arm_identity == arm_identity {
+          Present { value: literal }
+        } else {
+          acc
+        }
+      }
+    })
+}
+
 fn native_emitter_literal_for_declaration(declaration: DeclarationRef) -> NativeEmitterLiteral? {
   match rust_seam_bridge_for_declaration(declaration: declaration) {
     Present { value: seam } => native_emitter_literal_by_primitive(primitive: seam.primitive)
