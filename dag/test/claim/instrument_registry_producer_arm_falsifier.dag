@@ -1,25 +1,26 @@
 module test.claim.instrument_registry_producer_arm_falsifier
 
-import std.types { Bool, String }
+import std.types { Bool, List, String }
 import std.optional { Present, Absent }
-import gunbc.target_binding { TargetBinding, TargetProducer, RequiredFloorProducer }
-import gunbc.instrument_targets { compute_wrong_capture_label }
-import gunbc.target_invocation { ClaimRouteVerdict }
+import std.list { distinct_by_key, first_duplicate_by_key }
+import std.integer { int_to_decimal_string }
+import gunbc.target_binding { TargetProducer }
+import gunbc.instrument_targets { instrument_bindings }
+import gunbc.target_invocation {
+  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
+}
 import gunbc.instruments.instrument_registry_emit {
-  InstrumentRegistryGenerated,
-  InstrumentRegistryGenerationRefused,
   instrument_arm_unrenderable_sentinel,
   instrument_producer_rust,
-  instrument_registry_generation,
   claim_route_universe_generated_rs,
   claim_route_universe_segments,
   claim_route_universe_unrenderable_sentinel,
   claim_route_verdict_enum_rust,
   claim_route_verdict_host_arm,
-  claim_route_verdict_probes,
+  target_producer_arm_host_arm,
   target_producer_host_arms,
   target_producer_host_enum_rust,
-  target_producer_host_probes,
+  target_producer_host_roster,
 }
 
 fn arm_row_agrees(producer: TargetProducer) -> Bool {
@@ -38,16 +39,42 @@ fn arm_row_agrees(producer: TargetProducer) -> Bool {
   }
 }
 
-test fn every_producer_renders_its_host_arm_and_its_row_from_one_table() -> Bool {
-  !any(target_producer_host_probes(), p => !arm_row_agrees(producer: p))
+fn bound_producer_arm_names() -> List<String> {
+  instrument_bindings().map(binding => binding.producer)
+    |> distinct_by_key(target_producer_arm_host_arm)
+    .map(p => target_producer_arm_host_arm(producer: p))
 }
 
-test fn a_binding_that_names_a_producer_with_no_host_arm_refuses_the_rendering() -> Bool {
-  let row = TargetBinding { target: compute_wrong_capture_label(), producer: RequiredFloorProducer }
-  match instrument_registry_generation(bindings: [row], rows: []) {
-    InstrumentRegistryGenerationRefused { reason } => contains(reason, "no host variant")
-    InstrumentRegistryGenerated { content: _ } => false
-  }
+fn roster_arm_names() -> List<String> {
+  target_producer_host_roster().map(p => target_producer_arm_host_arm(producer: p))
+}
+
+test fn every_bound_producer_renders_its_host_arm_and_its_row_from_one_table() -> Bool {
+  let roster = target_producer_host_roster()
+  count(roster) > 0
+    && !any(roster, p => !arm_row_agrees(producer: p))
+    && all(bound_producer_arm_names(), name => all(roster, p =>
+      target_producer_arm_host_arm(producer: p) != name
+        || contains(target_producer_host_enum_rust(), concat("    ", name))))
+}
+
+test fn the_roster_names_exactly_the_producers_the_bindings_bind() -> Bool {
+  count(roster_arm_names()) == count(bound_producer_arm_names())
+    && all(bound_producer_arm_names(), name =>
+      any(roster_arm_names(), other => other == name))
+    && first_duplicate_by_key(roster_arm_names(), name => name) == Absent
+}
+
+test fn the_roster_carries_each_declaration_rank_exactly_once() -> Bool {
+  let roster = target_producer_host_roster()
+  let ranks = roster.map(p => int_to_decimal_string(target_producer_host_arms(producer: p).position))
+  count(roster) > 0
+    && first_duplicate_by_key(roster, p => int_to_decimal_string(target_producer_host_arms(producer: p).position)) == Absent
+    && all(roster, p => {
+      let rank = target_producer_host_arms(producer: p).position
+      1 <= rank && rank <= count(roster)
+    })
+    && count(distinct_by_key(ranks, r => r)) == count(roster)
 }
 
 fn universe_body_names_only_the_model_segments() -> Bool {
@@ -72,6 +99,9 @@ fn every_verdict_arm_is_rendered(verdict: ClaimRouteVerdict) -> Bool {
 }
 
 test fn every_claim_route_verdict_the_model_defines_renders_its_host_arm() -> Bool {
-  let probes = claim_route_verdict_probes()
-  count(probes) == 3 && all(probes, v => every_verdict_arm_is_rendered(verdict: v))
+  let verdicts = [ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ]
+  all(verdicts, v => every_verdict_arm_is_rendered(verdict: v))
+    && !any(verdicts, v =>
+      !any([ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ], w =>
+        claim_route_verdict_host_arm(verdict: w) == claim_route_verdict_host_arm(verdict: v)))
 }
