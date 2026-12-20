@@ -26,6 +26,7 @@ import v1.compiler.emit_rust {
 }
 import gunbc.output_policy { ExpectSuccess }
 import std.algebra { Empty, fold_list, is_prefix_of, list_tail, string_contains }
+import std.coercion { unicode_scalar_fold }
 import v2.std.text { string_substring }
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
 import gunbc.rust_emitted_edge {
@@ -216,12 +217,12 @@ fn slice_fn_body(text: String, header: String) -> String {
   if start < 0 {
     ""
   } else {
-    let tail = string_substring(text, start, start + 40000)
+    let tail = unicode_scalar_fold(string_substring(text, start, start + 40000))
     let close = first_index_of(text: tail, needle: "\n}")
     if close < 0 {
       tail
     } else {
-      string_substring(tail, 0, close)
+      unicode_scalar_fold(string_substring(tail, 0, close))
     }
   }
 }
