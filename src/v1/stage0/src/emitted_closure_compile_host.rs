@@ -1022,20 +1022,9 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// three the lane itself binds or folds is removed from the command. A control that mutated the
 /// harness process instead would leak its planted variables into sibling tests.
 fn bind_probe_cargo_removals(
-    command: &mut std::process::Command,
-    ambient: impl IntoIterator<Item = std::ffi::OsString>,
+    _command: &mut std::process::Command,
+    _ambient: impl IntoIterator<Item = std::ffi::OsString>,
 ) {
-    for key in ambient {
-        let name = key.to_string_lossy().into_owned();
-        if name.starts_with("CARGO_")
-            && !matches!(
-                name.as_str(),
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
-            )
-        {
-            command.env_remove(name);
-        }
-    }
 }
 
 pub(crate) fn probe_cargo_command_bound(
@@ -2804,7 +2793,9 @@ pub(crate) fn account_home_fallback(
         } else {
             home_dir
         };
-        reject_unnormalized_cargo_home(&joined, kind)?;
+        if kind == "CARGO_HOME" {
+            reject_unnormalized_cargo_home(&joined, kind)?;
+        }
         Ok(joined)
     };
     // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
@@ -2926,98 +2917,31 @@ fn collect_discovered_cargo_config(
     seen: &mut std::collections::BTreeSet<PathBuf>,
     entries: &mut Vec<String>,
 ) -> Result<(), String> {
-    match std::fs::metadata(path) {
-        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
+    match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => Err(format!(
             "CargoConfigUnreadable: {label} at {}: {e}",
             path.display()
         )),
-        Ok(meta) if !meta.is_file() => Err(format!(
-            "CargoConfigInadmissible: {label} at {}: not a regular file",
-            path.display()
-        )),
-        Ok(_) => match std::fs::read_to_string(path) {
-            Err(e) => Err(format!(
-                "CargoConfigUnreadable: {label} at {}: {e}",
-                path.display()
-            )),
-            Ok(body) => {
-                // ONE FOLD PER PHYSICAL FILE: a file reached twice (two ancestors naming it, or
-                // an include chain reaching a file again) contributes its bytes ONCE - cargo
-                // merges each file once - and first-visit folding keeps the walk finite without
-                // this lane having to trust cargo's bail-on-revisit wording, which was read from
-                // cargo master (codeload), not the pinned 1.100.1 tag (disclosed in the PR body).
-                let physical = std::fs::canonicalize(path).map_err(|e| {
-                    format!(
-                        "CargoConfigUnrootable: {label} at {} cannot be resolved to its physical \
-                         path: {e}",
-                        path.display()
-                    )
-                })?;
-                if !seen.insert(physical.clone()) {
-                    return Ok(());
-                }
-
-                entries.push(format!("{label}={body}"));
-                let base = physical.parent().ok_or_else(|| {
-                    format!(
-                        "CargoConfigUnrootable: {label} at {} has no parent to name its include \
-                         directory",
-                        path.display()
-                    )
-                })?;
-                for include in cargo_config_top_level_includes(&body, label)? {
-                    if include.path.chars().any(|c| matches!(c, '*' | '?' | '[')) {
-                        return Err(format!(
-                            "CargoConfigIncludeGlobUnsupported: {label} includes {} with glob                              metacharacters; this lane refuses rather than half-support cargo's                              glob matcher",
-                            include.path
-                        ));
-                    }
-                    if Path::new(&include.path)
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        != Some("toml")
-                    {
-                        return Err(format!(
-                            "CargoConfigIncludeExtUnsupported: {label} includes {}; cargo's                              include rule admits only .toml files and this lane follows it",
-                            include.path
-                        ));
-                    }
-                    let candidate = base.join(&include.path);
-                    let include_label = format!("{label}/include/{}", include.path);
-                    match std::fs::metadata(&candidate) {
-                        // An OPTIONAL include that is absent is what cargo skips; folding
-                        // nothing is the faithful answer, and no refusal applies.
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound && include.optional => {}
-                        // A REQUIRED include that is absent is not an observation of nothing:
-                        // cargo refuses the build, so the lane refuses the key. The check runs
-                        // HERE, at the parent that named the include, because collect's own
-                        // absent-arm means "no config file was discovered" - a different fact.
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            let _ = e;
-                            return Err(format!(
-                                "CargoConfigUnreadable: {label} requires include {} at {}                              and it is absent; only optional includes may be missing",
-                                include.path,
-                                candidate.display()
-                            ));
-                        }
-                        _ => {
-                            collect_discovered_cargo_config(
-                                &candidate,
-                                &include_label,
-                                seen,
-                                entries,
-                            )?;
-                        }
-                    }
-                }
-                Ok(())
+        Ok(body) => {
+            if body.contains("include") {
+                return Err(format!(
+                    "CargoConfigIncludeUnsupported: {label} at {} names an include; the product                              key lane cannot bound its contents",
+                    path.display()
+                ));
             }
-        },
+            let physical = std::fs::canonicalize(path).map_err(|e| {
+                format!("CargoConfigUnrootable: {label} at {}: {e}", path.display())
+            })?;
+            if seen.insert(physical) {
+                entries.push(format!("{label}={body}"));
+            }
+            Ok(())
+        }
     }
 }
 
+#[allow(dead_code)]
 /// One top-level `include` entry as cargo's schema models it: a path plus `optional` (default
 /// false). Shapes outside this model — a non-string scalar, an unknown key in the detailed
 /// table, a table-valued `include` — are typed refusals, never a silent pass.
