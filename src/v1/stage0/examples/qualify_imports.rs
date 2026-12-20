@@ -25,6 +25,7 @@ struct Header {
     declarations: BTreeSet<String>,
     services: BTreeSet<String>,
     types: BTreeSet<String>,
+    products: BTreeSet<String>,
     variants: BTreeSet<String>,
     selected: BTreeMap<String, BTreeSet<String>>,
     whole: BTreeSet<String>,
@@ -197,7 +198,7 @@ fn read(file: &str, source: &str, sites: bool) -> Result<Source, String> {
     header.name = text.name(module).to_owned();
     let extents = parse::parse_import_statement_extents(
         tokens.tokens.clone(),
-        indices,
+        indices.clone(),
         walk::empty_intern_table(),
     );
     let ParsedImportStatements::ImportStatementsParsed { statements } = &*extents else {
@@ -235,6 +236,9 @@ fn read(file: &str, source: &str, sites: bool) -> Result<Source, String> {
         }
         if n.module_item_kind == Item::ModuleItemTypeDeclaration {
             header.types.insert(name.clone());
+            if n.connective == Connective::Conj {
+                header.products.insert(name.clone());
+            }
         }
         header.declarations.insert(name);
         if n.connective == Connective::Disj {
@@ -289,9 +293,31 @@ fn read(file: &str, source: &str, sites: bool) -> Result<Source, String> {
             }
         }
     }
-    for n in module.children.iter() {
+    for (i, n) in module.children.iter().enumerate() {
         if let Some(span) = text.ident(n) {
             skip.insert(span);
+        }
+        // The binder's type parameter has the same spelling as a selected
+        // type, but it belongs to this declaration alone.
+        if n.params.is_empty() {
+            continue;
+        }
+        let params = v1_compiler::v1_compiler_infer_env::borrowed_generic_param_names(
+            n.params.clone(),
+            indices.clone(),
+        );
+        if params.is_empty() {
+            continue;
+        }
+        let start = text.at(n.span.start);
+        let end = module
+            .children
+            .get(i + 1)
+            .map_or(source.len(), |next| text.at(next.span.start));
+        for (&(a, b), role) in result.references.range((start, 0)..(end, 0)) {
+            if *role == Role::Type && params.contains_key(&source[a..b]) {
+                skip.insert((a, b));
+            }
         }
     }
     result.references.retain(|span, _| !skip.contains(span));
@@ -440,7 +466,7 @@ fn rewrite(
                     Role::Pattern => target.variants.contains(name),
                     Role::Read => !target.types.contains(name) || target.variants.contains(name),
                     Role::Record(_) => {
-                        target.variants.contains(name) || target.types.contains(name)
+                        target.variants.contains(name) || target.products.contains(name)
                     }
                 })
             });
@@ -507,7 +533,11 @@ fn rewrite(
             .any(|(&(a, b), role)| {
                 let seen = &out[a..b];
                 match (old_role, role) {
-                    (Role::Read, Role::Read) => path.split('.').next() == Some(seen),
+                    // A service response carries one ExprVar for the full
+                    // path. Field-access spines carry one for just the root.
+                    (Role::Read, Role::Read) => {
+                        seen == path || path.split('.').next() == Some(seen)
+                    }
                     (Role::Type, Role::Type)
                     | (Role::Pattern, Role::Pattern)
                     | (Role::Record(_), Role::Record(_)) => seen == path,
@@ -584,17 +614,31 @@ fn main() -> Result<(), String> {
     let read_source = |p: &str| fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
     let rows = workers(&files, |file| {
         let src = read_source(file)?;
-        Ok::<_, String>((file.clone(), read(file, &src, true)))
+        Ok::<_, String>((file.clone(), read(file, &src, true), src))
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
+    // Every reader, including roster selection, sees exactly the bytes from
+    // which the spans were computed.
+    let inputs: HashMap<_, _> = rows
+        .iter()
+        .map(|(file, _, src)| (file.as_str(), src))
+        .collect();
+    if inputs.len() != files.len() {
+        return Err("duplicate input".into());
+    }
     let mut generated = vec![];
     for roster in derived_row_roster::DERIVED_ROW_ROSTERS {
         let path = format!("dag/{}/roster.dag", roster.row_dir_rel);
         if let Some(src) = derived_row_roster::roster_from_path_listing(
             &path,
             files.iter().map(String::as_str),
-            read_source,
+            |p| {
+                inputs
+                    .get(p)
+                    .map(|s| (*s).clone())
+                    .ok_or_else(|| format!("unlisted input: {p}"))
+            },
         )? {
             generated.push(read(&path, &src, false)?);
         }
@@ -602,7 +646,7 @@ fn main() -> Result<(), String> {
     let mut index = Index::default();
     for (group, h) in rows
         .iter()
-        .filter_map(|(file, r)| Some((scope(file), &r.as_ref().ok()?.header)))
+        .filter_map(|(file, r, _)| Some((scope(file), &r.as_ref().ok()?.header)))
         .chain(generated.iter().map(|r| ("", &r.header)))
     {
         index
@@ -614,18 +658,17 @@ fn main() -> Result<(), String> {
     let mut counts = Counts::default();
     let mut controls = 0;
     let mut errors = 0;
-    for result in workers(&rows, |(file, parsed)| {
+    for result in workers(&rows, |(file, parsed, src)| {
         let mut c = Counts::default();
         let out = dest.join(file);
-        let src = read_source(file)?;
         let content = match parsed {
             Err(e) => {
                 eprintln!("baseline\t{file}\t{e}");
-                src
+                std::borrow::Cow::Borrowed(src.as_str())
             }
-            Ok(p) if p.imports.is_empty() => src,
-            Ok(p) => match rewrite(file, &src, p, &index, &mut c) {
-                Ok(s) => s,
+            Ok(p) if p.imports.is_empty() => std::borrow::Cow::Borrowed(src.as_str()),
+            Ok(p) => match rewrite(file, src, p, &index, &mut c) {
+                Ok(s) => std::borrow::Cow::Owned(s),
                 Err(e) => {
                     eprintln!("failed\t{file}\t{e}");
                     return Ok(None);
@@ -633,7 +676,7 @@ fn main() -> Result<(), String> {
             },
         };
         fs::create_dir_all(out.parent().unwrap())
-            .and_then(|_| fs::write(&out, content))
+            .and_then(|_| fs::write(&out, content.as_bytes()))
             .map_err(|e| e.to_string())?;
         Ok::<_, String>(Some((c, parsed.is_err())))
     }) {
