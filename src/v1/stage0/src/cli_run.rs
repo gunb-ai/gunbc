@@ -2928,7 +2928,7 @@ mod cli_run_arg_channel_tests {
         CliArgAdmission,
     };
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use crate::v1_interpreter::{run_in_context_with_args, ExecutionMode, InterpContext, Value};
+    use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
     fn spec(items: &[&str]) -> Vec<String> {
@@ -3199,8 +3199,7 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got =
-            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
+        let got = evaluate_entry(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"

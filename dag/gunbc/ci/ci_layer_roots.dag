@@ -82,6 +82,9 @@ data excl_claim_run_route_load_reason: String = "SUBSTANTIATED per-row (authored
 
 data excl_claim_run_route_load_dissolve: DissolutionCondition = unbound_dissolution(description: "the load route becomes observable in-process — a CI call into the claim route can read the same pre-entry population and phase rows that `gunbc run` emits for the same entry, so the agreement between the two verbs can be asserted without spawning the CLI.")
 
+data excl_run_and_test_one_entry_reason: String = "SUBSTANTIATED per-row (authored 2026-12-19 beside the entry it covers): all four arms of this file boot the compiled `gunbc` seed as a SUBPROCESS -- `gunbc run --entry <e> --function <f>` and `gunbc test --local --wet //test/claim/<fixture>:<fn>` -- each one asserting on its own side what a verb reports for a named function, so an arm says which verb broke. The hermetic envelope refuses those operations (`no mock_response for operation Run`, `for operation IsExecutable`), the class excl_install_media_reason names, and the file cannot be made hermetic: the subject IS the two verbs' own reported output, so mocking the invocation would let the arms pass against fabricated output. The file's two pure arms live in run_and_test_one_entry_witness.dag, which stays in hermetic discovery, so nothing here leaves discovery unserved. It stays out of the hermetic CI corpus exactly as run_verdict_exit_status_witness.dag does for the same reason."
+data excl_run_and_test_one_entry_dissolve: DissolutionCondition = unbound_dissolution(description: "the two verbs' evaluation of a named function becomes observable in-process -- a CI call can read the value `gunbc run --function` returns for an entry and the value the claim route computed for the same function, without spawning the CLI; then this row deletes and the file re-enrolls hermetically on local_repo_wet_schedule as ExpectedToHold.")
+
 data excl_run_verdict_exit_status_reason: String = "SUBSTANTIATED per-row (found 2026-08-16, PR #8286 CI red, run 31922786399, batch 3 discovery-corpus, 3 of 9782): every fn in this file invokes the compiled `gunbc` seed as a SUBPROCESS and reads the status of that process, so the hermetic envelope refuses them — 'no mock_response for operation Run' and 'for operation IsExecutable', the class excl_install_media_reason names. The refusal is correct and the file cannot be made hermetic: the subject IS the process exit status, which no in-process assertion can observe, and mocking the invocation would let the witness pass against a fabricated status — precisely the defect it exists to detect. The file was authored into dag/test/claim/ and so was swept into unshrunk hermetic discovery by path; the witnesses were right and the enrolment was wrong. Per DESIGN 'witness cost derives from purpose', this row alone would only remove them from hermetic discovery, which is NOT an executing consumer — so all four fns are ALSO enrolled in bin_witness_wet_entries below, which is their real per-PR executing consumer under WitnessHasExecutingConsumer standing. Size is derived, not chosen: three subprocess invocations of a three-constructor fixture, one per arm of the driver's verdict map, plus one subprocess invocation of the same fixture through the `gunbc test` route to verify the `PASS` line it prints for a succeeding ProcessExit claim (added as a `gunbc run --claim-run` invocation in the PR that fixed the claim-run verdict printer, and moved to the `gunbc test` route when the claim-execution cutover deleted that flag)."
 
 data excl_run_verdict_exit_status_dissolve: DissolutionCondition = unbound_dissolution(description: "the driver's exit-status seam becomes observable without a subprocess — i.e. the verdict boundary migrates under the execution-corpus scope prefix and enrolls as ExecutionWitnessKind rows in gunbc.commit_workflow, the same terminal excl_bin_wet_dissolve names; then this row and the four roster entries delete together. Publishing a mock_response for Run/IsExecutable does NOT discharge it: a mocked status is authored data, so the assertions would be re-checked against the fixture rather than against the seam, which is the vacuous pass this file's refusal-polarity note already records once.")
@@ -640,6 +643,11 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: BinWitnessWet,
     reason: excl_claim_run_route_load_reason,
     dissolution: excl_claim_run_route_load_dissolve},
+  WitnessExclusionRow {
+    pattern: "run_and_test_one_entry_wet_witness.dag",
+    classification: BinWitnessWet,
+    reason: excl_run_and_test_one_entry_reason,
+    dissolution: excl_run_and_test_one_entry_dissolve},
   WitnessExclusionRow {
     pattern: "run_verdict_exit_status_witness.dag",
     classification: BinWitnessWet,
@@ -1505,6 +1513,10 @@ data bin_witness_wet_entries: List<ScheduleWitnessEntry> = [
   bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "both_verbs_derive_the_same_store_beside_the_same_binary"),
   bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "run_verb_reports_its_store_beside_the_binary"),
   bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "test_verb_reports_its_store_beside_the_binary"),
+  bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_run_verb_reports_the_value_of_the_named_function"),
+  bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_claim_route_holds_the_named_function_of_the_fixture"),
+  bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answer"),
+  bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_entry_grain_route_holds_every_named_function_of_the_fixture"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "run_success_verdict_reaches_zero_exit"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "run_non_process_exit_return_refuses"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "claim_run_process_exit_success_prints_pass_line"),

@@ -134,9 +134,8 @@ pub(crate) fn expand_explicit_entries(
         Some("inputs".to_string()),
         v1_interpreter::list_value(inputs),
     )];
-    let result =
-        v1_interpreter::run_in_context_with_args(&ctx, "expand_explicit_pairs_or_refuse", &args)
-            .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
+    let result = v1_interpreter::evaluate_entry(&ctx, "expand_explicit_pairs_or_refuse", &args)
+        .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
     match &result {
         Value::Variant {
             type_name,
@@ -281,8 +280,7 @@ fn plain_only() -> Bool {
                     "_verdict_diagnostic",
                 ),
             ] {
-                let result =
-                    v1_interpreter::run_in_context_with_args(&ctx, projection, &args).unwrap();
+                let result = v1_interpreter::evaluate_entry(&ctx, projection, &args).unwrap();
                 let Value::Str(name) = &result else {
                     panic!("{projection} must return a string");
                 };

@@ -72,11 +72,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
     .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-    match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "compile_clean_unlisted_import_use_blocks",
-        &[],
-    ) {
+    match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "compile_clean_unlisted_import_use_blocks returned `{}`, expected Bool",
