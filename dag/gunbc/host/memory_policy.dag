@@ -1,0 +1,76 @@
+module gunbc.host.memory_policy
+
+import std.types { Bool, Int }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+
+data stall_minimum_wall_ms: Nat = 30000
+data stall_faults_per_minute: Nat = 6000
+data stall_cpu_floor_basis_points: Nat = 2000
+
+fn stall_window_open(wall_ms: Nat) -> Bool {
+  wall_ms < stall_minimum_wall_ms
+}
+
+fn stall_is_page_thrash(faults_per_minute: Nat, cpu_basis_points: Nat) -> Bool {
+  faults_per_minute > stall_faults_per_minute && cpu_basis_points < stall_cpu_floor_basis_points
+}
+
+type MemoryBindCheck<A>
+  = BindControllerMissing
+  | BindTreeReadOnly
+  | BindMachineUnknown
+  | BindAtOrAboveMachine { machine: A }
+  | BindUsageUnknown
+  | BindAtOrBelowUsage { current: A }
+  | BindInRange
+
+fn memory_bind_check<A>(
+  bound: A, machine_memory: A?, current_usage: A?, less: fn(A, A) -> Bool,
+  memory_controller_available: Bool, cgroup_tree_writable: Bool
+) -> MemoryBindCheck<A> {
+  if !memory_controller_available {
+    BindControllerMissing
+  } else if !cgroup_tree_writable {
+    BindTreeReadOnly
+  } else {
+    match machine_memory {
+      Absent => BindMachineUnknown
+      Present { value: machine } =>
+        if !less(bound, machine) {
+          BindAtOrAboveMachine { machine: machine }
+        } else {
+          match current_usage {
+            Absent => BindUsageUnknown
+            Present { value: current } =>
+              if !less(current, bound) { BindAtOrBelowUsage { current: current } } else { BindInRange }
+          }
+        }
+    }
+  }
+}
+
+fn compile_budget_sufficient<A>(available: A, required: A, less: fn(A, A) -> Bool) -> Bool {
+  !less(available, required)
+}
+
+fn foreign_demand_projection(has_rows: Bool, contains_repository: Bool) -> Bool {
+  has_rows && !contains_repository
+}
+
+fn typed_cache_bytes_per_entry() -> Int { 3145728 }
+
+fn typed_cache_floor() -> Int { 100 }
+
+fn typed_cache_ceiling() -> Int { 4000 }
+
+fn typed_cache_override(entries: Int) -> Int {
+  if entries <= 0 { 0 } else {
+    if entries > typed_cache_ceiling() { typed_cache_ceiling() } else { entries }
+  }
+}
+
+fn typed_cache_from_bytes(budget_bytes: Int) -> Int {
+  let entries = budget_bytes / typed_cache_bytes_per_entry()
+  if entries < typed_cache_floor() { typed_cache_floor() } else { typed_cache_override(entries: entries) }
+}

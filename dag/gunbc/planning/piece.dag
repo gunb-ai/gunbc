@@ -117,15 +117,18 @@ fn owner_text(owner: PieceOwner) -> String {
   }
 }
 
+type KeyWalk { seen: Set<String>, repeated: Set<String> }
+
+fn repeated_keys(keys: List<String>) -> Set<String> {
+  let walk = fold(keys, init: KeyWalk { seen: empty_set(), repeated: empty_set() }, f: (acc, k) =>
+    if set_contains(acc.seen, k) { KeyWalk { seen: acc.seen, repeated: set_insert(acc.repeated, k) } }
+    else { KeyWalk { seen: set_insert(acc.seen, k), repeated: acc.repeated } })
+  walk.repeated
+}
+
 fn identity_refusals(plan: Plan) -> List<PlanRefusal> {
-  let counts: Map<String, Int> = fold(plan.pieces, init: empty_map(), f: (acc, p) => map_insert(m: acc, key: p.identity as String, value: match map_lookup(m: acc, key: p.identity as String) {
-    Present { value: n } => n + 1
-    Absent => 1
-  }))
-  fold(plan.pieces, init: [], f: (acc, p) => match map_lookup(m: counts, key: p.identity as String) {
-    Present { value: n } => if n > 1 { concat(acc, [IdentityUsedTwice { piece: p.id, identity: p.identity }]) } else { acc }
-    Absent => acc
-  })
+  let repeated = repeated_keys(keys: plan.pieces |> map(p => p.identity as String))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(repeated, p.identity as String) { concat(acc, [IdentityUsedTwice { piece: p.id, identity: p.identity }]) } else { acc })
 }
 
 fn seed_tests(module_path: String, anchor: String) -> Check {
@@ -150,13 +153,13 @@ fn id_in(ids: List<PieceId>, id: PieceId) -> Bool {
   count(filter(ids, x => (x as String) == (id as String))) > 0
 }
 
-fn piece_ids(plan: Plan) -> List<PieceId> { plan.pieces |> map(p => p.id) }
+fn piece_id_set(plan: Plan) -> Set<PieceId> { fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id)) }
 
-fn created_modules(plan: Plan) -> List<String> {
-  fold(plan.pieces, init: [], f: (acc, p) => concat(acc, fold(p.produces, init: [], f: (inner, made) => match made {
-    Creates { module_path } => concat(inner, [module_path as String])
+fn created_modules(plan: Plan) -> Set<String> {
+  fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.produces, init: acc, f: (inner, made) => match made {
+    Creates { module_path } => set_insert(inner, module_path as String)
     Changes { declaration: _ } => inner
-  })))
+  }))
 }
 
 fn name_refusals(plan: Plan) -> List<PlanRefusal> {
@@ -182,29 +185,27 @@ fn check_refusals(plan: Plan) -> List<PlanRefusal> {
     let unowed = fold(p.checks, init: [], f: (inner, c) => match c {
       Approval { principal: _ } => inner
       Tests { route: _, subject: TestsThatExist { anchor: _ } } => inner
-      Tests { route: _, subject: TestsOwed { module_path } } => if count(filter(made, m => m == (module_path as String))) > 0 { inner } else { concat(inner, [OwedTestsHaveNoProducer { piece: p.id, module_path: module_path }]) }
+      Tests { route: _, subject: TestsOwed { module_path } } => if set_contains(made, module_path as String) { inner } else { concat(inner, [OwedTestsHaveNoProducer { piece: p.id, module_path: module_path }]) }
     })
     concat(acc, concat(missing, unowed))
   })
 }
 
 fn needs_refusals(plan: Plan) -> List<PlanRefusal> {
-  let ids = piece_ids(plan: plan)
-  fold(plan.pieces, init: [], f: (acc, p) => concat(acc, fold(p.needs, init: [], f: (inner, needed) => {
-    if id_in(ids: ids, id: needed) { inner } else { concat(inner, [NeedsUnknownPiece { piece: p.id, needed: needed }]) }
-  })))
+  let known = piece_id_set(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => fold(p.needs, init: acc, f: (inner, needed) => {
+    if set_contains(known, needed) { inner } else { concat(inner, [NeedsUnknownPiece { piece: p.id, needed: needed }]) }
+  }))
 }
 
 fn duplicate_refusals(plan: Plan) -> List<PlanRefusal> {
-  let ids = piece_ids(plan: plan)
-  fold(plan.pieces, init: [], f: (acc, p) => {
-    if count(filter(ids, x => (x as String) == (p.id as String))) > 1 { concat(acc, [DuplicatePiece { piece: p.id }]) } else { acc }
-  })
+  let repeated = repeated_keys(keys: plan.pieces |> map(p => p.id as String))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(repeated, p.id as String) { concat(acc, [DuplicatePiece { piece: p.id }]) } else { acc })
 }
 
 fn plan_roots(plan: Plan) -> List<PieceId> {
-  let needed = fold(plan.pieces, init: [], f: (acc, p) => concat(acc, p.needs))
-  fold(plan.pieces, init: [], f: (acc, p) => if id_in(ids: needed, id: p.id) { acc } else { concat(acc, [p.id]) })
+  let needed: Set<PieceId> = fold(plan.pieces, init: empty_set(), f: (acc, p) => fold(p.needs, init: acc, f: (inner, n) => set_insert(inner, n)))
+  fold(plan.pieces, init: [], f: (acc, p) => if set_contains(needed, p.id) { acc } else { concat(acc, [p.id]) })
 }
 
 fn settle_round(pending: List<Piece>, known: Set<PieceId>, settled: Set<PieceId>) -> Set<PieceId> {
@@ -222,7 +223,7 @@ fn unsettled_pieces(pending: List<Piece>, known: Set<PieceId>, settled: Set<Piec
 }
 
 fn cycle_refusals(plan: Plan) -> List<PlanRefusal> {
-  let known = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id))
+  let known = piece_id_set(plan: plan)
   map(unsettled_pieces(pending: plan.pieces, known: known, settled: empty_set()), p => NeedsCycle { piece: p.id })
 }
 
@@ -264,13 +265,17 @@ fn pieces_needed_by(plan: Plan, piece: PieceId) -> List<PieceId> {
   map(filter(plan.pieces, p => set_contains(reached, p.id)), p => p.id)
 }
 
+fn id_set(ids: List<PieceId>) -> Set<PieceId> { fold(ids, init: empty_set(), f: (acc, id) => set_insert(acc, id)) }
+
 fn pieces_left(plan: Plan, piece: PieceId, done: List<PieceId>) -> List<PieceId> {
-  filter(pieces_needed_by(plan: plan, piece: piece), id => !id_in(ids: done, id: id))
+  let finished = id_set(ids: done)
+  filter(pieces_needed_by(plan: plan, piece: piece), id => !set_contains(finished, id))
 }
 
 fn pieces_ready(plan: Plan, piece: PieceId, done: List<PieceId>) -> List<PieceId> {
-  let left = pieces_left(plan: plan, piece: piece, done: done)
+  let finished = id_set(ids: done)
+  let left = id_set(ids: pieces_left(plan: plan, piece: piece, done: done))
   fold(plan.pieces, init: [], f: (acc, p) => {
-    if count(p.checks) > 0 && id_in(ids: left, id: p.id) && all(p.needs, needed => id_in(ids: done, id: needed)) { concat(acc, [p.id]) } else { acc }
+    if count(p.checks) > 0 && set_contains(left, p.id) && all(p.needs, needed => set_contains(finished, needed)) { concat(acc, [p.id]) } else { acc }
   })
 }

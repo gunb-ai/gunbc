@@ -1,5 +1,6 @@
 module gunbc.runner.runner_qualification_attempt_dispatch
 
+import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1 }
 import std.types { String, NonEmptyStr, List }
 import product.host_identity { HostIdentity }
 import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_of_wire }
@@ -26,12 +27,12 @@ type QualificationAttemptDispatch {
   waits_on: List<QualificationAttemptDispatchWait>
 }
 
-data mtcollins1_qualification_subject: HostIdentity = "mtcollins1" as HostIdentity
+data mtcollins1_qualification_subject: HostIdentity = operator_host_mtcollins1
 
 data mtcollins1_qualification_attempt_dispatch: QualificationAttemptDispatch = QualificationAttemptDispatch {
   dispatch: FleetConvergeDispatchSpec {
     mode: QualificationAttempt,
-    executor: "srv1" as HostIdentity,
+    executor: operator_host_srv1,
     inputs: [DispatchInputValue { input: fleet_converge_subject_host_input, value: mtcollins1_qualification_subject as String }],
   },
   git_ref: "refs/heads/main" as NonEmptyStr,

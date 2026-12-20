@@ -433,7 +433,7 @@ test fn a_saga_never_frees_a_host_early_and_a_consumed_preparation_cannot_be_abo
 test fn a_serving_arm_host_is_refused_by_the_real_commitment_and_nothing_is_appended_by_real_execution() -> Bool {
   alr_with_temp_dir(scenario: fn(store, dir) {
     alr_witness_root_ready(dir: dir)
-      && (match admit_unplaced_host_over_roster(raw: "srv9", units: [alr_srv(s: "srv9")], arm_claims: [ServingArmHostClaim { arm: glm_group_b_serving_arm, host: alr_srv(s: "srv9"), basis: "fixture: retired canary placement on sold srv9" as NonEmptyStr }], purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
+      && (match admit_unplaced_host_over_roster(raw: "fixture-host-a", units: [alr_srv(s: "fixture-host-a")], arm_claims: [ServingArmHostClaim { arm: glm_group_b_serving_arm, host: alr_srv(s: "fixture-host-a"), basis: "fixture: canary placement" as NonEmptyStr }], purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
         SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "a serving arm is placed on it")
         SparkHostAdmitted { host: _, claim: _ } => false
       })
@@ -451,7 +451,7 @@ test fn the_live_rosters_hold_no_spark_unit_and_admission_refuses_by_real_execut
         CurrentStandingsRead { standings: st } => length(st) == 0
         CurrentStandingsUnread { cause: _ } => false
       })
-      && (match admit_unplaced_host_over(raw: "srv9", purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
+      && (match admit_unplaced_host_over(raw: "fixture-host-a", purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
         SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "not a DGX Spark unit")
         SparkHostAdmitted { host: _, claim: _ } => false
       })

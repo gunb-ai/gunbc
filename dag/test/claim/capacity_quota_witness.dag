@@ -52,7 +52,7 @@ test fn every_upstream_scope_is_one_pool_with_the_published_ceiling_and_period()
     && all(keys, k => length(filter(keys, x => x == k)) == 1)
     && all(limits, l =>
          (quota_partition(limit: l) as String) == join(["quota-", upstream_rate_limit_key(l: l) as String], "")
-           && quota_root_pool(limit: l).ledger.appropriation.ceiling.count == l.requests
+           && quota_root_pool(limit: l).appropriation.ceiling.count == l.requests
            && (match quota_root_pool(limit: l).replenishment {
                 LapseAtPeriodEnd { period: p } => p.period_seconds == rate_limit_period_seconds(p: l.period) && p.anchor == 0
                 NoReplenishment => false
