@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 
 const STORE_DIR: &str = "native-products";
 const MANIFEST: &str = "manifest.json";
+const LOCAL_EMISSION: &str = "emission.json";
 const EXECUTABLE: &str = "executable";
 const RECEIPT: &str = "receipt.jsonl";
 /// Marker written inside an entry this run committed from its own verified build. `save` packs only
@@ -238,9 +239,44 @@ pub(super) struct EntryInputs {
     read_set: String,
     source_closure: String,
     checksum: String,
+    #[serde(default)]
+    emission_digest: String,
+    // Local to this writer. The shared transfer stays executable + manifest.
+    #[serde(skip)]
+    emission: Vec<u8>,
+}
+
+/// Only the three Rust emission products consumed by the ordinary crate writer.
+/// Paths and file bytes are realized anew by that writer, including the lockfile.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct NativeEmission {
+    pub files: std::rc::Rc<im::Vector<std::rc::Rc<crate::v1_std_core::TextFile>>>,
+    pub edges: std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
+    pub crates:
+        std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_crate::EmittedRustCrate>>>,
+}
+
+pub(super) fn capture_entry_emission(
+    mut inputs: EntryInputs,
+    run: &super::CompileRun,
+) -> Option<EntryInputs> {
+    let rust = &run
+        .emissions
+        .iter()
+        .find(|e| e.target_name == "rust")?
+        .result;
+    let snapshot = NativeEmission {
+        files: rust.files.clone(),
+        edges: rust.emitted_edges.clone(),
+        crates: rust.rust_crates.clone(),
+    };
+    inputs.emission = serde_json::to_vec(&snapshot).ok()?;
+    inputs.emission_digest = hex(&inputs.emission);
+    Some(inputs)
 }
 
 pub(super) struct EntryProbe {
+    pub emission: NativeEmission,
     pub key: ProductKey,
     pub reads: super::demand_acquire::AcquiredReads,
 }
@@ -286,8 +322,15 @@ pub(super) fn capture_entry_inputs(
     reads: &super::demand_acquire::AcquiredReads,
 ) -> Option<EntryInputs> {
     use super::resolved_program_store::{manifest_text, observe_read_set};
-    let scope = entry_scope(root, workspace, roots, entry)?;
-    let facts = observe_read_set(workspace, reads, &prepared.resolved.source_indices).ok()?;
+    let scope = entry_scope(root, workspace, roots, entry).or_else(|| {
+        eprintln!("v2-native-route: entry reuse unavailable for {entry}: scope not admitted");
+        None
+    })?;
+    let facts = observe_read_set(workspace, reads, &prepared.resolved.source_indices)
+        .inspect_err(|cause| {
+            eprintln!("v2-native-route: entry reuse unavailable for {entry}: {cause}")
+        })
+        .ok()?;
     // A generated or linked source which cannot be tied to a file observation
     // has no direct shortcut. Never estimate the closure from imports alone.
     let files: std::collections::HashMap<_, _> = facts
@@ -295,14 +338,20 @@ pub(super) fn capture_entry_inputs(
         .filter(|f| f.kind == "file")
         .map(|f| (f.path.as_str(), f.observation.as_str()))
         .collect();
-    if !files.contains_key(entry)
-        || prepared.sources.is_empty()
-        || !prepared.sources.iter().all(|source| {
-            let expected = format!("sha256:{}", hex(source.content.as_bytes()));
-            files.get(source.path.as_str()).copied() == Some(expected.as_str())
-        })
-    {
+    if !files.contains_key(entry) || prepared.sources.is_empty() {
+        eprintln!(
+            "v2-native-route: no acquired entry for {entry} among {} observations",
+            files.len()
+        );
         return None;
+    }
+    for source in &prepared.sources {
+        let expected = format!("sha256:{}", hex(source.content.as_bytes()));
+        let observed = files.get(source.path.as_str()).copied();
+        if observed != Some(expected.as_str()) {
+            eprintln!("v2-native-route: entry reuse unavailable for {entry}: snapshot for {} differs, observed={observed:?}", source.path);
+            return None;
+        }
     }
     let source_closure = sources_axis(&prepared.sources);
     let read_set = manifest_text(&scope, &facts);
@@ -310,6 +359,8 @@ pub(super) fn capture_entry_inputs(
         checksum: input_checksum(&key.digest, &scope.slot, &source_closure, &read_set),
         scope: scope.slot,
         read_set,
+        emission_digest: String::new(),
+        emission: Vec::new(),
         source_closure,
     })
 }
@@ -319,7 +370,7 @@ fn validate_entry_inputs(
     scope: &super::resolved_program_store::ProgramScope,
     entry: &str,
     manifest: &Manifest,
-) -> Option<EntryProbe> {
+) -> Option<(ProductKey, super::demand_acquire::AcquiredReads)> {
     use super::resolved_program_store::{manifest_holds, parse_manifest};
     let inputs = manifest.inputs.as_ref()?;
     if !manifest.discriminating_red_held
@@ -351,10 +402,7 @@ fn validate_entry_inputs(
     if key.digest != manifest.key {
         return None;
     }
-    Some(EntryProbe {
-        key,
-        reads: super::resolved_program_store::acquired_reads(facts),
-    })
+    Some((key, super::resolved_program_store::acquired_reads(facts)))
 }
 
 pub(super) fn probe_entry(
@@ -364,8 +412,8 @@ pub(super) fn probe_entry(
     entry: &str,
 ) -> Option<EntryProbe> {
     let scope = entry_scope(root, workspace, roots, entry)?;
-    // The transfer unit already contains the manifest. Keep no mutable index
-    // beside the products and never extend a cold run's publication rights.
+    // Only a local writer leaves the inputs of the crate writer. A transferred
+    // product still requires this run to acquire and emit its own subject.
     for candidate in std::fs::read_dir(root).ok()?.flatten() {
         let name = candidate.file_name();
         let Some(key) = name.to_str() else { continue };
@@ -373,6 +421,10 @@ pub(super) fn probe_entry(
             || !key.bytes().all(|b| b.is_ascii_hexdigit())
             || !candidate.file_type().is_ok_and(|t| t.is_dir())
         {
+            continue;
+        }
+        let emission_path = candidate.path().join(LOCAL_EMISSION);
+        if !emission_path.symlink_metadata().is_ok_and(|m| m.is_file()) {
             continue;
         }
         let path = candidate.path().join(MANIFEST);
@@ -385,11 +437,40 @@ pub(super) fn probe_entry(
         let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) else {
             continue;
         };
-        if manifest.key == key {
-            if let Some(probe) = validate_entry_inputs(workspace, &scope, entry, &manifest) {
-                return Some(probe);
-            }
+        if manifest.key != key {
+            continue;
         }
+        let Some((key, reads)) = validate_entry_inputs(workspace, &scope, entry, &manifest) else {
+            continue;
+        };
+        let Ok(payload) = std::fs::read(emission_path) else {
+            continue;
+        };
+        if !manifest
+            .inputs
+            .is_some_and(|inputs| inputs.emission_digest == hex(&payload))
+        {
+            continue;
+        }
+        let Ok(emission) = serde_json::from_slice::<NativeEmission>(&payload) else {
+            continue;
+        };
+        if emission.files.is_empty()
+            || emission.files.iter().any(|f| {
+                let path = Path::new(&*f.path);
+                path.as_os_str().is_empty()
+                    || path
+                        .components()
+                        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            })
+        {
+            continue;
+        }
+        return Some(EntryProbe {
+            key,
+            reads,
+            emission,
+        });
     }
     None
 }
@@ -659,6 +740,10 @@ pub(super) fn commit(
     let result = (|| -> Result<(), String> {
         std::fs::copy(executable, staging.join(EXECUTABLE))
             .map_err(|e| format!("copying executable: {e}"))?;
+        if let Some(inputs) = &manifest.inputs {
+            std::fs::write(staging.join(LOCAL_EMISSION), &inputs.emission)
+                .map_err(|e| format!("writing local emission: {e}"))?;
+        }
         let text = serde_json::to_string_pretty(manifest)
             .map_err(|e| format!("serializing manifest: {e}"))?;
         std::fs::write(staging.join(MANIFEST), text)
@@ -696,9 +781,62 @@ pub(super) fn serve_identity_verification(
     Ok(())
 }
 
+/// The served workspace must be the producer's: the closure identity re-derived from the workspace
+/// this run writes must equal the one the manifest records beside the verified binary hash. A serve
+/// whose closure differs is a refusal, never an admission with a foreign workspace.
+pub(super) fn serve_workspace_verification(
+    manifest: &Manifest,
+    served_closure_identity: &str,
+) -> Result<(), String> {
+    if served_closure_identity != manifest.closure_identity {
+        return Err(format!(
+            "cause=ClosureIdentityDiffers — the served workspace is `{served_closure_identity}`, \
+             the product was built from `{}`",
+            manifest.closure_identity
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn serve_manifest(closure: &str) -> Manifest {
+        Manifest {
+            inputs: None,
+            key: "k".to_string(),
+            binary_sha256: "b".to_string(),
+            closure_identity: closure.to_string(),
+            cargo_argv: vec![],
+            rustflags: String::new(),
+            compiler_path: "rustc".to_string(),
+            rustc_identity: "rustc".to_string(),
+            seed_sha256: "s".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        }
+    }
+
+    #[test]
+    fn the_serve_verification_refuses_a_workspace_closure_that_is_not_the_recorded_one() {
+        let manifest = serve_manifest("closure-recorded");
+        let refusal = serve_workspace_verification(&manifest, "closure-forged")
+            .expect_err("a served workspace whose closure differs from the manifest is refused");
+        assert!(
+            refusal.contains("cause=ClosureIdentityDiffers"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn the_serve_verification_admits_the_recorded_workspace_closure() {
+        let manifest = serve_manifest("closure-recorded");
+        serve_workspace_verification(&manifest, "closure-recorded")
+            .expect("matching closure admits");
+    }
 
     fn key(digest: &str) -> ProductKey {
         ProductKey {
@@ -1168,16 +1306,51 @@ mod tests {
             capture_entry_inputs(&store, &workspace, &roots, entry, &k, &prepared, &reads)
                 .expect("the entry and its dependency must be observed"),
         );
+        let run = prepared.emit();
+        manifest.inputs = capture_entry_emission(manifest.inputs.take().unwrap(), &run);
         let product = entry_dir(&store, &k);
-        std::fs::create_dir_all(&product).unwrap();
+        let exe = store.join("product");
+        std::fs::write(&exe, b"exe").unwrap();
+        commit(&store, &k, &exe, &manifest).unwrap();
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        write(&manifest);
         let probe = || probe_entry(&store, &workspace, &roots, entry);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads.facts, reads.facts);
+        assert_eq!(hit.emission.files, run.emissions[0].result.files);
+        assert_eq!(hit.emission.edges, run.emissions[0].result.emitted_edges);
+        assert_eq!(hit.emission.crates, run.emissions[0].result.rust_crates);
+        // Compare the actual files realized by the two routes, including the
+        // local Cargo.lock projection. Neither gets the other writer's root.
+        use crate::cli_run::emitted_closure_compile_host as host;
+        let original = host::local_emit_compile_probe_root().unwrap();
+        let served = host::local_emit_compile_probe_root().unwrap();
+        let emitted = host::write_probe_crate(&run, &original, entry).unwrap();
+        let replayed = host::write_probe_crate_files(
+            &hit.emission.files,
+            &hit.emission.edges,
+            &hit.emission.crates,
+            &served,
+            entry,
+        )
+        .unwrap();
+        assert_eq!(emitted.files, replayed.files);
+        assert_ne!(emitted.root, replayed.root);
+        for path in &emitted.files {
+            assert_eq!(
+                std::fs::read(emitted.root.join(path)).unwrap(),
+                std::fs::read(replayed.root.join(path)).unwrap(),
+                "different workspace bytes in {path}"
+            );
+        }
+        let saved = std::fs::read(product.join(LOCAL_EMISSION)).unwrap();
+        std::fs::remove_file(product.join(LOCAL_EMISSION)).unwrap();
+        assert!(probe().is_none());
+        std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
+        assert!(probe().is_none());
+        std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
         assert!(probe_entry(&store, &workspace, &roots, "another.dag").is_none());
         assert!(probe_entry(&store, &workspace, &[], entry).is_none());
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();

@@ -8764,9 +8764,15 @@ fn body_lower_paren_group_lowered(group: Node, inner: Node) -> Outcome<Node> {
       match body_lower_operand_ref_read(node: inner) {
         OperandRefLowered { lowered: operand } => outcome_accepted(value: operand)
         OperandRefAbsent =>
-          outcome_rejected(
-            d: body_lower_diagnostic(reason: ^body_lowering_reason_paren_group_unread, n: group)
-          )
+          match body_lower_value_lowered(node: inner) {
+            Accepted { value: Present { value: lowered }, diagnostics: d } =>
+              outcome_with_diagnostics(value: lowered, diagnostics: d)
+            Accepted { value: Absent, diagnostics: _ } =>
+              outcome_rejected(
+                d: body_lower_diagnostic(reason: ^body_lowering_reason_paren_group_unread, n: group)
+              )
+            Rejected { diagnostics: r } => Rejected { diagnostics: r }
+          }
         OperandRefRefused { diagnostics: r } => Rejected { diagnostics: r }
       }
     OperandRefRefused { diagnostics: r } => Rejected { diagnostics: r }
