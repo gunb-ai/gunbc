@@ -74,7 +74,7 @@ fn type_param_kind_diagnostics(carrier: Node, decl: Node, type_name: String, env
                 [make_error_node(
                   diagnostic: TypeArgumentKindMismatch {
                     type_name: type_name, param_name: param_name, kind_name: kind_name,
-                    supplied: concat(type_arg_display_spelling(n: arg, env: env), " [", kind_lookup_trace(kind_decl: kind_decl_for_message(kind_node: kind_node, env: env), env: env), "]"), span: arg.span
+                    supplied: concat(concat(type_arg_display_spelling(n: arg, env: env), " [", kind_lookup_trace(kind_decl: kind_decl_for_message(kind_node: kind_node, env: env), env: env), "]"), binder_kind_trace(binders: binders, env: env)), span: arg.span
                   },
                   module_name: module_name
                 )]
@@ -166,6 +166,17 @@ fn kind_lookup_trace(kind_decl: Node, env: TypeEnv) -> String {
     "' inferred=", match kind_decl.inferred { Present { value: _ } => "present"  Absent => "absent" },
     " resolved_target='", kind_admissible_inhabitant_name(kind_decl: kind_decl, env: env),
     "' children=", to_string(value: kind_decl.children |> count)
+  )
+}
+
+fn binder_kind_trace(binders: List<Node>, env: TypeEnv) -> String {
+  concat(
+    " binders=[",
+    concat(
+      binders |> fold(init: "", f: (acc, b) => concat(concat(acc, if acc == "" { "" } else { "," }), concat(node_authored_or_own_name(n: b, env: env), concat(":kind=", match find_property(props: b.properties, prop_name: type_param_kind_property_name(), source_indices: env.source_indices) { Absent => "none" Present { value: k } => authored_name(env: env, node: k) })))),
+      "] count=",
+    ),
+    to_string(value: binders |> count)
   )
 }
 
