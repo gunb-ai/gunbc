@@ -1,12 +1,10 @@
 module test.claim.worker_turn_dispatch_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Bool, List, NonEmptyStr, String }
+import std.types { Bool, List, String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.optional { Present, Absent }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance, srv2_lab_dashboard_instance }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryWorker, attempt_state_directory_text }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchProviderInnerArgv,
   DispatchProviderInnerArgvReady,
@@ -166,7 +164,7 @@ test fn a_harness_worker_on_srv1_carries_its_supervision() -> Bool {
         Present { value: argv } =>
           any(argv, a => a == "alignment_chain_fingerprint=fp")
             && any(argv, a => a == "supervision_prompt=the rendered chain")
-            && any(argv, a => a == join(["supervision_dir=", attempt_state_directory_text(instance: instance, node_id: "node-worker-turn" as NonEmptyStr as MintedIdentity, attempt_key: "0123456789abcdef", directory: AttemptDirectoryWorker)], ""))
+            && any(argv, a => a == join(["supervision_dir=", attempt_state_directory_text(instance: instance, node_id: worker_turn_attempt(instance: instance).node.identity, attempt_key: "0123456789abcdef", directory: AttemptDirectoryWorker)], ""))
       }
   }
 }
