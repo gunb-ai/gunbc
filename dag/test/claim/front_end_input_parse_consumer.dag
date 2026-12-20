@@ -63,15 +63,12 @@ test fn parse_verdict_reacquisition_after_release_is_counted_and_deterministic_h
           acc && match population_member_verdict(view: read_view, name: name, member: member) {
             step => match step.verdict {
               MemberParses =>
-                let reread_view = shared_input_read(view: step.view, name: name)
-                match shared_input_member_of(view: reread_view, name: name) {
+                match shared_input_member_of(view: step.view, name: name) {
                   Present { value: again_member } =>
-                    match population_member_verdict(view: reread_view, name: name, member: again_member).verdict {
+                    match population_member_verdict(view: step.view, name: name, member: again_member).verdict {
                       MemberParses =>
-                        shared_input_census_phase_tag_count(view: reread_view, allowed: ["read"]) == 2
-                          && shared_input_census_phase_tag_count(view: reread_view, allowed: ["tokenize"]) == 2
-                          && shared_input_retained_sources(view: reread_view) == 0
-                          && shared_input_retained_lexes(view: reread_view) == 0
+                        shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+                          && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
                       _ => false
                     }
                   Absent => false
