@@ -3,13 +3,16 @@ module v2.test.claim.native_record_field_grounding_return_only_broken_expectatio
 import v2.std.node { Atom, NodeKind, TypeNode }
 
 fn payload_arm_at_return() -> NodeKind {
-  TypeNode { connective: Atom { identity: ^native_record_field_grounding_not_a_row } }
+  TypeNode { connective: Atom { identity: ^native_record_field_grounding_returned } }
 }
 
-fn row_is_true() -> Bool {
-  false
+fn payload_identity_is_the_declared_return(arm: NodeKind) -> Bool {
+  match arm {
+    TypeNode { connective: Atom { identity: written } } => written != ^native_record_field_grounding_returned
+    _ => false
+  }
 }
 
 test fn payload_arm_at_declared_return_reaches_a_verdict() -> Bool {
-  row_is_true()
+  payload_identity_is_the_declared_return(arm: payload_arm_at_return())
 }
