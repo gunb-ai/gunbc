@@ -4957,7 +4957,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     //     here, before any host effect.
     //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
     //     the body's OWN pure decision (`reading_outcome`: option, mixed-batch, claim-mode,
-    //     blank-root, single-operand, unknown-bound-subject) runs here -- every refusal the body
+    //     blank-root, single-operand, unknown-label) runs here -- every refusal the body
     //     would reach without the probe, from one enumeration rather than a hand-kept copy (round 4).
     //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
     //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
@@ -4976,7 +4976,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         .all(|label| instrument_registry_binds(label))
     {
         // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
-        // claim-mode, blank-root, single-operand and unknown-bound-subject refusals all run here,
+        // claim-mode, blank-root, single-operand and unknown-label refusals all run here,
         // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
         // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
         // body repeats it after the prelude as defence in depth.
@@ -5809,19 +5809,14 @@ fn unanimous_promotion_refusal(
         claim: promoted_claim,
         selected: classes.selected,
     };
-    // THE SHARED PURE ROOT CHECK, inside the unanimity decision (round 5, review P2-2): a blank
-    // spelled root is refused under EVERY class -- it is argv-decidable -- so it is an ADDITIONAL
-    // refusal reason for the non-claim reading, which the route's own decision never spells. It
-    // is not a precondition: mode refusals (canary + --wet --dry-run) keep refusing with no root
-    // spelled, exactly as the canary control requires.
-    let root_reason = || options.blank_source_root_refusal();
-    let raw_refused =
-        reading_outcome(classes, options).or_else(|| root_reason().map(root_refusal_outcome));
-    if raw_refused.is_none() {
+    // The unanimity arm asks whether EITHER reading refuses at all before paying for the probe;
+    // the shared pure root check lives in `reading_outcome` alone (round 6, review P2-1): a blank
+    // spelled root is already refused by non-claim admission and by the claim branch of the very
+    // same enumeration, so a fallback here would be unreachable.
+    if reading_outcome(classes, options).is_none() {
         return None;
     }
-    let promoted_refused =
-        reading_outcome(&promoted, options).or_else(|| root_reason().map(root_refusal_outcome))?;
+    let promoted_refused = reading_outcome(&promoted, options)?;
     Some(promoted_refused)
 }
 
