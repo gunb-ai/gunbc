@@ -59,6 +59,12 @@ systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pR
 
 The fixed-binary route prepares both programs. The selected release pair prepares ingress in its own release directory. The standings unit still runs from the fixed checkout. Warming it in a release directory would produce a different key.
 
+## Recover an interrupted release-pair move
+
+The launcher and belt read `bin/.gunbc-tree-receipt` beside the fixed binary. In pair mode this path links through `serving/current/.gunbc-pair-receipt`. On the first upgrade from a plain receipt, delivery verifies the selected executable and preserves the exact receipt bytes in that release before installing the link. Each incoming release gets its own verified receipt member. Renaming `serving/current.next` to `serving/current` publishes the executable, source and receipt together.
+
+If a move stops before that rename, the old selection stays startable. On a first install with no previous selection the link can remain dangling until the selector is published. Retry the same admitted move under the deployment lease. Matching staged links and receipt bytes can be reused. A foreign link, conflicting receipt or digest mismatch requires investigation. Never copy the incoming receipt over the selected release's receipt.
+
 ## Verify the switch
 
 1. Require successful exits and a `prepare-programs: ready` line for each requested entry. Preparation reopens every program after all writes and any budget eviction. A missing store, a missed readback, a missing function or an unreadable program stops preparation.
