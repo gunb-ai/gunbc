@@ -107,7 +107,7 @@ import gunbc.live_deploy.release_pair_activation {
   StartupAdmissionRefused,
   release_pair_startup_admission,
   PairProcessObservation,
-  release_pair_activation_verdict,
+  release_pair_activation_verdict, InstanceActivationTarget, instance_activation_verdict,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
   release_pair_process_pid,
@@ -1283,6 +1283,28 @@ test fn witness_executable_must_be_the_admitted_member() -> Bool {
       candidate: candidate_b(),
       verification: release_pair_executable_verification(expected: digest_c_hex() as NonEmptyStr, observed: digest_c_hex() as NonEmptyStr)
     ))
+}
+
+fn fixed_lab_accepts(root: String, digest: String) -> Bool {
+  let fixed = InstanceActivationTarget {
+    head: head_b(), digest: digest_b_hex() as NonEmptyStr,
+    executable: "/lab/bin/gunbc", source_root: "/lab/source",
+  }
+  match observing("lab-start", 4321, "/lab/bin/gunbc", root,
+                  Present { value: digest as NonEmptyStr }, Present { value: head_b_hex() }) {
+    ObservedMinted { observation: o } =>
+      match instance_activation_verdict(expected: fixed, observed: o) {
+        ActivatedWithRevision { revision: r } => r == head_b()
+        _ => false
+      }
+    MintRefused { cause: _ } => false
+  }
+}
+
+test fn fixed_lab_activation_requires_the_running_bytes_and_checkout() -> Bool {
+  fixed_lab_accepts(root: "/lab/source", digest: digest_b_hex())
+    && !fixed_lab_accepts(root: "/lab/source", digest: digest_c_hex())
+    && !fixed_lab_accepts(root: "/other", digest: digest_b_hex())
 }
 
 test fn witness_coherent_b_invocation_is_credited() -> Bool {

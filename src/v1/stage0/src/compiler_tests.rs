@@ -2586,7 +2586,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph = resolved.graph.clone().expect("duplicate-label fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run = crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "f");
+                let run_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run = crate::v1_interpreter::evaluate_entry(&run_ctx, "f", &[]);
                 // Assert the typed outcome, never the polarity: match the specific
                 // CallContractMismatch variant AND its duplicate-specific detail text,
                 // since the same variant also covers unknown-label and
@@ -2620,7 +2621,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_np = resolved_np.graph.clone().expect("named-then-positional duplicate fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run_np = crate::v1_interpreter::run(&graph_np, resolved_np.source_indices.clone(), "f");
+                let run_np_ctx = crate::cli_run::make_eval_context(&graph_np, resolved_np.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run_np = crate::v1_interpreter::evaluate_entry(&run_np_ctx, "f", &[]);
                 match &run_np {
                     Err(crate::v1_interpreter::InterpError::CallContractMismatch { detail, .. })
                         if detail.contains("supplied more than once") => {}
@@ -2730,7 +2732,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_rt = resolved_rt.graph.clone().expect("the formal-identity runtime probe must resolve — its refusal lives at the inference seam, not in resolution");
-                let run_rt = crate::v1_interpreter::run(&graph_rt, resolved_rt.source_indices.clone(), "call_it");
+                let run_rt_ctx = crate::cli_run::make_eval_context(&graph_rt, resolved_rt.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run_rt = crate::v1_interpreter::evaluate_entry(&run_rt_ctx, "call_it", &[]);
                 match &run_rt {
                     Ok(crate::v1_interpreter::Value::Int(value)) => assert!(
                         *value == 2,
@@ -2852,9 +2855,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
+                let correct = crate::v1_interpreter::evaluate_entry(&ctx, "correct_order", &[])
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
+                let swapped = crate::v1_interpreter::evaluate_entry(&ctx, "swapped_order", &[])
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),
@@ -6869,7 +6872,12 @@ mod compiler_tests {
             .clone()
             .expect("the std.nat fixture must resolve");
         for (entry, op) in [("past_by_addition", "+"), ("past_by_multiplication", "*")] {
-            match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), entry) {
+            let probe_ctx = crate::cli_run::make_eval_context(
+                &graph,
+                resolved.source_indices.clone(),
+                crate::v1_interpreter::ExecutionMode::Wet,
+            );
+            match crate::v1_interpreter::evaluate_entry(&probe_ctx, entry, &[]) {
                 Err(crate::v1_interpreter::InterpError::IntegerOverflow { op: o, .. })
                     if o == op => {}
                 other => panic!(
@@ -6878,7 +6886,12 @@ mod compiler_tests {
                 ),
             }
         }
-        match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "in_range") {
+        let in_range_ctx = crate::cli_run::make_eval_context(
+            &graph,
+            resolved.source_indices.clone(),
+            crate::v1_interpreter::ExecutionMode::Wet,
+        );
+        match crate::v1_interpreter::evaluate_entry(&in_range_ctx, "in_range", &[]) {
             Ok(crate::v1_interpreter::Value::Int(4)) => {}
             other => panic!(
                 "the interpreter must compute an in-range Nat, got {:?}",
@@ -8594,7 +8607,8 @@ mod compiler_tests {
                         .graph
                         .clone()
                         .expect("the service-root fixture must resolve: it is a runtime probe");
-                    crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "shadow_entry")
+                    let shadow_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                    crate::v1_interpreter::evaluate_entry(&shadow_ctx, "shadow_entry", &[])
                 };
                 match run(vec![service, arm.clone(), with_service]) {
                     Ok(crate::v1_interpreter::Value::Bool(true)) => {}

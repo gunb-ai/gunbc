@@ -1,6 +1,6 @@
 module gunbc.host.memory_policy
 
-import std.types { Bool }
+import std.types { Bool, Int }
 import std.nat { Nat }
 import std.optional { Present, Absent }
 
@@ -56,4 +56,21 @@ fn compile_budget_sufficient<A>(available: A, required: A, less: fn(A, A) -> Boo
 
 fn foreign_demand_projection(has_rows: Bool, contains_repository: Bool) -> Bool {
   has_rows && !contains_repository
+}
+
+fn typed_cache_bytes_per_entry() -> Int { 3145728 }
+
+fn typed_cache_floor() -> Int { 100 }
+
+fn typed_cache_ceiling() -> Int { 4000 }
+
+fn typed_cache_override(entries: Int) -> Int {
+  if entries <= 0 { 0 } else {
+    if entries > typed_cache_ceiling() { typed_cache_ceiling() } else { entries }
+  }
+}
+
+fn typed_cache_from_bytes(budget_bytes: Int) -> Int {
+  let entries = budget_bytes / typed_cache_bytes_per_entry()
+  if entries < typed_cache_floor() { typed_cache_floor() } else { typed_cache_override(entries: entries) }
 }

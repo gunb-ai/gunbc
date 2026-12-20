@@ -8,8 +8,16 @@ import extdeps.linux.cgroup_v2_memory {
   cgroup_memory_interface_file_name, cgroup_memory_metric_kind,
   CgroupMemoryEventsReading, CgroupMemoryEventsObserved, CgroupMemoryEventsUnreadable,
   parse_cgroup_memory_events, cgroup_memory_events_wire, cgroup_memory_events_field,
+  MemoryPeak, MemoryMax, MemoryHigh, MemorySwapMax, MemorySwapCurrent, MemorySwapPeak,
+  CgroupFileRead, CgroupFileBody, CgroupFileAbsent, CgroupFileIOFailed,
+  CgroupMemoryReadRefusal, CgroupFileUnreadable, CgroupValueUnparseable,
+  cgroup_memory_read_refusal_text, cgroup_memory_snapshot, CgroupMemorySnapshotReading,
+  CgroupMemorySnapshotRead, CgroupMemorySnapshotRefused, cgroup_swap_snapshot,
+  CgroupSwapSnapshotReading, CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
+  cgroup_memory_stat_keys, cgroup_memory_stat_field, cgroup_memory_limits_group,
 }
-import std.types { String }
+import std.list { first_where, list_member }
+import std.algebra { list_at_optional }
 
 test fn the_events_files_are_named_by_the_kernel_and_share_a_kind() -> Bool {
   cgroup_memory_interface_file_name(f: MemoryEvents) == "memory.events"
@@ -61,6 +69,33 @@ fn check_or_name(name: String, held: Bool) -> String {
   return concat(name, "\n")
 }
 
+test fn cgroup_memory_stat_field_is_the_only_stat_field_spelling() -> Bool {
+  let keys = cgroup_memory_stat_keys
+  let body = "anon 100\nfile 200\nunevictable 30"
+  cgroup_memory_stat_field(body: body, key: "file") == "200"
+    && cgroup_memory_stat_field(body: body, key: "anon") == "100"
+    && cgroup_memory_stat_field(body: body, key: "shmem") == "absent"
+    && cgroup_memory_stat_field(body: "", key: "anon") == "absent"
+    && match list_at_optional(xs: keys, index: 0) {
+         Present { value: k } => k == "anon"
+         _ => false
+       }
+    && match list_at_optional(xs: keys, index: 13) {
+         Present { value: k } => k == "unevictable"
+         _ => false
+       }
+    && match list_at_optional(xs: keys, index: 14) {
+         Absent => true
+         _ => false
+       }
+}
+
+test fn cgroup_memory_limits_group_prints_the_three_limits_from_one_read() -> Bool {
+  let entries = ["memory.max=1048576", "memory.high=524288"]
+  cgroup_memory_limits_group("/sys/fs/cgroup/agent", fn(n) { fixture_read(entries: entries, broken: [], name: n) })
+    == "/sys/fs/cgroup/agent[memory.max=1048576 memory.high=524288 memory.swap.max=absent]"
+}
+
 fn run_cgroup_v2_memory_events_files_witness() -> ProcessExit {
   let red = join([
     check_or_name(name: "the_events_files_are_named_by_the_kernel_and_share_a_kind", held: the_events_files_are_named_by_the_kernel_and_share_a_kind()),
@@ -69,10 +104,108 @@ fn run_cgroup_v2_memory_events_files_witness() -> ProcessExit {
     check_or_name(name: "an_events_body_missing_one_field_refuses_naming_it", held: an_events_body_missing_one_field_refuses_naming_it()),
     check_or_name(name: "the_events_wire_prints_zeros_and_refusals_apart", held: the_events_wire_prints_zeros_and_refusals_apart()),
     check_or_name(name: "an_unparseable_counter_is_a_refusal_not_a_zero", held: an_unparseable_counter_is_a_refusal_not_a_zero()),
+    check_or_name(name: "the_memory_snapshot_takes_the_peak_both_limits_and_the_three_counters", held: the_memory_snapshot_takes_the_peak_both_limits_and_the_three_counters()),
+    check_or_name(name: "a_memory_snapshot_missing_an_events_key_refuses_naming_the_file", held: a_memory_snapshot_missing_an_events_key_refuses_naming_the_file()),
+    check_or_name(name: "an_absent_memory_peak_is_a_refusal_naming_its_path_not_a_zero", held: an_absent_memory_peak_is_a_refusal_naming_its_path_not_a_zero()),
+    check_or_name(name: "a_swap_peak_this_kernel_lacks_is_reported_absent_not_zero", held: a_swap_peak_this_kernel_lacks_is_reported_absent_not_zero()),
+    check_or_name(name: "an_unreadable_swap_gauge_refuses_rather_than_reading_zero", held: an_unreadable_swap_gauge_refuses_rather_than_reading_zero()),
+    check_or_name(name: "the_read_refusal_text_keeps_absent_and_unparseable_apart", held: the_read_refusal_text_keeps_absent_and_unparseable_apart()),
+    check_or_name(name: "cgroup_memory_stat_field_is_the_only_stat_field_spelling", held: cgroup_memory_stat_field_is_the_only_stat_field_spelling()),
+    check_or_name(name: "cgroup_memory_limits_group_prints_the_three_limits_from_one_read", held: cgroup_memory_limits_group_prints_the_three_limits_from_one_read()),
   ], "")
   if red == "" {
     ExitSuccess {}
   } else {
     ExitFailure { code: 1, reason: concat("cgroup_v2_memory_events_files claims red: ", red) }
   }
+}
+
+fn fixture_read(entries: List<String>, broken: List<String>, name: String) -> CgroupFileRead {
+  if list_member(xs: broken, x: name, eq: fn(a, b) { a == b }) {
+    return CgroupFileIOFailed { kind: "PermissionDenied", cause: "Permission denied (os error 13)" }
+  }
+  match first_where(xs: entries, keep: e => starts_with(s: e, prefix: concat(name, "="))) {
+    Present { value: pair } =>
+      CgroupFileBody { body: substring(s: pair, start: length(name) + 1, end: length(pair)) }
+    Absent => CgroupFileAbsent
+  }
+}
+
+fn complete_memory_entries() -> List<String> {
+  [
+    "memory.events=low 0\nhigh 3\nmax 1\noom 0\noom_kill 2\n",
+    "memory.peak=4096",
+    "memory.max=8192",
+    "memory.high=6144",
+  ]
+}
+
+test fn the_memory_snapshot_takes_the_peak_both_limits_and_the_three_counters() -> Bool {
+  let entries = complete_memory_entries()
+  match cgroup_memory_snapshot("/sys/fs/cgroup/g", fn(n) { fixture_read(entries: entries, broken: [], name: n) }) {
+    CgroupMemorySnapshotRead { snapshot: s } =>
+      s.dir == "/sys/fs/cgroup/g"
+        && s.peak == 4096
+        && s.limit_max == "8192"
+        && s.limit_high == "6144"
+        && s.high_events == 3
+        && s.max_events == 1
+        && s.oom_kills == 2
+    CgroupMemorySnapshotRefused { refusal: _ } => false
+  }
+}
+
+test fn a_memory_snapshot_missing_an_events_key_refuses_naming_the_file() -> Bool {
+  let entries = ["memory.events=low 0\nhigh 3\nmax 1\noom 0\n", "memory.peak=1", "memory.max=2", "memory.high=3"]
+  match cgroup_memory_snapshot("/sys/fs/cgroup/g", fn(n) { fixture_read(entries: entries, broken: [], name: n) }) {
+    CgroupMemorySnapshotRefused { refusal: r } => match r {
+      CgroupValueUnparseable { file: f, body: b } =>
+        f == cgroup_memory_interface_file_name(f: MemoryEvents)
+          && contains(haystack: b, needle: "oom_kill")
+      CgroupFileUnreadable { path: _, cause: _ } => false
+    }
+    CgroupMemorySnapshotRead { snapshot: _ } => false
+  }
+}
+
+test fn an_absent_memory_peak_is_a_refusal_naming_its_path_not_a_zero() -> Bool {
+  let entries = ["memory.events=low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n", "memory.max=2", "memory.high=3"]
+  match cgroup_memory_snapshot("/sys/fs/cgroup/g", fn(n) { fixture_read(entries: entries, broken: [], name: n) }) {
+    CgroupMemorySnapshotRefused { refusal: r } => match r {
+      CgroupFileUnreadable { path: p, cause: c } =>
+        p == concat("/sys/fs/cgroup/g", concat("/", cgroup_memory_interface_file_name(f: MemoryPeak)))
+          && c == "absent"
+      CgroupValueUnparseable { file: _, body: _ } => false
+    }
+    CgroupMemorySnapshotRead { snapshot: _ } => false
+  }
+}
+
+test fn a_swap_peak_this_kernel_lacks_is_reported_absent_not_zero() -> Bool {
+  let entries = ["memory.swap.max=1073741824", "memory.swap.current=512"]
+  match cgroup_swap_snapshot("/sys/fs/cgroup/g", fn(n) { fixture_read(entries: entries, broken: [], name: n) }) {
+    CgroupSwapSnapshotRead { snapshot: s } =>
+      s.swap_max == "1073741824" && s.swap_current == 512 && s.swap_peak == none
+    CgroupSwapSnapshotRefused { refusal: _ } => false
+  }
+}
+
+test fn an_unreadable_swap_gauge_refuses_rather_than_reading_zero() -> Bool {
+  let entries = ["memory.swap.max=max", "memory.swap.current=512", "memory.swap.peak=640"]
+  match cgroup_swap_snapshot("/sys/fs/cgroup/g", fn(n) { fixture_read(entries: entries, broken: [cgroup_memory_interface_file_name(f: MemorySwapCurrent)], name: n) }) {
+    CgroupSwapSnapshotRefused { refusal: r } => match r {
+      CgroupFileUnreadable { path: p, cause: c } =>
+        contains(haystack: p, needle: cgroup_memory_interface_file_name(f: MemorySwapCurrent))
+          && c == "Permission denied (os error 13)"
+      CgroupValueUnparseable { file: _, body: _ } => false
+    }
+    CgroupSwapSnapshotRead { snapshot: _ } => false
+  }
+}
+
+test fn the_read_refusal_text_keeps_absent_and_unparseable_apart() -> Bool {
+  cgroup_memory_read_refusal_text(CgroupFileUnreadable { path: "/sys/fs/cgroup/g/memory.peak", cause: "absent" })
+    == "CgroupFileUnreadable — /sys/fs/cgroup/g/memory.peak: absent"
+    && cgroup_memory_read_refusal_text(CgroupValueUnparseable { file: "memory.peak", body: "not-a-number" })
+      == "CgroupValueUnparseable — memory.peak held \"not-a-number\""
 }

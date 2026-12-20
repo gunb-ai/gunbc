@@ -272,6 +272,19 @@ fn rostered_identities(
         .map(|(_, spelling)| spelling.as_str())
         .collect();
     for spelling in spellings {
+        // The parser records prefixes of a field chain too. Count only
+        // a complete path naming a data declaration in that exact module.
+        if let Some((home, member)) = spelling.rsplit_once('.') {
+            if index_get(index, home).is_some_and(|target| {
+                target
+                    .data_decl_types
+                    .iter()
+                    .any(|(name, _)| name == member)
+            }) {
+                identities.insert((home.to_owned(), member.to_owned()));
+            }
+            continue;
+        }
         let mut homes: BTreeSet<String> = BTreeSet::new();
         if record.declared.contains(spelling) {
             homes.insert(record.module_path.clone());
@@ -626,7 +639,18 @@ pub fn run_rostered_row_join(index: &DeclarationIndex) -> Result<JoinReport, Str
     let mut by_type: BTreeMap<&str, Vec<&crate::coproduct_reflection::DataDeclTypeRow>> =
         BTreeMap::new();
     for row in population.rows.iter() {
-        by_type.entry(row.type_name.as_str()).or_default().push(row);
+        // Only the ledger's own qualified row type belongs to its bucket.
+        // A homonym in another module must stay separate.
+        let mut key = row.type_name.as_str();
+        if let Some((owner, name)) = key.rsplit_once('.') {
+            if super::derived_row_roster::DERIVED_ROW_ROSTERS
+                .iter()
+                .any(|r| r.row_module == owner && r.row_type == name)
+            {
+                key = name;
+            }
+        }
+        by_type.entry(key).or_default().push(row);
     }
 
     for enrolled in ENROLLED_ROW_TYPES.iter() {
