@@ -80,7 +80,7 @@ use crate::v1_std_core::{
     match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
     param_node_name_at, param_node_type_expr, type_reference_identity, Cardinality,
     CompilerDiagnostic, Connective, ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable,
-    LeafOwner, MatchPattern, NewlineIndex, Node, TypeDeclarationProvenance, TypeReferenceIdentity,
+    MatchPattern, NewlineIndex, Node, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
 use serde::Serialize;
 
@@ -139,9 +139,10 @@ pub use entry_resolve::{
 mod p1_cohort;
 pub(crate) use census_heads::*;
 pub(crate) use p1_cohort::*;
+#[cfg(any(test, feature = "test_hooks"))]
 mod declared_refs;
+#[cfg(any(test, feature = "test_hooks"))]
 pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
-pub(crate) use declared_refs::*;
 #[cfg(test)]
 mod complexity_gates;
 #[cfg(test)]
@@ -160,8 +161,10 @@ mod witness_gates;
 pub use witness_gates::witness_exclusion_substrings;
 pub use witness_gates::witness_layer_roots;
 pub(crate) use witness_gates::*;
+#[cfg(any(test, feature = "test_hooks"))]
 mod class_b_census;
 mod transport_word;
+#[cfg(any(test, feature = "test_hooks"))]
 pub(crate) use class_b_census::*;
 #[cfg(test)]
 mod non_fold_residue;
@@ -4039,6 +4042,7 @@ fn compile_diagnostic_census_rows(
         .collect()
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// One symbol's binding observation on a declared-import-closure-only compile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredImportClosureBindingObserved {
@@ -4048,6 +4052,7 @@ pub struct DeclaredImportClosureBindingObserved {
     pub blocking_hard_diagnostic_count: i64,
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// Result of [`declared_import_closure_binding_observation_from_resolved`]. `NotRunnable` is distinct from
 /// an observed refusal so could-not-measure never reads as the subject passing (gunbc.design_argument::fail_closed).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4056,6 +4061,7 @@ pub enum DeclaredImportClosureBindingObservation {
     NotRunnable(String),
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// The ONE named accidental-coverage exception for the Class B declared-import-closure
 /// observation (operator ruling 2026-08-09, via the parent lane).
 ///
@@ -4823,6 +4829,7 @@ pub(crate) const CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER: &
 // INTERIM hand-Rust scaffold (issue 11 / gunbc.design_argument::self_hosting): dispatch input for the namespace flip.
 // DISSOLVES WHEN import grammar deleted and binding-source modeled in substrate.
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// Binding-source attribution for the UnlistedImportUse census (issue 11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UnlistedImportBindingSource {
@@ -4835,118 +4842,23 @@ pub enum UnlistedImportBindingSource {
     AmbiguousLeaf,
 }
 
-impl UnlistedImportBindingSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ListedImport => "listed-import",
-            Self::PoolCoincidence => "pool-coincidence",
-            Self::DefinerResolvable => "definer-resolvable",
-            Self::AmbiguousLeaf => "ambiguous-leaf",
-        }
-    }
-}
-
-fn import_module_paths_for_typed_module(tm: &Rc<TypedModule>) -> HashSet<String> {
-    use crate::v1_std_core::module_imports;
-    module_imports(tm.module.clone())
-        .iter()
-        .map(|imp: &Rc<Node>| imp.name.clone())
-        .collect()
-}
-
-/// WHICH MODULE DEFINES A NAME, OR THE FACT THAT THE QUESTION HAS NO SINGLE ANSWER.
-///
-/// This used to answer a bare leaf with `.values().find(...)` -- the first matching row, silently,
-/// for exactly the question the `.dag` side refuses (`lookup_item_by_leaf` -> `ItemLeafAmbiguous`).
-/// An annotation saying "it is a guess either way" made the guess visible to a READER and not to a
-/// CONSUMER, which is the distinction gunbc.design_argument::fail_closed turns on.
-///
-/// IT DOES NOT SCAN. The first repair collected the distinct owning modules by walking
-/// `item_registry.values()`, which answered correctly and re-derived, per call, an index this
-/// compiler already builds: `leaf_owner_modules_from_registry` (v1.compiler.infer_items), carried
-/// on `ResolvedGraph.item_leaf_owner_modules`. That is gunbc.design_argument::minimize_redundancy
-/// re-invention -- net concepts must not grow by re-invention -- and a gunbc.design_argument::how_to_work cost-shape defect
-/// besides, since `classify_unlisted_import_binding_source` and its callers put roughly four full
-/// registry passes behind every census row and the census is thousands of rows. Both are fixed by
-/// asking the modelled index, which is one map lookup and, being the same authority the emitted
-/// path reads, cannot disagree with it.
-///
-/// The index's value is the `LeafOwner` coproduct, so ambiguity arrives as an ARM this match has to
-/// write rather than as a sentinel this reader had to remember to test for -- the shape review 61778
-/// found here, and the same one `__DUPLICATE_ITEM_IDENTITY__` was retired for.
-enum DefinerLookup {
-    Definer(String),
-    /// Several modules declare the leaf. The symbol RESOLVES; its definer is not nameable.
-    AmbiguousLeaf,
-    Unresolved,
-}
-
-fn definer_lookup_for_name(graph: &ResolvedGraph, name: &str) -> DefinerLookup {
-    if let Some(info) = graph.item_registry.get(name) {
-        return DefinerLookup::Definer(info.module_name.clone());
-    }
-    // THE LEAF INDEX IS KEYED ON THE BARE LEAF, so a qualified spelling must be stripped before it
-    // is asked. The registry read above answers a qualified name only when the qualifier is exactly
-    // the owner module path, because its key is `owner.decl` -- so a reference qualified any other
-    // way (an alias, a re-export path, a partial containment prefix) reaches the index, and asking
-    // the index under the full spelling misses every time. Querying only the full spelling widened
-    // the unresolved bucket instead of refusing, and a census that reports a resolvable symbol as
-    // unresolved is the conflation this function's own name exists to keep apart.
-    let leaf = name.rsplit('.').next().unwrap_or(name);
-    match graph.item_leaf_owner_modules.get(leaf) {
-        None => DefinerLookup::Unresolved,
-        Some(owner) => match &**owner {
-            LeafOwner::LeafAmbiguous => DefinerLookup::AmbiguousLeaf,
-            LeafOwner::SingleOwner { module, .. } => DefinerLookup::Definer(module.clone()),
-        },
-    }
-}
-
-fn definer_module_for_name(graph: &ResolvedGraph, name: &str) -> Option<String> {
-    match definer_lookup_for_name(graph, name) {
-        DefinerLookup::Definer(m) => Some(m),
-        DefinerLookup::AmbiguousLeaf => None,
-        DefinerLookup::Unresolved => None,
-    }
-}
-
-/// Whether the symbol resolves at all, which is a DIFFERENT question from whether its definer can
-/// be named. An ambiguous leaf answers yes here and `None` above, and conflating the two is how a
-/// census reports a resolvable symbol as unresolved.
-fn symbol_resolves_for_name(graph: &ResolvedGraph, name: &str) -> bool {
-    !matches!(
-        definer_lookup_for_name(graph, name),
-        DefinerLookup::Unresolved
-    )
-}
-
-/// Classify how a single `UnlistedImportUse` site obtained its binding.
-pub fn classify_unlisted_import_binding_source(
+/// Prefer an exact registry hit. A noncanonical qualifier can still resolve by
+/// its final component, where the compiler records ambiguity explicitly.
+#[cfg(any(test, feature = "test_hooks"))]
+fn definer_module_for_name(
     graph: &ResolvedGraph,
-    referencing_module: &str,
-    referenced_name: &str,
-) -> (UnlistedImportBindingSource, Option<String>) {
-    let lookup = definer_lookup_for_name(graph, referenced_name);
-    if matches!(lookup, DefinerLookup::AmbiguousLeaf) {
-        return (UnlistedImportBindingSource::AmbiguousLeaf, None);
+    name: &str,
+) -> Option<crate::v1_std_core::LeafOwner> {
+    if let Some(info) = graph.item_registry.get(name) {
+        return Some(crate::v1_std_core::LeafOwner::SingleOwner {
+            module: info.module_name.clone(),
+        });
     }
-    let definer = definer_module_for_name(graph, referenced_name);
-    let tm = graph
-        .modules
-        .iter()
-        .find(|m| m.type_env.module_path == referencing_module);
-    let imports: HashSet<String> = tm
-        .map(import_module_paths_for_typed_module)
-        .unwrap_or_default();
-    if let Some(ref def_mod) = definer {
-        if imports.contains(def_mod) {
-            return (UnlistedImportBindingSource::ListedImport, definer);
-        }
-    }
-    if referenced_name.contains('.') {
-        return (UnlistedImportBindingSource::DefinerResolvable, definer);
-    }
-    (UnlistedImportBindingSource::PoolCoincidence, definer)
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    graph
+        .item_leaf_owner_modules
+        .get(leaf)
+        .map(|owner| (**owner).clone())
 }
 
 fn truncate_histogram_label(s: &str, max: usize) -> String {
@@ -9747,14 +9659,43 @@ mod module_schedule_batches_tests {
     }
 }
 
+type TypedSlot = (
+    Rc<im::Vector<Rc<ErrorNode>>>,
+    Rc<v1_compiler_infer::TypecheckModuleResult>,
+);
+
+// Both cache paths supply resolver order. Parent diagnostics precede local ones
+// in every slot, and incompleteness diagnostics follow the last module.
 fn finish_resolved_graph_assembly(
-    modules: Rc<im::Vector<Rc<TypedModule>>>,
-    diag_chunks: Vec<Rc<im::Vector<Rc<ErrorNode>>>>,
-    demand_chunks: Vec<provider_acquire::ProviderDemands>,
-    binding_fork_counts: (usize, usize),
+    slots: impl ExactSizeIterator<Item = TypedSlot>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
-    let (same_tree_fork_count, cross_tree_fork_count) = binding_fork_counts;
+    let mut modules = im::Vector::new();
+    let mut diagnostics = im::Vector::new();
+    let mut demand_chunks = Vec::with_capacity(slots.len());
+    let mut same_tree_fork_count = 0usize;
+    let mut cross_tree_fork_count = 0usize;
+    for (parent_diags, result) in slots {
+        let graph_started = std::time::Instant::now();
+        modules.push_back(result.typed.clone());
+        resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
+        let diagnostics_started = std::time::Instant::now();
+        diagnostics.extend(parent_diags.iter().cloned());
+        diagnostics.extend(result.diagnostics.iter().cloned());
+        demand_chunks.push(result.provider_demands.clone());
+        // Forks are counted separately on the ledger and never become diagnostics.
+        for fork in result.binding_forks.iter() {
+            if fork.same_tree {
+                same_tree_fork_count += 1;
+            } else {
+                cross_tree_fork_count += 1;
+            }
+        }
+        resolve_stage_slot_add(|s| {
+            s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos()
+        });
+    }
+    let modules = Rc::new(modules);
     let registry_started = std::time::Instant::now();
     let item_registry = modules.iter().fold(v1_rt::rc_empty_map(), |acc, typed| {
         v1_rt::rc_map_merge(acc, typed.item_registry.clone())
@@ -9794,14 +9735,8 @@ fn finish_resolved_graph_assembly(
     };
     resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
     let diagnostics_started = std::time::Instant::now();
-    let diagnostics: Rc<im::Vector<Rc<ErrorNode>>> = Rc::new({
-        let mut acc = im::Vector::new();
-        for chunk in &diag_chunks {
-            acc.extend(chunk.iter().cloned());
-        }
-        acc.extend(incompleteness_diagnostics.iter().cloned());
-        acc
-    });
+    diagnostics.extend(incompleteness_diagnostics.iter().cloned());
+    let diagnostics = Rc::new(diagnostics);
     let total_fork_count = same_tree_fork_count + cross_tree_fork_count;
     if total_fork_count > 0 && floor_verbose() {
         eprintln!(
@@ -9948,43 +9883,12 @@ fn try_reconcile_all_cache_hits(
     // Pass 2 — resolver's ORIGINAL order, assembling the `ResolvedGraph` byte-identically to
     // the legacy serial fold (module order is an output-shape invariant, not just a schedule
     // convenience — see `reconcile_with_typed_cache`'s S2a move 2 comment).
-    let mut modules_vec = im::Vector::new();
-    let mut diag_chunks: Vec<Rc<im::Vector<Rc<ErrorNode>>>> =
-        Vec::with_capacity(closure_modules.len() * 2);
-    let mut same_tree_fork_count: usize = 0;
-    let mut cross_tree_fork_count: usize = 0;
-    let empty_parent_diags = Rc::new(im::Vector::new());
-    let mut demand_chunks: Vec<provider_acquire::ProviderDemands> =
-        Vec::with_capacity(closure_modules.len());
-    for tc_result in results.into_iter() {
-        let tc_result = tc_result.expect("every slot filled by the dependency-order pass above");
-        let graph_started = std::time::Instant::now();
-        modules_vec.push_back(tc_result.typed.clone());
-        resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-        let diagnostics_started = std::time::Instant::now();
-        diag_chunks.push(empty_parent_diags.clone());
-        diag_chunks.push(tc_result.diagnostics.clone());
-        demand_chunks.push(tc_result.provider_demands.clone());
-        for fork in tc_result.binding_forks.iter() {
-            if fork.same_tree {
-                same_tree_fork_count += 1;
-            } else {
-                cross_tree_fork_count += 1;
-            }
-        }
-        resolve_stage_slot_add(|s| {
-            s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos()
-        });
-    }
-
-    finish_resolved_graph_assembly(
-        Rc::new(modules_vec),
-        diag_chunks,
-        demand_chunks,
-        (same_tree_fork_count, cross_tree_fork_count),
-        source_indices,
-    )
-    .map(Some)
+    let empty = Rc::new(im::Vector::new());
+    let slots = results.into_iter().map(|entry| {
+        let result = entry.expect("every slot filled by the dependency-order pass above");
+        (empty.clone(), result)
+    });
+    finish_resolved_graph_assembly(slots, source_indices).map(Some)
 }
 
 /// Record the source-content hash for `source` (insert-if-absent: the tree is a fixed
@@ -10392,7 +10296,6 @@ fn reconcile_with_typed_cache(
     index: &MultiEntryIndex,
 ) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
     let mut module_index: Rc<HashMap<String, Rc<TypedModule>>> = v1_rt::rc_empty_map();
-    let mut diag_chunks: Vec<Rc<im::Vector<Rc<ErrorNode>>>> = Vec::new();
     let mut variant_surfaces: Rc<HashMap<String, Rc<v1_compiler_infer::VariantExportSurface>>> =
         v1_rt::rc_empty_map();
     let mut equality_by_target: Rc<HashMap<String, bool>> = v1_rt::rc_empty_map();
@@ -10472,12 +10375,7 @@ fn reconcile_with_typed_cache(
         closure_names.iter().map(|s| s.as_str()).collect();
     let closure_path_to_authored_name =
         closure_path_to_authored_name_map(&closure_modules, &closure_names);
-    let mut dispatched: Vec<
-        Option<(
-            Rc<im::Vector<Rc<ErrorNode>>>,
-            Rc<v1_compiler_infer::TypecheckModuleResult>,
-        )>,
-    > = vec![None; closure_modules.len()];
+    let mut dispatched: Vec<Option<TypedSlot>> = vec![None; closure_modules.len()];
 
     for batch in &schedule {
         let mut pending: Vec<usize> = batch.clone();
@@ -10702,60 +10600,16 @@ fn reconcile_with_typed_cache(
         }
     }
 
-    // Binding-fork ledger receipt (declared interim, lane ruling REVISED 2026-07-11: novelty,
-    // not tree, is the refusal axis). ALL pre-existing binding forks — same-tree AND cross-tree —
-    // ride the typed out-of-band channel (TypecheckModuleResult.binding_forks), never diagnostics
-    // (consumers read diagnostics as compile cleanliness), keeping the pre-cut overlay-wins winner
-    // (behavior-preserving: main already resolves these by overlay-wins, so refusing retroactively
-    // would be a regression, not a fail-open being closed). Counted per run, PARTITIONED by tree,
-    // on the receipt surface the floor prints — the std-consolidation worklist, and strictly better
-    // than main's SILENT overlay-wins. TREE only labels the dissolution partition (same-tree =
-    // homonym/fork within one tree; cross-tree = v1-seed-vs-v2 migration debt). The actual WALL is
-    // novelty-refusal (a separate per-PR gate diffing this ledger against a drift-gated baseline;
-    // follow-up work item), NOT an in-run refusal (that would double floor cost). Dissolve-on: std
-    // consolidation / namespace Rule-1 terminal.
-    let mut same_tree_fork_count: usize = 0;
-    let mut cross_tree_fork_count: usize = 0;
-    // Assembled view (original resolver order): dispatch order above is the schedule's
-    // concern; the graph handed to consumers — module list, registry merge order, and
-    // diagnostic order — is assembled in the exact order the serial fold produced, so the
-    // result is byte-identical regardless of how the schedule batched the closure.
-    let mut modules_vec = im::Vector::new();
-    let mut demand_chunks: Vec<provider_acquire::ProviderDemands> = Vec::new();
-    for (slot, entry) in dispatched.into_iter().enumerate() {
-        let (parent_diags, tc_result) = entry.unwrap_or_else(|| {
+    let slots = dispatched.into_iter().enumerate().map(|(slot, entry)| {
+        entry.unwrap_or_else(|| {
             unreachable!(
                 "module '{}' missing from the dispatch store: module_schedule_batches must \
                  cover every closure node exactly once",
                 closure_names[slot]
             )
-        });
-        let graph_started = std::time::Instant::now();
-        modules_vec.push_back(tc_result.typed.clone());
-        resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-        let diagnostics_started = std::time::Instant::now();
-        diag_chunks.push(parent_diags);
-        diag_chunks.push(tc_result.diagnostics.clone());
-        demand_chunks.push(tc_result.provider_demands.clone());
-        for fork in tc_result.binding_forks.iter() {
-            if fork.same_tree {
-                same_tree_fork_count += 1;
-            } else {
-                cross_tree_fork_count += 1;
-            }
-        }
-        resolve_stage_slot_add(|s| {
-            s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos()
-        });
-    }
-
-    finish_resolved_graph_assembly(
-        Rc::new(modules_vec),
-        diag_chunks,
-        demand_chunks,
-        (same_tree_fork_count, cross_tree_fork_count),
-        source_indices,
-    )
+        })
+    });
+    finish_resolved_graph_assembly(slots, source_indices)
 }
 
 /// THE ONE HOST ENTRY TO THE SPAN AUTHORITY. Every reader-facing `file:line:col` this file prints
