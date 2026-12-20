@@ -3815,12 +3815,9 @@ mod fixture_demand_closure_tests {
 }
 
 /// The rendered `(expected, got)` pair of a census group, projected from the host fold.
-/// The pair-bearing population is closed by construction:
-/// `compile_clean_diagnostic_rendered_pair` is a TOTAL match over `CompilerDiagnostic` (the
-/// same shape and home as `compile_clean_diagnostic_histogram_key` / the fold already consults),
-/// so a class outside its pair arms yields `None` (the model's `Absent`) — never a pair-shaped
-/// stand-in for "the pair was equal": an equal pair is `Uniform` with `expected == got`
-/// (gunbc.design_argument::fail_closed, fail-open). `Uniform` is the group's single rendered pair; `Varied` counts the
+/// The same exhaustive match supplies the class, subject and optional type pair.
+/// Equal rendered types still yield a pair. A class with no type pair yields None.
+/// `Uniform` is the group's single rendered pair; `Varied` counts the
 /// distinct pairs the group folded (`distinct_pair_count > 1`; a count below two never reaches
 /// this arm — the fold only opens `Varied` once a second distinct pair exists, so it is
 /// unreachable by construction rather than refused). The pair TEXT is the producer
@@ -3834,7 +3831,7 @@ pub enum RenderedPair {
 
 /// One aggregated row of the synthetic-source diagnostic census: a `(class, name, severity)`
 /// key and how many times the compile produced it. `diagnostic_class` and `subject_name` are
-/// exactly the two halves of [`compile_clean_diagnostic_histogram_key`], whose total match over
+/// exactly the first two outputs of [`compile_clean_diagnostic_histogram_key`], whose total match over
 /// `CompilerDiagnostic` is the single authority for naming a variant (gunbc.design_argument::single_authority — this is a projection,
 /// never a second diagnostic vocabulary).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3996,9 +3993,9 @@ fn compile_diagnostic_census_rows(
     // group is never mixed: pairless and pair-carrying observations cannot share a key.
     let mut order: Vec<(String, String, bool)> = Vec::new();
     let mut counts: HashMap<(String, String, bool), i64> = HashMap::new();
-    let mut pairs: HashMap<(String, String, bool), Vec<(String, String)>> = HashMap::new();
+    let mut pairs: HashMap<(String, String, bool), Vec<(&str, &str)>> = HashMap::new();
     for d in diagnostics.iter() {
-        let (class, name) = compile_clean_diagnostic_histogram_key(d);
+        let (class, name, pair) = compile_clean_diagnostic_histogram_key(d);
         let blocking = compile_clean_diagnostic_is_hard(d);
         let key = (class, name, blocking);
         let entry = counts.entry(key.clone()).or_insert(0);
@@ -4006,7 +4003,7 @@ fn compile_diagnostic_census_rows(
             order.push(key.clone());
         }
         *entry += 1;
-        if let Some(pair) = compile_clean_diagnostic_rendered_pair(d) {
+        if let Some(pair) = pair {
             let seen = pairs.entry(key).or_default();
             if !seen.contains(&pair) {
                 seen.push(pair);
@@ -4020,8 +4017,8 @@ fn compile_diagnostic_census_rows(
                 None => None,
                 Some(seen) => match seen.as_slice() {
                     [only] => Some(RenderedPair::Uniform {
-                        expected: only.0.clone(),
-                        got: only.1.clone(),
+                        expected: only.0.to_owned(),
+                        got: only.1.to_owned(),
                     }),
                     many => Some(RenderedPair::Varied {
                         distinct_pair_count: many.len() as i64,
