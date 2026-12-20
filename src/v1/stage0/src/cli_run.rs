@@ -97,6 +97,7 @@ mod materialization_shadow;
 mod native_lane_runner;
 mod native_product_cache;
 pub mod reach_base_standings;
+mod remote_client_slots;
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
@@ -13594,6 +13595,9 @@ pub fn run_bootstrap_dag_operation_from_running_binary(
     )
 }
 
+/// The bootstrap operation whose launch takes a local client slot first (`remote_client_slots`).
+const REMOTE_BUILD_CLIENT_MODULE: &str = "gunbc.compute.remote_build_client";
+
 /// Where a bootstrap operation's program is resolved from: the realization of
 /// gunbc.cli_dispatch_surface `CliBootstrapSourceOrigin`, selected by the emitted dispatch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13623,6 +13627,21 @@ fn run_bootstrap_dag_operation_from(
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);
     }
+    // LOCAL ADMISSION BEFORE THE LOAD. The remote client resolves and evaluates its own program
+    // here (~2.5-3 GB) and then holds it for the whole capacity wait; unbounded, waiting clients
+    // filled srv2 (2026-12-20). A client first takes a per-worktree and a per-host flock slot and
+    // waits for one cheaply; the slots are released by the kernel when this process ends.
+    let _remote_client_slots = if declaration_module == REMOTE_BUILD_CLIENT_MODULE {
+        match remote_client_slots::admit_remote_client("gunbc remote") {
+            Ok(slots) => slots,
+            Err(why) => {
+                eprintln!("gunbc remote: REFUSED: {why}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
     let receipt_path = match bootstrap_invocation_receipt_path(receipt_root) {
         Ok(path) => path,
         Err(error) => {
