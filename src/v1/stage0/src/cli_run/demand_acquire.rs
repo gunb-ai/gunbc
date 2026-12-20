@@ -1405,7 +1405,7 @@ pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::
 /// every root that exists.
 pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
     let anchored = workspace_anchored(anchored_at, path);
-    std::fs::canonicalize(&anchored).unwrap_or(anchored)
+    anchored
 }
 
 /// THE ONE IDENTITY A SOURCE ROOT IS COMPARED UNDER: the canonical-path relation above, anchored at this
