@@ -1,0 +1,326 @@
+module v2.test.claim.native_record_field_grounding_reader_probe
+
+import v2.compiler.infer {
+  ConstructIsRecord,
+  ConstructIsVariantArm,
+  ConstructNotARecord,
+  ConstructVariantArmIdentityUnavailable,
+  ConstructVariantArmIdentityContested,
+  ConstructVariantArmBodyUnavailable,
+  InferConstructRead,
+  infer,
+  infer_record_construct_read,
+  inferred_facts_resolved_type
+}
+import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_last_segment }
+import v2.std.witness { Holds, Violates }
+import v2.compiler.name_resolve { Admission, ResolvedTree, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.extdeps.languages.dag { dag_language_model }
+import extdeps.communication.medium { Lossless, Medium }
+import std.algebra { Cons, Empty, list_map }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
+import v2.std.node_query { construct_tag_optional }
+import v2.std.node { Atom, Authored, Node, Symbol, TypeNode, symbol_lexeme }
+import v2.compiler.inferred_tree { ObligatedInferredTree }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.optional { Absent, Optional, Present }
+import v2.std.text { String }
+import std.types { List }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import std.process { ExitSuccess }
+
+// Why this module exists, and why it is not instrumentation.
+//
+// Two repairs to the construct reader have now drawn the same row: a nested literal in a record field of an
+// arm application refuses with record_field_value_does_not_inhabit behind a chain of infer_grounding_not_derived
+// whose last hop is a projected occurrence with no resolvable span. Each repair changed a frame, and the chain did
+// not move by a byte. Frames are the compiler's private state; nothing in a source fixture can tell me which frame
+// a given value actually reached. There is also no debug print seam in .dag (no eprintln, debug_print or trace in
+// any src/v2 source), so a probe that printed would have to mint diagnostic frames to be observed at all - and a
+// minted frame adjudicates, attributing a cause to whichever poisoned child folded first.
+//
+// So the probe asks the compiler the questions it already answers as values: for a literal written this way, does
+// the construct tag read find a tag, what does the reader answer when the position is withheld and what when it is
+// supplied, and what type does infer ground for that node. Each answer is a Symbol, each Symbol is one test fn,
+// and the rows come back per test. variant_field_infer_probe established this shape of probe; the difference is
+// that it walks for a node by tag and asks one question, while this module walks for a node by the FIELD it sits
+// in, because the question is about a position.
+
+data nrfp_record_artifact: Artifact = Artifact {
+  kind: SourceFile,
+  id: ^nrfp_reader_probe_artifact,
+  file_path: "src/v2/pilot/nrfp_reader_probe_pilot.dag"
+}
+
+fn nrfp_assemble(src: String) -> Outcome<ResolvedTree> {
+  assemble_program_from_ingest(
+    ingest: Cons {
+      head: DagSourceReadWitness {
+        source: Medium { carried: src, fidelity: Lossless },
+        artifact: nrfp_record_artifact,
+        compilation_unit: ^nrfp_reader_probe_cu,
+        source_root: V2Tree
+      },
+      tail: Empty
+    },
+    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
+    lm: dag_language_model()
+  )
+}
+
+fn nrfp_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
+  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+}
+
+fn nrfp_last(xs: List<Symbol>) -> Symbol {
+  fold(xs, init: ^nrfp_no_reason, f: fn(acc, x) { x })
+}
+
+// A literal is found by the field it carries, not by the name it carries: the question is what a value in a
+// position gets, so the finder must be able to name the position ("item", "tag", "k") rather than the type.
+fn nrfp_bearer(n: Node, field: Symbol) -> Optional<Node> {
+  if nrfp_has_field(n: n, field: field) {
+    Present { value: n }
+  } else {
+    fold(n.children, init: Absent, f: fn(acc, e) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => nrfp_bearer(n: e.target, field: field)
+      }
+    })
+  }
+}
+
+fn nrfp_has_field(n: Node, field: Symbol) -> Bool {
+  fold(n.children, init: false, f: fn(acc, e) {
+    if acc {
+      true
+    } else {
+      match e.label {
+        Authored { name: name } => name == field
+        _ => false
+      }
+    }
+  })
+}
+
+fn nrfp_field_target(n: Node, field: Symbol) -> Optional<Node> {
+  fold(n.children, init: Absent, f: fn(acc, e) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        match e.label {
+          Authored { name: name } => if name == field { Present { value: e.target } } else { Absent }
+          _ => Absent
+        }
+    }
+  })
+}
+
+fn nrfp_reference(name: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn nrfp_tag_answer(target: Optional<Node>) -> Symbol {
+  match target {
+    Absent => ^nrfp_target_absent
+    Present { value: node } =>
+      match construct_tag_optional(n: node) {
+        Present { value: _ } => ^nrfp_tag_present
+        Absent => ^nrfp_tag_absent
+      }
+  }
+}
+
+fn nrfp_read_answer(read: InferConstructRead) -> Symbol {
+  match read {
+    ConstructIsRecord { construct: _ } => ^nrfp_read_record
+    ConstructIsVariantArm { construct: arm } =>
+      match qualified_name_last_segment(qn: arm.arm_path) {
+        Present { value: name } => name
+        Absent => ^nrfp_read_arm_path_absent
+      }
+    ConstructVariantArmIdentityUnavailable => ^nrfp_read_identity_unavailable
+    ConstructVariantArmIdentityContested { claimants: _ } => ^nrfp_read_identity_contested
+    ConstructVariantArmBodyUnavailable => ^nrfp_read_body_unavailable
+    ConstructNotARecord => ^nrfp_read_not_a_record
+  }
+}
+
+fn nrfp_type_name(t: Node) -> Symbol {
+  match declaration_reference_path_optional(node: t) {
+    Present { value: path } =>
+      match qualified_name_last_segment(qn: path) {
+        Present { value: name } => name
+        Absent => ^nrfp_empty_path
+      }
+    Absent =>
+      match t.kind {
+        TypeNode { connective: Atom { identity: name } } => name
+        _ => ^nrfp_type_not_named
+      }
+  }
+}
+
+fn nrfp_fact_answer(inferred: ObligatedInferredTree, target: Optional<Node>) -> Symbol {
+  match target {
+    Absent => ^nrfp_target_absent
+    Present { value: node } =>
+      match inferred.facts.lookup(node) {
+        Absent => ^nrfp_no_facts
+        Present { value: facts } =>
+          match inferred_facts_resolved_type(facts: facts) {
+            Violates { diagnostic: _ } => ^nrfp_underived
+            Holds { value: declared } => nrfp_type_name(t: declared)
+          }
+      }
+  }
+}
+
+type NrfpReading {
+  reasons: List<Symbol>
+  tag: Symbol
+  read_withheld: Symbol
+  read_supplied: Symbol
+  fact: Symbol
+}
+
+fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
+  match nrfp_assemble(src: src) {
+    Rejected { diagnostics: r } => NrfpReading {
+      reasons: nrfp_reasons(r: r),
+      tag: ^nrfp_refused_at_resolve,
+      read_withheld: ^nrfp_refused_at_resolve,
+      read_supplied: ^nrfp_refused_at_resolve,
+      fact: ^nrfp_refused_at_resolve
+    }
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer(tree: resolved) {
+        Rejected { diagnostics: r } => NrfpReading {
+          reasons: Cons { head: ^nrfp_infer_refused, tail: nrfp_reasons(r: r) },
+          tag: nrfp_tag_answer(target: nrfp_target(resolved: resolved, field: field)),
+          read_withheld: ^nrfp_infer_refused,
+          read_supplied: ^nrfp_infer_refused,
+          fact: ^nrfp_infer_refused
+        }
+        Accepted { value: inferred, diagnostics: d } =>
+          match nrfp_bearer(n: resolved.root, field: field) {
+            Absent => NrfpReading {
+              reasons: [^nrfp_bearer_absent],
+              tag: ^nrfp_target_absent,
+              read_withheld: ^nrfp_target_absent,
+              read_supplied: ^nrfp_target_absent,
+              fact: ^nrfp_target_absent
+            }
+            Present { value: bearer } =>
+              let target = nrfp_field_target(n: bearer, field: field)
+              NrfpReading {
+                reasons: match d {
+                  None => [^nrfp_infers]
+                  Some { diagnostics: r } => Cons { head: ^nrfp_infers, tail: nrfp_reasons(r: r) }
+                },
+                tag: nrfp_tag_answer(target: target),
+                read_withheld: nrfp_read_answer(
+                  read: infer_record_construct_read(node: nrfp_subject(target: target), expected: Absent, resolved: resolved)
+                ),
+                read_supplied: nrfp_read_answer(
+                  read: infer_record_construct_read(
+                    node: nrfp_subject(target: target),
+                    expected: match target {
+                      Absent => Absent
+                      Present { value: _ } => Present { value: nrfp_reference(name: supplied) }
+                    },
+                    resolved: resolved
+                  )
+                ),
+                fact: nrfp_fact_answer(inferred: inferred, target: target)
+              }
+          }
+      }
+  }
+}
+
+fn nrfp_subject(target: Optional<Node>) -> Node {
+  match target {
+    Present { value: node } => node
+    Absent => nrfp_reference(name: ^nrfp_no_subject)
+  }
+}
+
+fn nrfp_target(resolved: ResolvedTree, field: Symbol) -> Optional<Node> {
+  match nrfp_bearer(n: resolved.root, field: field) {
+    Absent => Absent
+    Present { value: bearer } => nrfp_field_target(n: bearer, field: field)
+  }
+}
+
+// Shape one: a nested record literal sitting in a record field. Leaf { name: 1 } is two levels down, in Wrapper's
+// item field, itself in Outer's tag field. This is the shape that the record-field rule already reaches.
+data nrfp_nested_record_src: String = "module p\n\ntype Leaf { name: Int }\n\ntype Wrapper { item: Leaf }\n\ntype Outer { tag: Wrapper }\n\nfn make() -> Outer {\n  Outer { tag: Wrapper { item: Leaf { name: 1 } } }\n}"
+
+// Shape two: a variant arm application with a payload sitting in a record field. Branch { label: 1 } is the value
+// of Holder's k field, whose declared type Kind is the variant. This is the shape that still refuses.
+data nrfp_arm_src: String = "module p\n\ntype Kind = Branch { label: Int } | Plain\n\ntype Holder { k: Kind }\n\nfn make() -> Holder {\n  Holder { k: Branch { label: 1 } }\n}"
+
+fn nrfp_nested_reading() -> NrfpReading { nrfp_reading(src: nrfp_nested_record_src, field: ^item, supplied: ^Leaf) }
+
+fn nrfp_arm_reading() -> NrfpReading { nrfp_reading(src: nrfp_arm_src, field: ^k, supplied: ^Kind) }
+
+// Each row below is one hypothesis, so the leg returns a table rather than a single verdict. Where a row fails, the
+// reading above says which alternative it refutes; none of these rows is tuned to a hoped-for answer.
+
+test fn nested_record_literal_carries_its_construct_tag() -> Bool {
+  nrfp_nested_reading().tag == ^nrfp_tag_present
+}
+
+test fn nested_record_literal_reads_as_a_record_with_the_position_withheld() -> Bool {
+  nrfp_nested_reading().read_withheld == ^nrfp_read_record
+}
+
+test fn nested_record_literal_reads_as_a_record_with_the_position_supplied() -> Bool {
+  nrfp_nested_reading().read_supplied == ^nrfp_read_record
+}
+
+test fn nested_record_literal_grounds_as_leaf() -> Bool {
+  nrfp_nested_reading().fact == ^Leaf
+}
+
+test fn arm_application_in_a_field_carries_its_construct_tag() -> Bool {
+  nrfp_arm_reading().tag == ^nrfp_tag_present
+}
+
+test fn arm_application_in_a_field_reads_as_its_arm_with_the_position_withheld() -> Bool {
+  nrfp_arm_reading().read_withheld == ^Branch
+}
+
+test fn arm_application_in_a_field_reads_as_its_arm_with_the_position_supplied() -> Bool {
+  nrfp_arm_reading().read_supplied == ^Branch
+}
+
+test fn arm_application_in_a_field_grounds_as_kind() -> Bool {
+  nrfp_arm_reading().fact == ^Kind
+}
+
+fn nrfp_decode(r: NrfpReading) -> String {
+  "tag=" + symbol_lexeme(sym: r.tag)
+    + " withheld=" + symbol_lexeme(sym: r.read_withheld)
+    + " supplied=" + symbol_lexeme(sym: r.read_supplied)
+    + " fact=" + symbol_lexeme(sym: r.fact)
+    + " reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + symbol_lexeme(sym: sym) })
+}
+
+fn nrfp_decode_nested() -> CliWireResponse {
+  CliWirePrintable { bytes: nrfp_decode(r: nrfp_nested_reading()), exit: ExitSuccess }
+}
+
+fn nrfp_decode_arm() -> CliWireResponse {
+  CliWirePrintable { bytes: nrfp_decode(r: nrfp_arm_reading()), exit: ExitSuccess }
+}
