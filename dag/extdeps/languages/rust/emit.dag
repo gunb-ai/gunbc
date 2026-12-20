@@ -140,15 +140,13 @@ data rust_simple_method_specs: List<SimpleMethodSpec> = [
   { method_name: "is_empty",  template: "\{recv\}.is_empty()",                                                                       wraps_result: false }
 ]
 
+fn rust_simple_method_spec(method_name: String) -> SimpleMethodSpec? {
+  rust_simple_method_specs |> filter(s => s.method_name == method_name) |> first
+}
+
 fn rust_method_templates() -> Map<String, String> {
   rust_simple_method_specs
     |> fold(init: empty_map(), f: (acc, spec) => map_insert(acc, spec.method_name, spec.template))
-}
-
-fn rust_method_wraps_result() -> Map<String, Bool> {
-  rust_simple_method_specs
-    |> filter(s => s.wraps_result)
-    |> fold(init: empty_map(), f: (acc, spec) => map_insert(acc, spec.method_name, true))
 }
 
 data rust_reserved: List<String> = [

@@ -5,8 +5,9 @@ import std.algebra { string_contains, list_at_optional }
 import std.optional { Present, Absent }
 import extdeps.shell.exec
 import gunbc.parse_verdict_publish {
-  materialization_audit_publish_if, parse_verdict_publish_step_name, parse_verdict_save_step_name,
-  parse_verdict_digest_step_name, parse_verdict_digest_step_id,
+  materialization_audit_publish_if, materialization_audit_publish_guard, parse_verdict_publish_save_guard_if,
+  parse_verdict_publish_step_name, parse_verdict_save_step_name,
+  parse_verdict_digest_step_name, parse_verdict_digest_step_id, parse_verdict_walk_step_id,
 }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_build_step_name }
 import gunbc.witness.witness_floor_workflow { witness_floor_build_step_id }
@@ -33,16 +34,17 @@ fn parse_verdict_audit_expected_record(name: String, id: String, if_text: String
 
 fn parse_verdict_audit_expected_block() -> String {
   let g = materialization_audit_publish_if()
+  let gate = parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard())
   join([
     parse_verdict_audit_expected_record(name: compiler_gate_build_step_name, id: witness_floor_build_step_id, if_text: "", coe: ""),
     "\n",
     parse_verdict_audit_expected_record(name: parse_verdict_native_cli_emit_step_name(), id: emitted_subject_v2_native_cli_step_id, if_text: "", coe: ""),
     "\n",
-    parse_verdict_audit_expected_record(name: parse_verdict_publish_step_name, id: "", if_text: g, coe: ""),
+    parse_verdict_audit_expected_record(name: parse_verdict_publish_step_name, id: parse_verdict_walk_step_id, if_text: g, coe: ""),
     "\n",
     parse_verdict_audit_expected_record(name: parse_verdict_digest_step_name, id: parse_verdict_digest_step_id, if_text: "", coe: ""),
     "\n",
-    parse_verdict_audit_expected_record(name: parse_verdict_save_step_name(), id: "", if_text: g, coe: ""),
+    parse_verdict_audit_expected_record(name: parse_verdict_save_step_name(), id: "", if_text: gate, coe: ""),
   ], "")
 }
 
