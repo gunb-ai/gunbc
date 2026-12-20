@@ -16,13 +16,11 @@
 
 use crate::v1_rt::VecCompat;
 use im::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::cli_run::{collect_dag_files_tolerant, extract_module_path, repo_rel, workspace_root};
 use crate::module_path_index::parsed_dag_file::{
-    dag_parse_refusal_sentence, parse_dag_content, parse_dag_content_checked, parse_dag_file,
-    DagParseRefusal,
+    dag_parse_refusal_sentence, parse_dag_content_checked, DagParseRefusal,
 };
 use crate::v1_compiler_infer_env::lookup_binding_by_name;
 use crate::v1_compiler_infer_items::{item_kind, ItemKind};
@@ -102,6 +100,7 @@ pub fn eval_symbol_lexeme(
     Ok(str_value(sym))
 }
 
+#[cfg(test)]
 fn nullary_connective_variant(ctx: &InterpContext, name: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Connective"),
@@ -110,6 +109,7 @@ fn nullary_connective_variant(ctx: &InterpContext, name: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn atom_connective_variant(ctx: &InterpContext, identity: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Connective"),
@@ -118,6 +118,7 @@ fn atom_connective_variant(ctx: &InterpContext, identity: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_kind_type_node(ctx: &InterpContext, connective: Value) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeKind"),
@@ -126,6 +127,7 @@ fn node_kind_type_node(ctx: &InterpContext, connective: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn synthetic_occurrence(ctx: &InterpContext) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeOccurrenceIdentity"),
@@ -134,6 +136,7 @@ fn synthetic_occurrence(ctx: &InterpContext) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_record(ctx: &InterpContext, kind: Value, children: Vec<Value>) -> Value {
     Value::Record {
         type_name: ctx.sym("Node"),
@@ -148,6 +151,7 @@ fn node_record(ctx: &InterpContext, kind: Value, children: Vec<Value>) -> Value 
     }
 }
 
+#[cfg(test)]
 fn edge_named(ctx: &InterpContext, name: &str, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -165,14 +169,7 @@ fn edge_named(ctx: &InterpContext, name: &str, target: Value) -> Value {
     }
 }
 
-fn unit_type_node(ctx: &InterpContext) -> Value {
-    node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Conj")),
-        vec![],
-    )
-}
-
+#[cfg(test)]
 fn type_expr_authored_name(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     type_expr: &Rc<Node>,
@@ -206,6 +203,7 @@ fn type_expr_authored_name(
     String::new()
 }
 
+#[cfg(test)]
 fn marshal_type_expr_ref(
     ctx: &InterpContext,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -224,32 +222,7 @@ fn marshal_type_expr_ref(
     ))
 }
 
-fn marshal_variant_arm_target(
-    ctx: &InterpContext,
-    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    variant: &Rc<Node>,
-) -> InterpResult<Value> {
-    if variant.children.is_empty() {
-        return Ok(unit_type_node(ctx));
-    }
-    let mut edges = Vec::with_capacity(variant.children.len());
-    for field in variant.children.iter() {
-        let field_name = authored_name_at(si.clone(), field.clone());
-        let type_expr = field
-            .inferred
-            .as_ref()
-            .and_then(|inf| inferred_to_node(inf.clone()))
-            .unwrap_or_else(|| field_node_type_expr(field.clone()));
-        let target = marshal_field_binder(ctx, si, field, &field_name, &type_expr)?;
-        edges.push(edge_named(ctx, &field_name, target));
-    }
-    Ok(node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Conj")),
-        edges,
-    ))
-}
-
+#[cfg(test)]
 fn core_edge_value(ctx: &InterpContext, marker: &str, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -281,6 +254,7 @@ fn core_edge_value(ctx: &InterpContext, marker: &str, target: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 // ONE std.optional LAYER over a payload: an Instantiation whose head is the declaration reference
 // std.optional.Optional and whose second child is the payload, the node v2.std.optional_layers
 // wrap_type_node_occupancy builds at depth one (differential claim:
@@ -318,6 +292,7 @@ fn optional_layer_node(ctx: &InterpContext, payload: Value) -> Value {
     )
 }
 
+#[cfg(test)]
 // A DECLARED FIELD IS A BINDER NODE, the one shape v2.std.node_query binder_node builds and
 // declared_field_list reads: a Conj of a BinderTypeEdge to the field's type and, when the field
 // declares a default, a BinderDefaultEdge. An optional field (`f: T?`) targets one std.optional layer over its
@@ -391,322 +366,6 @@ fn marshal_field_binder(
     ))
 }
 
-pub fn marshal_disj_type_item(
-    ctx: &InterpContext,
-    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    item: &Rc<Node>,
-) -> InterpResult<Value> {
-    if item.connective != Connective::Disj {
-        return Err(InterpError::TypeError {
-            msg: "marshal_disj_type_item: type is not a closed coproduct (Disj)".to_string(),
-        });
-    }
-    let mut edges = Vec::with_capacity(item.children.len());
-    for child in item.children.iter() {
-        let label = authored_name_at(si.clone(), child.clone());
-        let target = marshal_variant_arm_target(ctx, si, child)?;
-        edges.push(edge_named(ctx, &label, target));
-    }
-    Ok(node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Disj")),
-        edges,
-    ))
-}
-
-#[derive(Debug, Clone)]
-struct ParsedTypeDecl {
-    module_path: String,
-    rel_path: String,
-    name: String,
-    item: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-}
-
-use std::cell::RefCell;
-use std::collections::BTreeMap as StdDeclParseMemoMap;
-
-thread_local! {
-    static FLOOR_DECL_PARSE_MEMO: RefCell<
-        Option<StdDeclParseMemoMap<(Vec<String>, Vec<String>, Vec<ItemKind>), (Vec<ParsedTypeDecl>, usize)>>,
-    > = RefCell::new(None);
-}
-
-thread_local! {
-    /// THE `decl_facts` CENSUS AS A SHARED ARTIFACT, keyed by the canonical pool-root set and
-    /// alive exactly as long as the floor's prepared authority (registered and cleared beside
-    /// `FLOOR_DECL_PARSE_MEMO`). Every witness that names the same roots reads one walk.
-    ///
-    /// WHY. The walk re-parsed every non-test file under the roots on every call, and each
-    /// required-floor witness evaluates its module's `data` rows alone, so a file of four
-    /// witnesses over one pool paid the same parse four times — and the FIRST evaluation of any
-    /// of them paid it inside the 500ms CPU refusal. Measured on run 33311256002: the four
-    /// `bmc_onboarding_quarantine_witness_test` rows, 196–225ms cpu solo on the BuildBuddy
-    /// runner with the census at 138ms of that, were all BUDGET-REFUSED at 503–512ms on the CI
-    /// host. The walk is a function of the roots and the prepared tree, not of the witness, so
-    /// it is the floor's shared-build attribution defect at memo grain — the same class
-    /// `compile_dag_diagnostic_census` used to close with its own memo (that memo is deleted;
-    /// the census now avoids the recomputation by reading through process-level shared state --
-    /// see its entry point's deletion story) — and it is closed the same way here:
-    /// the miss is bracketed as shared-artifact fill on both clocks, which `budgeted_cpu_nanos`
-    /// nets from the deadline and `run_claim_measured` reports, never drops. Same roots, same
-    /// `DeclFactRaw` population (the walk sorts its output, so the key may be canonicalized),
-    /// same marshaled rows; different ownership of the shared construction cost.
-    ///
-    /// Outside the floor the cell is `None` unless an entry point registers it for a subject of
-    /// its own; `claim_batch` does, for its invocation. A caller that registers nothing walks on
-    /// every call — the original behaviour, unchanged.
-    ///
-    /// DO NOT PROPOSE WARMING THIS CENSUS AS A CROSS-CLAIM SHARED VALUE. It was tried and it is
-    /// closed by execution, not by argument. Two required-floor runs differing by exactly one
-    /// roster line — 34088506991 with the producer ABSENT, 34088508298 with it PRESENT — answered:
-    /// the PRESENT arm returned `PureProducerShareWarmNotStored` for the zero-arg population
-    /// producer `v2.lens.common.outside_modeled_guarantee_join` then carried. That declaration no
-    /// longer exists -- the keyed read left it with no consumer and this change deleted it -- and
-    /// the receipt is deliberately kept, because the finding is about the VALUE (a whole
-    /// witness-layer declaration population, minted to answer one keyed question) and not about
-    /// the declaration that happened to build it. The producer
-    /// resolved AND EVALUATED; the cross-claim store then refused the VALUE as
-    /// `ByteBudgetExceeded`. The arms are verified to have varied (unrelated producers report
-    /// `disposition=Stored` in both, and the refusal appears three times in PRESENT and zero times
-    /// in ABSENT), so this is not a wiring failure.
-    ///
-    /// The reading that follows is the reason the keyed reads exist: a value too large to be a
-    /// shared value is a value that should not have been built to answer one question. Sharing it
-    /// harder is the wrong lever, and raising the store's byte budget to admit it would destroy the
-    /// signal that produced this sentence.
-    static FLOOR_DECL_FACTS_MEMO: RefCell<
-        Option<StdDeclParseMemoMap<Vec<String>, Rc<Vec<DeclFactRaw>>>>,
-    > = RefCell::new(None);
-}
-
-/// Open the declaration-census memo for one prepared subject, and close it with
-/// `clear_decl_census_memo`.
-///
-/// THE NAME LOST ITS `floor_` PREFIX WHEN IT ACQUIRED A SECOND REGISTRANT, and the rename is the
-/// point rather than tidying: the memo is not a floor mechanism, it is the census provider whose
-/// retention has to span the demands that share it (gunbc.design_argument::demand_before_materialization — one computation identity joined to
-/// a provider whose scope reaches the demands' least common ancestor). The floor was simply the
-/// first caller that had a bounded subject to hang it on. Keeping `floor_` in the name while
-/// `claim_batch` registered it too would be a gunbc.design_argument::single_authority nickname: one concept answering to a name that
-/// says it belongs to one of its callers.
-///
-/// WHY A SECOND REGISTRANT EXISTS AT ALL. A keyed read (`decl_facts_at`) is one demand of one
-/// census, and a fold that holds N keys asks them in ONE read (its keys are a set), so within an
-/// evaluation the demands are shared at their ancestor by construction, not by this cell. What the
-/// cell serves is ISOLATED demands: the claims of one `claim_batch` invocation are separate frames,
-/// each reading the same roots once, and their least common ancestor is the invocation itself. With
-/// the cell closed (`gunbc run` registers none) `decl_facts_for_roots_shared` returns early and each
-/// such demand walks once — which is the cost of one undeclared pure demand, not a re-walk per key.
-pub fn register_decl_census_memo() {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        *cell.borrow_mut() = Some(StdDeclParseMemoMap::new());
-    });
-    FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        *cell.borrow_mut() = Some(StdDeclParseMemoMap::new());
-    });
-}
-
-pub fn clear_decl_census_memo() {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| *cell.borrow_mut() = None);
-    FLOOR_DECL_FACTS_MEMO.with(|cell| *cell.borrow_mut() = None);
-}
-
-/// The canonical pool-root MULTISET: order-free because the walk sorts its output by
-/// (rel_path, name, kind), but NOT duplicate-free, because the walk visits every supplied root
-/// and appends what it finds — `[r, r]` yields every declaration twice, so it is a different
-/// population from `[r]` and must be a different key. A dedup here made the memo's answer a
-/// function of call order (whichever spelling filled first served the other).
-fn decl_facts_memo_key(pool_roots: &[String]) -> Vec<String> {
-    let mut key = pool_roots.to_vec();
-    key.sort();
-    key
-}
-
-/// `decl_facts_for_roots` through the floor-lifetime memo: one walk per canonical root set per
-/// prepared authority, the miss recorded as shared-artifact fill. See `FLOOR_DECL_FACTS_MEMO`.
-pub fn decl_facts_for_roots_shared(pool_roots: &[String]) -> Rc<Vec<DeclFactRaw>> {
-    let registered = FLOOR_DECL_FACTS_MEMO.with(|cell| cell.borrow().is_some());
-    if !registered {
-        return Rc::new(decl_facts_for_roots(pool_roots));
-    }
-    let key = decl_facts_memo_key(pool_roots);
-    let hit = FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&key).cloned())
-    });
-    if let Some(facts) = hit {
-        return facts;
-    }
-    // A MISS FILLS A SHARED ARTIFACT: measured on the same thread clock the claim loop enforces
-    // against, recorded on both clocks so it can never be counted on one and not the other.
-    let fill_started = crate::v1_interpreter::thread_cpu_nanos();
-    let fill_wall_started = std::time::Instant::now();
-    let facts = Rc::new(decl_facts_for_roots(pool_roots));
-    crate::cli_run::record_shared_artifact_fill_cpu(
-        crate::v1_interpreter::thread_cpu_nanos().saturating_sub(fill_started),
-    );
-    crate::cli_run::record_shared_artifact_fill_wall(fill_wall_started.elapsed().as_nanos());
-    FLOOR_DECL_FACTS_MEMO.with(|cell| {
-        if let Some(memo) = cell.borrow_mut().as_mut() {
-            memo.insert(key, Rc::clone(&facts));
-        }
-    });
-    facts
-}
-
-fn floor_decl_parse_memo_lookup(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-) -> Option<(Vec<ParsedTypeDecl>, usize)> {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        let slot = cell.borrow();
-        let Some(map) = slot.as_ref() else {
-            return None;
-        };
-        map.get(&(roots.to_vec(), files.to_vec(), want_kinds.to_vec()))
-            .cloned()
-    })
-}
-
-fn floor_decl_parse_memo_store(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    result: &(Vec<ParsedTypeDecl>, usize),
-) {
-    FLOOR_DECL_PARSE_MEMO.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if let Some(map) = slot.as_mut() {
-            map.insert(
-                (roots.to_vec(), files.to_vec(), want_kinds.to_vec()),
-                result.clone(),
-            );
-        }
-    });
-}
-
-fn decls_parse_only_from_disk(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    caller: &str,
-) -> Result<(Vec<ParsedTypeDecl>, usize), String> {
-    let ws = workspace_root();
-    let index = crate::cli_run::build_module_path_index(roots);
-    let mut modules: Vec<(String, String)> = index.into_iter().collect();
-    // DECLARED FILE-GRAIN MEMBERS, joined into the same population the directory roots produce.
-    // Keyed by module path like the index is, so a file also covered by a directory root is one
-    // member and not two -- naming both is a redundant declaration, never a doubled population.
-    for f in files {
-        let abs = ws.join(f);
-        let content = std::fs::read_to_string(&abs).map_err(|e| {
-            format!("{caller}: read declared pool file `{f}`: {e} (fail-closed; no silent skip)")
-        })?;
-        let Some(module_path) = crate::cli_run::extract_module_path(&content) else {
-            return Err(format!(
-                "{caller}: declared pool file `{f}` carries no module declaration, so it names no \
-                 module and contributes nothing (fail-closed; no silent skip)"
-            ));
-        };
-        let rel = f.replace('\\', "/");
-        if !modules.iter().any(|(m, _)| m == &module_path) {
-            modules.push((module_path, rel));
-        }
-    }
-    modules.sort();
-    let module_count = modules.len();
-    // THE ACQUIRED POPULATION, so a module the index names but no file holds -- a derived ledger
-    // roster, contributed in memory by `derived_row_roster::acquire_dir_files` -- is parsed from
-    // the bytes acquisition contributed rather than from a path that has no file behind it.
-    let mut acquired: std::collections::HashMap<
-        PathBuf,
-        crate::cli_run::derived_row_roster::AcquiredDag,
-    > = std::collections::HashMap::new();
-    for root in roots {
-        let root_path = ws.join(root);
-        if root_path.is_dir() {
-            let mut files = Vec::new();
-            collect_dag_files_tolerant(&root_path, &mut files)
-                .map_err(|cause| format!("{caller}: acquiring {root}: {cause}"))?;
-            for file in files {
-                acquired.insert(file.path().to_path_buf(), file);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (module_path, rel_path) in modules {
-        let abs = ws.join(&rel_path);
-        let parsed = match acquired.get(&abs) {
-            Some(source) => {
-                let content = source.read().map_err(|e| {
-                    format!("{caller}: read `{rel_path}`: {e} (fail-closed; no silent skip)")
-                })?;
-                let filename = abs.file_name().and_then(|s| s.to_str()).unwrap_or("?");
-                parse_dag_content(&content, filename)
-            }
-            None => parse_dag_file(&abs),
-        }
-        .ok_or_else(|| {
-            format!("{caller}: failed to parse `{rel_path}` (fail-closed; no silent skip)")
-        })?;
-        let si = parsed.source_indices;
-        for item in parsed.items.iter() {
-            if !want_kinds.contains(&item_kind(item.clone())) {
-                continue;
-            }
-            let name = authored_name_at(si.clone(), item.clone());
-            if name.is_empty() {
-                continue;
-            }
-            out.push(ParsedTypeDecl {
-                module_path: module_path.clone(),
-                rel_path: rel_path.clone(),
-                name,
-                item: item.clone(),
-                source_indices: si.clone(),
-            });
-        }
-    }
-    Ok((out, module_count))
-}
-
-/// Parse-only decl extraction over `build_module_path_index` — fail-closed on parse
-/// errors (no silent skip). Shared substrate for `concept_decl_facts(pool_roots)` and
-/// `data_decl_type_facts(pool_roots)`; distinct from `decl_facts_corpus_walk` which skips
-fn decls_parse_only_fail_closed(
-    roots: &[String],
-    files: &[String],
-    want_kinds: &[ItemKind],
-    caller: &str,
-) -> Result<(Vec<ParsedTypeDecl>, usize), String> {
-    if let Some(cached) = floor_decl_parse_memo_lookup(roots, files, want_kinds) {
-        return Ok(cached);
-    }
-    let result = decls_parse_only_from_disk(roots, files, want_kinds, caller)?;
-    floor_decl_parse_memo_store(roots, files, want_kinds, &result);
-    Ok(result)
-}
-
-/// The authored declared-type head name of a top-level `data` declaration.
-///
-/// `decl_facts` marshals a `DataItem` through the initializer projection, which drops
-/// `type_annotation`, so the declared type is unreachable from that producer. This projects the
-/// annotation's head name (`String`, `NonEmptyStr`, `List`, ...) only: the sole consumer asks
-/// whether a declaration is still a bare string, and a second type-printer would nickname a
-/// rendering the emitter already owns.
-///
-/// An absent annotation yields the empty string, not a guess. `data` requires an annotation, so
-/// empty means the parse did not carry one; treating unknown as "not a string" would
-/// under-report exactly the survivors a census exists to find.
-fn data_decl_type_name(decl: &ParsedTypeDecl) -> String {
-    data_item_declared_type_name(&decl.item, &decl.source_indices)
-}
-
-/// The same spelling for a data item the caller already holds, so the parse sweep can record it
-/// at ingestion (`declaration_index::record_from_module`) without a second rule beside this one.
 pub(crate) fn data_item_declared_type_name(
     item: &Rc<Node>,
     source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -724,21 +383,6 @@ pub(crate) fn data_item_declared_type_name(
     }
 }
 
-/// Corpus-wide top-level `data` declarations with their declared type, keyed at declaration
-/// identity (`module_path` + `decl_name`).
-///
-/// `module_path` is the module's own authored path, UNSTRIPPED (`v2.` retained), because a
-/// `DeclarationRef` names the module as authored; `decl_facts`'s stripped `qualified_name`
-/// cannot be un-stripped back into a module identity.
-/// One top-level `data` declaration with its declared-type spelling, keyed at declaration
-/// identity — the row `data_decl_type_facts` marshals into a `DataDeclTypeFact`.
-///
-/// THE HOST SHAPE EXISTS SO THE BUILTIN AND ITS ONE HOST CONSUMER ARE NOT TWO PRODUCERS.
-/// `v1_compiler.cli_run.rostered_row_join` runs the declared-versus-rostered identity join
-/// inside required CI, where there is no `InterpContext` to marshal a `Value` into; deriving
-/// the same population a second way would be exactly the second authority gunbc.design_argument::single_authority refuses,
-/// agreeing today and diverging on the first amendment. So the walk, the filter and the
-/// declared-type projection stay here, and the builtin is a marshaller over these rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDeclTypeRow {
     pub module_path: String,
@@ -761,47 +405,7 @@ pub struct DataDeclTypePopulation {
     pub accounted_modules: Vec<(String, String)>,
 }
 
-/// The declared `data` population of the named pool roots, fail-closed on every source it reaches.
-pub fn data_decl_type_rows(pool_roots: &[String]) -> Result<DataDeclTypePopulation, String> {
-    let defects = pool_root_defects(pool_roots);
-    if !defects.is_empty() {
-        return Err(pool_root_refusal_message(
-            &defects,
-            pool_roots.len(),
-            "data_decl_type_facts",
-        ));
-    }
-    let ws = crate::cli_run::workspace_root();
-    let abs_pool_roots: Vec<String> = pool_roots
-        .iter()
-        .map(|r| ws.join(r).to_string_lossy().into_owned())
-        .collect();
-    let (data_decls, _module_count) = decls_parse_only_fail_closed(
-        &abs_pool_roots,
-        &[],
-        &[ItemKind::DataItem],
-        "data_decl_type_facts",
-    )?;
-    let mut accounted: std::collections::BTreeSet<(String, String)> =
-        std::collections::BTreeSet::new();
-    for (module_path, rel_path) in crate::cli_run::build_module_path_index(&abs_pool_roots) {
-        accounted.insert((module_path, rel_path.replace('\\', "/")));
-    }
-    let rows = data_decls
-        .iter()
-        .map(|decl| DataDeclTypeRow {
-            module_path: decl.module_path.clone(),
-            decl_name: decl.name.clone(),
-            type_name: data_decl_type_name(decl),
-            rel_path: decl.rel_path.clone(),
-        })
-        .collect();
-    Ok(DataDeclTypePopulation {
-        rows,
-        accounted_modules: accounted.into_iter().collect(),
-    })
-}
-
+#[cfg(test)]
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -819,6 +423,7 @@ fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn atom_identity_node(ctx: &InterpContext, identity: &str) -> Value {
     node_record(
         ctx,
@@ -827,6 +432,7 @@ fn atom_identity_node(ctx: &InterpContext, identity: &str) -> Value {
     )
 }
 
+#[cfg(test)]
 fn nullary_behavior_variant(ctx: &InterpContext, name: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Behavior"),
@@ -835,6 +441,7 @@ fn nullary_behavior_variant(ctx: &InterpContext, name: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_kind_computation_node(ctx: &InterpContext, behavior: Value) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeKind"),
@@ -843,6 +450,7 @@ fn node_kind_computation_node(ctx: &InterpContext, behavior: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn literal_source_lexeme(
     node: &Rc<Node>,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -892,79 +500,6 @@ pub enum PoolRootDefect {
     NamesFile,
     /// The path is a directory and holds no `.dag` file anywhere beneath it.
     DirectoryHasNoDagFiles,
-}
-
-/// Why a declared pool FILE contributed nothing. The file-grain sibling of `PoolRootDefect`, and
-/// deliberately a SECOND enum rather than three more variants on that one.
-///
-/// GRAIN IS DECLARED, NOT INFERRED FROM THE PATH. A subject names directories in `pool_roots` and
-/// single modules in `pool_files`, and which parameter the author wrote is the declaration -- so
-/// `PoolRootDefect::NamesFile` keeps refusing a file in `pool_roots` exactly as it does today.
-/// That refusal is load-bearing and was NOT relaxed to admit file grain: it catches the likeliest
-/// authoring error, a module path written without `.dag`, and `dag/extdeps/external_authority` is
-/// the receipt that the distinction finds real defects. Widening it would have deleted the ability
-/// to tell "the author typo'd a directory" from "the author means one module" -- one answer for two
-/// states, which is the conflation the three states above exist to close.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PoolFileDefect {
-    /// The path does not exist.
-    Missing,
-    /// The path exists and is a DIRECTORY -- the mirror of `NamesFile`, and the same class of
-    /// authoring error read from the other side.
-    NamesDirectory,
-    /// The path is a file but not a `.dag` source, so it contributes no declarations.
-    NotDagSource,
-}
-
-impl PoolFileDefect {
-    fn cause(self) -> &'static str {
-        match self {
-            PoolFileDefect::Missing => "the path does not exist",
-            PoolFileDefect::NamesDirectory => {
-                "this names a DIRECTORY; a pool file must be one .dag source (name it in pool_roots instead)"
-            }
-            PoolFileDefect::NotDagSource => "the file exists but is not a .dag source",
-        }
-    }
-}
-
-/// Classify one declared pool file. `None` means it contributes.
-pub fn classify_pool_file(path: &str) -> Option<PoolFileDefect> {
-    let file_path = workspace_root().join(path);
-    if !file_path.exists() {
-        return Some(PoolFileDefect::Missing);
-    }
-    if file_path.is_dir() {
-        return Some(PoolFileDefect::NamesDirectory);
-    }
-    if file_path.extension().and_then(|e| e.to_str()) != Some("dag") {
-        return Some(PoolFileDefect::NotDagSource);
-    }
-    None
-}
-
-pub fn pool_file_defects(pool_files: &[String]) -> Vec<(String, PoolFileDefect)> {
-    pool_files
-        .iter()
-        .filter_map(|f| classify_pool_file(f).map(|d| (f.clone(), d)))
-        .collect()
-}
-
-/// Render the file-grain defects, same shape as `pool_root_refusal_message`.
-pub fn pool_file_refusal_message(
-    defects: &[(String, PoolFileDefect)],
-    declared: usize,
-    caller: &str,
-) -> String {
-    let rows: Vec<String> = defects
-        .iter()
-        .map(|(f, d)| format!("  file {:?}: {:?} -- {}", f, d, d.cause()))
-        .collect();
-    format!(
-        "{caller} was given {declared} declared pool file(s), {bad} of which contribute nothing. A declared file that contributes nothing is not a narrower subject -- it is a subject that silently lost part of itself, so every row over it keeps passing on a population smaller than its author declared, and nothing says so. Fix or delete each file named below.\n{rows}",
-        bad = defects.len(),
-        rows = rows.join("\n")
-    )
 }
 
 impl PoolRootDefect {
@@ -1208,6 +743,7 @@ fn sort_decl_facts(out: &mut [DeclFactRaw]) {
     });
 }
 
+#[cfg(test)]
 /// The KEYED declaration read: the census rows whose `qualified_name` is in `qualified_names`,
 /// without walking the pool. A top-level item's qualified name is its module + "." + its name, so
 /// the module is the name minus its last segment; each module's files are located from the NAME
@@ -1265,11 +801,6 @@ pub fn keyed_decl_facts(
     }
     sort_decl_facts(&mut out);
     Ok(out)
-}
-
-/// Declaration facts for `roots`; preserves the non-test corpus boundary (delegates to `decl_facts_corpus_walk`).
-pub fn decl_facts_for_roots(pool_roots: &[String]) -> Vec<DeclFactRaw> {
-    decl_facts_corpus_walk(pool_roots).facts
 }
 
 #[cfg(test)]

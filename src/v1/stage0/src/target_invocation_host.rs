@@ -156,6 +156,7 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+#[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
         package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
@@ -4714,6 +4715,7 @@ impl TestInvocationOptions {
         }
     }
 
+    #[cfg(test)]
     /// The first mode flag spelled, in the order `--hermetic --wet --record`: `None` means the mode is
     /// unspelled, which is a GRANT of Hermetic rather than a failure.
     fn spelled_mode_flag(&self) -> Option<&'static str> {

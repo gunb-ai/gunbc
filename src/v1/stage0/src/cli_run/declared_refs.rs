@@ -139,25 +139,3 @@ pub fn declared_import_closure_binding_observation_from_resolved(
         blocking_hard_diagnostic_count: 0,
     })
 }
-
-/// Import-edge closure ONLY — no reference-derived or bare-reference extension.
-/// Host twin for witnesses proving a module's cross-module bindings come from
-/// declared `import` edges, not pool membership or bare-reference coincidence
-/// (Class B controls per DESIGN import-strip witness-discovery cascade).
-#[cfg(feature = "test_hooks")]
-pub fn declared_import_closure_live_paths(
-    source_roots: &[String],
-    entry_path: &str,
-) -> Result<Vec<String>, String> {
-    let index = build_multi_entry_index_primary_precedence(source_roots);
-    let entry_rel = workspace_relative_entry_path(entry_path);
-    if !index.module_graph_facts.declares_repo_path(&entry_rel) {
-        return Err(format!(
-            "declared_import_closure_live_paths: entry '{entry_rel}' has no provenance in the module-graph facts pool (fail-closed)"
-        ));
-    }
-    Ok(import_closure_live_paths_with_facts(
-        &entry_rel,
-        &index.module_graph_facts,
-    ))
-}

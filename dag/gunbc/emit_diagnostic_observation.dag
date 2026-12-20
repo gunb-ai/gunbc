@@ -9,6 +9,7 @@ data emit_error_bare_prefix: String = "error: "
 data emit_advisory_bare_prefix: String = "advisory: "
 data emit_location_separator: String = "]: "
 data emit_summary_prefix: String = "compiled: "
+data emit_compile_statement_prefix: String = "gunbc compile: "
 data emit_entry_scope_marker: String = "reference-derived closure"
 data emit_severity_blocking_marker: String = " blocking error(s), "
 data emit_severity_error_suffix: String = " error(s)"
@@ -365,4 +366,8 @@ fn emit_diagnostic_read_refusal_reason(read: EmitDiagnosticRead) -> String {
         concat(" and the rendered severity summary says ", to_string(s))
       )
   }
+}
+
+fn emit_compile_stated_its_verdict(text: String) -> Bool {
+  any(split(s: text, delimiter: "\n"), l => starts_with(s: l, prefix: emit_compile_statement_prefix) || starts_with(s: l, prefix: emit_summary_prefix))
 }
