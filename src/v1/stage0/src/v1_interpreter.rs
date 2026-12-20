@@ -7588,7 +7588,6 @@ pub struct InterpContext {
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
     // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
@@ -7801,21 +7800,19 @@ impl InterpContext {
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
     ) -> Self {
-        Self::with_runtime_options(graph, source_indices, execution_mode, None, None)
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
     }
 
-    pub fn with_runtime_options(
+    pub fn with_fixture_store(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         Self::over_scope_indexes(
             Self::build_scope_indexes(graph, source_indices),
             execution_mode,
             fixture_store,
-            whole_tree_published_keys,
         )
     }
 
@@ -7993,7 +7990,6 @@ impl InterpContext {
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-        whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     ) -> Self {
         InterpContext {
             modules: indexes.modules.clone(),
@@ -8037,7 +8033,6 @@ impl InterpContext {
                 interner
             }),
             published_mock_keys: RefCell::new(None),
-            whole_tree_published_keys,
             governed_services: RefCell::new(None),
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
@@ -8233,15 +8228,7 @@ impl InterpContext {
                 return Ok(keys.clone());
             }
         }
-        let keys = if let Some(seed) = self.whole_tree_published_keys.as_ref() {
-            if seed.is_empty() {
-                Rc::new(resolve_published_mock_keys(self)?)
-            } else {
-                seed.clone()
-            }
-        } else {
-            Rc::new(resolve_published_mock_keys(self)?)
-        };
+        let keys = Rc::new(resolve_published_mock_keys(self)?);
         *self.published_mock_keys.borrow_mut() = Some(keys.clone());
         Ok(keys)
     }
@@ -16508,7 +16495,7 @@ mod cast_scope_index_tests {
         )
         .expect("real scope prepares strictly");
         let scope = claim_scope_for(&prepared, &entry).expect("real scope exists");
-        let ctx = evaluation_frame(&scope, ExecutionMode::Hermetic, None, None);
+        let ctx = evaluation_frame(&scope, ExecutionMode::Hermetic, None);
         let mut legacy = HashMap::new();
         let mut visited = 0;
         let started = thread_cpu_nanos();
@@ -34356,7 +34343,7 @@ mod allocation_keyed_memo_test {
                 ix.fn_nodes.insert(qualified.to_string(), node.clone());
             }
         }
-        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None, None)
+        InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
     fn record_arg(ctx: &InterpContext) -> Value {

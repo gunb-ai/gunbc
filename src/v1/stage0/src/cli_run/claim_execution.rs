@@ -79,28 +79,11 @@ pub fn make_eval_context_with_fixture_store(
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> v1_interpreter::InterpContext {
-    make_eval_context_with_runtime_options(
+    v1_interpreter::InterpContext::with_fixture_store(
         graph,
         source_indices,
         execution_mode,
         fixture_store,
-        None,
-    )
-}
-
-pub fn make_eval_context_with_runtime_options(
-    graph: &v1_compiler_compile::ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
-) -> v1_interpreter::InterpContext {
-    v1_interpreter::InterpContext::with_runtime_options(
-        graph,
-        source_indices,
-        execution_mode,
-        fixture_store,
-        whole_tree_published_keys,
     )
 }
 

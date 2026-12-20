@@ -129,7 +129,7 @@ pub(crate) use entry_resolve::*;
 pub use entry_resolve::{
     process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,
     resolve_entry_with_index_typed, resolve_seeded_compile_closure, resolve_stage_totals,
-    whole_tree_resolved_ctx, EntryResolveRefusal,
+    EntryResolveRefusal,
 };
 mod p1_cohort;
 pub(crate) use census_heads::*;
@@ -11597,28 +11597,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
             .into_inner(),
         index,
     })
-}
-
-/// Build an interpreter context over the WHOLE source-root corpus (every `.dag`
-/// module under `source_roots`), resolved in one pass under the Strict gate.
-/// Retain the context so a `.dag` reflection accessor (e.g.
-/// `fn_arrow_decl_facts_live`) walks `ctx.modules == the whole tree` rather than a
-/// single entry's import closure. This is the #5364 widening substrate: coverage
-/// goes from per-entry resolve-closure to whole-tree-in-one-pass. The marshaling
-/// runs in THIS context's interner, so reflected `Node` values are self-consistent
-/// (no cross-context Symbol mismatch).
-/// `exclude_substrings` drop modules whose source path contains any listed
-/// substring BEFORE the resolve. This is required, not optional: the corpus
-/// contains intentionally-malformed scanner fixture inputs (e.g.
-/// `src/v2/test/fixture/layering_scan/**/plant.dag` declaring imports of modules
-/// that do not exist) which are test DATA referenced by string path, not live
-/// code — a Strict whole-tree resolve over them fails on the deliberate
-/// `unresolved import`. Excluding them is a coverage decision, so the count of
-/// dropped modules is returned for the caller to log (gunbc.design_argument::how_to_work — no silent cap).
-pub struct WholeTreeCtx {
-    pub ctx: v1_interpreter::InterpContext,
-    pub modules_resolved: usize,
-    pub modules_excluded: usize,
 }
 
 pub struct WholeTreeStrictSources {
@@ -23612,13 +23590,11 @@ pub fn evaluation_frame(
     scope: &PreparedClaimScope,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    published_mocks: Option<std::rc::Rc<std::collections::HashSet<String>>>,
 ) -> v1_interpreter::InterpContext {
     v1_interpreter::InterpContext::over_scope_indexes(
         scope.indexes.clone(),
         execution_mode,
         fixture_store,
-        published_mocks,
     )
 }
 

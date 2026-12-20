@@ -869,6 +869,10 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
                     // no socket wait is charged to it, and restored when it ends: `ctx` outlives every
                     // request, so a leaked deadline would refuse every later one.
                     let outcome = {
+                        let _root = v1_interpreter::DemandShareRoot::enter(
+                            ctx,
+                            serve_budget_refusal::serve_contract_entry(&armed),
+                        );
                         let _budget = ctx.enter_evaluation_budget(
                             serve_budget_refusal::serve_contract_entry(&armed),
                             serve_budget_refusal::serve_contract_cpu_limit_ms(&armed),

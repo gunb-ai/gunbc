@@ -137,12 +137,10 @@ pub fn reach_base_standings(
                 })
             }
         };
-        let ctx = make_eval_context_with_runtime_options(
+        let ctx = make_eval_context(
             &resolved.graph,
             resolved.source_indices,
             v1_interpreter::ExecutionMode::Hermetic,
-            None,
-            None,
         );
         ctx.set_witness_wall_budget(Some(claim_wall_limit_ms));
         for identity in members {

@@ -2267,28 +2267,6 @@ pub fn whole_tree_strict_sources(
     })
 }
 
-pub fn whole_tree_resolved_ctx(
-    source_roots: &[String],
-    exclude_substrings: &[String],
-    execution_mode: v1_interpreter::ExecutionMode,
-) -> Result<WholeTreeCtx, String> {
-    let picked = whole_tree_strict_sources(source_roots, exclude_substrings)?;
-    let modules_resolved = picked.modules_resolved;
-    let modules_excluded = picked.modules_excluded;
-    let (graph, source_indices) = resolved_graph_from_sources(picked.sources)?;
-    Ok(WholeTreeCtx {
-        ctx: v1_interpreter::InterpContext::with_runtime_options(
-            graph.as_ref(),
-            source_indices,
-            execution_mode,
-            None,
-            None,
-        ),
-        modules_resolved,
-        modules_excluded,
-    })
-}
-
 pub(crate) fn resolve_entry_file_under_roots(
     source_roots: &[String],
     entry: &str,
