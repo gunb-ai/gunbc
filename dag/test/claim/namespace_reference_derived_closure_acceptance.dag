@@ -265,11 +265,10 @@ test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool
     projection: acceptance_projection_of(subject_path: acceptance_repeated_subject_path)
   )
   let unrelated = acceptance_designed_unrelated_admission(projection: production)
+  let closed_admissions = acceptance_admissions_with(repeated: repeated, unrelated: unrelated)
   acceptance_is_established(admission: repeated)
     && acceptance_is_established(admission: unrelated)
-    && reference_derived_closure_closing_contract_holds(
-      admissions: acceptance_admissions_with(repeated: repeated, unrelated: unrelated)
-    )
+    && reference_derived_closure_closing_contract_holds(admissions: closed_admissions)
     && any(xs: production, p => p == (acceptance_provider_module as std.types.FilePath))
     && !any(xs: production, p => p == (acceptance_unrelated_module as std.types.FilePath))
     && acceptance_same_string_set(
@@ -281,9 +280,7 @@ test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool
     && !acceptance_is_established(
       admission: acceptance_unrelated_admission_from(projection: acceptance_injected_leaked_projection())
     )
-    && acceptance_missing_over(
-      admissions: acceptance_admissions_with(repeated: repeated, unrelated: unrelated)
-    )
+    && acceptance_missing_over(admissions: closed_admissions)
     && acceptance_sc_inhabit_ready()
 }
 
