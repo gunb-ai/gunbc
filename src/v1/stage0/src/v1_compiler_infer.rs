@@ -11936,29 +11936,78 @@ pub fn callable_applied_arguments_disagree(
             16,
         ) {
             Some(produced) => {
-                crate::std_decl_ref::declaration_ref_eq(
-                    declared.head.clone(),
-                    produced.head.clone(),
-                ) && !crate::v1_compiler_infer_env::settled_types_agree(
-                    declared.clone(),
-                    produced.clone(),
-                    env.clone(),
-                    |left, right| {
-                        crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
-                            || crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone())
-                            || crate::v1_compiler_infer_types::node_type_compatible(
-                                left,
-                                right,
-                                source_indices.clone(),
-                                Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-                            )
-                    },
-                )
+                crate::std_decl_ref::declaration_ref_eq(declared.head.clone(), produced.head.clone())
+                    && match crate::v1_compiler_infer_env::declaration_node_of_ref(
+                        declared.head.clone(),
+                        env.clone(),
+                    ) {
+                        None => false,
+                        Some(owner) => {
+                            let arity = owner.params.clone().len() as i64;
+                            if arity == 0 {
+                                false
+                            } else if ((declared.args.clone().len() as i64) != arity)
+                                || ((produced.args.clone().len() as i64) != arity)
+                            {
+                                false
+                            } else {
+                                {
+                                    let mut __found = false;
+                                    for pair in Rc::new(
+                                        declared
+                                            .args
+                                            .clone()
+                                            .iter()
+                                            .cloned()
+                                            .enumerate()
+                                            .map(|(i, v)| (i as i64, v))
+                                            .collect::<Vec<_>>(),
+                                    )
+                                    .iter()
+                                    .cloned()
+                                    {
+                                        if match v1_rt::list_get_optional(&produced.args, pair.0.clone())
+                                        {
+                                            Some(other) => {
+                                                callable_applied_argument_disagrees(
+                                                    pair.1.clone(),
+                                                    other,
+                                                    env.clone(),
+                                                    source_indices.clone(),
+                                                )
+                                            }
+                                            std::option::Option::None => false,
+                                        } {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                }
+                            }
+                        }
+                    }
             }
             std::option::Option::None => false,
         },
         std::option::Option::None => false,
     }
+}
+
+pub fn callable_applied_argument_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    !crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
+        && !crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone())
+        && !crate::v1_compiler_infer_types::node_type_compatible(
+            left,
+            right,
+            source_indices,
+            Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+        )
 }
 
 pub fn callable_arrow_mismatch(
