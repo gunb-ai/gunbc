@@ -1,8 +1,8 @@
 module test.claim.runner.workspace_microvm_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, String, NonEmptyStr }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import product.host_identity { HostIdentity }
 import gunbc.runner.runner_microvm_attempt { microvm_attempt, MicroVmAttemptAccepted }
 import gunbc.runner.runner_microvm_lifecycle { AttemptIdentity, in_flight_attempt_of_identity }
 import gunbc.runner.runner_microvm_cell_readiness { WorkspaceWorkload, in_flight_attempt_same }
@@ -20,7 +20,7 @@ import product.fabric.identity { FabricIdentity, WorkKey, ExecutionAttemptKey }
 import test.claim.fabric.workspace_allocation_witness { supplied_workspace_request }
 
 fn workspace_test_identity() -> AttemptIdentity? {
-  match microvm_attempt(slot: RunnerSlotIdentity { host: "srv1" as HostIdentity, slot_index: 7 }, attempt_id: "workspace-test") {
+  match microvm_attempt(slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 7 }, attempt_id: "workspace-test") {
     MicroVmAttemptAccepted { attempt: a } => Present { value: AttemptIdentity {
       attempt: a, allocation_generation: 4, invocation_id: "controller-test",
       workload: WorkspaceWorkload { bootstrap_identity: "workspace-test", image_identity: "image-test", lease_expires_unix: 1790553600 },

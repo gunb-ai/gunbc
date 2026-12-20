@@ -9,8 +9,9 @@ import product.host_identity { HostIdentity }
 import gunbc.runner.runner_host_filtered_egress { EgressPolicyShape, runner_host_egress_policy }
 import extdeps.systemd { MemoryMax, MemoryHigh, MemorySwapMax, TasksMax, CPUWeight, CPUQuota }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, systemd_run_transient_wait_unit_command }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.runner.runner_slot_allocation { runner_host_label, runner_label_set_union }
+import extdeps.dns.domain_name { DnsLabel }
+import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname, fleet_machine_mtcollins1 }
+import gunbc.runner.runner_slot_allocation { runner_label_set_union }
 import gunbc.runner.runner_slot_desired { RunnerSlotDesired, RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded, gunbc_runner_slot_desired }
 import gunbc.runner.runner_throughput_qualification {
   WorkspaceBacking, RamBackedTmpfs, FloorWorkloadPin,
@@ -81,15 +82,15 @@ fn ephemeral_slot_command(unit: NonEmptyStr, desired: RunnerSlotDesired, command
   systemd_run_transient_wait_unit_command(unit: unit, properties: ephemeral_slot_properties(desired: desired), command_argv: command_argv)
 }
 
-fn ephemeral_slot_labels(host: HostIdentity, attempt: NonEmptyStr) -> List<String> {
+fn ephemeral_slot_labels(name: DnsLabel, attempt: NonEmptyStr) -> List<String> {
   runner_label_set_union(
-    a: runner_label_set_union(a: gunbc_runner_slot_desired().labels.github_labels, b: [runner_host_label(host: host)]),
+    a: runner_label_set_union(a: gunbc_runner_slot_desired().labels.github_labels, b: [name as String]),
     b: [attempt as String],
   )
 }
 
-fn ephemeral_slot_unit(host: HostIdentity, attempt: NonEmptyStr) -> NonEmptyStr {
-  join(["gunbc-qualification-", host as String, "-", attempt as String, ".service"], "") as NonEmptyStr
+fn ephemeral_slot_unit(name: DnsLabel, attempt: NonEmptyStr) -> NonEmptyStr {
+  join(["gunbc-qualification-", name as String, "-", attempt as String, ".service"], "") as NonEmptyStr
 }
 
 type QualificationInstrument
@@ -178,14 +179,16 @@ data mtcollins1_route_legs: QualificationRouteLegs = QualificationRouteLegs {
 }
 
 fn qualification_route(
-  host: HostIdentity,
+  machine: HostnameAllocation,
   attempt: NonEmptyStr,
   workload: FloorWorkloadPin,
   workspace: WorkspaceBacking,
   legs: QualificationRouteLegs,
 ) -> List<QualificationStage> {
-  let unit = ephemeral_slot_unit(host: host, attempt: attempt)
-  let labels = ephemeral_slot_labels(host: host, attempt: attempt)
+  let host = machine.fleet_slot
+  let name = allocated_canonical_hostname(allocation: machine)
+  let unit = ephemeral_slot_unit(name: name, attempt: attempt)
+  let labels = ephemeral_slot_labels(name: name, attempt: attempt)
   [
     BootHostUnderApprovalGate { host: host, boot: legs.boot, image: legs.image },
     RegisterEphemeralRunnerSlot { unit: unit, labels: labels, workspace: workspace, registration: legs.registration },
@@ -197,7 +200,7 @@ fn qualification_route(
 
 fn mtcollins1_qualification_route(attempt: NonEmptyStr, workload: FloorWorkloadPin) -> List<QualificationStage> {
   qualification_route(
-    host: operator_host_mtcollins1,
+    machine: fleet_machine_mtcollins1,
     attempt: attempt,
     workload: workload,
     workspace: mtcollins1_qualification_workspace_backing,

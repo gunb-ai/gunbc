@@ -1,5 +1,6 @@
 module test.claim.hostname_allocation_witness
 
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed }
 import std.types { Bool, Int, List, String }
 import std.optional { Absent, Present }
 import std.error_primitives { Err, Ok }
@@ -14,6 +15,8 @@ import gunbc.fleet.fleet_host_identity {
 }
 import gunbc.hostname_allocation {
   HostnameAllocation,
+  registered_host_handle,
+  allocated_canonical_hostname,
   HumanName,
   FirstOnly,
   FirstLast,
@@ -445,4 +448,34 @@ test fn witness_h11_flip_moves_the_name_and_retires_the_legacy_spelling() -> Boo
     Present { value: _ } => false
   }
   canonical_is_dan && dan_resolves && legacy_no_longer_selects && handle_still_selects && next_is_absent
+}
+
+test fn dispatch_accepts_registered_handles_and_rejects_friendly_names_and_unknown_input() -> Bool {
+  count(fleet_machine_registry) > 0
+    && all(fleet_machine_registry, machine =>
+      if dgx_spark_host_disposed(host: machine.fleet_slot) {
+        registered_host_handle(raw: machine.fleet_slot as String) == Absent
+      } else {
+        registered_host_handle(raw: machine.fleet_slot as String) == Present { value: machine.fleet_slot }
+      })
+    && registered_host_handle(raw: "") == Absent
+    && registered_host_handle(raw: "fixture-not-registered") == Absent
+    && match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_183527) {
+      Absent => false
+      Present { value: name } => registered_host_handle(raw: name as String) == Absent
+    }
+}
+
+test fn sold_rows_are_historical_only_even_when_selected_by_name() -> Bool {
+  let sold = filter(fleet_machine_registry, row => dgx_spark_host_disposed(host: row.fleet_slot))
+  count(sold) == 4 && all(sold, row =>
+    all([row.fleet_slot as String, allocated_canonical_hostname(allocation: row) as String], selector =>
+      match resolve_host_selector(selector: selector) {
+        HostSelectorUnknown { selector: _ } =>
+          match resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector) {
+            HostSelectorResolved { host: host } => host == row.fleet_slot
+            _ => false
+          }
+        _ => false
+      }))
 }

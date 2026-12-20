@@ -2,7 +2,8 @@ module test.claim.roadmap.roadmap_dispatch_orientation_witness
 
 import std.types { String, List, Bool, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { NotDispatchable, RoadmapNode, RoadmapNodeId, ManualAcceptance, Dispatchable }
-import gunbc.roadmap.roadmap_status { ticket_outputs, TicketLine, line_ticket }
+import gunbc.roadmap.roadmap_status { ticket_outputs, TicketLine, line_ticket, TicketFields }
+import gunbc.planning.piece { seed_tests }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
 import gunbc.roadmap.roadmap_launch_canary {
@@ -87,6 +88,50 @@ test fn the_preamble_does_not_restate_how_to_test() -> Bool {
 test fn the_preamble_does_not_call_itself_centering() -> Bool {
   !string_contains(s: dispatch_orientation_preamble, pattern: "Centering")
     && !string_contains(s: dispatch_orientation_preamble, pattern: "centering")
+}
+
+test fn the_preamble_orients_on_the_piece_model_and_not_the_retired_authority_row() -> Bool {
+  string_contains(s: dispatch_orientation_preamble, pattern: "gunbc.planning.piece")
+    && string_contains(s: dispatch_orientation_preamble, pattern: "gunbc.planning.plan_as_roadmap")
+    && string_contains(s: dispatch_orientation_preamble, pattern: "plan_with_results")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "first_slice")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "first-slice")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "shell-dag-cron-entry-line-builder")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "gunbc_claim_execution_contract")
+}
+
+fn checks_only_node() -> RoadmapNode {
+  RoadmapNode {
+    identity: roadmap_launch_canary_parent_identity,
+    node: "orientation-fixture-checks-only" as NonEmptyStr as RoadmapNodeId,
+    line: TicketLine { ticket: TicketFields {
+      headline: "Orientation fixture: existing checks, nothing produced",
+      produces: [],
+      needs: [],
+      checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_dispatch_orientation_witness", anchor: "a_node_with_dispatch_and_contract_and_no_plan_admits")],
+    } },
+    carriers: [],
+    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
+    execution: roadmap_launch_canary_execution_contract(),
+    owner: "",
+    parent: roadmap_launch_canary_parent_lineage(),
+  }
+}
+
+test fn a_checks_only_brief_asks_for_findings_and_the_non_ready_exit_not_a_diff() -> Bool {
+  let brief = brief_for(n: checks_only_node())
+  outputs_of(n: checks_only_node()) == ""
+    && !string_contains(s: brief, pattern: "implementation diff")
+    && string_contains(s: brief, pattern: "Expected artifact: findings plus receipts")
+    && string_contains(s: brief, pattern: "needs-context")
+    && string_contains(s: brief, pattern: "WHEN PRODUCES IS EMPTY")
+}
+
+test fn a_brief_with_declared_output_still_asks_for_the_implementation_diff() -> Bool {
+  let brief = brief_for(n: planless_node())
+  outputs_of(n: planless_node()) != ""
+    && string_contains(s: brief, pattern: "Expected artifact: implementation diff plus receipts")
+    && !string_contains(s: brief, pattern: "Expected artifact: findings")
 }
 
 data shell_dag_migration_node_ids: List<String> = [

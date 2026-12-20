@@ -39,9 +39,10 @@ import gunbc.auth.approval_keyring_pins {
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_root_user, fleet_posix_operator_user, fleet_posix_ci_runner_user }
 import gunbc.live_deploy.spec { gunbc_roadmap_unit_name }
 import extdeps.systemd.systemctl { systemctl_restart_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,ProbeLeg,FleetLegKind,SshTarget, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
+import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,ProbeLeg,FleetLegKind,SshTarget, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused, TargetAnchorRowAbsent, ssh_target_refusal_text }
 import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { registered_host_handle }
+import std.optional { Present, Absent }
 import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
 import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 import gunbc.file_access { FileTreeScope }
@@ -157,7 +158,10 @@ fn roadmap_unit_restart_argv() -> List<String> {
 }
 
 fn keyring_ssh_target(host: String) -> SshTargetResolution {
-  administrator_ssh_target(host: host as HostIdentity)
+  match registered_host_handle(raw: host) {
+    Absent => SshTargetRefused { endpoint: host, refusal: TargetAnchorRowAbsent { host: host } }
+    Present { value: identity } => administrator_ssh_target(host: identity)
+  }
 }
 
 fn keyring_elevated_exec(

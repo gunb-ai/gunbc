@@ -1,0 +1,77 @@
+module test.claim.instrument_registry_producer_arm_falsifier
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import gunbc.target_binding { TargetBinding, TargetProducer, RequiredFloorProducer }
+import gunbc.instrument_targets { compute_wrong_capture_label }
+import gunbc.target_invocation { ClaimRouteVerdict }
+import gunbc.instruments.instrument_registry_emit {
+  InstrumentRegistryGenerated,
+  InstrumentRegistryGenerationRefused,
+  instrument_arm_unrenderable_sentinel,
+  instrument_producer_rust,
+  instrument_registry_generation,
+  claim_route_universe_generated_rs,
+  claim_route_universe_segments,
+  claim_route_universe_unrenderable_sentinel,
+  claim_route_verdict_enum_rust,
+  claim_route_verdict_host_arm,
+  claim_route_verdict_probes,
+  target_producer_host_arms,
+  target_producer_host_enum_rust,
+  target_producer_host_probes,
+}
+
+fn arm_row_agrees(producer: TargetProducer) -> Bool {
+  let arms = target_producer_host_arms(producer: producer)
+  let row = instrument_producer_rust(producer: producer)
+  let enum_text = target_producer_host_enum_rust()
+  match arms.row_refusal {
+    Present { value: refusal } => row == refusal
+    Absent => match arms.arm {
+      Absent => row == instrument_arm_unrenderable_sentinel && !contains(enum_text, arms.doc)
+      Present { value: name } =>
+        row.starts_with(concat("TargetProducer::", name))
+          && contains(enum_text, concat("    ", name))
+          && contains(enum_text, arms.doc)
+    }
+  }
+}
+
+test fn every_producer_renders_its_host_arm_and_its_row_from_one_table() -> Bool {
+  !any(target_producer_host_probes(), p => !arm_row_agrees(producer: p))
+}
+
+test fn a_binding_that_names_a_producer_with_no_host_arm_refuses_the_rendering() -> Bool {
+  let row = TargetBinding { target: compute_wrong_capture_label(), producer: RequiredFloorProducer }
+  match instrument_registry_generation(bindings: [row], rows: []) {
+    InstrumentRegistryGenerationRefused { reason } => contains(reason, "no host variant")
+    InstrumentRegistryGenerated { content: _ } => false
+  }
+}
+
+fn universe_body_names_only_the_model_segments() -> Bool {
+  let body = claim_route_universe_generated_rs()
+  if contains(body, claim_route_universe_unrenderable_sentinel) {
+    return false
+  }
+  let segs = claim_route_universe_segments()
+  if count(segs) == 0 {
+    return false
+  }
+  all(segs, s => contains(body, concat("\"", concat(s, "\""))))
+    && contains(body, "TargetPattern::SubtreeTargets")
+}
+
+test fn the_claim_route_universe_the_host_asks_is_the_one_the_claim_route_declares() -> Bool {
+  universe_body_names_only_the_model_segments()
+}
+
+fn every_verdict_arm_is_rendered(verdict: ClaimRouteVerdict) -> Bool {
+  contains(claim_route_verdict_enum_rust(), concat("    ", claim_route_verdict_host_arm(verdict: verdict)))
+}
+
+test fn every_claim_route_verdict_the_model_defines_renders_its_host_arm() -> Bool {
+  let probes = claim_route_verdict_probes()
+  count(probes) == 3 && all(probes, v => every_verdict_arm_is_rendered(verdict: v))
+}
