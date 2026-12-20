@@ -107,7 +107,7 @@ import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
   ActivationUndetermined,
   ActivationPendingReadiness,
-  release_pair_activation_verdict,
+  InstanceActivationTarget, pair_activation_target, instance_activation_verdict,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
   release_pair_process_pid,
@@ -1109,6 +1109,10 @@ type PairActivationRun
   | ActivationCrossInvocation { cause: NonEmptyStr }
 
 fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
+  exec_observe_instance_activation(unit: unit, expected: pair_activation_target(selection: selection), port: port)
+}
+
+fn exec_observe_instance_activation(unit: NonEmptyStr, expected: InstanceActivationTarget, port: Int) -> PairActivationRun {
   let before = exec_observe_unit_run(unit: unit)
   match before.observation {
     UnitInvocationPresent { unit: _, run: run } =>
@@ -1168,7 +1172,7 @@ fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection
             match release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
               MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
               ObservedMinted { observation: observed } =>
-                ActivationVerdictRun { verdict: release_pair_activation_verdict(selection: selection, observed: observed) }
+                ActivationVerdictRun { verdict: instance_activation_verdict(expected: expected, observed: observed) }
             }
           }
       }

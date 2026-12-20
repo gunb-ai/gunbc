@@ -4,7 +4,23 @@ The lab runs the dashboard and the standings refresh through the interpreter. It
 
 [The command plan](../../dag/gunbc/live_deploy/dashboard_release_programs.dag) is shared by [the in-place installation](../../dag/gunbc/roadmap/roadmap_dashboard_instance_apply.dag) and [release-pair publication](../../dag/gunbc/live_deploy/release_pair_activation_exec.dag). The [deployment roster](../../dag/gunbc/live_deploy/desired.dag) selects the route. This change leaves that selection alone.
 
-## Replace the probes and compile loop
+## Move the srv1 lab
+
+As the lab operator on srv1, run `~/scratch/operator-cutover/lab-move-lgull.sh FULL_MAIN_SHA` with a full, admitted main revision. The host wrapper checks ancestry and checkout state. It runs the gate, ingress preparation and standings preparation concurrently in private mount namespaces. Each process sees the candidate at the service paths while the running lab keeps its original files. A single readback confirms both programs before the switch. Keep the same revision when retrying exit 75. The prepared files remain under `~/scratch/operator-cutover/move-<first 11 characters of the SHA>`.
+
+Only the short switch needs the lab to be idle. The wrapper rechecks under the deployment lease, pauses active triggers, retains rollback material, swaps the verified files and restarts the dashboard. It restores the previous trigger set and requests a refresh when the standings timer was active. A separate read-only check records publication and reuse in `confirmation.log`. Check freshness even when the service has passed its startup checks. A previous page can return HTTP 409 while a newer worker event awaits projection.
+
+### Reuse the compiler
+
+Verify the previous receipt and hash the installed executable before invoking it. A receipt linked through the release selector belongs to the pair route. For a fixed binary with a matching digest, run the following against the new clean checkout and its declared Rust compiler.
+
+```bash
+"$CANDIDATE" stage0 verify-compiler "$GATE_SOURCE" "$RUSTC"
+```
+
+Both paths must be absolute. A successful check prints one compiler identity. The linked source files and the full output of the selected `rustc --version --verbose` must agree with the build. A missing or incompatible compiler requires a locked build and fresh verification. A change confined to dashboard sources can reuse the same executable. Record the new admitted revision and the digest of the actual executable after preparation succeeds.
+
+### Run the gate independently
 
 For an operator-driven move, replace the four missing-function probes, the bundle return-value check and the two compile checks with the gate below. Use a candidate containing the gate and the new seed. A script with a hardcoded entry list ignores `CHECK_ENTRIES`. Running the old loops as well would retain their cost.
 
@@ -67,9 +83,10 @@ If a move stops before that rename, the old selection stays startable. On a firs
 
 ## Verify the switch
 
-1. Require successful exits and a `prepare-programs: ready` line for each requested entry. Preparation reopens every program after all writes and any budget eviction. A missing store, a missed readback, a missing function or an unreadable program stops preparation.
+1. Require successful exits and a `prepare-programs: ready` line for each requested entry. A verified hit needs one read. After a write, preparation reopens all entries up to and including that write to catch failed writes and budget evictions. A missing store, a missed readback, a missing function or an unreadable program stops preparation.
 2. Retain the deployment lease, idle check, revision and digest checks, previous binary and receipt handling. If the lab stays busy, defer the switch and repeat preparation on retry. Never force a restart through active work.
 3. Verify that the launched program reports `[resolved-program] reuse key=` with the prepared key, `resolve 0 modules, typing 0 functions` and a `stored_program_load` phase. A changed compiler, input, entry, function, workspace or source root can require a fresh resolve. Treat a corrupt or inaccessible service store as a failure.
-4. Check the running revision, health, roadmap and dispatch responses. Confirm a successful standings refresh for the new release. Preparation saves resolution time. The refresh still has to compute and publish its data.
+4. Match the running revision, executable path, executable digest and working directory within one systemd invocation. The lab standings writer verifies these against the receipt and the declared deployment. An unobserved or mixed release cannot replace the previous dashboard snapshot.
+5. Check the roadmap and dispatch responses. Require a successful standings service run after startup. In `/standings.json`, match `source_head` to the health revision and `release_identity` to `surface_bundle_identity`. HTTP 409 can preserve a matching but stale publication. Only HTTP 200 confirms current standings. Inspect `X-Gunbc-Snapshot-Verdict-Cause` if a later event has overtaken the refresh.
 
-These commands only evaluate the gate and prepare programs. They leave admission, switching, service control and dashboard acceptance to the existing deployment process.
+The standalone gate and preparation commands leave admission, switching and service control to the deployment process.

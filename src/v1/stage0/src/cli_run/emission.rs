@@ -19,7 +19,7 @@ use std::time::Instant;
 pub(super) struct PreparedEmission<'a> {
     request: &'a CompileRequest,
     pub(super) sources: Vec<Rc<SourceFile>>,
-    resolved: Rc<ResolvedPipelineResult>,
+    pub(super) resolved: Rc<ResolvedPipelineResult>,
     started: Instant,
 }
 

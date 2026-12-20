@@ -10971,7 +10971,15 @@ fn belt_workflow_attempts_observe_scoped(
   instance: HostDashboardInstance,
   scope: WorkflowAttemptScope,
 ) -> BeltWorkflowAttempts {
-  match belt_attempts_observe_for_instance(instance: instance) {
+  belt_workflow_attempts_from_refs(instance: instance, scope: scope, refs: belt_attempts_observe_for_instance(instance: instance))
+}
+
+fn belt_workflow_attempts_from_refs(
+  instance: HostDashboardInstance,
+  scope: WorkflowAttemptScope,
+  refs: BeltAttempts,
+) -> BeltWorkflowAttempts {
+  match refs {
     AttemptsRefused { reason } =>
       WorkflowAttemptsRefused { reason: reason }
     AttemptsObserved { attempts } => {
