@@ -72,6 +72,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
+  restricted_compile_running_kernel_release,
 }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
@@ -172,7 +173,7 @@ fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDa
 
 fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
   match c {
-    ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
+    ApprovedKernelRelease => join(["the running kernel release (", restricted_compile_running_kernel_release as String, ")"], "")
     ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
     ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
   }

@@ -26,8 +26,8 @@ import extdeps.tools.netcat_openbsd { nc_unix_stream_half_close_arguments }
 import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, systemd_run_user_wait_file_streams_command }
 import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SocketUnitFile, NotInstallable,
-  SystemdUnitDirective, Description, UnitCollectMode, CollectInactiveOrFailed,
+  SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SocketUnitFile, NotInstallable, Installable, WantedBy, systemd_sockets_target,
+  SystemdUnitDirective, Description, Condition, ConditionPathExists, UnitCollectMode, CollectInactiveOrFailed,
   SystemdServiceDirective, ServiceType, OneshotMode, ExecStartPre, ExecStart, ExecStopPost,
   ServiceStandardOutput, ServiceStandardError, OutputInherit, Environment, WorkingDirectory, ServiceSlice,
   TimeoutStartSec, TimeoutStopSec, ServiceKillMode, ServiceOomPolicy, OomPolicyStop, KillModeControlGroup, ServiceTasksMax,
@@ -59,6 +59,8 @@ data restricted_compile_service_template_name: NonEmptyStr = "gunbc-compile@.ser
 data restricted_compile_slice_unit_name: NonEmptyStr = "gunbcbuild.slice"
 data restricted_compile_socket_path: NonEmptyStr = "/run/gunbc-compile.sock"
 data restricted_compile_install_root: NonEmptyStr = "/opt/gunbc-compile"
+data restricted_compile_running_kernel_release: NonEmptyStr = "/proc/sys/kernel/osrelease"
+data restricted_compile_closed_gate_marker: NonEmptyStr = "/etc/ssh/sshd_config.d/10-gunbc-compile-closed.conf"
 
 fn restricted_compile_approved_dir() -> String { concat(restricted_compile_install_root as String, "/approved") }
 fn restricted_compile_approved_kernel_release() -> String { concat(restricted_compile_approved_dir(), "/kernel-release") }
@@ -350,7 +352,7 @@ fn restricted_compile_check_commands(slice: RestrictedCompileSliceBounds) -> Lis
   let slice_dir = restricted_compile_slice_cgroup_dir()
   [
     rc_step(name: "net-dev", command: rc_cmp(a: "/proc/net/dev", b: restricted_compile_approved_net_dev())),
-    rc_step(name: "kernel-release", command: rc_cmp(a: "/proc/sys/kernel/osrelease", b: restricted_compile_approved_kernel_release())),
+    rc_step(name: "kernel-release", command: rc_cmp(a: restricted_compile_running_kernel_release as String, b: restricted_compile_approved_kernel_release())),
     rc_step(name: "no-home", command: rc_absent(path: "/home")),
     rc_step(name: "no-host-accounts", command: rc_absent(path: "/etc/passwd")),
     rc_step(name: "no-build-socket", command: rc_absent(path: restricted_compile_socket_path as String)),
@@ -448,7 +450,10 @@ data restricted_compile_socket_mode: FileMode = FileMode {
 
 fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
   SocketUnitFile {
-    unit: [Description { text: "gunbc restricted compile: one build per connection" }],
+    unit: [
+      Description { text: "gunbc restricted compile: one build per connection" },
+      Condition { kind: ConditionPathExists, negated: true, argument: restricted_compile_closed_gate_marker },
+    ],
     socket: [
       ListenStream { address: restricted_compile_socket_path },
       SocketUser { name: fleet_posix_restricted_compile_user.name },
@@ -456,7 +461,7 @@ fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
       SocketAccept { per_connection: true },
       SocketMaxConnections { count: slots as Int },
     ],
-    install: NotInstallable,
+    install: Installable { directives: [WantedBy { target: systemd_sockets_target }] },
   }
 }
 
