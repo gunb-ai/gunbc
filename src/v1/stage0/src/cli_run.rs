@@ -9088,18 +9088,6 @@ pub fn render_typecheck_concluded_line_mirror(
 /// Victim selection is arbitrary (first `HashMap` key), not LRU or load-aware:
 /// correctness is preserved by content-key recompute on miss; only cost/frequency
 /// is affected if a hot entry is dropped.
-/// Conservative per-entry estimate for deriving a typed-cache cap from the host
-/// memory envelope (v1-run-stability M0/M1 receipts: ~2–11 MiB/module; 3 MiB is
-/// the interim declared fraction denominator until measured space lands).
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_bytes_per_entry_estimate`.
-/// Written as a canonical decimal literal (3 * 1024 * 1024) so the mirror lens can join it to
-/// its authority row; see `test.claim.seed_mirror_constant_lens_witness`.
-const TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE: u64 = 3145728;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_floor`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR: usize = 100;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_ceiling`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL: usize = 4000;
-
 fn enforce_typed_cache_entry_cap(index: &MultiEntryIndex) -> Result<(), String> {
     let cap = typed_module_cache_cap(index)?;
     let mut cache = index.typed_module_cache.borrow_mut();
