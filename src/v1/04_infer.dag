@@ -19251,7 +19251,7 @@ fn topo_resolve_types(
       match map_get(env.bindings, ident) {
         Present { value: binding } =>
           let pre = binding.resolved
-          let result = resolve_node(n: pre, env: env, module_name: module_name)
+          let result = resolve_node_in_declaration(n: pre, env: env, module_name: module_name, binders: pre.params)
           let resolved = preserve_nominal_brand_on_resolve(
             identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
           let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
@@ -19270,7 +19270,7 @@ fn topo_resolve_types(
     match map_get(env.bindings, ident) {
       Present { value: binding } =>
         let pre = binding.resolved
-        let result = resolve_node(n: pre, env: env, module_name: module_name)
+        let result = resolve_node_in_declaration(n: pre, env: env, module_name: module_name, binders: pre.params)
         let resolved = preserve_nominal_brand_on_resolve(
           identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
         let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
