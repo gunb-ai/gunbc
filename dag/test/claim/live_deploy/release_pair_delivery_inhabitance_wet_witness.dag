@@ -1,14 +1,5 @@
 module test.claim.live_deploy.release_pair_delivery_inhabitance_wet_witness
 
-// Production inhabitance controls for node host-held-state-has-declared-retention,
-// leaf lab-source-artifact-and-acceptance-explicit (PR #18251, finding 6).
-// These wet labels drive the production delivery composition —
-// release_pair_deliver_installed_leg (the gate's installation leg: plan authority,
-// path admission, activation continuation), exec_continuation_pass,
-// exec_stage_then_switch_at and exec_activate_admitted_at — over a declared temporary
-// root. No label preinstalls the selector by hand or calls the receipt swap directly:
-// placement, the sibling receipt write and the selector move all run for real under
-// mktemp roots, so the state is exactly what the belt's declared read consumes.
 
 import std.types { String, Bool, NonEmptyStr, CommitSha, Int, FilePath }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
@@ -298,9 +289,6 @@ test fn the_production_installed_leg_delivers_the_first_pair_where_the_belt_read
       StartupAdmissionRefused { cause: _ } => false
     }
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-    // The witness serve unit is deliberately absent: the production route ends at the
-    // fail-closed refused restart, by which point placement, the sibling receipt and the
-    // selector move are the entire declared state the belt and the launcher consume.
     seeded && extract_plan(plan: plan_a)
       && (match leg_exit { ExitFailure { code: _, reason: _ } => true, ExitSuccess => false })
       && receipt_written && selector_names_a && member_is_pack && belt_reads_a && admits_a
@@ -404,8 +392,6 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
       instance: isolated_instance(root: root),
       plan: plan_a,
     ) { ExitSuccess => true, ExitFailure { code: _, reason: _ } => true }
-    // The state the finding describes: this tick placed the member and replaced the
-    // receipt for real (production legs), then the selector rename was refused.
     let selection_b = pair_invocation_selection(base_root: root, head: head_b, digest: digest_b as NonEmptyStr)
     let placed = match exec_place_member(base_root: root, selection: selection_b, pack_member: pack_b, needed: true) {
       PlacementDone {} => true
@@ -452,8 +438,6 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let state_between_ticks =
       sibling_says(serve_binary: serve_binary, revision: head_b_txt, digest: digest_b)
         && readlink_of(path: release_pair_selector_path(base_root: root)) == release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
-    // The next tick: the same production continuation, retried forward. The rename now
-    // runs for real; the route ends only at the restart of the deliberately absent unit.
     let retry = exec_run_activation_continuation(
       base_root: root,
       serve_binary: serve_binary,
