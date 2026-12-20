@@ -111,7 +111,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_memory_label, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_output_policy_step_name, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
-  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build, restricted_compile_recorded_command_is_probe, restricted_compile_recorded_command_is_declared, restricted_compile_declared_member, restricted_compile_attribution_line_bytes,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_running_kernel_release, restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build, restricted_compile_recorded_command_is_probe, restricted_compile_recorded_command_is_declared, restricted_compile_declared_member, restricted_compile_attribution_line_bytes,
   RestrictedCompileAnswerShape, CompileAnswerShape, ClaimsAnswerShape, DeclaredAnswerShape, restricted_compile_answer_bound,
 }
 import extdeps.tools.findutils { XargsExitStatus, XargsEveryCommandSucceeded, XargsACommandExitedOneTo125, xargs_exit_status_of, xargs_exit_status_code, xargs_exit_status_meaning }
@@ -555,7 +555,7 @@ fn restricted_compile_environment_read_host(workdir: String, bundle: RestrictedC
     r.success && r.content == u.text
   })
   let manifest = Filesystem.Read(path: restricted_compile_bundle_manifest(bundle: bundle))
-  let kernel = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+  let kernel = Filesystem.Read(path: restricted_compile_running_kernel_release as String)
   let packages = restricted_compile_exec_text(what: "dpkg-query", e: compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: dpkg_query_show_all_versions_args()))
   let systemd_words = argv_words(command: systemctl_version_command())
   let systemd = restricted_compile_exec_text(what: "systemctl", e: compute_exec(program: match systemd_words |> first { Present { value: p } => p  Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))

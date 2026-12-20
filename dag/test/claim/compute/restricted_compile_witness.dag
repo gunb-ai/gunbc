@@ -39,6 +39,7 @@ import gunbc.compute.restricted_compile_units {
   RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
   restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name, restricted_compile_command_seconds_maximum,
+  restricted_compile_closed_gate_marker, restricted_compile_running_kernel_release, restricted_compile_approved_kernel_release,
 }
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
@@ -101,6 +102,9 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
   SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms, ServeBinaryNotBuiltHere,
   SetupUserManager, restricted_compile_slice_memory_finding,
+  restricted_compile_kernel_approval, restricted_compile_kernel_finding, RestrictedCompileKernelApproval,
+  KernelReleaseApproved, KernelReleaseDiffersFromApproval, KernelReleaseApprovalUnread, KernelReleaseUnread,
+  restricted_compile_enablement_finding,
 }
 import extdeps.systemd { MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
@@ -288,7 +292,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   count(units) == 3
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
-    && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
+    && !string_contains(s: service, pattern: "[Install]")
     && w_has_line(text: service, line: concat("RootDirectory=", restricted_compile_empty_root()))
     && match split(s: service, delimiter: "\nPrivateDevices=yes\n") |> skip(n: 1) |> first { Present { value: after } => starts_with(s: after, prefix: "TemporaryFileSystem=/dev/shm:ro\n")  Absent => false }
     && !w_has_line(text: service, line: "TemporaryFileSystem=/:ro") && !string_contains(s: service, pattern: "InaccessiblePaths=")
@@ -1422,6 +1426,50 @@ test fn setup_never_adopts_an_account_or_group_it_did_not_declare() -> Bool {
     && !restricted_compile_group_line_holds(line: "gunbc-compute:x:1009:gunbc-compile", gid: 1006)
     && restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice,gunbc-compile\n", member: "gunbc-compile")
     && !restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice", member: "gunbc-compile")
+}
+
+test fn the_socket_starts_at_boot_only_while_the_gate_is_open() -> Bool {
+  let socket = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_socket_unit_name)
+  let unit_section = match split(s: socket, delimiter: "[Socket]") |> first { Present { value: head } => head  Absent => "" }
+  let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let reload = w_position(lines: lines, prefix: "systemctl daemon-reload")
+  let enable = w_position(lines: lines, prefix: concat(concat("unit ", restricted_compile_socket_unit_name as String), " enabled, not started"))
+  let linger = w_position(lines: lines, prefix: "linger ")
+  w_has_line(text: socket, line: "[Install]") && w_has_line(text: socket, line: "WantedBy=sockets.target")
+    && w_has_line(text: unit_section, line: concat("ConditionPathExists=!", restricted_compile_closed_gate_marker as String))
+    && reload >= 0 && enable >= 0 && linger >= 0 && w_ascending(xs: [reload, enable, linger])
+    && count(lines |> filter(l => string_contains(s: l, pattern: " enabled, not started"))) == 1
+}
+
+fn w_kernel_differs(approval: RestrictedCompileKernelApproval) -> Bool {
+  match approval {
+    KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
+    _ => false
+  }
+}
+
+test fn the_check_refuses_a_kernel_setup_did_not_approve() -> Bool {
+  let approved = "6.8.0-151-generic\n"
+  let rebooted = "6.8.0-155-generic\n"
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  let moved = restricted_compile_kernel_approval(running: Present { value: rebooted }, approved: Present { value: approved })
+  w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/cmp ", restricted_compile_running_kernel_release as String, " ", restricted_compile_approved_kernel_release()], ""))
+    && w_kernel_differs(approval: moved)
+    && !restricted_compile_kernel_finding(approval: moved).holds
+    && string_contains(s: restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
+    && (match restricted_compile_kernel_approval(running: Present { value: approved }, approved: Present { value: approved }) { KernelReleaseApproved => true  _ => false })
+    && restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: Present { value: approved }, approved: Present { value: approved })).holds
+    && (match restricted_compile_kernel_approval(running: Present { value: rebooted }, approved: Absent) { KernelReleaseApprovalUnread => true  _ => false })
+    && (match restricted_compile_kernel_approval(running: Absent, approved: Present { value: approved }) { KernelReleaseUnread => true  _ => false })
+    && !restricted_compile_kernel_finding(approval: KernelReleaseApprovalUnread).holds
+    && !restricted_compile_kernel_finding(approval: KernelReleaseUnread).holds
+}
+
+test fn the_check_refuses_a_socket_that_is_not_enabled() -> Bool {
+  restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "enabled" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "static" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Present { value: "disabled" }).holds
+    && !restricted_compile_enablement_finding(unit: restricted_compile_socket_unit_name, read: Absent).holds
 }
 
 test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
