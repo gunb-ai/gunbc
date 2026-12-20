@@ -209,3 +209,16 @@ test fn witness_standings_surface_kind_decodes_and_names_its_route() -> Bool {
       ServedObservationKindUnknown { key: _ } => false
     })
 }
+
+test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -> Bool {
+  let node = "2-scm-git-upstream-model"
+  let other = "2-scm-pijul-upstream-model"
+  let rows = roadmap_standings_document_rows(
+    declared: declared_named(id: node),
+    rows: [forked_row(node: node), retired_row(node: other), retired_row(node: node), forked_row(node: other)],
+    plan: plan_without_mercurial(),
+  )
+  map(rows, r => r.node) == [node, other, other]
+    && map(rows, r => r.standing_key) == ["forked", "retired", "forked"]
+    && all(rows, r => r.issue_page)
+}
