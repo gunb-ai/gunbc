@@ -440,9 +440,12 @@ fn two_native_patterns_refuse_before_any_host_effect() {
 /// batch with a native operand and a registry operand `MixedBatch` -- there is no arm for that pair --
 /// so the mixed refusal must answer it. The registry subject is BOUND, so no unbound label is
 /// probed: the refusal runs with no filesystem effect, no producer selection and no cgroup prelude,
-/// and NO operand runs. Before the refusal consumed the route verdict, this argv exited 0 having run
-/// the native operand alone: the registry operand was silently discarded while the invocation looked
-/// like it had answered the whole batch. The unit pair
+/// and NO operand runs. Before the refusal consumed the route verdict, this argv ran the native
+/// operand alone: the registry operand produced no output at all, and the invocation stopped only
+/// because the native lane's own qualification refused the synthetic pattern (exit 2 through native
+/// qualification -- universe_underived, positive_population_empty, required_native_pass_regressed --
+/// after paying for the whole native route; the RED run comment on the PR carries the verbatim
+/// output). The discard showed in the OUTPUT, not the exit code. The unit pair
 /// `a_native_and_registry_batch_refuses_naming_the_counts` and the 27-combination route differential
 /// in `mod admission_differential` are the same witness at the other two heights.
 #[test]

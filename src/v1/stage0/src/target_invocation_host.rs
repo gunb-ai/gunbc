@@ -5789,23 +5789,25 @@ fn reading_outcome(
 /// some do not) keeps a surviving exact label and so takes the non-claim side's answer, which is
 /// one of the two readings already. If BOTH readings refuse -- for any reason the body refuses for
 /// -- the request was always going to refuse and the prelude is not its price. The message is the
-/// PROMOTED reading's, the one under which the request could ever run.
+/// PROMOTED reading's, the one under which the request could ever run -- QUALIFIED AS HYPOTHETICAL
+/// (round-1 review, P2-1): this arm is reached only when at least one exact label is unbound, and
+/// the promoted reading counts every such label as a claim operand though no probe ever showed its
+/// module to exist. The counts in the message are therefore the promoted reading's hypothesis, not
+/// an observed batch, and the message says so and names the labels.
 fn unanimous_promotion_refusal(
     classes: &TestOperandClasses,
     options: &TestInvocationOptions,
 ) -> Option<InvocationOutcome> {
-    let bound: Vec<Label> = classes
+    let (bound, unbound): (Vec<&Label>, Vec<&Label>) = classes
         .exact
         .iter()
-        .filter(|label| instrument_registry_binds(label))
-        .cloned()
-        .collect();
+        .partition(|label| instrument_registry_binds(label));
+    let bound: Vec<Label> = bound.into_iter().cloned().collect();
     let mut promoted_claim = classes.claim.clone();
     promoted_claim.extend(
-        classes
-            .exact
+        unbound
             .iter()
-            .filter(|label| !instrument_registry_binds(label))
+            .cloned()
             .cloned()
             .map(TargetPattern::SingleTarget),
     );
@@ -5823,7 +5825,20 @@ fn unanimous_promotion_refusal(
         return None;
     }
     let promoted_refused = reading_outcome(&promoted, options)?;
-    Some(promoted_refused)
+    // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
+    // every path through this arm, so the qualification always names at least one label.
+    let unbound_names: Vec<String> = unbound.iter().map(|label| render_label(label)).collect();
+    Some(InvocationOutcome {
+        termination: promoted_refused.termination,
+        message: format!(
+            "{} The counts above are the promoted reading's, hypothetical: the exact label(s) [{}] \
+             bind no instrument and their modules were never resolved -- they are counted as claim \
+             operand(s) only because the promoted reading is the one under which the request could \
+             ever run. The refusal holds under every class reading, which is why no probe ran.",
+            promoted_refused.message,
+            unbound_names.join(", "),
+        ),
+    })
 }
 
 /// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
@@ -5886,7 +5901,7 @@ fn claim_route_option_refusal(
 ///   - `InstrumentRegistryBatch`     exact nonempty, native empty, claim empty
 ///   - `NoOperandsSelected`          everything empty
 ///   - `MixedBatch`                  every other combination, with the three counts
-/// The differential leg `host_route_matches_the_dag_route_on_every_operand_combination` in
+/// The differential leg `the_host_route_agrees_with_the_dag_route_on_every_operand_combination` in
 /// `admission_differential` compares this function against the .dag function over every
 /// (native, claim, exact) in {0,1,2}^3, so the two realizations cannot drift without a
 /// cargo-test red.
@@ -8505,6 +8520,45 @@ mod test_batch_admission_controls {
                 && refused.message.contains("1 registry")
                 && refused.message.contains("0 claim"),
             "{}",
+            refused.message
+        );
+    }
+
+    /// NATIVE + AN UNBOUND EXACT LABEL REFUSES EARLY, WITH THE COUNTS MARKED HYPOTHETICAL
+    /// (round-1 review, P2-1): the unbound label names no instrument and its module is never
+    /// resolved -- the probe is precisely what this arm declines to run -- yet the promoted
+    /// reading, whose message is the one under which the request could ever run, counts it as a
+    /// claim. The refusal must stay (both readings refuse: pre-promotion 1 native and 1 registry,
+    /// promoted 1 native and 1 claim) but it must not report an unobserved claim as fact. The
+    /// control goes red if the early refusal is dropped (the `expect`), if the promotion loses the
+    /// claim count (the promoted counts), or if the qualification disappears.
+    #[test]
+    fn a_native_and_unbound_exact_batch_refuses_with_hypothetical_counts() {
+        let native_operand = render_target_pattern(&universes().0);
+        let unbound_operand = "//test/manual/qc_batch_route_unbound:ghost";
+        let options = request(&[native_operand.as_str(), unbound_operand]);
+        let classes = admitted(&[native_operand.as_str(), unbound_operand]);
+        assert_eq!(classes.native.len(), 1);
+        assert_eq!(classes.exact.len(), 1);
+        assert_eq!(classes.claim.len(), 0);
+        assert!(
+            !instrument_registry_binds(&classes.exact[0]),
+            "the control's exact label must be unbound, or this arm is not reached"
+        );
+        let refused = unanimous_promotion_refusal(&classes, &options).expect(
+            "native + an unbound exact label refuses under every reading and must refuse early",
+        );
+        assert_eq!(refused.termination, Termination::Refused);
+        assert!(
+            refused
+                .message
+                .contains("1 native, 1 claim and 0 registry operand(s)"),
+            "the message must be the promoted reading's, naming its counts: {}",
+            refused.message
+        );
+        assert!(
+            refused.message.contains("hypothetical") && refused.message.contains(unbound_operand),
+            "the message must mark the promoted counts hypothetical and name the unbound label: {}",
             refused.message
         );
     }
