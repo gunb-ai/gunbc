@@ -208,13 +208,13 @@ fn right_kind_full_path_annotation_is_accepted() {
 }
 /// Helpers for the (B') position witnesses: the swept positions must be answered by
 /// ONE answerer - the direct read - and the per-name search must add nothing there.
-fn direct_read_refusals(msgs: &[String], path: &str) -> Vec<&String> {
+fn direct_read_refusals<'a>(msgs: &'a [String], path: &str) -> Vec<&'a String> {
     msgs.iter()
         .filter(|m| m.contains(path) && m.contains("refused by the declaration-census direct read"))
         .collect()
 }
 
-fn search_refusals(msgs: &[String], path: &str) -> Vec<&String> {
+fn search_refusals<'a>(msgs: &'a [String], path: &str) -> Vec<&'a String> {
     msgs.iter()
         .filter(|m| m.contains(&format!("unresolved type '{}'", path)))
         .collect()
