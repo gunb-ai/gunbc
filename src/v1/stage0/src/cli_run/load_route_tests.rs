@@ -142,6 +142,14 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
 
     let unstored = load_in(&EntrySession::shared(&second), &package, "a", None);
     assert_eq!(cold.subject, unstored.subject);
+    for loaded in [&cold, &warm, &unstored] {
+        for module in loaded.graph.modules.iter() {
+            assert!(module.type_env_cache.str_bindings.is_empty());
+            assert!(module.type_env_cache.deps_map.is_empty());
+            assert!(module.interface.cache.str_bindings.is_empty());
+            assert!(module.interface.cache.deps_map.is_empty());
+        }
+    }
 
     let run_route = load_program(
         &EntrySession::per_entry(&roots),

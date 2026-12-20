@@ -13059,7 +13059,7 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        graph: resolved.graph,
+        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
     let resolve = resolve_started.elapsed();
@@ -13308,7 +13308,7 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        graph: resolved.graph,
+        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
     let resolve = resolve_started.elapsed();
@@ -22486,6 +22486,10 @@ fn prepared_graph_without_typecheck_caches(
         .map(|m| {
             Rc::new(crate::v1_compiler_infer_items::TypedModule {
                 type_env_cache: empty.clone(),
+                interface: Rc::new(crate::v1_compiler_infer_items::ModuleInterface {
+                    cache: empty.clone(),
+                    ..(*m.interface).clone()
+                }),
                 ..(**m).clone()
             })
         })
