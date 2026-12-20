@@ -38,7 +38,7 @@ import extdeps.systemd { systemd_unit_property_wire, InvocationIDProperty,
   SystemdSliceCgroupPath, SliceCgroupPath, SliceNameNotASlice, systemd_slice_cgroup_path,
 }
 import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.fabric.fabric_cell_converge { fabric_cell_slice_name }
 import gunbc.runner.runner_microvm_attempt {
   MicroVmAttempt, runner_microvm_attempt_unit_name, runner_microvm_attempt_dir,
@@ -911,7 +911,7 @@ fn run_controller_with_wait(
   await_workload: fn(AttemptIdentity, AttemptLaunch) -> TerminalTrigger,
 ) -> ControllerOutcome
 {
-  let cell = runner_slot_instance_name(slot: identity.attempt.slot) as CellId
+  let cell = runner_slot_storage_key(slot: identity.attempt.slot) as CellId
   let admission = cell_incarnation_admission(
     store: read_cell_readiness_store(),
     cell: cell,

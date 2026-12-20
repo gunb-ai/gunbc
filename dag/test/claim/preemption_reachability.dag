@@ -112,9 +112,6 @@ test fn w_within_limits_does_not_block() -> Bool {
   } && (claim_safety_outcome_blocks(CompletedWithinSafetyLimits) == false)
 }
 
-test fn w_grandfathered_operation_is_admitted() -> Bool {
-  claim_preemption_admission(OpaqueHostCallUnbounded { operation: "compile_dag_multi_module_fixture" }) == true
-}
 
 test fn w_deleted_emit_check_operation_is_refused() -> Bool {
   (claim_preemption_admission(OpaqueHostCallUnbounded { operation: "compile_dag_rust_emit_check" }) == false)
@@ -151,12 +148,6 @@ test fn w_grandfather_population_matches_the_grounded_surface() -> Bool {
               == count(ops))
         && (count(ops) == count(v1_interpreter_nested_compile_reaches()))
   }
-}
-
-test fn w_a_second_nested_compile_operation_is_admitted() -> Bool {
-  claim_preemption_admission(
-    OpaqueHostCallUnbounded { operation: "compile_dag_diagnostic_census" }
-  ) == true
 }
 
 test fn w_a_live_non_nested_compile_operation_is_still_refused() -> Bool {

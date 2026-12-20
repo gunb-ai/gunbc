@@ -1,5 +1,7 @@
 module gunbc.build_cache.build_cache_instance
 
+import std.optional { Absent, Present }
+import gunbc.runner.runner_machine_name { runner_host_label }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.nat { Nat }
 import std.measure { ByteSize, Gibibyte, gibibyte, gibibyte_to_byte_size }
@@ -93,7 +95,22 @@ fn runner_slot_index_suffix(index: Nat) -> String {
 }
 
 fn runner_slot_instance_name_prefix(host: HostIdentity) -> String {
-  join([host as String, "-"], "")
+  match runner_host_label(host: host) {
+    Present { value: name } => runner_slot_prefix_for_name(name: name)
+    Absent => local_slot_key_prefix(host: host)
+  }
+}
+
+fn local_slot_key_prefix(host: HostIdentity) -> String {
+  runner_slot_prefix_for_name(name: host as String)
+}
+
+fn runner_slot_prefix_for_name(name: String) -> String {
+  join([name, "-"], "")
+}
+
+fn runner_slot_instance_from_prefix(prefix: String, index: Nat) -> String {
+  join([prefix, runner_slot_index_suffix(index: index)], "")
 }
 
 fn slot_name_could_belong_to_host(observed_name: String, host_name_prefix: String) -> Bool {
@@ -101,7 +118,11 @@ fn slot_name_could_belong_to_host(observed_name: String, host_name_prefix: Strin
 }
 
 fn runner_slot_instance_name(slot: RunnerSlotIdentity) -> String {
-  join([runner_slot_instance_name_prefix(host: slot.host), runner_slot_index_suffix(index: slot.slot_index)], "")
+  runner_slot_instance_from_prefix(prefix: runner_slot_instance_name_prefix(host: slot.host), index: slot.slot_index)
+}
+
+fn runner_slot_storage_key(slot: RunnerSlotIdentity) -> String {
+  runner_slot_instance_from_prefix(prefix: local_slot_key_prefix(host: slot.host), index: slot.slot_index)
 }
 
 fn runner_slot_identity_equal(a: RunnerSlotIdentity, b: RunnerSlotIdentity) -> Bool {

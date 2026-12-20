@@ -2,6 +2,8 @@ module gunbc.planning.piece.v1_honest_frontier
 
 import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, seed_tests }
 import gunbc.planning.piece.v1_rust_source_observation { v1_rust_source_observation }
+import gunbc.planning.piece.seed_rust_frontier_matches_the_live_files { seed_rust_frontier_matches_the_live_files }
+import gunbc.planning.piece.stage0_lifecycle_reads_the_seed_frontier { stage0_lifecycle_reads_the_seed_frontier }
 
 data v1_honest_frontier: Piece = Piece {
   id: pid(s: "v1-honest-frontier"),
@@ -10,6 +12,6 @@ data v1_honest_frontier: Piece = Piece {
   name: "One derived frontier lists what still needs the seed; other censuses project it",
   produces: [],
   delivers: [],
-  needs: [v1_rust_source_observation.id],
+  needs: [v1_rust_source_observation.id, seed_rust_frontier_matches_the_live_files.id, stage0_lifecycle_reads_the_seed_frontier.id],
   checks: [seed_tests(module_path: "test.claim.stage0_rust_honest_frontier_integration_witness", anchor: "honest_frontier_integration_separates_discovery_from_decision")],
 }

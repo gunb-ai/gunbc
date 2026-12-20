@@ -1,6 +1,5 @@
 #![allow(clippy::disallowed_macros)]
 
-use crate::cli_run::PhaseProfile;
 use std::process::ExitCode;
 
 // THE REQUIRED-CI MEASUREMENT RECEIPT AND ITS ADMISSION RELATION NOW LIVE IN THE LIBRARY,
@@ -155,7 +154,6 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         return usage("unexpected path operands for stage0 operation");
     }
     begin()?;
-    let _profile = PhaseProfile::install_from_env();
     match op {
         "measurement-unreached-receipt" => {
             use crate::cli_run::required_ci_measurement::{
