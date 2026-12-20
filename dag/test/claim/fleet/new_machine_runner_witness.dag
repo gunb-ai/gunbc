@@ -9,7 +9,7 @@ import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 import extdeps.dns.domain_name { DnsLabel }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, hostname_allocation_admission }
-import gunbc.fleet.fleet_machine_unit_binding { admit_machine_units, machine_unit_standing_in }
+import gunbc.fleet.fleet_machine_unit_binding { MachineUnitAdmission, admit_machine_units, machine_unit_standing_in }
 import test.claim.fleet.fleet_machine_unit_binding_witness { evidence }
 import gunbc.fleet.fleet_host_backing {
   OwnedMachine, provisioning_over_bmc_via_network_boot, resolve_host_unit, HostUnitResolved,
@@ -42,14 +42,15 @@ data arrival_row: HostnameAllocation = HostnameAllocation {
   next_name: Absent,
 }
 
-fn fixture_enrollment(host: HostIdentity, smbios: String) -> HostEnrollmentIntent {
-  let observed = evidence(m: host as String, fru: "FIXTURE-BOARD-901", smbios: smbios)
-  let units = admit_machine_units(evidence: [observed])
+fn fixture_units(host: HostIdentity, smbios: String) -> MachineUnitAdmission {
+  admit_machine_units(evidence: [evidence(m: host as String, fru: "FIXTURE-BOARD-901", smbios: smbios)])
+}
+
+fn fixture_enrollment(host: HostIdentity) -> HostEnrollmentIntent {
   HostEnrollmentIntent {
     host: host,
     backing: OwnedMachine {
       provisioning: provisioning_over_bmc_via_network_boot(),
-      unit: machine_unit_standing_in(admission: units, machine: host),
     },
     participation: ci_runner_enrollment_participation,
     apply_mode: FreshStandup,
@@ -95,9 +96,9 @@ fn dry_arrival(smbios: String, withdrawn: Bool) -> Bool {
   match runner_host_label_in(names: names, retained: [], host: host) {
     Absent => false
     Present { value: label } =>
-      let enrollment = fixture_enrollment(host: host, smbios: smbios)
+      let enrollment = fixture_enrollment(host: host)
       let plan = assimilation_program_for(intent: enrollment)
-      match resolve_host_unit(backing: enrollment.backing) {
+      match resolve_host_unit(backing: enrollment.backing, unit_standing: machine_unit_standing_in(admission: fixture_units(host: host, smbios: smbios), machine: host)) {
         HostUnitResolved { unit: _ } =>
           any(plan.steps, step => step.phase == Prefix { phase: OsInstallActuated })
             && any(plan.steps, step => step.phase == Assimilation { phase: RunnerDeploySlot })

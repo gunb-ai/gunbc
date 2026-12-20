@@ -9,6 +9,7 @@ import gunbc.host.physical_machine_binding {
   PhysicalMachineControlSubjectMismatch,
   PhysicalMachineAllocationVerified,
   PhysicalMachineAllocationUnobserved,
+  PhysicalMachineEnrolledHost,
   physical_machine_admission,
   receipt_applies_to_binding,
 }
@@ -56,24 +57,24 @@ fn stale_subject_for(unit: UnitKey) -> MachineIntakeSubject {
   }
 }
 
-data red2_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Present { value: UnitKeyBound { key: unit_b } },
+data red2_enrollment: PhysicalMachineEnrolledHost = PhysicalMachineEnrolledHost {
+  enrollment: HostEnrollmentIntent {
+    host: operator_host_mtcollins1,
+    participation: [],
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: Present { value: UnitKeyBound { key: unit_b } },
 }
 
-data red2_enrollment_resolved_same: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Present { value: UnitKeyBound { key: unit_a } },
+data red2_enrollment_resolved_same: PhysicalMachineEnrolledHost = PhysicalMachineEnrolledHost {
+  enrollment: HostEnrollmentIntent {
+    host: operator_host_mtcollins1,
+    participation: [],
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: Present { value: UnitKeyBound { key: unit_a } },
 }
 
 test fn red1_superseded_receipt_refuses() -> Bool {
@@ -195,18 +196,18 @@ test fn positive_mtcollins1_seals_with_bound_control_route() -> Bool {
   }
 }
 
-data srv_style_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Absent,
+data srv_style_enrollment: PhysicalMachineEnrolledHost = PhysicalMachineEnrolledHost {
+  enrollment: HostEnrollmentIntent {
+    host: operator_host_mtcollins1,
+    participation: [],
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: Absent,
 }
 
 test fn w_the_unobserved_allocation_frontier_travels_inside_the_sealed_subject() -> Bool {
-  match resolve_host_unit(backing: srv_style_enrollment.backing) {
+  match resolve_host_unit(backing: srv_style_enrollment.enrollment.backing, unit_standing: srv_style_enrollment.allocated) {
     HostUnitUnobserved { trigger: minted } =>
       match physical_machine_admission(
         host: operator_host_mtcollins1,
