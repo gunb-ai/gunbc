@@ -9,9 +9,13 @@ import extdeps.github.expressions {
   Expression, LogicalAnd, GithubPathValue, GithubPathUnmodeled,
   ExpressionValue, ExpressionEvaluationRefused, evaluate_expression_with_steps,
 }
-import v2.extdeps.languages.bash_build { bash_word_var_bare_names }
+import v2.std.node { Node, node_equal_ignoring_provenance }
+import v2.extdeps.languages.bash_build {
+  bash_build_command_from_lits, bash_build_and_then, bash_build_test_bracket,
+  bash_build_word_lit, bash_build_word_var, BracketQuoted,
+}
 import gunbc.instrument_targets { v2_native_cli_source_roots }
-import gunbc.parse_verdict_restore { parse_verdict_digest_trust_statement }
+import gunbc.parse_verdict_restore { parse_verdict_all_roots_present_condition }
 import gunbc.parse_verdict_publish {
   parse_verdict_publish_save_step_guarded, parse_verdict_publish_walk_step_guarded,
   parse_verdict_publish_save_guard_if, parse_verdict_publish_save_guard_expression,
@@ -149,22 +153,36 @@ test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bo
   )
 }
 
-test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
-  let roots = v2_native_cli_source_roots()
-  let trust_stmt = parse_verdict_digest_trust_statement(roots: roots)
-  let var_names = bash_word_var_bare_names(n: trust_stmt, acc: [])
-  let expected_vars = fold_list(
+fn expected_digest_trust_condition(roots: List<String>) -> Node {
+  let tests = fold_list(
     xs: roots,
     empty: [],
     cons: fn(acc, root) {
-      list_append(left: acc, right: [join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], "")])
+      list_append(
+        left: acc,
+        right: [
+          bash_build_test_bracket(
+            words: [
+              bash_build_word_lit(text: "-n"),
+              bash_build_word_var(name: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], ""))
+            ],
+            spelling: BracketQuoted
+          )
+        ]
+      )
     }
   )
   fold_list(
-    xs: expected_vars,
-    empty: true,
-    cons: fn(acc, name) {
-      acc && fold_list(xs: var_names, empty: false, cons: fn(found, nm) { found || nm == name })
-    }
+    xs: tests,
+    empty: bash_build_command_from_lits(lits: ["true"]),
+    cons: fn(acc, t) { bash_build_and_then(left: acc, right: t) }
+  )
+}
+
+test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
+  let roots = v2_native_cli_source_roots()
+  node_equal_ignoring_provenance(
+    a: parse_verdict_all_roots_present_condition(roots: roots),
+    b: expected_digest_trust_condition(roots: roots)
   )
 }
