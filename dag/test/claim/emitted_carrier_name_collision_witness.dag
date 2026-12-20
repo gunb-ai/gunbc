@@ -7,7 +7,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   RunnerFixtureManifest,
   manifest_fixture,
   inline_fixture_module_at,
-  row_refused,
   row_with_emitted_text,
   row_completed_emission,
   row_count,
@@ -15,6 +14,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_all_blocking,
   selector_all_rows,
   severity_either,
+  severity_blocking,
   cmp_eq,
   cmp_at_least,
   rows_all,
@@ -44,8 +44,7 @@ test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() 
 
 test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_symbol_fold() -> CompileFixtureRow {
   rows_all(rows: [
-    row_refused(arm_names_service_manifest(), "src/esc_probe.rs"),
-    row_count(fixture: arm_names_service_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: arm_names_service_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
     row_count(arm_names_service_manifest(), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
   ])
 }
@@ -72,8 +71,7 @@ fn twin_arm_manifest() -> RunnerFixtureManifest {
 
 test fn an_arm_name_shared_by_two_coproducts_is_refused_before_the_fold() -> CompileFixtureRow {
   rows_all(rows: [
-    row_refused(twin_arm_manifest(), "src/esc_probe.rs"),
-    row_count(twin_arm_manifest(), selector_classes(["VariantCollision"], severity_either()), cmp_eq(), 1, measure: measure_occurrences()),
+    row_count(twin_arm_manifest(), selector_classes(["VariantCollision"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences()),
     row_count(twin_arm_manifest(), selector_classes(["EmittedSymbolCollision"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
   ])
 }
