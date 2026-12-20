@@ -1366,10 +1366,6 @@ fn custom_root_census_walk(
     Ok(by_module)
 }
 
-/// A PATH SPOKEN RELATIVE TO THE RUN IS ANCHORED AT THE DIRECTORY THE RUN SPEAKS FROM: the workspace,
-/// never the process working directory, which under `cargo test` is the crate's own directory and would
-/// make one root mean two directories. The second half of the relation below consumes it.
-
 pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -1378,27 +1374,13 @@ pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::
     }
 }
 
-/// THE ONE CANONICAL-PATH RELATION THE ACQUISITION ROUTE USES FOR ITS LOCATION ANSWERS. A path -- a
-/// source root, a candidate file, a store root -- is first anchored at the directory the run speaks
-/// from and then canonicalized when it resolves, so an absolute spelling, a relative one spoken from a
-/// nested directory, and a symlink standing for the same directory are ONE identity. Every decision
-/// that asks "which directory is this, and does this path belong to it" consumes this one function and
-/// nothing else: `under_source_roots` deciding whether a file lies under a root (where its bytes resolve
-/// is one of the two spellings the gate asks, and the root side is always this identity), and
-/// `resolved_program_store::program_scope` keying the running-program closure. They used to ask three
-/// different questions -- containment tested lexical containment against the workspace-anchored
-/// spelling while the store keyed the supplied spelling -- and each mismatch made the answer depend on
-/// how a directory happened to be spelled rather than on the directory itself. A root that does not
-/// resolve keeps its anchored form, so a root named before it exists is still one identity.
-/// `source_root_is_governed_layout` already asks canonical equality, so it agrees with this relation for
-/// every root that exists.
+/// Anchor a path at the given directory, then resolve it when it resolves.
 pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
     let anchored = workspace_anchored(anchored_at, path);
     std::fs::canonicalize(&anchored).unwrap_or(anchored)
 }
 
-/// THE ONE IDENTITY A SOURCE ROOT IS COMPARED UNDER: the canonical-path relation above, anchored at this
-/// run's workspace root. Consumed by containment and by the store's scope, and by nothing else.
+/// The one canonical form a source root is compared under, anchored at this run's workspace root.
 fn source_root_identity(root: &str) -> std::path::PathBuf {
     canonical_under_workspace(&workspace_root(), Path::new(root))
 }
@@ -1566,27 +1548,17 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
+/// Containment: the resolved directory of a located path lies under a selected root's identity.
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
-    // TWO SPELLINGS OF THE ONE CANDIDATE, BOTH ANCHORED AT THE WORKSPACE AND NEVER AT THE PROCESS CWD,
-    // and both compared against the root's ONE canonical identity. They answer two different questions,
-    // and a file is refused only when NEITHER holds. The anchored spelling is WHERE THE LAYOUT PUT THE
-    // MODULE: a governed module whose bytes a symlink carries out of the corpus is still the module the
-    // layout names at that path, and canonicalizing the candidate alone (a candidate canonicalized while
-    // the root was only anchored, or both canonicalized) threw that module out, because its resolved
-    // referent sits under the build directory and its located path was never asked. The canonical
-    // spelling is WHERE THE BYTES ARE: a custom corpus reached through a root spelled as a symlink
-    // standing for it was kept by the census under the alias spelling and then refused under the root's
-    // own resolved path, so the provider vanished from both roots and took its duplicate refusal with it
-    // -- and that refusal is order-dependent, which is how it hid. A followed link keeps its own route
-    // either way: the kind a file is RECORDED under is decided by `symlink_metadata` on the supplied
-    // spelling in `read_set_record_chain`, which this gate never touches.
-    let anchored = workspace_anchored(&ws, abs);
-    let resolved = canonical_under_workspace(&ws, abs);
-    source_roots.iter().any(|root| {
-        let identity = source_root_identity(root);
-        anchored.starts_with(&identity) || resolved.starts_with(&identity)
-    })
+    let located = workspace_anchored(&ws, abs);
+    let located_dir = match located.parent() {
+        Some(dir) => std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        None => located.clone(),
+    };
+    source_roots
+        .iter()
+        .any(|root| located_dir.starts_with(source_root_identity(root)))
 }
 
 fn module_graph_facts_from_acquired(
@@ -1706,54 +1678,82 @@ mod tests {
         }
     }
 
-    /// A nested working directory for the body of one control, with the previous directory put back on
-    /// `Drop`. The working directory is process-global and cargo runs these tests on threads, so the
-    /// switch is taken under a lock held for the whole body and the previous directory is RESTORED
-    /// rather than assumed -- the shape this crate has already been burned by is a control that read a
-    /// cwd another test had moved.
     struct NestedCwd {
         dir: PathBuf,
         previous: PathBuf,
-        _lock: std::sync::MutexGuard<'static, ()>,
     }
 
-    fn enter_nested_cwd() -> NestedCwd {
-        static NESTED_CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn enter_nested_cwd(tag: &str) -> NestedCwd {
         let ws = crate::cli_run::process_workspace_root();
         let dir = ws.join("target").join(format!(
             "gunbc-demand-acquire-nested-{}-{}",
             std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
+            tag
         ));
         fs::create_dir_all(&dir).expect("nested directory");
-        let lock = NESTED_CWD_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let previous =
             std::env::current_dir().expect("the working directory before the nested leg");
         std::env::set_current_dir(&dir).expect("enter the nested directory");
-        NestedCwd {
-            dir,
-            previous,
-            _lock: lock,
-        }
+        NestedCwd { dir, previous }
     }
 
     impl Drop for NestedCwd {
         fn drop(&mut self) {
-            std::env::set_current_dir(&self.previous)
-                .expect("restore the working directory the nested leg borrowed");
+            let _ = std::env::set_current_dir(&self.previous);
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
-    /// THE BODY THE ROOT-IDENTITY CONTROLS SHARE. One entry whose provider is owed by provider
-    /// expansion, acquired through `roots`: the corpus is FOUND (a spelling that consumes a root's
-    /// identity without being able to admit anything behind it suppresses the module and lands on the
-    /// second panic below), and the provider arrives through provider expansion accounted under the
-    /// workspace's own layout path -- one location answer, whichever spelling of the directory the run
-    /// reached it under first. No clock and no wall-time counter appears here.
+
+    fn spawn_nested_leg(body: &str, tag: &str) {
+        let exe = std::env::current_exe().expect("this test binary, to spawn the nested leg in");
+        let outcome = std::process::Command::new(exe)
+            .arg("--exact")
+            .arg(format!("cli_run::demand_acquire::tests::{body}"))
+            .arg("--test-threads=1")
+            .arg("--nocapture")
+            .env(NESTED_LEG_MARKER, tag)
+            .output()
+            .expect("the nested leg spawns");
+        let stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        assert!(
+            stdout.contains(&format!("NESTED_LEG_DONE {tag}")),
+            "the nested leg {body} ({tag}) never reported that its body ran, so nothing here is evidence \
+             of a leg that moved the working directory: {stdout}\n{stderr}"
+        );
+        assert!(
+            outcome.status.success(),
+            "the nested leg {body} ({tag}) failed: {stdout}\n{stderr}"
+        );
+    }
+
+    const NESTED_LEG_MARKER: &str = "GUNBC_DEMAND_ACQUIRE_NESTED_LEG";
+
+    fn run_nested_leg(roots: Vec<String>) {
+        let tag = match std::env::var(NESTED_LEG_MARKER) {
+            Ok(tag) => tag,
+            Err(_) => {
+                println!("NESTED_LEG_SKIPPED: a nested leg runs only when its control spawns it");
+                return;
+            }
+        };
+        let ws = crate::cli_run::process_workspace_root();
+        let _nested = enter_nested_cwd(&tag);
+        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
+        assert!(
+            spoken_from.starts_with(&ws) && spoken_from != ws,
+            "this leg speaks from a directory beneath the workspace, found {}",
+            spoken_from.display()
+        );
+        assert!(
+            std::fs::canonicalize("dag").is_err(),
+            "the relative spelling must not resolve from where this leg speaks, or the authority it tests \
+             is an accident of the working directory"
+        );
+        one_provider_admitted_under_one_authority(&roots, &tag);
+        println!("NESTED_LEG_DONE {tag}");
+    }
     fn one_provider_admitted_under_one_authority(roots: &[String], tag: &str) {
-        type Acquired = Rc<v1_compiler_compile::SourceFile>;
         use crate::cli_run::provider_acquire::tests::supplied;
         let ws = crate::cli_run::process_workspace_root();
         let pid = std::process::id();
@@ -1801,7 +1801,8 @@ mod tests {
                 )
             });
         let options = v1_compiler_compile::default_compile_pipeline_options();
-        let rounds: std::cell::RefCell<Vec<Vec<Acquired>>> = std::cell::RefCell::new(Vec::new());
+        let rounds: std::cell::RefCell<Vec<Vec<Rc<v1_compiler_compile::SourceFile>>>> =
+            std::cell::RefCell::new(Vec::new());
         let (run, _facts) = super::with_read_facts(|| {
             session
                 .settle_with(
@@ -1854,10 +1855,6 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
-    /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
-    /// symlink standing for it, then through its own path. Where containment compares the candidate's
-    /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
-    /// accounted only under the corpus' own spelling -- a location answer the layout never gave, arriving
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_first_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1869,9 +1866,6 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "alias_first");
     }
 
-    /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER TWO: the same two spellings reversed. Where the module
-    /// lives must not depend on the ORDER the spellings are listed in, so the location answer these two
-    /// controls give must be the same one; neither sees the order dependence alone.
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_second_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1883,75 +1877,35 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "alias_second");
     }
 
-    /// REDS: none, and the reason is said rather than hidden. The anchoring red that falls its twin
-    /// leaves THIS control ok: the pair hands over an absolute spelling as well, and an absolute spelling
-    /// is admitted whatever directory a relative one gets anchored at, so no red on that rule can be
-    /// proved here. Its twin a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority
-    /// carries that red and falls under it. What this control owns is the other half of the claim: that
-    /// the two spellings of one corpus are ONE admission -- one provider, at the layout path, one round --
-    /// which is what its body asserts.
-    /// CONTROL FOR THE ONE ROOT IDENTITY, SPELLINGS: one corpus spoken twice, once relative and once
-    /// absolute, from a directory beneath the workspace. A relative spelling means the corpus at the
-    /// workspace, not a directory beside wherever the process happens to be standing; an identity
-    /// anchored at the process working directory makes one root two locations and the two spellings
     #[test]
     fn a_governed_corpus_spelled_relative_and_absolute_from_a_nested_directory_is_one_authority() {
+        let tag = format!("nested_rel_{}", FIXTURE.fetch_add(1, Ordering::Relaxed));
+        spawn_nested_leg("nested_leg_body_spoken_relative_and_absolute", &tag);
+    }
+
+    #[test]
+    fn nested_leg_body_spoken_relative_and_absolute() {
         let ws = crate::cli_run::process_workspace_root();
-        let _nested = enter_nested_cwd();
-        // The nested precondition, asserted rather than assumed: were the process already standing in
-        // the workspace, the relative spelling would resolve on its own and this control would prove
-        // nothing about an identity that depends on where the process stands.
-        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
-        assert!(
-            spoken_from.starts_with(&ws) && spoken_from != ws,
-            "this control speaks from a directory beneath the workspace, found {}",
-            spoken_from.display()
-        );
-        assert!(
-            std::fs::canonicalize("dag").is_err(),
-            "the relative spelling must not resolve from where this control speaks, or the two \
-             spellings are one authority by an accident of the working directory"
-        );
-        let roots = vec![
+        run_nested_leg(vec![
             "dag".to_string(),
             ws.join("dag").to_string_lossy().into_owned(),
-        ];
-        one_provider_admitted_under_one_authority(&roots, "nested_rel");
+        ]);
     }
 
-    /// REDS: `18368-root-identity-without-workspace-anchoring-r3` (as above; with only the
-    /// relative spelling there is nothing else left to answer where the module lives).
-    /// CONTROL FOR THE ONE ROOT IDENTITY, ONE SPELLING: the relative spelling ALONE, spoken from
-    /// beneath the workspace. With the absolute spelling present the paired control can be answered by
-    /// that spelling; here the relative one is the only root there is, so the anchor is the only thing
     #[test]
     fn a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority() {
-        let ws = crate::cli_run::process_workspace_root();
-        let _nested = enter_nested_cwd();
-        // The same two preconditions the paired control asserts, so that what separates the two is
-        // only the second spelling: the process must not be standing in the workspace, and the
-        // relative spelling must not resolve from where it speaks.
-        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
-        assert!(
-            spoken_from.starts_with(&ws) && spoken_from != ws,
-            "this control speaks from a directory beneath the workspace, found {}",
-            spoken_from.display()
+        let tag = format!(
+            "nested_rel_alone_{}",
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
         );
-        assert!(
-            std::fs::canonicalize("dag").is_err(),
-            "the relative spelling must not resolve from where this control speaks, or the single \
-             spelling proves nothing about an identity that depends on where the process stands"
-        );
-        let roots = vec!["dag".to_string()];
-        one_provider_admitted_under_one_authority(&roots, "nested_rel_alone");
+        spawn_nested_leg("nested_leg_body_spoken_relative_alone", &tag);
     }
 
-    /// REDS: `18368-root-identity-without-canonicalization-r3` -- the relation anchors but never
-    /// resolves, so the link standing for the corpus is not the corpus, and the root spelled as a symlink
-    /// refuses the corpus it stands for while the only root left admits nothing.
-    /// CONTROL FOR THE ONE ROOT IDENTITY, CANONICALIZATION: the symlink standing for the corpus as the
-    /// ONLY root. Nothing else can answer where the module lives, so a gate that compares only the
-    /// candidate's lexical spelling against the root as spelled refuses the very corpus the link speaks
+    #[test]
+    fn nested_leg_body_spoken_relative_alone() {
+        run_nested_leg(vec!["dag".to_string()]);
+    }
+
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1964,19 +1918,253 @@ mod tests {
         let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_admitted_under_one_authority(&roots, "alias_alone");
     }
-    /// REDS: `18368-root-identity-without-canonicalization-r3` (the relation never resolves, so the
-    /// scope keys a link standing for a directory rather than the directory it stands for -- cutting it
-    /// refused this control as well as the symlink-alone one), and
-    /// `18368-program-scope-keys-spelling-r3` (the scope hashes the root as spelled, so a
-    /// retargeted alias keeps the scope and a stored program whose provider is no longer
-    /// admitted is handed back; the same key decides the store-inside-a-root refusal, so a
-    /// store planted inside a root through the link would pass it).
-    /// CONTROL FOR THE STORE'S ONE ROOT IDENTITY: the running-program scope is keyed by the DIRECTORY a root names, not by the
-    /// spelling argv handed over. An alias retargeted from one corpus to another is a different
-    /// admission -- a program stored under the first must not be handed back under the second, whose
-    /// providers were never admitted -- and the same directory keeps ONE key, so nothing is invalidated
-    /// for the shape of a string. The store-inside-a-root refusal asks the same identity, so a store
-    /// planted inside the corpus is refused through the alias too.
+
+    struct CarriedModule {
+        files: Vec<PathBuf>,
+        module: String,
+        located: String,
+        referent: String,
+    }
+
+    impl CarriedModule {
+        fn create(role: &str) -> Self {
+            let ws = crate::cli_run::process_workspace_root();
+            let uniq = format!("gunbc_18368_{role}_{}", std::process::id());
+            let module = format!("test.fixture.{uniq}");
+            let located = format!("dag/test/fixture/{uniq}.dag");
+            let referent = format!("src/v2/test/fixture/{uniq}.dag");
+            let located_abs = ws.join(&located);
+            let referent_abs = ws.join(&referent);
+            fs::create_dir_all(referent_abs.parent().expect("the referent's directory"))
+                .expect("the referent's directory");
+            fs::write(
+                &referent_abs,
+                format!("module {module}\nfn carried() -> Int {{ 5 }}\n"),
+            )
+            .expect("the bytes the link carries");
+            let _ = fs::remove_file(&located_abs);
+            std::os::unix::fs::symlink(&referent_abs, &located_abs)
+                .expect("the layout path is a link into the other tree");
+            Self {
+                files: vec![located_abs, referent_abs],
+                module,
+                located,
+                referent,
+            }
+        }
+    }
+
+    impl Drop for CarriedModule {
+        fn drop(&mut self) {
+            for file in &self.files {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
+
+    #[test]
+    fn a_module_carried_out_of_a_governed_root_by_a_symlink_is_located_by_the_layout_alone() {
+        let carried = CarriedModule::create("loc");
+        let refused = super::read_governed_layout_module(&["src/v2".to_string()], &carried.module)
+            .expect("a root that does not hold the module is a refusal to hold it, not an error");
+        assert!(
+            refused.is_none(),
+            "the layout read admitted, by the root the link's BYTES landed in, a module whose layout path \
+             lies in the other tree: {:?} -- {} lies under dag, {} is only where the bytes are",
+            refused.map(|s| s.path.clone()),
+            carried.located,
+            carried.referent
+        );
+        let session =
+            DemandAcquisition::for_entry(&["src/v2".to_string()], CustomRootDuplicate::Refuse)
+                .expect("src/v2 alone is a run's worth of roots");
+        let run_answer = session
+            .read(&carried.module)
+            .unwrap_or_else(|cause| panic!("a root that holds nothing is not an error: {cause}"));
+        assert!(
+            run_answer.is_none(),
+            "the run's own acquisition answered for the module from the root its bytes resolve under: \
+             {:?} -- containment asked the referent, which is a second authority besides the layout",
+            run_answer.map(|s| s.path.clone())
+        );
+        let held = super::read_governed_layout_module(&["dag".to_string()], &carried.module)
+            .expect("the layout's own root reads cleanly")
+            .expect("the root the layout names must admit the module it locates, link or no link");
+        assert_eq!(
+            held.path, carried.located,
+            "the module is accounted under the path the layout gave it, not under where its bytes resolve"
+        );
+        let both = super::read_governed_layout_module(
+            &["src/v2".to_string(), "dag".to_string()],
+            &carried.module,
+        )
+        .expect("both roots read cleanly")
+        .expect("the located path is under one of the two roots, so the module is held");
+        assert_eq!(
+            both.path, carried.located,
+            "one name is one location: the pair of roots must not produce a second admission spelled at \
+             the referent"
+        );
+    }
+
+    struct CustomCorpus {
+        dir: PathBuf,
+        corpus: PathBuf,
+        alias: PathBuf,
+        module: String,
+    }
+
+    impl CustomCorpus {
+        fn create(role: &str, file_is_link: bool) -> Self {
+            let dir = fixture_dir();
+            let corpus = dir.join("corpus");
+            let outside = dir.join("outside");
+            fs::create_dir_all(&corpus).expect("the custom corpus");
+            fs::create_dir_all(&outside).expect("the directory no root names");
+            let module = format!("cust_probe_{role}_{}.m", std::process::id());
+            let body = format!("module {module}\nfn which() -> Int {{ 3 }}\n");
+            let referent = outside.join(format!("{module}.dag"));
+            fs::write(&referent, &body).expect("the module's bytes, outside every root");
+            let located = corpus.join(format!("{module}.dag"));
+            if file_is_link {
+                std::os::unix::fs::symlink(&referent, &located)
+                    .expect("the corpus' file is a link out of the corpus");
+            } else {
+                fs::write(&located, &body).expect("the corpus' own file");
+            }
+            let alias = dir.join("alias");
+            std::os::unix::fs::symlink(&corpus, &alias).expect("the alias stands for the corpus");
+            Self {
+                dir,
+                corpus,
+                alias,
+                module,
+            }
+        }
+
+        fn roots(&self, first: RootSpelling) -> Vec<String> {
+            let corpus = self.corpus.to_string_lossy().into_owned();
+            let alias = self.alias.to_string_lossy().into_owned();
+            match first {
+                RootSpelling::CorpusFirst => vec![corpus, alias],
+                RootSpelling::AliasFirst => vec![alias, corpus],
+                RootSpelling::CorpusAlone => vec![corpus],
+                RootSpelling::AliasAlone => vec![alias],
+            }
+        }
+
+        fn admitted_at(&self, roots: &[String]) -> Result<Option<String>, String> {
+            let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)
+                .map_err(|cause| format!("these roots must admit a run: {roots:?}: {cause}"))?;
+            session
+                .read(&self.module)
+                .map(|held| held.map(|src| src.path.clone()))
+                .map_err(|cause| format!("reading {} through {roots:?}: {cause}", self.module))
+        }
+    }
+
+    impl Drop for CustomCorpus {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum RootSpelling {
+        CorpusFirst,
+        AliasFirst,
+        CorpusAlone,
+        AliasAlone,
+    }
+
+    #[test]
+    fn one_custom_corpus_reached_through_a_root_spelled_as_a_link_admits_its_module_once() {
+        let corpus = CustomCorpus::create("linkroot", false);
+        let expected = format!("corpus/{}.dag", corpus.module);
+        let expected_alias = format!("alias/{}.dag", corpus.module);
+        for first in [
+            RootSpelling::CorpusAlone,
+            RootSpelling::AliasAlone,
+            RootSpelling::CorpusFirst,
+            RootSpelling::AliasFirst,
+        ] {
+            let roots = corpus.roots(first);
+            let held = corpus
+                .admitted_at(&roots)
+                .unwrap_or_else(|cause| panic!("{first:?} {roots:?}: {cause}"));
+            let path = held.unwrap_or_else(|| {
+                panic!(
+                    "{first:?} {roots:?}: the run's own acquisition suppressed the module it walks, so the \
+                     root consumed the identity of a directory without admitting anything behind it"
+                )
+            });
+            assert!(
+                path.ends_with(&expected) || path.ends_with(&expected_alias),
+                "{first:?}: the module was accounted at {path}, which is neither the corpus' located path \
+                 nor the alias' -- the bytes' directory answered for location"
+            );
+            assert!(
+                !path.contains("outside/"),
+                "{first:?}: the module was accounted under the directory no root names, so the referent \
+                 supplied the admission: {path}"
+            );
+        }
+    }
+
+    fn one_linked_custom_file_in_one_order(first: RootSpelling, expect_suffix: &str) {
+        let corpus = CustomCorpus::create("linkedfile", true);
+        let roots = corpus.roots(first);
+        let held = corpus
+            .admitted_at(&roots)
+            .unwrap_or_else(|cause| panic!("{first:?} {roots:?}: {cause}"));
+        let path = held.unwrap_or_else(|| {
+            panic!(
+                "{first:?} {roots:?}: the run refused to admit a module whose own file lies at a located \
+                 path under the root it was given -- a file's being a link is not a reason to refuse it, \
+                 and the located path is what containment asks"
+            )
+        });
+        assert!(
+            path.ends_with(expect_suffix),
+            "{first:?}: the module was accounted at {path}, not at the located path {expect_suffix} of the \
+             root the run walked first"
+        );
+        assert!(
+            !path.contains("outside/"),
+            "{first:?}: the module was accounted under the directory no root names, so the referent \
+             supplied the admission: {path}"
+        );
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse)
+            .unwrap_or_else(|cause| panic!("the same roots admit a run twice: {cause}"));
+        let again = session
+            .read(&corpus.module)
+            .unwrap_or_else(|cause| panic!("the module reads cleanly the second time too: {cause}"))
+            .unwrap_or_else(|| panic!("the module is held on the second ask as well as the first"));
+        assert_eq!(
+            again.content.lines().next().expect("a module line").trim(),
+            format!("module {}", corpus.module),
+            "the acquired bytes are the module's own, unchanged by the link it was read through"
+        );
+    }
+
+    #[test]
+    fn a_custom_file_that_is_a_symlink_outside_its_corpus_is_admitted_with_the_corpus_root_first() {
+        let module = format!("cust_probe_linkedfile_{}.m", std::process::id());
+        one_linked_custom_file_in_one_order(
+            RootSpelling::CorpusFirst,
+            &format!("corpus/{module}.dag"),
+        );
+    }
+
+    #[test]
+    fn a_custom_file_that_is_a_symlink_outside_its_corpus_is_admitted_with_the_alias_root_first() {
+        let module = format!("cust_probe_linkedfile_{}.m", std::process::id());
+        one_linked_custom_file_in_one_order(
+            RootSpelling::AliasFirst,
+            &format!("alias/{module}.dag"),
+        );
+    }
+
     #[test]
     fn the_stored_program_scope_follows_the_directory_a_root_names_not_its_spelling() {
         use crate::cli_run::resolved_program_store::program_scope;
@@ -2028,9 +2216,19 @@ mod tests {
         // change; a program stored under the first corpus names providers the second never admitted.
         fs::remove_file(&alias).expect("remove the alias before retargeting it");
         std::os::unix::fs::symlink(&second, &alias).expect("the alias points at the second corpus");
+        // RETARGETED THROUGH THE ALIAS, NOT THROUGH ITS NAME: the run still speaks the alias, so the alias
+        // is the spelling whose answer this control owes. Recomputing through the second directory's own
+        // name -- as this control did -- compares one corpus's alias against another corpus's name and
+        // calls the difference the retarget, which a scope that keyed the spelling would also pass.
+        let second_by_alias = scope_under(&[alias_root.clone()]);
         let second_by_name = scope_under(&[second.to_string_lossy().into_owned()]);
+        assert_eq!(
+            second_by_alias.scope, second_by_name.scope,
+            "the alias retargeted onto the second corpus and the second corpus named directly are one \
+             directory, so the retargeted alias must key the scope that directory itself keys"
+        );
         assert_ne!(
-            first_as_alias.scope, second_by_name.scope,
+            first_as_alias.scope, second_by_alias.scope,
             "an alias retargeted from one corpus to another is a different admission, and reusing the \
              first corpus's stored program hands back providers the second never admitted"
         );
