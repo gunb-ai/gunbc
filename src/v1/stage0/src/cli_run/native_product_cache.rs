@@ -1198,6 +1198,24 @@ mod tests {
         std::fs::create_dir(product.join(MANIFEST)).unwrap();
         assert!(probe().is_none());
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+
+        // A followed directory can acquire a new provider outside the root.
+        // An in-memory acquisition must record this even without a CI receipt.
+        #[cfg(unix)]
+        {
+            use crate::cli_run::resolved_program_store::{manifest_holds, observe_read_set};
+            let more = fixture.join("more");
+            std::fs::create_dir(&more).unwrap();
+            std::os::unix::fs::symlink(&more, sources.join("linked")).unwrap();
+            let (result, held) = demand_acquire::with_read_facts(|| {
+                crate::cli_run::collect_dag_files_typed(&sources, &mut Vec::new())
+            });
+            assert!(result.is_ok());
+            let facts = observe_read_set(&workspace, &held, &Default::default()).unwrap();
+            assert!(manifest_holds(&workspace, &facts).unwrap());
+            std::fs::write(more.join("added.dag"), "module fixture.added\n").unwrap();
+            assert!(!manifest_holds(&workspace, &facts).unwrap());
+        }
         std::fs::remove_dir_all(fixture).unwrap();
         std::fs::remove_dir_all(store).unwrap();
     }

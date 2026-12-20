@@ -146,7 +146,9 @@ fn read_set_collecting() -> bool {
 /// Whether any consumer of the read-set receipt is listening: the `GUNBC_READ_SET_OUT` file or the
 /// in-process collection. A recording site that does extra work only for the receipt asks this.
 pub(crate) fn read_set_recording() -> bool {
-    std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty()) || read_set_collecting()
+    read_fact_frame_open()
+        || read_set_collecting()
+        || std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty())
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
