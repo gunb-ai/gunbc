@@ -1,0 +1,156 @@
+module test.claim.compute.restricted_request_attempt_witness
+
+import std.types { Bool, Int, String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { empty_map, map_insert }
+import gunbc.compute.host_capacity { SeatChargeScan, ScanOpen, ScanReturned, ReturnedByRelease }
+import gunbc.compute.restricted_request_attempt {
+  RestrictedRequestAttemptHeld, restricted_request_attempt_key, restricted_request_attempt_reference,
+  restricted_request_attempt_transfer_unit, restricted_request_attempt_held_of, restricted_request_open_attempt_of,
+  restricted_request_open_charge_count, restricted_request_attempt_term,
+  RestrictedRequestRecordHead, RecordHeadAt, RecordHeadUnread,
+  RestrictedRequestTransferStanding, TransferUnitGone, TransferUnitLive, TransferUnitUnread,
+  restricted_request_transfer_standing_of, restricted_request_transfer_listing_args,
+  restricted_request_attempt_settlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
+  restricted_request_attempt_door_unit, restricted_request_attempt_door_scope, restricted_request_door_result_args, restricted_request_door_standing_of,
+  RestrictedRequestDoorStanding, DoorEndedWithinItsBound, DoorReachedItsBound, DoorEndedOtherwise, DoorStandingUnread,
+}
+import gunbc.compute.host_capacity { TermUntil }
+
+data w_commit: String = "0123456789abcdef0123456789abcdef01234567"
+
+fn w_request(commit: String, source: String, isolation: String, operation: String, entry: String) -> List<String> {
+  ["remote-build-v2", commit, source, "bundle", isolation, operation, entry]
+}
+
+fn w_words() -> List<String> {
+  w_request(commit: w_commit, source: concat(w_commit, ".1700000000000"), isolation: "shared-os", operation: "compile", entry: "dag/x.dag")
+}
+
+fn w_key() -> NonEmptyStr {
+  match restricted_request_attempt_key(request_words: w_words()) { Present { value: k } => k  Absent => "absent" as NonEmptyStr }
+}
+
+fn w_key_of(words: List<String>) -> String {
+  match restricted_request_attempt_key(request_words: words) { Present { value: k } => k as String  Absent => "" }
+}
+
+test fn the_attempt_key_names_the_work_and_not_the_delivery_that_carried_it() -> Bool {
+  let key = w_key_of(words: w_words())
+  string_length(s: key) == 64
+    && w_key_of(words: w_request(commit: w_commit, source: concat(w_commit, ".1700000099999"), isolation: "shared-os", operation: "compile", entry: "dag/x.dag")) == key
+    && w_key_of(words: w_request(commit: "1123456789abcdef0123456789abcdef01234567", source: concat(w_commit, ".1700000000000"), isolation: "shared-os", operation: "compile", entry: "dag/x.dag")) != key
+    && w_key_of(words: w_request(commit: w_commit, source: concat(w_commit, ".1700000000000"), isolation: "shared-os", operation: "compile", entry: "dag/y.dag")) != key
+    && w_key_of(words: w_request(commit: w_commit, source: concat(w_commit, ".1700000000000"), isolation: "shared-os", operation: "claims", entry: "dag/x.dag")) != key
+    && w_key_of(words: w_request(commit: w_commit, source: concat(w_commit, ".1700000000000"), isolation: "", operation: "compile", entry: "dag/x.dag")) == ""
+    && w_key_of(words: ["remote-build-v2", "abc"]) == ""
+}
+
+fn w_scans(entries: List<String>, scan: SeatChargeScan) -> Map<String, SeatChargeScan> {
+  fold(entries, init: empty_map(), f: (m, e) => map_insert(m: m, key: e, value: scan))
+}
+
+fn w_reference(ordinal: Int) -> String {
+  restricted_request_attempt_reference(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: ordinal }) as String
+}
+
+test fn only_an_open_unexpired_charge_for_the_key_reads_as_the_attempt_in_flight() -> Bool {
+  let open = map_insert(m: w_scans(entries: ["other#restricted-compile#1"], scan: ScanOpen { acquired_at: 100, expires_at: 200 }), key: w_reference(ordinal: 4), value: ScanOpen { acquired_at: 100, expires_at: 200 })
+  let returned = map_insert(m: empty_map(), key: w_reference(ordinal: 4), value: ScanReturned { acquired_at: 100, returned_at: 150, by: ReturnedByRelease { reason: "done" as NonEmptyStr } })
+  let foreign = w_scans(entries: ["other#restricted-compile#1", concat(w_key() as String, "#restricted-compile#x")], scan: ScanOpen { acquired_at: 100, expires_at: 200 })
+  (match restricted_request_open_attempt_of(scans: open, key: w_key(), now: 150) { Present { value: r } => (r as String) == w_reference(ordinal: 4)  Absent => false })
+    && (match restricted_request_open_attempt_of(scans: open, key: w_key(), now: 200) { Present { value: _ } => false  Absent => true })
+    && (match restricted_request_open_attempt_of(scans: returned, key: w_key(), now: 150) { Present { value: _ } => false  Absent => true })
+    && (match restricted_request_open_attempt_of(scans: foreign, key: w_key(), now: 150) { Present { value: _ } => false  Absent => true })
+    && restricted_request_open_charge_count(scans: open, now: 150) == 2
+    && restricted_request_open_charge_count(scans: open, now: 200) == 0
+}
+
+test fn the_child_is_handed_only_a_well_formed_attempt() -> Bool {
+  let key = w_key() as String
+  (match restricted_request_attempt_held_of(key: key, ordinal: "3") { Present { value: a } => a.ordinal == 3 && (a.key as String) == key  Absent => false })
+    && (match restricted_request_attempt_held_of(key: key, ordinal: "") { Absent => true  Present { value: _ } => false })
+    && (match restricted_request_attempt_held_of(key: key, ordinal: "0") { Absent => true  Present { value: _ } => false })
+    && (match restricted_request_attempt_held_of(key: key, ordinal: "03") { Absent => true  Present { value: _ } => false })
+    && (match restricted_request_attempt_held_of(key: "", ordinal: "3") { Absent => true  Present { value: _ } => false })
+    && (match restricted_request_attempt_held_of(key: substring(s: key, start: 0, end: 63), ordinal: "3") { Absent => true  Present { value: _ } => false })
+}
+
+test fn the_door_lists_the_transfer_unit_the_child_launches() -> Bool {
+  let attempt = RestrictedRequestAttemptHeld { key: w_key(), ordinal: 7 }
+  let unit = restricted_request_attempt_transfer_unit(attempt: attempt) as String
+  any(restricted_request_transfer_listing_args(attempt: attempt), a => a == unit)
+    && any(restricted_request_transfer_listing_args(attempt: attempt), a => a == "--user")
+    && unit != (restricted_request_attempt_transfer_unit(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 8 }) as String)
+    && (match restricted_request_transfer_standing_of(exit_code: 0, stdout: "", stderr: "") { TransferUnitGone => true  _ => false })
+    && (match restricted_request_transfer_standing_of(exit_code: 0, stdout: concat(unit, " loaded active running"), stderr: "") { TransferUnitLive { listing: _ } => true  _ => false })
+    && (match restricted_request_transfer_standing_of(exit_code: 1, stdout: "", stderr: "Failed to connect to bus") { TransferUnitUnread { reason: _ } => true  _ => false })
+}
+
+fn w_settle_after(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding, door: RestrictedRequestDoorStanding) -> String {
+  match restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }, head: head, standing: _ => standing, door: _ => door) {
+    SettledByChild { generation: _ } => "child"
+    SettleRelease => "release"
+    SettleKeepToTerm { reason: _ } => "keep"
+    SettleChildReachedItsBound { scope } => concat("bound ", scope as String)
+  }
+}
+
+fn w_settle(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding) -> String {
+  w_settle_after(head: head, standing: standing, door: DoorEndedWithinItsBound)
+}
+
+fn w_door_attempt() -> RestrictedRequestAttemptHeld {
+  RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }
+}
+
+fn w_door_word(stdout: String, exit_code: Int) -> String {
+  match restricted_request_door_standing_of(attempt: w_door_attempt(), exit_code: exit_code, stdout: stdout, stderr: "Failed to connect to bus") {
+    DoorEndedWithinItsBound => "within"
+    DoorReachedItsBound { scope } => concat("bound ", scope as String)
+    DoorEndedOtherwise { scope: _, result } => concat("otherwise ", result)
+    DoorStandingUnread { scope: _, reason: _ } => "unread"
+  }
+}
+
+test fn the_doors_scope_result_reads_its_runtime_bound_from_systemd() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt()) as String
+  let args = restricted_request_door_result_args(attempt: w_door_attempt())
+  scope == concat(restricted_request_attempt_door_unit(attempt: w_door_attempt()) as String, ".scope")
+    && any(args, a => a == scope) && any(args, a => a == "--user") && any(args, a => a == "--property=Result") && any(args, a => a == "--value")
+    && scope != (restricted_request_attempt_door_scope(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 6 }) as String)
+    && w_door_word(stdout: "timeout\n", exit_code: 0) == concat("bound ", scope)
+    && w_door_word(stdout: "success\n", exit_code: 0) == "within"
+    && w_door_word(stdout: "oom-kill\n", exit_code: 0) == "otherwise oom-kill"
+    && w_door_word(stdout: "\n", exit_code: 0) == "unread"
+    && w_door_word(stdout: "timeout\n", exit_code: 1) == "unread"
+}
+
+test fn a_door_that_reached_its_bound_is_its_own_ending_whatever_the_ledger_says() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
+  let bound = DoorReachedItsBound { scope: scope }
+  let word = concat("bound ", scope as String)
+  w_settle_after(head: RecordHeadAt { generation: 6 }, standing: TransferUnitGone, door: bound) == word
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound) == word
+    && w_settle_after(head: RecordHeadUnread { reason: "eio" }, standing: TransferUnitLive { listing: "u" }, door: bound) == word
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: DoorEndedOtherwise { scope: scope, result: "oom-kill" }) == "release"
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: DoorStandingUnread { scope: scope, reason: "bus" }) == "release"
+}
+
+test fn the_door_releases_unless_the_child_settled_or_the_build_may_still_run() -> Bool {
+  w_settle(head: RecordHeadAt { generation: 6 }, standing: TransferUnitGone) == "child"
+    && w_settle(head: RecordHeadAt { generation: 6 }, standing: TransferUnitLive { listing: "u" }) == "child"
+    && w_settle(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone) == "release"
+    && w_settle(head: RecordHeadAt { generation: 5 }, standing: TransferUnitLive { listing: "u" }) == "keep"
+    && w_settle(head: RecordHeadAt { generation: 5 }, standing: TransferUnitUnread { reason: "bus" }) == "keep"
+    && w_settle(head: RecordHeadUnread { reason: "eio" }, standing: TransferUnitGone) == "keep"
+}
+
+test fn the_seat_term_covers_the_pre_seat_wait_and_the_transfer() -> Bool {
+  (match restricted_request_attempt_term(accepted_at: 1000, leg_ceiling: 900, command_seconds: 932) {
+    Present { value: TermUntil { expires_at } } => expires_at > 1000 + 900 + 932
+    _ => false
+  })
+    && (match restricted_request_attempt_term(accepted_at: 1000, leg_ceiling: 0, command_seconds: 932) { Absent => true  _ => false })
+    && (match restricted_request_attempt_term(accepted_at: 1000, leg_ceiling: 900, command_seconds: 0) { Absent => true  _ => false })
+}
