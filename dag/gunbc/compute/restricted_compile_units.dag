@@ -17,7 +17,7 @@ import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, Un
 import extdeps.rust.target_triple { render_rust_target_triple }
 import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
 import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag, cargo_locked_offline_flags }
+import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag, cargo_locked_offline_flags, cargo_config_file_arguments }
 import gunbc.compute.declared_operation { DeclaredOperationKey, ClippyAllTargets, CargoProgram, declared_operation_keys, declared_operation_word, declared_operation_program, declared_operation_arguments }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_arguments, gnu_time_command_being_timed_line }
@@ -433,7 +433,7 @@ fn restricted_compile_start_step_names() -> List<String> {
 
 fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<String> {
   concat(
-    [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
+    concat([restricted_compile_bundle_cargo(bundle: bundle)], cargo_config_file_arguments(path: restricted_compile_bundle_cargo_config(bundle: bundle))),
     concat(
       skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
       cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
@@ -441,18 +441,21 @@ fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits
   )
 }
 
-fn restricted_compile_declared_realization(limits: RestrictedCompileLimits) -> List<String> {
-  concat(cargo_locked_offline_flags, cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int))
+fn restricted_compile_declared_realization(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<String> {
+  concat(
+    cargo_config_file_arguments(path: restricted_compile_bundle_cargo_config(bundle: bundle)),
+    concat(cargo_locked_offline_flags, cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int)),
+  )
 }
 
 fn restricted_compile_declared_program_words(bundle: RestrictedCompileBundle, key: DeclaredOperationKey) -> List<String> {
   match declared_operation_program(key: key) {
-    CargoProgram {} => [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)]
+    CargoProgram {} => [restricted_compile_bundle_cargo(bundle: bundle)]
   }
 }
 
 fn restricted_compile_declared_command_after_identity(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, key: DeclaredOperationKey) -> List<String> {
-  concat(restricted_compile_declared_program_words(bundle: bundle, key: key), declared_operation_arguments(key: key, realization: restricted_compile_declared_realization(limits: limits)))
+  concat(restricted_compile_declared_program_words(bundle: bundle, key: key), declared_operation_arguments(key: key, realization: restricted_compile_declared_realization(bundle: bundle, limits: limits)))
 }
 
 fn restricted_compile_declared_command(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, key: DeclaredOperationKey) -> List<String> {

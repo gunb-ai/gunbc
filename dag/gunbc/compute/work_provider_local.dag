@@ -202,7 +202,7 @@ import extdeps.rust.target_triple { parse_rust_target_triple, render_rust_target
 import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_request {
   work_refusal_detail, work_ending_decode, WorkEndedSucceeded,
-  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, RunDeclared, CargoProfile, CargoRelease, CargoDebug,
+  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_claim_run_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, RunDeclared, CargoProfile, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, rustc_verbose_host_triple, work_default_build, work_default_bins,
   GunbcBinary, GunbcDriver, gunbc_binary_name, gunbc_cargo_package, work_binary_declared_path, work_declared_outputs,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
@@ -212,7 +212,7 @@ import gunbc.compute.work_request {
   work_outcome_wire, work_outcome_wire_refused_after_run, work_outcome_ended_after_execution, work_outcome_ended_log, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
 import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_name }
-import gunbc.compute.declared_operation { declared_operation_program, CargoProgram, declared_operation_arguments }
+import gunbc.compute.declared_operation { declared_operation_program, CargoProgram, declared_operation_arguments, declared_operation_inputs, WholeCommitTree }
 
 
 
@@ -493,7 +493,23 @@ fn compute_subject_manifests(composition: SourceComposition, paths: List<String>
   }
 }
 
-fn compute_directory_manifest(instance: HostDashboardInstance, directory: String) -> SubjectManifestReading {
+fn compute_operation_composition(op: WorkOperation) -> SourceComposition {
+  match op {
+    RunDeclared { row } => match declared_operation_inputs(key: row) { WholeCommitTree {} => work_claim_run_source }
+    BuildGunbcBinaries { profile: _, bins: _ } => work_declared_source
+    CompileEntry { entry: _ } => work_declared_source
+    RunClaims { entry: _, functions: _, hermetic: _, window: _ } => work_declared_source
+    TestGateSubject { label: _ } => work_declared_source
+  }
+}
+
+fn compute_composed_paths(composition: SourceComposition, listed: List<String>, gone: List<String>) -> List<String> {
+  listed
+    |> filter(p => compute_subject_in_composition(composition: composition, path: p) && !any(gone, g => g == p))
+    |> sort_by(p => p)
+}
+
+fn compute_directory_manifest(instance: HostDashboardInstance, directory: String, composition: SourceComposition) -> SubjectManifestReading {
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
   match compute_exec(program: git, workdir: directory, args: ["ls-files", "--cached", "--others", "--exclude-standard"]) {
     ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files exited ", to_string(value: exit_code), ": ", stderr], "") }
@@ -501,11 +517,8 @@ fn compute_directory_manifest(instance: HostDashboardInstance, directory: String
       match compute_exec(program: git, workdir: directory, args: ["ls-files", "--deleted"]) {
         ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files --deleted exited ", to_string(value: exit_code), ": ", stderr], "") }
         ComputeExecOk { stdout: deleted, stderr: _ } => {
-          let gone = compute_listed_paths(listing: deleted)
-          let wanted = compute_listed_paths(listing: listed)
-            |> filter(p => compute_subject_in_declared_source(path: p) && !any(gone, g => g == p))
-            |> sort_by(p => p)
-          compute_manifest_of_files(directory: directory, paths: wanted)
+          let wanted = compute_composed_paths(composition: composition, listed: compute_listed_paths(listing: listed), gone: compute_listed_paths(listing: deleted))
+          compute_manifest_of_files(directory: directory, paths: wanted, composition: composition)
         }
       }
   }
@@ -524,11 +537,11 @@ fn compute_toolchain_file_text(directory: String, paths: List<String>) -> Subjec
   }
 }
 
-fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectManifestReading {
+fn compute_manifest_of_files(directory: String, paths: List<String>, composition: SourceComposition) -> SubjectManifestReading {
   match compute_digest_batches(directory: directory, paths: paths) {
     SubjectDigestsRefused { detail } => SubjectManifestRefused { detail: detail }
     SubjectDigestsRead { digests } =>
-      match compute_subject_manifests(composition: work_declared_source, paths: paths, digests: digests) {
+      match compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
         SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
         SubjectManifestsIdentified { manifest, build_manifest, files } =>
           match compute_toolchain_file_text(directory: directory, paths: paths) {
@@ -557,7 +570,7 @@ fn compute_subject_parent(instance: HostDashboardInstance) -> String {
   concat(compute_root(instance: instance) as String, "/subject")
 }
 
-fn compute_prepare_subject(instance: HostDashboardInstance, commit: String) -> ComputeSubjectPreparation {
+fn compute_prepare_subject(instance: HostDashboardInstance, commit: String, composition: SourceComposition) -> ComputeSubjectPreparation {
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
   match compute_exec(program: git, workdir: instance.repo_root as String, args: ["show", "-s", "--format=%T", commit]) {
     ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["git show ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
@@ -578,7 +591,7 @@ fn compute_prepare_subject(instance: HostDashboardInstance, commit: String) -> C
               if path_parent_directory(path: scratch) != parent || !starts_with(s: compute_basename(path: scratch), prefix: concat(git_object_id_wire_hex(oid: tree) as String, ".")) {
                 ComputeSubjectPreparationRefused { detail: "mktemp did not report the requested subject scratch path" }
               } else {
-                compute_prepare_in_scratch(instance: instance, commit: commit, tree: tree, scratch: scratch)
+                compute_prepare_in_scratch(instance: instance, commit: commit, tree: tree, scratch: scratch, composition: composition)
               }
             }
           }
@@ -587,7 +600,7 @@ fn compute_prepare_subject(instance: HostDashboardInstance, commit: String) -> C
   }
 }
 
-fn compute_prepare_in_scratch(instance: HostDashboardInstance, commit: String, tree: GitObjectId, scratch: String) -> ComputeSubjectPreparation
+fn compute_prepare_in_scratch(instance: HostDashboardInstance, commit: String, tree: GitObjectId, scratch: String, composition: SourceComposition) -> ComputeSubjectPreparation
   admit_callers: [decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_prepare_subject")]
 {
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
@@ -598,7 +611,7 @@ fn compute_prepare_in_scratch(instance: HostDashboardInstance, commit: String, t
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeSubjectPreparationRefused { detail: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))], "") }
     ComputeExecOk { stdout: _, stderr: _ } =>
-      match compute_directory_manifest(instance: instance, directory: directory) {
+      match compute_directory_manifest(instance: instance, directory: directory, composition: composition) {
         SubjectManifestRefused { detail } => ComputeSubjectPreparationRefused { detail: concat(detail, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))) }
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => ComputeSubjectPrepared {
           checkout: checkout,
@@ -637,8 +650,8 @@ fn compute_release_prepared_checkout(instance: HostDashboardInstance, checkout: 
   }
 }
 
-fn compute_resolve_subject(instance: HostDashboardInstance, commit: String) -> SubjectResolution {
-  match compute_prepare_subject(instance: instance, commit: commit) {
+fn compute_resolve_subject(instance: HostDashboardInstance, commit: String, composition: SourceComposition) -> SubjectResolution {
+  match compute_prepare_subject(instance: instance, commit: commit, composition: composition) {
     ComputeSubjectPreparationRefused { detail } => SubjectResolutionRefused { detail: detail }
     ComputeSubjectPrepared { checkout, subject, build_subject, toolchain_file } =>
       match compute_release_prepared_checkout(instance: instance, checkout: checkout) {
@@ -3171,7 +3184,7 @@ fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: S
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
       Present { value: join(["preparing the execution checkout exited ", to_string(value: exit_code), ": ", stderr], "") }
     ComputeExecOk { stdout: _, stderr: _ } =>
-      match compute_directory_manifest(instance: instance, directory: layout.checkout) {
+      match compute_directory_manifest(instance: instance, directory: layout.checkout, composition: compute_operation_composition(op: op)) {
         SubjectManifestRefused { detail } => Present { value: detail }
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
           let observed = match op { BuildGunbcBinaries { profile: _, bins: _ } => build_manifest  _ => manifest }
@@ -3671,7 +3684,7 @@ fn compute_refuse_unresolved(cause: WorkInfrastructureRefusal, op: WorkOperation
 }
 
 fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
-  match compute_prepare_subject(instance: instance, commit: commit) {
+  match compute_prepare_subject(instance: instance, commit: commit, composition: compute_operation_composition(op: op)) {
     ComputeSubjectPreparationRefused { detail } => compute_refuse_unresolved(cause: SubjectUnresolved { detail: detail }, op: op)
     ComputeSubjectPrepared { checkout, subject, build_subject, toolchain_file } => {
       let result = compute_provide_prepared(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation,

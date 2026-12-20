@@ -1,6 +1,6 @@
 module test.claim.compute.declared_operation_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip }
 import std.measure { hardware_thread_count_value }
@@ -15,7 +15,9 @@ import gunbc.compute.declared_operation {
   ClippyAllTargets, declared_operation_keys, declared_operation_word, declared_operation_of_word, declared_operation_argv, declared_operation_arguments,
   declared_operation_verdict, declared_operation_reading, DeclaredOperationHeld, DeclaredOperationRed, DeclaredOperationEndedWithoutVerdict,
 }
-import gunbc.compute.work_request { RunDeclared, CompileEntry, work_refusal_kind_word }
+import gunbc.compute.work_request { RunDeclared, CompileEntry, WorkOperation, work_refusal_kind_word }
+import gunbc.compute.work_provider_local { compute_operation_composition, compute_composed_paths, compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused }
+import extdeps.crypto.hash { sha256_digest }
 import gunbc.compute.work_class_grant { work_class_of, work_class_wire }
 import std.materialization_provider { compute_work_operation_preimage }
 import std.judgment_contract { length_prefixed_encode }
@@ -71,8 +73,8 @@ test fn the_unit_runs_the_clippy_row_once_gated_by_its_own_items_file_after_the_
   let starts = split(s: w_service(), delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "ExecStart="))
   let expected = join([
     "ExecStart=/usr/bin/xargs -0 -a /tmp/.remote-compile/declared-clippy -I {} /usr/bin/time -v /usr/bin/env {}",
-    " /opt/gunbc-compile/bundle/fixture-1/rust/bin/cargo --config /opt/gunbc-compile/bundle/fixture-1/cargo-config.toml",
-    " clippy --all-targets --locked --offline --jobs ", w_jobs(), " -- -D warnings",
+    " /opt/gunbc-compile/bundle/fixture-1/rust/bin/cargo clippy --all-targets",
+    " --config /opt/gunbc-compile/bundle/fixture-1/cargo-config.toml --locked --offline --jobs ", w_jobs(), " -- -D warnings",
   ], "")
   let clippy = starts |> filter(l => string_contains(s: l, pattern: " clippy "))
   let claims = starts |> filter(l => string_contains(s: l, pattern: "/tmp/.remote-compile/claims"))
@@ -85,6 +87,44 @@ data w_identity: String = "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d1
 
 fn w_clippy_words() -> List<String> {
   concat(["/usr/bin/env", w_identity], restricted_compile_declared_command_after_identity(bundle: w_bundle, limits: restricted_compile_limit_maximums(), key: ClippyAllTargets {}))
+}
+
+fn w_nth_or_empty(xs: List<String>, n: Int) -> String {
+  match xs |> skip(n: n) |> first {
+    Present { value: x } => x
+    Absent => ""
+  }
+}
+
+test fn the_bundle_cargo_config_reaches_clippys_own_check_after_the_subcommand() -> Bool {
+  let around = split(s: join(w_clippy_words(), " "), delimiter: " clippy ")
+  let options = w_nth_or_empty(xs: split(s: w_nth_or_empty(xs: around, n: 1), delimiter: " -- "), n: 0)
+  count(around) == 2
+    && !string_contains(s: w_nth_or_empty(xs: around, n: 0), pattern: "--config")
+    && string_contains(s: options, pattern: "--config /opt/gunbc-compile/bundle/fixture-1/cargo-config.toml")
+}
+
+data w_listed: List<String> = ["Cargo.toml", "dag/a.dag", "src/main.rs", "tools/whole_corpus_compile_measured_root_demands.json"]
+
+fn w_local_manifest(op: WorkOperation, listed: List<String>) -> String {
+  let composition = compute_operation_composition(op: op)
+  let paths = compute_composed_paths(composition: composition, listed: listed, gone: [])
+  match compute_subject_manifests(composition: composition, paths: paths, digests: map(paths, p => sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111"))) {
+    SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => manifest.hex as String
+    SubjectManifestsRefused { detail } => concat("refused: ", detail)
+  }
+}
+
+test fn a_change_outside_dag_and_src_moves_a_declared_rows_local_key_and_not_a_compiles() -> Bool {
+  let without = w_listed |> filter(p => p != "tools/whole_corpus_compile_measured_root_demands.json")
+  let clippy = RunDeclared { row: ClippyAllTargets {} }
+  let compile = CompileEntry { entry: "dag/a.dag" as FilePath }
+  let clippy_with = w_local_manifest(op: clippy, listed: w_listed)
+  let clippy_without = w_local_manifest(op: clippy, listed: without)
+  !starts_with(s: clippy_with, prefix: "refused") && !starts_with(s: clippy_without, prefix: "refused")
+    && clippy_with != clippy_without
+    && w_local_manifest(op: compile, listed: w_listed) == w_local_manifest(op: compile, listed: without)
+    && any(compute_composed_paths(composition: compute_operation_composition(op: clippy), listed: w_listed, gone: []), p => p == "tools/whole_corpus_compile_measured_root_demands.json")
 }
 
 fn w_record(command: List<String>, status: Int, signal: Int?) -> String {
