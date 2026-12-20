@@ -36,19 +36,19 @@ data forged_reading_source: String = "OriginReadingTaken { reading: OriginReadin
 data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
 
 test data a_forged_origin_reading_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: origin_reading_probe_source(body: forged_reading_source), diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 1)
+  located_row(source: origin_reading_probe_source(body: forged_reading_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
 
 
 data forged_manifest_read_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
 test data a_forged_manifest_read_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: forged_manifest_read_source, diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 1)
+  located_row(source: forged_manifest_read_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
 
 
 data forged_readback_confirmed_source: String = "module probe_fabric_m0_forged_confirmed\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackConfirmed }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> OriginReadback {\n  ReadbackConfirmed { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
 test data a_forged_confirmed_readback_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: forged_readback_confirmed_source, diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 1)
+  located_row(source: forged_readback_confirmed_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
 
 
 data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimport test.claim.fabric_m0_commit_witness { witness_reading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: witness_reading(d: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex }) }\n}\n"
@@ -58,4 +58,4 @@ test data the_deleted_wrapper_proxy_route_no_longer_compiles: CompileFixtureRow 
   located_row(source: wrapper_proxy_source, diagnostic_class: "MissingExport", subject_name: "witness_reading", cmp: cmp_eq(), k: 1)
 
 test data the_sanctioned_read_route_draws_no_violation: CompileFixtureRow =
-  located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 0)
+  located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 0)
