@@ -454,6 +454,25 @@ fn resolve_paramless_generic_use_decl(env: TypeEnv, n: Node, decl: Node, brand: 
 
 fn resolve_generic_use_decl(env: TypeEnv, n: Node) -> Node {
   let brand = authored_name(env: env, node: n)
+  if contains(brand, ".") {
+    match v1.compiler.infer_env.read_full_path_type(census: env.symbol_index.entries, qualified_name: brand) {
+      v1.compiler.infer_env.FptFound { decl: decl } =>
+        if decl.params |> count > 0 { decl }
+        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
+      v1.compiler.infer_env.FptFoundArm { owner: _, arm: arm } =>
+        if arm.params |> count > 0 { arm }
+        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: arm, brand: brand) }
+      v1.compiler.infer_env.FptFoundOther { decl: decl, kind: _ } =>
+        if decl.params |> count > 0 { decl }
+        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
+      v1.compiler.infer_env.FptMissing { qualified_name: _ } => resolve_generic_use_decl_by_name(env: env, n: n, brand: brand)
+    }
+  } else {
+    resolve_generic_use_decl_by_name(env: env, n: n, brand: brand)
+  }
+}
+
+fn resolve_generic_use_decl_by_name(env: TypeEnv, n: Node, brand: String) -> Node {
   match lookup_type_for(env: env, node: n) {
     Present { value: decl } =>
       if decl.params |> count > 0 { decl }
@@ -845,7 +864,8 @@ fn missing_generic_args_diagnostics(n: Node, env: TypeEnv, module_name: String) 
     if contains(type_name, ".") {
       match v1.compiler.infer_env.read_full_path_type(census: env.symbol_index.entries, qualified_name: type_name) {
         v1.compiler.infer_env.FptFound { decl: d } => if d.params |> count > 0 { [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: d.params |> count, got: 0, span: n.span }, module_name: module_name)] } else { [] }
-        v1.compiler.infer_env.FptWrongKind { qualified_name: _, found_kind: _ } => []
+        v1.compiler.infer_env.FptFoundArm { owner: owner, arm: _ } => if owner.params |> count > 0 { [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: owner.params |> count, got: 0, span: n.span }, module_name: module_name)] } else { [] }
+        v1.compiler.infer_env.FptFoundOther { decl: _, kind: _ } => []
         v1.compiler.infer_env.FptMissing { qualified_name: _ } => []
       }
     } else {
@@ -1286,13 +1306,23 @@ fn qualified_reference_with_declaration(n: Node, type_name: String, env: TypeEnv
   if n.declaration != none || qualified_last_segment(name: type_name) == type_name {
     n
   } else {
-    match symbol_index_lookup(index: env.symbol_index, qualified_name: type_name) {
-      Present { value: selected } =>
+    match v1.compiler.infer_env.read_full_path_type(census: env.symbol_index.entries, qualified_name: type_name) {
+      v1.compiler.infer_env.FptFound { decl: selected } =>
         match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
         }
-      Absent => n
+      v1.compiler.infer_env.FptFoundArm { owner: _, arm: selected } =>
+        match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
+          Present { value: d } => node_with_declaration(n: n, declaration: d)
+          Absent => n
+        }
+      v1.compiler.infer_env.FptFoundOther { decl: selected, kind: _ } =>
+        match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
+          Present { value: d } => node_with_declaration(n: n, declaration: d)
+          Absent => n
+        }
+      v1.compiler.infer_env.FptMissing { qualified_name: _ } => n
     }
   }
 }

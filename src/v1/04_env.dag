@@ -761,8 +761,9 @@ fn node_with_inferred_carried(n: Node, inferred: InferredNode?) -> Node {
 
 type FullPathTypeRead
   = FptFound { decl: Node }
+  | FptFoundArm { owner: Node, arm: Node }
+  | FptFoundOther { decl: Node, kind: String }
   | FptMissing { qualified_name: String }
-  | FptWrongKind { qualified_name: String, found_kind: String }
 
 fn census_declaration_kind_label(n: Node) -> String {
   match n.module_item_kind {
@@ -790,9 +791,9 @@ fn read_full_path_type(census: Map<String, Node>, qualified_name: String) -> Ful
       if is_type_denoting_census_declaration(n: decl) {
         FptFound { decl: decl }
       } else {
-        FptWrongKind {
-          qualified_name: qualified_name,
-          found_kind: census_declaration_kind_label(n: decl)
+        FptFoundOther {
+          decl: decl,
+          kind: census_declaration_kind_label(n: decl)
         }
       }
     Absent =>
@@ -800,9 +801,11 @@ fn read_full_path_type(census: Map<String, Node>, qualified_name: String) -> Ful
       let arm_name = qualified_last_segment(name: qualified_name)
       match map_get(census, owner_path) {
         Present { value: owner } =>
-          if owner.connective == Disj
-            && any(own_children(n: owner), c => own_child_name(c) == arm_name) {
-            FptFound { decl: owner }
+          if owner.connective == Disj {
+            match own_children(n: owner) |> filter(c => own_child_name(c) == arm_name) |> first {
+              Present { value: arm } => FptFoundArm { owner: owner, arm: arm }
+              Absent => FptMissing { qualified_name: qualified_name }
+            }
           } else {
             FptMissing { qualified_name: qualified_name }
           }

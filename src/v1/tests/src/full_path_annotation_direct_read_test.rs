@@ -139,14 +139,18 @@ fn wrong_kind_full_path_annotation_refuses_naming_the_kind() {
     ]);
     eprintln!("[wrong-kind] error messages:\n{}", msgs.join("\n"));
 
+    // the specimen module is named `fnw`, so a bare "fn" substring is satisfied by the path itself:
+    // require the census kind label the direct read renders.
     let kind_named: Vec<&String> = msgs
         .iter()
-        .filter(|m| m.contains("sk11.dr.fnw.Thing") && (m.contains("function") || m.contains("fn")))
+        .filter(|m| {
+            m.contains("sk11.dr.fnw.Thing") && m.contains("it names a function, not a type")
+        })
         .collect();
 
     assert!(
         !kind_named.is_empty(),
-        "expected a refusal naming sk11.dr.fnw.Thing AND the kind found (function); got {msgs:?}"
+        "expected a refusal naming sk11.dr.fnw.Thing AND the census kind label 'it names a function, not a type'; got {msgs:?}"
     );
     let arity_words: Vec<&String> = msgs
         .iter()
@@ -184,6 +188,111 @@ fn qualified_annotation_binds_the_census_not_the_local_same_name() {
     );
 }
 
+/// (P1a) the second argument of a NESTED application is a declared type position: the outer
+/// path resolves, the nested path resolves, and the innermost missing full path must still be
+/// refused exactly once by the direct read with the search silent. This is the side chat's
+/// counterexample `Box<Pair<Int, missing.mod.Nope>>`, measured red at c341c975305 (turn R:
+/// zero refusals anywhere, the compile reported clean).
+#[test]
+fn missing_full_path_in_a_nested_generic_argument_refuses_exactly_once() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_narg.dag",
+        "module sk11.dr.narg\ntype Box<T> { v: T }\ntype Pair<A, B> { a: A, b: B }\nfn f(v: sk11.dr.narg.Box<sk11.dr.narg.Pair<Int, sk11.dr.z.Nope>>) -> Int { 1 }\n",
+    )]);
+    eprintln!("[nested-arg] error messages:\n{}", msgs.join("\n"));
+
+    let direct = direct_read_refusals(&msgs, "sk11.dr.z.Nope");
+    assert_eq!(
+        direct.len(),
+        1,
+        "the second argument of a nested type application must be refused exactly once by the direct read; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.z.Nope").is_empty(),
+        "the per-name search must answer nothing once the direct read owns the position; got {msgs:?}"
+    );
+}
+
+/// (P1b pin) the arity of a full-path generic use comes from the census declaration, not from a
+/// same-named declaration in the consumer module: the correct-arity use is accepted with zero errors.
+#[test]
+fn full_path_generic_arity_comes_from_the_census_not_the_local_shadow() {
+    let msgs = error_diag_messages(vec![
+        src("dr_nb.dag", "module sk11.dr.nb\ntype Box<T> { v: T }\n"),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_nb\ntype Box<A, B> { a: A, b: B }\nfn ok(v: sk11.dr.nb.Box<Int>) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[census-arity-accept] error messages:\n{}", msgs.join("\n"));
+    assert!(
+        msgs.is_empty(),
+        "the census Box<T> has arity 1, so sk11.dr.nb.Box<Int> must be accepted with zero errors regardless of the consumer's local Box<A, B>; got {msgs:?}"
+    );
+}
+
+/// (P1b pin) and the mismatch names the CENSUS arity (1), never the consumer's local arity (2).
+#[test]
+fn full_path_generic_arity_mismatch_names_the_census_arity() {
+    let msgs = error_diag_messages(vec![
+        src("dr_nb.dag", "module sk11.dr.nb\ntype Box<T> { v: T }\n"),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_nb\ntype Box<A, B> { a: A, b: B }\nfn bad(v: sk11.dr.nb.Box<Int, Bool>) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[census-arity-refuse] error messages:\n{}", msgs.join("\n"));
+
+    let census_arity: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.nb.Box") && m.contains("expects 1 type arguments, got 2"))
+        .collect();
+    assert!(
+        !census_arity.is_empty(),
+        "the refusal must name the census arity (expects 1 type arguments, got 2); got {msgs:?}"
+    );
+    let local_arity: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.nb.Box") && m.contains("expects 2 type arguments"))
+        .collect();
+    assert!(
+        local_arity.is_empty(),
+        "the consumer's local Box<A, B> must not be the declaration the answer came from; got {msgs:?}"
+    );
+}
+
+/// (P1a red-control, royal-ibex-569's shape) a FIELD annotated with a full path that names a
+/// function must be refused exactly once by the direct read, naming the kind, with the search silent.
+#[test]
+fn field_full_path_alias_refuses_by_kind() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_al.dag",
+            "module sk11.dr.al\nfn Alias(x: Int) -> Int { x }\n",
+        ),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\ntype Holder { h: sk11.dr.al.Alias }\n",
+        ),
+    ]);
+    eprintln!("[field-alias] error messages:\n{}", msgs.join("\n"));
+
+    let direct = direct_read_refusals(&msgs, "sk11.dr.al.Alias");
+    assert_eq!(
+        direct.len(),
+        1,
+        "a field annotated with a full path that names a function must be refused exactly once by the direct read; got {msgs:?}"
+    );
+    assert!(
+        direct[0].contains("it names a function, not a type"),
+        "the refusal must name the kind found; got {direct:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.al.Alias").is_empty(),
+        "the per-name search must answer nothing in a field position; got {msgs:?}"
+    );
+}
+
 /// Accepted twin of the wrong-kind arm: same module shape, but `Thing` is a type.
 #[test]
 fn right_kind_full_path_annotation_is_accepted() {
@@ -196,14 +305,9 @@ fn right_kind_full_path_annotation_is_accepted() {
     ]);
     eprintln!("[right-kind-twin] error messages:\n{}", msgs.join("\n"));
 
-    let refuses: Vec<&String> = msgs
-        .iter()
-        .filter(|m| m.contains("sk11.dr.fnw.Thing") || m.contains("Thing"))
-        .collect();
-
     assert!(
-        refuses.is_empty(),
-        "accepted twin must not be refused; got {msgs:?}"
+        msgs.is_empty(),
+        "accepted twin must produce ZERO errors, not merely no message naming the type; got {msgs:?}"
     );
 }
 /// Helpers for the (B') position witnesses: the swept positions must be answered by
