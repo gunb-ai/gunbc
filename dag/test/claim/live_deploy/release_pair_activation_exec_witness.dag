@@ -203,8 +203,11 @@ import gunbc.host.host_effect {
   HostOs,
   host_effect_identity_evidence,
   SudoNopasswdGrantListProbe,
+  SshShell,
 }
-import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host }
+import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host, reconcile_sudo_nopasswd_grant_list_outcome }
+import gunbc.typed_argv_exec { TypedArgvExecConverged }
+import extdeps.ssh.session { SshSessionExecResult }
 import gunbc.fleet.fleet_intent { srv1_host }
 import std.realization_reconcile { Converged, NotConverged }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_local_access }
@@ -2300,21 +2303,22 @@ fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
 
 fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
   let pol = pol_in
-  let stub_loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
-  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
-  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ] || [ \"$1\" = \"-ll\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
-  let list_arm_tail = concat(concat(concat(list_arm, log), "; exit 0; else echo \"LIST-REFUSED $c $*\" >> "), "")
-  let list_arm_line = concat(concat(list_arm_tail, log), "; exit 1; fi; fi")
+  let stub_loop = "; j=\"$*\"; auth=0; listed=0; mrule=\"\"; POL=\""
+  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=\"${rule%% *}\"; if [ \"$rc\" = \"$c\" ]; then listed=1; rp=\"${rule#* }\"; if [ \"$rp\" = \"$rule\" ]; then rp=\"\"; fi; hit=0; if [ -z \"$rp\" ]; then hit=1; else case \"$rp\" in ^*) if [[ \"$j\" =~ $rp ]]; then hit=1; fi ;; *) case \"$j\" in $rp) hit=1 ;; esac ;; esac; fi; if [ \"$hit\" = \"1\" ]; then auth=1; mrule=\"$rule\"; break; fi; fi; done; IFS=\" \"; "
+  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ] || [ \"$1\" = \"-ll\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"0\" ]; then echo \"LIST-REFUSED $c $*\" >> ")
+  let list_arm_mid = concat(concat(list_arm, log), "; exit 1; fi; printf 'Sudoers entry: stub\\n    RunAsUsers: root\\n    Options: !authenticate\\n    Commands:\\n\\t%s\\n    Matched: %s\\n' \"$mrule\" \"$c $j\"; echo \"LIST-OK $c $*\" >> ")
+  let list_arm_line = concat(concat(list_arm_mid, log), "; exit 0; fi")
   let run_arm = concat(concat(concat(concat(concat(concat("c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> "), log), "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
   let run_arm_mid = concat(concat(run_arm, log), "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
   let run_arm_sed = concat(concat(run_arm_mid, log), "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
   let run_arm_line = concat(concat(run_arm_sed, log), "; exit 8 ;; esac; fi")
   join([
-    "#!/bin/sh",
+    "#!/bin/bash",
     "set -f",
     concat("echo \"$*\" >> ", log),
     concat(concat("if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ", log), "; exit 9; fi"),
     "shift",
+    "if [ \"$1\" = \"-V\" ]; then echo \"Sudo version 1.9.16p2\"; exit 0; fi",
     list_arm_line,
     run_arm_line,
     "exec \"$c\" \"$@\"",
@@ -2773,8 +2777,10 @@ test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool 
         acc
       },
   )
-  ln_line == "/usr/bin/ln -T -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*/row /opt/gunbc/.gunbc-deployment-execution.*.lock" &&
-    mkdir_line == "/usr/bin/mkdir -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*" &&
+  ln_line == "/usr/bin/ln ^-T -- /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock\\.stage\\.[A-Za-z0-9][A-Za-z0-9._-]*/row /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock$" &&
+    mkdir_line == "/usr/bin/mkdir ^-- /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock\\.stage\\.[A-Za-z0-9][A-Za-z0-9._-]*$" &&
+    string_contains(s: ln_line, pattern: "^-T") &&
+    string_contains(s: mkdir_line, pattern: "^--") &&
     string_contains(s: ln_line, pattern: fleet_ci_deployment_tree_root as String) &&
     string_contains(s: mkdir_line, pattern: fleet_ci_deployment_tree_root as String)
 }
@@ -3292,6 +3298,69 @@ fn w_sudo_ran(exit_code: Int, stdout: String, stderr: String) -> ProcessRunOutco
   ProcessRan { observation: process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
 }
 
+fn w_stub_observation(claim: String, args: List<String>) -> ProcessRunOutcome {
+  match run_shell_command_capture(
+    command: w_argv(program: w_uncataloged(name: w_lease_adopt_stub_path(claim: claim)), arguments: args),
+    transport: LocalExec,
+  ) {
+    ProcessOutputPresent { text } => ProcessRan { observation: process_observation(exit_code: 0, stdout: text, stderr: "") }
+    ProcessOutputAbsent => ProcessNotSpawned { program: "sudo-stub" as NonEmptyStr, cause: "the sudo stand-in did not run" as NonEmptyStr }
+    ProcessRefused { exit_code: code, stderr: err } => ProcessRan { observation: process_observation(exit_code: code, stdout: "", stderr: err) }
+  }
+}
+
+fn w_grant_prod_reconcile(claim: String, probe: SudoNopasswdGrantListProbeShape, ask_args: List<String>) -> Bool {
+  let version = w_stub_observation(claim: claim, args: ["-n", "-V"])
+  let ask = w_stub_observation(claim: claim, args: ask_args)
+  let ask_result = match ask {
+    ProcessRan { observation: o } =>
+      SshSessionExecResult { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent }
+    ProcessNotSpawned { program: _, cause: why } =>
+      SshSessionExecResult { exit_code: 127, success: false, stdout: "", stderr: why as String, wall_deadline_seconds: Absent }
+  }
+  match reconcile_sudo_nopasswd_grant_list_outcome(
+    probe: probe,
+    version_outcome: version,
+    outcome: TypedArgvExecConverged { result: ask_result },
+    intent: HostEffectIntent {
+      target: HostOs { node: srv1_host },
+      effect: SudoNopasswdGrantListProbe { probe: probe },
+      evidence: host_effect_identity_evidence,
+      transport: SshShell { ssh_host: "srv1" as NonEmptyStr },
+      privilege_denial: none,
+    },
+  ) {
+    Converged { evidence: _, applied: _ } => true
+    NotConverged { reason: _, applied: _ } => false
+  }
+}
+
+fn w_grant_prod_not_admits(claim: String, probe: SudoNopasswdGrantListProbeShape, ask_args: List<String>) -> Bool {
+  let version = w_stub_observation(claim: claim, args: ["-n", "-V"])
+  let ask = w_stub_observation(claim: claim, args: ask_args)
+  let ask_result = match ask {
+    ProcessRan { observation: o } =>
+      SshSessionExecResult { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent }
+    ProcessNotSpawned { program: _, cause: why } =>
+      SshSessionExecResult { exit_code: 127, success: false, stdout: "", stderr: why as String, wall_deadline_seconds: Absent }
+  }
+  match reconcile_sudo_nopasswd_grant_list_outcome(
+    probe: probe,
+    version_outcome: version,
+    outcome: TypedArgvExecConverged { result: ask_result },
+    intent: HostEffectIntent {
+      target: HostOs { node: srv1_host },
+      effect: SudoNopasswdGrantListProbe { probe: probe },
+      evidence: host_effect_identity_evidence,
+      transport: SshShell { ssh_host: "srv1" as NonEmptyStr },
+      privilege_denial: none,
+    },
+  ) {
+    Converged { evidence: _, applied: _ } => false
+    NotConverged { reason: _, applied: _ } => true
+  }
+}
+
 fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
   SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/ln" as NonEmptyStr,
@@ -3328,9 +3397,22 @@ test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> B
       wanted: 0,
     )
     let listed = w_lease_adopt_stub_stdout(claim: claim)
+    let ln_prod_admits = w_grant_prod_reconcile(
+      claim: claim,
+      probe: w_lease_adopt_ln_probe(),
+      ask_args: w_sudo_ask_args(probe: w_lease_adopt_ln_probe()),
+    )
+    let mkdir_prod_admits = w_grant_prod_reconcile(
+      claim: claim,
+      probe: w_lease_adopt_mkdir_probe(),
+      ask_args: w_sudo_ask_args(probe: w_lease_adopt_mkdir_probe()),
+    )
     ln_ok && mkdir_ok
+      && ln_prod_admits && mkdir_prod_admits
       && string_contains(s: listed, pattern: "LIST-OK /usr/bin/ln")
       && string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+      && string_contains(s: listed, pattern: "-ll /usr/bin/ln -T -- ")
+      && string_contains(s: listed, pattern: "-ll /usr/bin/mkdir -- ")
   }
 }
 
@@ -3397,7 +3479,12 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
       lock_path: traversal_lock,
     )
     let listed = w_lease_adopt_stub_stdout(claim: claim)
-    rule_refuses && string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/mkdir")
+    let prod_not_admits = w_grant_prod_not_admits(
+      claim: claim,
+      probe: w_lease_adopt_mkdir_probe(),
+      ask_args: ["-n", "-ll", "/usr/bin/mkdir", "--", traversal_stage],
+    )
+    rule_refuses && prod_not_admits && string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/mkdir")
       && match guard {
         Present { value: cause } => string_contains(s: cause as String, pattern: "outside the legal grammar")
         Absent => false
