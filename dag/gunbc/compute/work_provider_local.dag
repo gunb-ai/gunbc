@@ -3445,14 +3445,14 @@ fn compute_vm_stage_inputs(instance: HostDashboardInstance, commit: String, layo
             let source = VmInputDrive { drive_id: compute_vm_input_source, image: source_image as FilePath }
             match dependency {
               NoComputeDependency => ComputeVmInputsStaged { drives: [source] }
-              VerifiedBuildBinaries { gunbc } => {
+              VerifiedBuildBinaries { gunbc: binary } => {
                 let bin_dir = join([dir, "/gunbc-bin"], "")
                 let bin_image = join([dir, "/gunbc.ext4"], "")
                 if !shell.Mkdir.Parents(path: bin_dir).success {
                   ComputeVmInputsRefused { detail: join(["could not create ", bin_dir], "") }
                 } else {
                   match compute_exec(program: env_absolute_program().invocation as String, workdir: dir, args: argv_words(command: cp_command(
-                    source: fabric_blob_reading_path(reading: gunbc) as String,
+                    source: fabric_blob_reading_path(reading: binary) as String,
                     destination: join([bin_dir, "/", gunbc_binary_name(b: GunbcDriver) as String], ""),
                   ))) {
                     ComputeExecFailed { exit_code, stdout: _, stderr } =>
