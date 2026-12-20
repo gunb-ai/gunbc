@@ -24,7 +24,7 @@ import v2.std.cross_tree.import_model { V2Tree }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
 import v2.std.node_query { construct_tag_optional }
-import v2.std.node { Atom, Authored, Node, Symbol, TypeNode, symbol_lexeme }
+import v2.std.node { Arrow, Atom, Authored, ComputationNode, Conj, Disj, Instantiation, Node, Symbol, TypeNode, symbol_lexeme }
 import v2.compiler.inferred_tree { ObligatedInferredTree }
 import std.occurrence_identity { OccurrenceSynthetic }
 import std.optional { Absent, Optional, Present }
@@ -191,6 +191,7 @@ type NrfpReading {
   read_withheld: Symbol
   read_supplied: Symbol
   fact: Symbol
+  fact_shape: Symbol
 }
 
 fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
@@ -200,7 +201,8 @@ fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
       tag: ^nrfp_refused_at_resolve,
       read_withheld: ^nrfp_refused_at_resolve,
       read_supplied: ^nrfp_refused_at_resolve,
-      fact: ^nrfp_refused_at_resolve
+      fact: ^nrfp_refused_at_resolve,
+      fact_shape: ^nrfp_refused_at_resolve
     }
     Accepted { value: resolved, diagnostics: _ } =>
       match infer(tree: resolved) {
@@ -209,7 +211,8 @@ fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
           tag: nrfp_tag_answer(target: nrfp_target(resolved: resolved, field: field)),
           read_withheld: ^nrfp_infer_refused,
           read_supplied: ^nrfp_infer_refused,
-          fact: ^nrfp_infer_refused
+          fact: ^nrfp_infer_refused,
+          fact_shape: ^nrfp_infer_refused
         }
         Accepted { value: inferred, diagnostics: d } =>
           match nrfp_bearer(n: resolved.root, field: field) {
@@ -218,7 +221,8 @@ fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
               tag: ^nrfp_target_absent,
               read_withheld: ^nrfp_target_absent,
               read_supplied: ^nrfp_target_absent,
-              fact: ^nrfp_target_absent
+              fact: ^nrfp_target_absent,
+              fact_shape: ^nrfp_target_absent
             }
             Present { value: bearer } =>
               let target = nrfp_field_target(n: bearer, field: field)
@@ -241,7 +245,34 @@ fn nrfp_reading(src: String, field: Symbol, supplied: Symbol) -> NrfpReading {
                     resolved: resolved
                   )
                 ),
-                fact: nrfp_fact_answer(inferred: inferred, target: target)
+                fact: nrfp_fact_answer(inferred: inferred, target: target),
+                fact_shape: nrfp_fact_shape(inferred: inferred, target: target)
+              }
+          }
+      }
+  }
+}
+
+// The fact's shape, read separately from its name: a field owed a variant can be given a type that is an atom,
+// a conj (the arm's own record shape), a disj, an arrow or an instantiation, and which of those infer grounded is
+// what separates 'the arm was never read' from 'the arm was read as a record'.
+fn nrfp_fact_shape(inferred: ObligatedInferredTree, target: Optional<Node>) -> Symbol {
+  match target {
+    Absent => ^nrfp_target_absent
+    Present { value: node } =>
+      match inferred.facts.lookup(node) {
+        Absent => ^nrfp_no_facts
+        Present { value: facts } =>
+          match inferred_facts_resolved_type(facts: facts) {
+            Violates { diagnostic: _ } => ^nrfp_underived
+            Holds { value: declared } =>
+              match declared.kind {
+                TypeNode { connective: Atom { identity: name } } => name
+                TypeNode { connective: Conj } => ^nrfp_fact_conj
+                TypeNode { connective: Disj } => ^nrfp_fact_disj
+                TypeNode { connective: Arrow } => ^nrfp_fact_arrow
+                TypeNode { connective: Instantiation } => ^nrfp_fact_instantiation
+                ComputationNode { behavior: _ } => ^nrfp_fact_computation
               }
           }
       }
@@ -270,9 +301,26 @@ data nrfp_nested_record_src: String = "module p\n\ntype Leaf { name: Int }\n\nty
 // of Holder's k field, whose declared type Kind is the variant. This is the shape that still refuses.
 data nrfp_arm_src: String = "module p\n\ntype Kind = Branch { label: Int } | Plain\n\ntype Holder { k: Kind }\n\nfn make() -> Holder {\n  Holder { k: Branch { label: 1 } }\n}"
 
-fn nrfp_nested_reading() -> NrfpReading { nrfp_reading(src: nrfp_nested_record_src, field: ^item, supplied: ^Leaf) }
+fn nrfp_nested_reading() -> NrfpReading { nrfp_reading(src: nrfp_nested_record_src, field: ^tag, supplied: ^Wrapper) }
 
 fn nrfp_arm_reading() -> NrfpReading { nrfp_reading(src: nrfp_arm_src, field: ^k, supplied: ^Kind) }
+
+// Shape three: an arm with no payload, mentioned bare in the field. No braces, so no construct of any kind: the
+// value is a reference. ShapeHolder's occurrence_id field is written this way.
+data nrfp_bare_arm_src: String = "module p\n\nimport std.types { List }\n\ntype Slot = Held | Skipped\n\ntype Boxer { s: Slot }\n\nfn make() -> Boxer {\n  Boxer { s: Held }\n}"
+
+// Shape four: an empty list literal in a parameterized field. ShapeHolder's children field is written this way.
+data nrfp_list_src: String = "module p\n\nimport std.types { List }\n\ntype Bag { items: List<Int> }\n\nfn make() -> Bag {\n  Bag { items: [] }\n}"
+
+// Shape five: the same arm as shape two, spelled as an application. The reader accepts this spelling on its own
+// route, so a row here says whether the record spelling is what falls between two readers.
+data nrfp_arm_call_src: String = "module p\n\ntype Kind2 = Tick(Int) | Plain\n\ntype Holder2 { m: Kind2 }\n\nfn make() -> Holder2 {\n  Holder2 { m: Tick(1) }\n}"
+
+fn nrfp_bare_reading() -> NrfpReading { nrfp_reading(src: nrfp_bare_arm_src, field: ^s, supplied: ^Slot) }
+
+fn nrfp_list_reading() -> NrfpReading { nrfp_reading(src: nrfp_list_src, field: ^items, supplied: ^List) }
+
+fn nrfp_arm_call_reading() -> NrfpReading { nrfp_reading(src: nrfp_arm_call_src, field: ^m, supplied: ^Kind2) }
 
 // Each row below is one hypothesis, so the leg returns a table rather than a single verdict. Where a row fails, the
 // reading above says which alternative it refutes; none of these rows is tuned to a hoped-for answer.
@@ -309,11 +357,36 @@ test fn arm_application_in_a_field_grounds_as_kind() -> Bool {
   nrfp_arm_reading().fact == ^Kind
 }
 
+test fn positional_arm_application_in_a_field_reads_as_its_arm_with_the_position_withheld() -> Bool {
+  nrfp_arm_call_reading().read_withheld == ^Tick
+}
+
+test fn positional_arm_application_in_a_field_reads_as_its_arm_with_the_position_supplied() -> Bool {
+  nrfp_arm_call_reading().read_supplied == ^Tick
+}
+
+test fn positional_arm_application_in_a_field_grounds_as_kind2() -> Bool {
+  nrfp_arm_call_reading().fact == ^Kind2
+}
+
+test fn bare_arm_mention_in_a_field_grounds_as_its_variant() -> Bool {
+  nrfp_bare_reading().fact == ^Slot
+}
+
+test fn bare_arm_mention_in_a_field_carries_no_construct_tag() -> Bool {
+  nrfp_bare_reading().tag == ^nrfp_tag_absent
+}
+
+test fn empty_list_literal_in_a_field_grounds_as_an_instantiation() -> Bool {
+  nrfp_list_reading().fact_shape == ^nrfp_fact_instantiation
+}
+
 fn nrfp_decode(r: NrfpReading) -> String {
   "tag=" + symbol_lexeme(sym: r.tag)
     + " withheld=" + symbol_lexeme(sym: r.read_withheld)
     + " supplied=" + symbol_lexeme(sym: r.read_supplied)
     + " fact=" + symbol_lexeme(sym: r.fact)
+    + " fact_shape=" + symbol_lexeme(sym: r.fact_shape)
     + " reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + symbol_lexeme(sym: sym) })
 }
 
@@ -323,4 +396,16 @@ fn nrfp_decode_nested() -> CliWireResponse {
 
 fn nrfp_decode_arm() -> CliWireResponse {
   CliWirePrintable { bytes: nrfp_decode(r: nrfp_arm_reading()), exit: ExitSuccess }
+}
+
+fn nrfp_decode_bare() -> CliWireResponse {
+  CliWirePrintable { bytes: nrfp_decode(r: nrfp_bare_reading()), exit: ExitSuccess }
+}
+
+fn nrfp_decode_list() -> CliWireResponse {
+  CliWirePrintable { bytes: nrfp_decode(r: nrfp_list_reading()), exit: ExitSuccess }
+}
+
+fn nrfp_decode_arm_call() -> CliWireResponse {
+  CliWirePrintable { bytes: nrfp_decode(r: nrfp_arm_call_reading()), exit: ExitSuccess }
 }
