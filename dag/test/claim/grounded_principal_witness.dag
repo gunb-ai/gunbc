@@ -92,10 +92,10 @@ fn srv1_host_observation() -> gunbc.ci.ci_deploy_target_host.DeployTargetHostObs
 test fn witness_ci_runner_grounded_access_gate_permits() -> Bool {
   match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
     access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    fixture_actor: Present {
+    fixture_actor: std.optional.optional_present(
       value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
-    },
-    fixture_host: Present { value: srv1_host_observation() }
+    ),
+    fixture_host: std.optional.optional_present(value: srv1_host_observation())
   ) {
     std.access.Permit => true
     std.access.Deny { refusal: _ } => false
@@ -105,10 +105,10 @@ test fn witness_ci_runner_grounded_access_gate_permits() -> Bool {
 test fn witness_operator_grounded_access_gate_permits() -> Bool {
   match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
     access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access,
-    fixture_actor: Present {
+    fixture_actor: std.optional.optional_present(
       value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access)
-    },
-    fixture_host: Present { value: srv1_host_observation() }
+    ),
+    fixture_host: std.optional.optional_present(value: srv1_host_observation())
   ) {
     std.access.Permit => true
     std.access.Deny { refusal: _ } => false
@@ -229,4 +229,8 @@ test fn witness_posix_sudo_grant_materializes_execute_grant() -> Bool {
     && std.effect_grant.verb_eq(a: std.effect_grant.grant_verb(g: projected), b: std.effect_grant.Execute)
     && std.effect_grant.position_under(target: expected, root: root)
     && std.effect_grant.position_under(target: root, root: expected)
+}
+
+test fn witness_host_identity_operator_principal_name_is_briansrls() -> Bool {
+  gunbc.host.host_identity_access.host_identity_operator_principal_name() == "briansrls"
 }
