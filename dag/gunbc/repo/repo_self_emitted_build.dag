@@ -3,8 +3,18 @@ module gunbc.repo.repo_self_emitted_build
 import std.types { String }
 import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
 
-data repo_self_emitted_cargo_build_flags: String = "build --release --offline --message-format json --color never"
+data repo_self_emitted_cargo_build_flags: String = "build --release --offline --locked --message-format json --color never"
 
 fn repo_self_emitted_crate_build_command(cargo: String) -> String {
-  join(["RUSTFLAGS=\"$RUSTFLAGS ", repo_self_warning_denial_rustflags(), "\" ", cargo, " ", repo_self_emitted_cargo_build_flags], "")
+  join(
+    [
+      "CARGO_TARGET_DIR=target RUSTFLAGS=\"$RUSTFLAGS ",
+      repo_self_warning_denial_rustflags(),
+      "\" ",
+      cargo,
+      " ",
+      repo_self_emitted_cargo_build_flags
+    ],
+    ""
+  )
 }
