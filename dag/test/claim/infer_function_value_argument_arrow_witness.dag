@@ -260,6 +260,8 @@ test data both_sides_aliased_callable_formal_refuses: CompileFixtureRow =
 test data nested_callable_formal_other_instantiation_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: nested_callable_formal_other_instantiation_source, produced: "Rec<Primitive(String)>")
 
+data map_accumulator_fold_accepted_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String, List, Map }\nimport std.algebra { fold_list, empty_map, map_insert }\ntype Attained { name: String, attained: Int }\nfn attained_index(rows: List<Attained>) -> Map<String, Int> {\n  fold_list(\n    xs: rows,\n    empty: empty_map(),\n    cons: fn(acc, row) { map_insert(m: acc, key: row.name, value: row.attained) }\n  )\n}\n"
+
 test data matching_concrete_callable_formals_accepted: CompileFixtureRow =
   row_count(
     fixture: single_module_fixture(inline_fixture_module(matching_concrete_callable_formals_source)),
@@ -271,6 +273,14 @@ test data matching_concrete_callable_formals_accepted: CompileFixtureRow =
 test data matching_aliased_callable_formals_accepted: CompileFixtureRow =
   row_count(
     fixture: single_module_fixture(inline_fixture_module(matching_aliased_callable_formals_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+
+test data map_accumulator_fold_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(map_accumulator_fold_accepted_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
     k: 0,
