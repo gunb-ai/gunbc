@@ -36332,6 +36332,7 @@ mod suffix_witness_tests {
             "list_concat",
             &[(None, fresh_left.clone()), (None, paid.clone())],
             &ctx,
+            None,
         )
         .expect("concat builtin")
         .expect("list_concat is a known builtin");
@@ -36341,7 +36342,12 @@ mod suffix_witness_tests {
         assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
         // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
         let long_fresh = ints(&[7, 8, 9, 10]);
-        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
+        let not_carried = eval_builtin(
+            "list_concat",
+            &[(None, paid), (None, long_fresh)],
+            &ctx,
+            None,
+        )
             .expect("concat builtin")
             .expect("list_concat is a known builtin");
         assert!(
@@ -36351,7 +36357,12 @@ mod suffix_witness_tests {
         // Neither side paid for: nothing is entered.
         let a = ints(&[1]);
         let b = ints(&[2]);
-        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
+        let child = eval_builtin(
+            "list_concat",
+            &[(None, a), (None, b)],
+            &ctx,
+            None,
+        )
             .expect("concat builtin")
             .expect("list_concat is a known builtin");
         assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
