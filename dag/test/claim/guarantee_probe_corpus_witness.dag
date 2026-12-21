@@ -1,7 +1,6 @@
 module test.claim.guarantee_probe_corpus_witness
 
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
 import std.process { ProcessExit }
 import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
 import std.materialization_ladder { string_list_contains }
@@ -210,11 +209,22 @@ fn measured_harness_source_material(paths: List<String>) -> NonEmptyStr {
     xs: paths,
     empty: "guarantee-probe-harness-source" as NonEmptyStr,
     cons: fn(acc, path) {
-      let read = Filesystem.Read(path: path, expect: ExpectSuccess)
+      let read = Filesystem.Read(path: path)
       concat(
         concat(concat(acc as String, "\n=== "), path as String),
         concat(" ===\n", read.content as String),
       ) as NonEmptyStr
+    },
+  )
+}
+
+fn measured_harness_source_reads_all_succeed(paths: List<String>) -> Bool {
+  fold_list(
+    xs: paths,
+    empty: true,
+    cons: fn(acc, path) {
+      let read = Filesystem.Read(path: path)
+      if acc { read.success } else { false }
     },
   )
 }
@@ -860,6 +870,7 @@ test fn subject_revision_is_content_derived_not_fabricated_constant() -> Bool {
   let mislabel_harness = witness_harness_revision(probe: call_mislabel_red_probe)
   let surplus_harness = witness_harness_revision(probe: call_surplus_red_probe)
   mislabel_subject != surplus_subject && mislabel_harness != surplus_harness
+    && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
 }
 
 test fn harness_revision_tracks_expectation_not_probe_id_alone() -> Bool {
@@ -879,6 +890,7 @@ test fn harness_revision_tracks_expectation_not_probe_id_alone() -> Bool {
             harness_source: harness_source,
           )
           mislabel_harness != green_harness
+            && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
         Absent => false
       }
     Absent => false
@@ -900,6 +912,7 @@ test fn harness_revision_tracks_measured_source_not_symbol_spine() -> Bool {
         harness_source: "compile_dag_diagnostic_census|probe_observation_from_census|probe_row_expectation_holds|probe_expectation_fold" as NonEmptyStr,
       )
       from_measured != from_symbol_spine
+        && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
     Absent => false
   }
 }
@@ -926,6 +939,14 @@ test fn harness_revision_includes_compiler_pipeline_not_schema_only() -> Bool {
         harness_source: schema_only,
       )
       from_full != from_schema
+        && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
+        && measured_harness_source_reads_all_succeed(
+          paths: [
+            "dag/gunbc/guarantee_probe_corpus.dag",
+            "dag/gunbc/guarantee_measurement.dag",
+            "dag/gunbc/compile_diagnostic_census.dag",
+          ],
+        )
     Absent => false
   }
 }

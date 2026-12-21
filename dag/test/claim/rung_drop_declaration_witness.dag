@@ -26,6 +26,7 @@ import gunbc.rung_drop.required_gate_bankruptcy { required_gate_bankruptcy }
 import gunbc.rung_drop.text_boundary_identity_wall { text_boundary_identity_wall }
 import gunbc.rung_drop.compile_dag_diagnostic_census_seed_route_retirement {
   compile_dag_diagnostic_census_seed_route_retirement, removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
+  surviving_l1_harness_claim_accounting,
 }
 
 data control_rung_drop: RungDrop = RungDrop {
@@ -272,11 +273,7 @@ data census_route_expected_corpus_claim_ids: List<NonEmptyStr> = [
   "sole_constructor_unadmitted_caller_red_refuses",
   "surplus_red_does_not_satisfy_mislabel_expectation",
   "the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate",
-  "wrong_expectation_does_not_fabricate_clean_receipt"
-  "harness_revision_includes_compiler_pipeline_not_schema_only" as NonEmptyStr,
-  "harness_revision_tracks_expectation_not_probe_id_alone" as NonEmptyStr,
-  "harness_revision_tracks_measured_source_not_symbol_spine" as NonEmptyStr,
-  "subject_revision_is_content_derived_not_fabricated_constant" as NonEmptyStr
+  "wrong_expectation_does_not_fabricate_clean_receipt",
 ]
 
 data census_route_expected_compute_claim_ids: List<NonEmptyStr> = [
@@ -315,10 +312,10 @@ test fn census_route_removed_claim_roster_is_complete_unique_and_verdict_bound()
     && all(corpus_rows, r => count(filter(census_route_expected_corpus_claim_ids, c => (c as String) == (r.claim as String))) == 1)
     && all(census_route_expected_compute_claim_ids, c => count(filter(compute_rows, r => (r.claim as String) == (c as String))) == 1)
     && all(compute_rows, r => count(filter(census_route_expected_compute_claim_ids, c => (c as String) == (r.claim as String))) == 1)
-  count(rows) == 63 && count(floor_rows) == 18 && count(corpus_rows) == 43 && count(compute_rows) == 2
+  count(rows) == 59 && count(floor_rows) == 18 && count(corpus_rows) == 39 && count(compute_rows) == 2
     && no_other_owners && all_before_pinned && all_capability_named && claims_unique && in_both_directions
     && floor_held == 15 && floor_unobs == 3
-    && corpus_held == 30 && corpus_dnh == 4 && corpus_unobs == 9
+    && corpus_held == 30 && corpus_dnh == 4 && corpus_unobs == 5
     && compute_held == 2
 }
 
@@ -364,5 +361,28 @@ test fn census_route_registry_expectation_grain_is_declared() -> Bool {
     && contains_text(haystack: label, needle: "silent_hole_holds")
     && contains_text(haystack: label, needle: "row_primary_blocking_class")
     && contains_text(haystack: label, needle: "registered probe expectation")
-    && contains_text(haystack: label, needle: "37 claim identities")
+    && contains_text(haystack: label, needle: "40 claim identities")
 }
+
+test fn census_route_surviving_l1_harness_claims_are_accounted() -> Bool {
+  let rows = surviving_l1_harness_claim_accounting
+  let expected = census_route_expected_surviving_l1_harness_claim_ids
+  let removed = removed_member_claim_restoration_obligations
+  let notes_ok = all(rows, r =>
+    contains_text(haystack: r.note as String, needle: "SURVIVED the L1 merge")
+      && contains_text(haystack: r.note as String, needle: "73f5cbcd1bb")
+      && contains_text(haystack: r.note as String, needle: "Filesystem.Read"))
+  let ids_exact = all(expected, c => count(filter(rows, r => (r.claim as String) == (c as String))) == 1)
+    && all(rows, r => count(filter(expected, c => (c as String) == (r.claim as String))) == 1)
+  let distinct_from_roster = all(rows, r =>
+    count(filter(removed, o => (o.owner as String) == (r.owner as String) && (o.claim as String) == (r.claim as String))) == 0)
+  let owners_ok = all(rows, r => (r.owner as String) == "test.claim.guarantee_probe_corpus_witness")
+  count(rows) == 4 && notes_ok && ids_exact && distinct_from_roster && owners_ok
+}
+
+data census_route_expected_surviving_l1_harness_claim_ids: List<NonEmptyStr> = [
+  "subject_revision_is_content_derived_not_fabricated_constant",
+  "harness_revision_tracks_expectation_not_probe_id_alone",
+  "harness_revision_tracks_measured_source_not_symbol_spine",
+  "harness_revision_includes_compiler_pipeline_not_schema_only",
+]
