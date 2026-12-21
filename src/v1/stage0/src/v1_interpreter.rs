@@ -29161,10 +29161,10 @@ mod map_shell_outputs_optional_stream_tests {
             &ctx,
         )
         .expect("map_shell_outputs");
-        let Value::Record { fields, .. } = mapped else {
+        let Value::Record { fields, .. } = &mapped else {
             panic!("expected record, got {mapped:?}");
         };
-        let field = ctx.field(&fields, from_key).expect("declared stream field");
+        let field = ctx.field(fields, from_key).expect("declared stream field");
         let expected = match expected {
             None => super::optional_absent(&ctx),
             Some(text) => super::optional_present(str_value(text), &ctx),
