@@ -14,14 +14,14 @@ fn bound(low: NonEmptyStr, high: NonEmptyStr, d: Int, w: Nat) -> DifferenceBound
   DifferenceBound { low_node: low, high_node: high, difference: d, half_width: w }
 }
 
-fn at(is: List<NodeInterval>, n: NonEmptyStr, low: Int, high: Int) -> Bool {
-  match solved_interval(intervals: is, node: n) { Present { value: i } => i.low == low && i.high == high Absent => false }
+fn at(ivs: List<NodeInterval>, n: NonEmptyStr, low: Int, high: Int) -> Bool {
+  match solved_interval(intervals: ivs, node: n) { Present { value: i } => i.low == low && i.high == high Absent => false }
 }
 
 test fn a_closing_reading_tightens_both_paths() -> Bool {
   match solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 10, w: 1), bound(low: "b", high: "c", d: 10, w: 1), bound(low: "a", high: "c", d: 21, w: 0)]) {
     DifferenceSystemRefused { cause: _ } => false
-    DifferenceSystemSolved { intervals: is } => at(is: is, n: "a", low: 0, high: 0) && at(is: is, n: "b", low: 10, high: 11) && at(is: is, n: "c", low: 21, high: 21)
+    DifferenceSystemSolved { intervals: ivs } => at(ivs: ivs, n: "a", low: 0, high: 0) && at(ivs: ivs, n: "b", low: 10, high: 11) && at(ivs: ivs, n: "c", low: 21, high: 21)
   }
 }
 
