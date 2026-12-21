@@ -4195,26 +4195,15 @@ mod cross_claim_demand_census_tests {
     //! than a decoration.
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_node, ExprData, SourceSpan};
 
     use super::{
         absorb_claim_recompute_demand, clear_cross_claim_demand_census, cross_claim_demand_rows,
         eval_recompute_key, eval_recompute_partial_key, eval_recompute_record,
-        eval_recompute_record_unkeyed, trace_totals, Env, ExecutionMode, InterpContext, Value,
+        eval_recompute_record_unkeyed, fresh_ctx, trace_totals, Env, Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn node_at(file: &str, start: i64) -> Rc<crate::v1_std_core::Node> {
         make_expr_node(
@@ -4539,23 +4528,12 @@ mod cross_claim_memo_tests {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_node, no_span, ExprData};
 
     use super::{
-        list_value, service_op_is_credential_bearing, store_cross_claim_pure_memo,
+        fresh_ctx, list_value, service_op_is_credential_bearing, store_cross_claim_pure_memo,
         try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     // Discriminating RED for the required-floor failure in
     // `english_emit_add_ingest_round_trip_holds`: three source spellings resolve to one declared
@@ -10363,24 +10341,10 @@ mod argv_representation_ambiguity_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
-        list_value, push_shell_argv_tokens, with_active_ctx, ExecutionMode, InterpContext,
-        InterpError, Value,
+        fresh_ctx, list_value, push_shell_argv_tokens, with_active_ctx, InterpContext, InterpError,
+        Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     /// `Cons { head, tail }` over `Empty` — the representation a fold produces.
     fn monoid_of(ctx: &InterpContext, items: &[&str]) -> Value {
@@ -12022,6 +11986,44 @@ fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Rc<FieldBind
     name
 }
 
+#[cfg(test)]
+fn fresh_ctx() -> InterpContext {
+    let graph = ResolvedGraph {
+        modules: Rc::new(im::vector![]),
+        item_registry: Rc::new(im::HashMap::new()),
+        item_leaf_owner_modules: Rc::new(im::HashMap::new()),
+        diagnostics: Rc::new(im::vector![]),
+    };
+    InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
+}
+
+#[test]
+fn raw_payload_patterns_preserve_explicit_wrappers_and_null() {
+    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    let ctx = fresh_ctx();
+    for (parent, arm, negative) in [
+        ("Optional", "Present", "Absent"),
+        ("Witness", "Holds", "Violates"),
+    ] {
+        let pattern = MatchPattern::VariantPattern {
+            name: format!("module.{arm}"),
+            parent_enum: Some(format!("module.{parent}")),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentBeforeInference),
+        };
+        let matches = |value| match_pattern(&pattern, &value, &ctx).is_some();
+        let variant = |name| Value::Variant {
+            type_name: ctx.sym(parent),
+            variant_name: ctx.sym(name),
+            fields: Rc::new(vec![]),
+        };
+        assert!(matches(Value::Bool(false)));
+        assert!(matches(variant("Other")));
+        assert!(!matches(Value::Null));
+        assert!(!matches(variant(negative)));
+    }
+}
+
 fn match_pattern(
     pattern: &MatchPattern,
     value: &Value,
@@ -12061,36 +12063,26 @@ fn match_pattern(
                 // `Present`/`Absent` pattern misses and the match falls
                 // through non-exhaustive.
                 let name_last = name.rsplit('.').next().unwrap_or(name);
-                // Kernel-optional / witness raw representation (value-or-Null): the `_ if
-                // Present+Optional` / `_ if Holds+Witness` unwrap arms below the kind-specific arms
-                // were UNREACHABLE for Record/List/Str/Int payloads — Value::Record etc. match
-                // their kind arm first and return None inside it, so `match xs |> first { Present
-                // { value: t } => ... }` failed non-exhaustive on any record element (pre-existing
-                // on main; located via the interpreted-parse suite reds). Hoisted here verbatim;
-                // Variant payloads excluded so the Variant arm's inline raw-value handling stays
-                // authoritative. A host Bool payload is a raw value like any other: these unwraps
-                // run BEFORE the host-bool arm below, which otherwise answered `Present`/`Absent`
-                // against a raw `Bool?` as a native True/False arm and missed, so a REST-decoded
-                // `email_verified: Bool?` failed non-exhaustive on `true` (gunbc.recurring_failure_mode
-                // optional_bool_payload_read_as_a_native_arm).
-                if name_last == "Present"
-                    && parent_enum_is(parent_enum.as_ref(), "Optional")
-                    && !matches!(value, Value::Null)
-                    && !matches!(value, Value::Variant { .. })
-                {
-                    let mut bindings = HashMap::new();
-                    for fb in field_bindings.iter() {
-                        let fb_pat = field_binding_pattern(fb.clone());
-                        let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                        bindings.extend(sub_bindings);
+                // Raw Optional and Witness payloads must unwrap before type-specific dispatch,
+                // including host Bool (optional_bool_payload_read_as_a_native_arm). Explicit
+                // wrapper variants retain their structural field and parent checks below.
+                let wrapper = match name_last {
+                    "Present" if parent_enum_is(parent_enum.as_ref(), "Optional") => {
+                        Some(("Present", "Absent"))
                     }
-                    return Some(bindings);
-                }
-                if name_last == "Holds"
-                    && parent_enum_is(parent_enum.as_ref(), "Witness")
-                    && !matches!(value, Value::Null)
-                    && !matches!(value, Value::Variant { .. })
-                {
+                    "Holds" if parent_enum_is(parent_enum.as_ref(), "Witness") => {
+                        Some(("Holds", "Violates"))
+                    }
+                    _ => None,
+                };
+                let raw_payload = match (wrapper, value) {
+                    (None, _) | (_, Value::Null) => false,
+                    (Some((yes, no)), Value::Variant { variant_name, .. }) => {
+                        *variant_name != ctx.sym(yes) && *variant_name != ctx.sym(no)
+                    }
+                    (Some(_), _) => true,
+                };
+                if raw_payload {
                     let mut bindings = HashMap::new();
                     for fb in field_bindings.iter() {
                         let fb_pat = field_binding_pattern(fb.clone());
@@ -12155,32 +12147,6 @@ fn match_pattern(
                         variant_name,
                         fields,
                     } => {
-                        if name_last == "Holds"
-                            && parent_enum_is(parent_enum.as_ref(), "Witness")
-                            && *variant_name != ctx.sym("Holds")
-                            && *variant_name != ctx.sym("Violates")
-                        {
-                            let mut bindings = HashMap::new();
-                            for fb in field_bindings.iter() {
-                                let fb_pat = field_binding_pattern(fb.clone());
-                                let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                                bindings.extend(sub_bindings);
-                            }
-                            return Some(bindings);
-                        }
-                        if name_last == "Present"
-                            && parent_enum_is(parent_enum.as_ref(), "Optional")
-                            && *variant_name != ctx.sym("Present")
-                            && *variant_name != ctx.sym("Absent")
-                        {
-                            let mut bindings = HashMap::new();
-                            for fb in field_bindings.iter() {
-                                let fb_pat = field_binding_pattern(fb.clone());
-                                let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                                bindings.extend(sub_bindings);
-                            }
-                            return Some(bindings);
-                        }
                         if let Some(parent) = parent_enum.as_ref() {
                             if !coproduct_parent_spellings_match(ctx, type_name.0, parent) {
                                 return None;
@@ -12350,34 +12316,6 @@ fn match_pattern(
                                 || parent_enum_is(parent_enum.as_ref(), "Optional")) =>
                     {
                         Some(HashMap::new())
-                    }
-                    _ if name_last == "Present"
-                        && parent_enum_is(parent_enum.as_ref(), "Optional") =>
-                    {
-                        if matches!(value, Value::Null) {
-                            return None;
-                        }
-                        let mut bindings = HashMap::new();
-                        for fb in field_bindings.iter() {
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
-                    }
-                    _ if name_last == "Holds"
-                        && parent_enum_is(parent_enum.as_ref(), "Witness") =>
-                    {
-                        if matches!(value, Value::Null) {
-                            return None;
-                        }
-                        let mut bindings = HashMap::new();
-                        for fb in field_bindings.iter() {
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
                     }
                     _ => None,
                 }
@@ -14893,22 +14831,9 @@ fn eval_recompute_key(
 mod eval_recompute_key_closure_first_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    use super::{eval_recompute_key, list_value, Env, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{eval_recompute_key, fresh_ctx, list_value, Env, Value};
 
     fn node() -> Rc<crate::v1_std_core::Node> {
         make_expr_error_node(
@@ -16770,22 +16695,9 @@ mod cast_identity_empty_kernel_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    use super::{cast_identity_result, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{cast_identity_result, fresh_ctx, Value};
 
     #[test]
     fn malformed_cast_target_no_longer_returns_silent_identity() {
@@ -27471,24 +27383,10 @@ mod native_len_tests {
 mod chars_receiver_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
-        expect_str_free_monoid, list_value, str_value, with_active_context, ExecutionMode,
+        expect_str_free_monoid, fresh_ctx, list_value, str_value, with_active_context,
         InterpContext, InterpError, Value,
     };
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn empty_string(ctx: &InterpContext) -> Value {
         Value::Variant {
@@ -32002,26 +31900,14 @@ mod value_depth_walker_tests {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
         cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
-        json_to_value, list_value, map_value, optional_absent, portable_value_digest,
+        fresh_ctx, json_to_value, list_value, map_value, optional_absent, portable_value_digest,
         portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
-        value_from_portable_ctx, value_hash, CanonKey, ExecutionMode, InterpContext, Value,
+        value_from_portable_ctx, value_hash, CanonKey, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     /// `Link { next: Link { next: ... End } }`, built iteratively so construction itself uses no
     /// host stack per level.
@@ -32599,20 +32485,9 @@ mod t9_host_recursion_probes {
 
     use im::{vector as im_vec, HashMap};
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{no_span, Cardinality, Connective, ExprData, Node};
 
-    use super::{list_value, map_value, Env, ExecutionMode, InterpContext, Value};
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{fresh_ctx, list_value, map_value, Env, Value};
 
     fn body_node() -> Rc<Node> {
         Rc::new(Node {
