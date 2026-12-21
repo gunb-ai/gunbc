@@ -1,6 +1,7 @@
 module test.claim.roadmap.roadmap_serve_standing_law_witness
 
 import std.types { String, Bool, NonEmptyStr, List }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
   RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
@@ -15,7 +16,6 @@ import gunbc.roadmap.roadmap_serve_standing {
   roadmap_issue_acceptance_standing, roadmap_issue_acceptance_standing_word,
   roadmap_issue_acceptance_standing_sentence,
 }
-import test.claim.roadmap.roadmap_authority { tident }
 import test.claim.roadmap.roadmap_serve_standing_fixture {
   specimen_id, neighbour_id, brief_before_edit, brief_after_edit,
   fixture_accepted_by, fixture_accepted_on, fixture_plan_refusal, real_declared_id,
@@ -44,7 +44,7 @@ test fn an_accepted_node_and_an_undeclared_one_are_answered_in_different_arms_wi
     nodes: [rn],
     acceptance: acceptance_of([]),
     retired: retired_none(),
-    node_id: "no-such-node-anywhere", identity: tident(s: "no-such-node-anywhere"))
+    node_id: "no-such-node-anywhere", identity: "rnfx_L3NOSUCH000000000000000000" as MintedIdentity)
   match accepted {
     IssueAcceptanceAccepted { node: _, accepted_by: _, accepted_on: _, criteria_digest: _ } => true
     _ => false
@@ -108,7 +108,7 @@ test fn an_undeclared_id_is_answered_undeclared_and_never_open() -> Bool {
     nodes: [rn],
     acceptance: acceptance_of([]),
     retired: retired_none(),
-    node_id: "a-name-no-plan-declares", identity: tident(s: "a-name-no-plan-declares"))
+    node_id: "a-name-no-plan-declares", identity: "rnfx_L3NPLAN0000000000000000000" as MintedIdentity)
   roadmap_issue_acceptance_standing_word(s: s) == "open"
     && roadmap_issue_acceptance_standing_word(s: unknown) == "undeclared"
 }
@@ -206,7 +206,7 @@ test fn a_refused_plan_is_account_refused_and_never_answered_undeclared() -> Boo
     nodes: [],
     acceptance: acceptance_of([]),
     retired: retired_none(),
-    node_id: specimen_id, identity: tident(s: "plan-refused-carries-no-identity"))
+    node_id: specimen_id, identity: "rnfx_L3NOID000000000000000000000" as MintedIdentity)
   match s {
     IssueAcceptanceAccountRefused { node, step, detail } =>
       node == specimen_id && step == "plan" && detail == fixture_plan_refusal
