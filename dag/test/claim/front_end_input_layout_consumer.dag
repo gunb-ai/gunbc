@@ -1,34 +1,40 @@
 module test.claim.front_end_input_layout_consumer
 
 import std.types { Bool, Int, List, String }
-import std.algebra { Cons, fold_list }
-import std.optional { Absent, Present }
+import std.algebra { Cons, empty_map, fold_list, length, list_head, list_reverse, map_insert, skip, string_contains }
+import std.optional { Absent, Optional, Present }
+import v2.cli.layout_verbs { LayoutGathered, LayoutHeadersRefused, layout_headers_go }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.cli.shared_input_view {
   SharedInputFilePresent,
   SharedInputView,
   shared_input_census_phase_tag_count,
-  shared_input_declare,
-  shared_input_file_read,
-  shared_input_file_read_of,
-  shared_input_lex,
-  shared_input_lex_of,
-  shared_input_release,
   shared_input_retained_files,
   shared_input_retained_lexes,
   shared_input_view_empty,
 }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, SourceRootBinding, acquisition_env }
-import v2.compiler.module_header { ModuleHeaderDeclared, ModuleHeaderRefused, module_header_read_tokens }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
-import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
+import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRefused }
+import v2.compiler.source_authority { LayoutFileHeader, ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
 import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Rejected }
 
 data fixture_sample: List<String> = ["v2.std.machine", "v2.std.module_identity"]
 
+data fixture_single_name: List<String> = ["v2.std.machine"]
+
 data fixture_witness_root: String = "src/v2"
+
+data fixture_absent_relative: String = "test/claim/front_end_input_no_such_file_zx.dag"
+
+data fixture_specimen_relative: String = "test/claim/front_end_input_specimen_beyond_window_zx.dag"
+
+data fixture_specimen_head: String = "module a.b\nfn f() -> Bool { true }\n"
+
+data fixture_specimen_trivia: String = "// leading note\n\n"
+
+data fixture_specimen_tail: String = "`bad\n"
+
+data fixture_specimen_declared: String = "a.b"
 
 fn bindings() -> List<SourceRootBinding> {
   [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]
@@ -48,71 +54,114 @@ fn file_of(name: String) -> Optional<ModuleFileRef> {
   }
 }
 
-fn read_and_lex(view: SharedInputView, name: String) -> SharedInputView {
-  match file_of(name) {
-    Absent => view
-    Present { value: file } =>
-      shared_input_lex(view: shared_input_file_read(view: view, host_directory: fixture_witness_root, file: file), name: module_file_key(file: file))
-  }
+fn sample_files() -> List<ModuleFileRef> {
+  fold_list(xs: fixture_sample, empty: [], cons: fn(acc, name) {
+    match file_of(name: name) {
+      Present { value: file } => Cons { head: file, tail: acc }
+      Absent => acc
+    }
+  })
 }
 
-fn release_of(view: SharedInputView, name: String) -> SharedInputView {
-  match file_of(name) {
-    Absent => view
-    Present { value: file } => shared_input_release(view: view, key: module_file_key(file: file))
-  }
+fn trivia(n: Int) -> String {
+  if n <= 0 { "" } else { concat(fixture_specimen_trivia, trivia(n: n - 1)) }
 }
 
-fn header_from_view_is_declared_as(view: SharedInputView, grammar: PreparedGrammar, name: String) -> Bool {
-  match file_of(name) {
-    Absent => false
-    Present { value: file } =>
-      let key = module_file_key(file: file)
-      match shared_input_lex_of(view: view, name: key) {
-        Present { value: Accepted { value: artifact, diagnostics: _ } } =>
-          match module_header_read_tokens(grammar: grammar, tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact))) {
-            ModuleHeaderDeclared { module: declared } => declared == name
-            ModuleHeaderRefused { cause: _ } => false
-            ModuleHeaderAbsent => false
-          }
-        Present { value: Rejected { diagnostics: _ } } => false
+fn specimen_content() -> String {
+  concat(fixture_specimen_head, trivia(n: 20), fixture_specimen_tail)
+}
+
+fn all_declared_as(headers: List<LayoutFileHeader>, names: List<String>) -> Bool {
+  match list_head(xs: headers) {
+    Absent => length(xs: names) == 0
+    Present { value: header } =>
+      match list_head(xs: names) {
         Absent => false
+        Present { value: name } =>
+          match header.declared {
+            ModuleHeaderDeclared { module: declared } => declared == name && all_declared_as(headers: skip(xs: headers, n: 1), names: skip(xs: names, n: 1))
+            ModuleHeaderAbsent => false
+            ModuleHeaderRefused { cause: _ } => false
+          }
       }
   }
 }
 
-test fn the_layout_cycle_reads_lexes_and_headers_each_file_once_then_releases_holds() -> Bool {
+test fn the_layout_consumer_reads_headers_from_view_bytes_without_lexing_holds() -> Bool {
   with_env(fn(env) {
-    let declared = shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample)
-    let cycled = fold_list(xs: fixture_sample, empty: declared, cons: fn(view, name) { release_of(view: read_and_lex(view: view, name: name), name: name) })
-    shared_input_census_phase_tag_count(view: cycled, allowed: ["read"]) == 2
-      && shared_input_census_phase_tag_count(view: cycled, allowed: ["tokenize"]) == 2
-      && shared_input_retained_files(view: cycled) == 0
-      && shared_input_retained_lexes(view: cycled) == 0
+    match layout_headers_go(view: shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: list_reverse(xs: sample_files()), acc: []) {
+      LayoutGathered { view: view, headers: headers } =>
+        length(xs: headers) == 2
+          && all_declared_as(headers: list_reverse(xs: headers), names: fixture_sample)
+          && shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 2
+          && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
+          && shared_input_retained_files(view: view) == 0
+          && shared_input_retained_lexes(view: view) == 0
+      LayoutHeadersRefused { cause: _ } => false
+    }
   })
 }
 
-test fn every_header_the_cycle_reads_declares_its_own_module_through_the_view_tokens_holds() -> Bool {
+test fn the_layout_consumer_counts_a_reread_after_release_never_hides_it_holds() -> Bool {
   with_env(fn(env) {
-    let declared = shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample)
-    let cycled = fold_list(xs: fixture_sample, empty: declared, cons: fn(view, name) { read_and_lex(view: view, name: name) })
-    fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
-      acc && header_from_view_is_declared_as(view: cycled, grammar: env.grammar, name: name)
-    })
+    match list_head(xs: list_reverse(xs: sample_files())) {
+      Absent => false
+      Present { value: head_file } => {
+        let files = Cons { head: head_file, tail: [] }
+        match layout_headers_go(view: shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: files, acc: []) {
+          LayoutGathered { view: first_pass, headers: first_headers } =>
+            match layout_headers_go(view: first_pass, env: env, host_directory: fixture_witness_root, pending: files, acc: []) {
+              LayoutGathered { view: second_pass, headers: second_headers } =>
+                length(xs: first_headers) == 1
+                  && all_declared_as(headers: list_reverse(xs: second_headers), names: fixture_single_name)
+                  && shared_input_census_phase_tag_count(view: first_pass, allowed: ["read"]) == 1
+                  && shared_input_census_phase_tag_count(view: second_pass, allowed: ["read"]) == 2
+                  && shared_input_census_phase_tag_count(view: second_pass, allowed: ["tokenize"]) == 0
+                  && shared_input_retained_files(view: second_pass) == 0
+            LayoutHeadersRefused { cause: _ } => false
+            }
+          LayoutHeadersRefused { cause: _ } => false
+        }
+      }
+    }
   })
 }
 
-test fn a_reread_after_release_is_counted_never_hidden_and_a_cache_hit_is_free_holds() -> Bool {
+test fn the_layout_consumer_keeps_a_lexical_error_beyond_the_header_window_in_the_body_holds() -> Bool {
   with_env(fn(env) {
-    let declared = shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample)
-    let once = fold_list(xs: fixture_sample, empty: declared, cons: fn(view, name) { read_and_lex(view: view, name: name) })
-    let cached = fold_list(xs: fixture_sample, empty: once, cons: fn(view, name) { read_and_lex(view: view, name: name) })
-    let freed = fold_list(xs: fixture_sample, empty: cached, cons: fn(view, name) { release_of(view: view, name: name) })
-    let again = fold_list(xs: fixture_sample, empty: freed, cons: fn(view, name) { read_and_lex(view: view, name: name) })
-    shared_input_census_phase_tag_count(view: once, allowed: ["read"]) == 2
-      && shared_input_census_phase_tag_count(view: cached, allowed: ["read"]) == 2
-      && shared_input_census_phase_tag_count(view: cached, allowed: ["tokenize"]) == 2
-      && shared_input_census_phase_tag_count(view: again, allowed: ["read"]) == 4
-      && shared_input_census_phase_tag_count(view: again, allowed: ["tokenize"]) == 4
+    let file = ModuleFileRef { tree: V2Tree {}, relative_path: fixture_specimen_relative }
+    let view = SharedInputView {
+      env: env,
+      demanded: empty_map(),
+      reads: empty_map(),
+      file_reads: map_insert(m: empty_map(), key: module_file_key(file: file), value: SharedInputFilePresent { file: file, content: specimen_content() }),
+      lexes: empty_map(),
+      tags: empty_map(),
+    }
+    match layout_headers_go(view: view, env: env, host_directory: fixture_witness_root, pending: [file], acc: []) {
+      LayoutGathered { view: gathered, headers: headers } =>
+        match list_head(xs: headers) {
+          Present { value: header } =>
+            match header.declared {
+              ModuleHeaderDeclared { module: declared } =>
+                declared == fixture_specimen_declared
+                  && shared_input_census_phase_tag_count(view: gathered, allowed: ["tokenize"]) == 0
+                  && shared_input_retained_files(view: gathered) == 0
+              ModuleHeaderAbsent => false
+              ModuleHeaderRefused { cause: _ } => false
+            }
+          Absent => false
+        }
+      LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn the_layout_consumer_refuses_a_listed_file_the_filesystem_lacks_with_its_cause_holds() -> Bool {
+  with_env(fn(env) {
+    match layout_headers_go(view: shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: [ModuleFileRef { tree: V2Tree {}, relative_path: fixture_absent_relative }], acc: []) {
+      LayoutHeadersRefused { cause: cause } => string_contains(s: cause, pattern: "absent")
+      LayoutGathered { view: _, headers: _ } => false
+    }
   })
 }

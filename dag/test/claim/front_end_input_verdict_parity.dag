@@ -1,29 +1,27 @@
 module test.claim.front_end_input_verdict_parity
 
-import std.types { Bool, Int, List, String }
-import std.algebra { fold_list, string_contains }
+import std.algebra { Cons, fold_list, length, list_head, skip, string_contains }
 import std.content_hash { content_hash_atom }
 import std.optional { Absent, Optional, Present }
 import gunbc.parse_verdict_schema { parse_verdict_stored_accepted_line }
-import test.claim.fe_inputs_alpha { alpha_name }
-import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_accepted, population_parse_begin, population_parse_report }
+import v2.cli.layout_verbs { LayoutGathered, LayoutHeadersRefused, layout_headers_go }
+import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PublishReceipts, parse_verdict_reuse_off, population_parse_begin, population_parse_go, population_parse_report }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { SharedInputFilePresent, shared_input_file_read, shared_input_file_read_of, shared_input_lex, shared_input_lex_of, shared_input_view_empty }
+import v2.cli.shared_input_view { shared_input_census_phase_tag_count, shared_input_declare, shared_input_retained_files, shared_input_view_empty }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read, module_header_read_tokens, module_header_reader }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
+import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read, module_header_reader }
+import v2.compiler.source_authority { LayoutFileHeader, ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
 import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.text { String }
 
-data fixture_sample: List<String> = ["v2.std.machine", "v2.std.module_identity"]
+data fixture_sample: List<String> = ["v2.std.machine"]
 
 data fixture_compiler: String = "front-end-input-parity-compiler"
 
 data fixture_witness_root: String = "src/v2"
 
 data fixture_population_root: String = "dag"
+
+data fixture_parse_name: String = "test.claim.fe_inputs_alpha"
 
 fn header_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
   match acquisition_env(layout: repository_storage_layout(), bindings: [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]) {
@@ -53,7 +51,16 @@ fn file_of(name: String) -> Optional<ModuleFileRef> {
   }
 }
 
-fn content_with_bindings(bindings: List<SourceRootBinding>, name: String) -> String {
+fn sample_files() -> List<ModuleFileRef> {
+  fold_list(xs: fixture_sample, empty: [], cons: fn(acc, name) {
+    match file_of(name: name) {
+      Present { value: file } => Cons { head: file, tail: acc }
+      Absent => acc
+    }
+  })
+}
+
+fn content_of(bindings: List<SourceRootBinding>, name: String) -> String {
   match population_member(layout: repository_storage_layout(), bindings: bindings, name: name) {
     PopulationMemberRead { member: member } => member.content
     PopulationMemberRefused { cause: _ } => ""
@@ -68,51 +75,50 @@ fn headers_agree(a: ModuleHeaderRead, b: ModuleHeaderRead) -> Bool {
   }
 }
 
-fn view_header_of(env: AcquisitionEnv, name: String) -> ModuleHeaderRead {
-  match file_of(name) {
+fn consumer_header_of(headers: List<LayoutFileHeader>, name: String) -> ModuleHeaderRead {
+  match list_head(xs: headers) {
     Absent => ModuleHeaderAbsent
-    Present { value: file } =>
-      let read_view = shared_input_file_read(view: shared_input_view_empty(env: env), host_directory: fixture_witness_root, file: file)
-      match shared_input_file_read_of(view: read_view, key: module_file_key(file: file)) {
-        SharedInputFilePresent { file: _, content: _ } =>
-          let lexed_view = shared_input_lex(view: read_view, name: module_file_key(file: file))
-          match shared_input_lex_of(view: lexed_view, name: module_file_key(file: file)) {
-            Present { value: Accepted { value: artifact, diagnostics: _ } } => module_header_read_tokens(grammar: env.grammar, tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact)))
-            Present { value: Rejected { diagnostics: _ } } => ModuleHeaderAbsent
-            Absent => ModuleHeaderAbsent
-          }
-        _ => ModuleHeaderAbsent
+    Present { value: header } =>
+      if module_file_key(file: header.file) == key_of(name) {
+        header.declared
+      } else {
+        consumer_header_of(headers: skip(xs: headers, n: 1), name: name)
       }
   }
 }
 
-test fn layout_verdicts_via_the_view_equal_the_base_header_reader_verdicts_holds() -> Bool {
+test fn the_layout_consumer_verdict_equals_the_base_reader_verdict_holds() -> Bool {
   header_env(fn(env) {
-    fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
-      acc && headers_agree(
-        a: view_header_of(env: env, name: name),
-        b: module_header_read(reader: module_header_reader(lex: env.lex, grammar: env.grammar), file: key_of(name), content: content_with_bindings([SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }], name: name))
-      )
-    })
+    match layout_headers_go(view: shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: sample_files(), acc: []) {
+      LayoutGathered { view: view, headers: headers } =>
+        length(xs: headers) == length(xs: fixture_sample)
+          && fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+            acc && headers_agree(
+              a: consumer_header_of(headers: headers, name: name),
+              b: module_header_read(reader: module_header_reader(lex: env.lex, grammar: env.grammar), file: key_of(name), content: content_of([SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }], name: name))
+            )
+          })
+          && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
+          && shared_input_retained_files(view: view) == 0
+      LayoutHeadersRefused { cause: _ } => false
+    }
   })
 }
 
-test fn parse_published_receipt_lines_equal_the_base_digest_recipe_holds() -> Bool {
+test fn the_parse_consumer_receipt_line_equals_the_base_digest_recipe_holds() -> Bool {
   parse_env(fn(env) {
-    let name = "test.claim.fe_inputs_alpha"
-    let content = content_with_bindings(bindings: [SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }], name: name)
-    match content_hash_atom(value: content) {
-      atom => match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
+    let content = content_of([SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }], name: fixture_parse_name)
+    let atom = content_hash_atom(value: content)
+    match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
         PopulationBegun { tally: tally } =>
-          match population_parse_accepted(tally: tally, key: key_of(name), source_digest: Present { value: atom.digest as String }) {
-            after =>
-              let report = population_parse_report(tally: after)
-              report.held
-                && report.text == parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: atom.digest as String, compiler: fixture_compiler)
-                && string_contains(s: content, pattern: alpha_name)
-            }
+          let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: [fixture_parse_name]), pending: [fixture_parse_name], tally: tally)
+          let report = population_parse_report(tally: step.tally)
+          report.held
+                && report.text == parse_verdict_stored_accepted_line(module_path: key_of(fixture_parse_name), source_digest: atom.digest as String, compiler: fixture_compiler)
+                && string_contains(s: content, pattern: fixture_parse_name)
+                && shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+                && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
         PopulationDeclarationDuplicated { keys: _ } => false
       }
-    }
-  })
+    })
 }

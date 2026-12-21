@@ -5,7 +5,7 @@ import std.algebra { string_contains, Cons, fold_list, is_empty, length, list_ap
 import std.optional { Absent, Optional, Present }
 import std.annotation_reference { annotation_reference_marker }
 import v2.compiler.live_resolution_context { LiveContextLoad, RetainedInput, live_context_census_bump, live_context_load_phase_tags, retained_input }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, PopulationMemberRead, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_member }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, AcquiredDerivedRoster, HeldSourceRead, PopulationHeldInput, PopulationMemberRead, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_held, population_member_held }
 import v2.compiler.source_authority { ModuleFileAbsent, ModuleFilePresent, ModuleFileRef, ModuleFileRefused, module_file_key }
 import v2.compiler.tokenize { tokenize_artifact_prepared }
 import v2.std.compilers.lexing { LexArtifact, lex_artifact_semantic_tokens }
@@ -49,6 +49,50 @@ fn shared_input_demanded(view: SharedInputView, name: String) -> Bool {
   }
 }
 
+fn shared_input_held(view: SharedInputView) -> Map<String, HeldSourceRead> {
+  let from_reads = fold_list(xs: map_support_keys(m: view.reads), empty: [], cons: fn(acc, name) {
+    match map_lookup(m: view.reads, key: name) {
+      Present { value: SharedInputPresent { member: member } } => Cons { head: PopulationHeldInput { file: member.file, content: member.content }, tail: acc }
+      _ => acc
+    }
+  })
+  let from_files = fold_list(xs: map_support_keys(m: view.file_reads), empty: [], cons: fn(acc, key) {
+    match map_lookup(m: view.file_reads, key: key) {
+      Present { value: SharedInputFilePresent { file: file, content: content } } => Cons { head: PopulationHeldInput { file: file, content: content }, tail: acc }
+      _ => acc
+    }
+  })
+  population_held(inputs: list_append(left: from_reads, right: from_files))
+}
+
+type SharedInputRows {
+  reads: Map<String, SharedInputFileRead>
+  tags: Map<String, List<String>>
+}
+
+fn shared_input_adopt_rows(view: SharedInputView, next: SharedInputRead) -> SharedInputRows {
+  let untouched = SharedInputRows { reads: view.file_reads, tags: view.tags }
+  match next {
+    SharedInputPresent { member: member } =>
+      match member.origin {
+        AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
+          fold_list(xs: siblings, empty: untouched, cons: fn(acc, sibling) {
+            let key = module_file_key(file: sibling.read.file)
+            if sibling.fresh {
+              SharedInputRows {
+                reads: map_insert(m: acc.reads, key: key, value: SharedInputFilePresent { file: sibling.read.file, content: sibling.read.content }),
+                tags: live_context_census_bump(census: acc.tags, module: key, phase: "read"),
+              }
+            } else {
+              SharedInputRows { reads: acc.reads, tags: live_context_census_bump(census: acc.tags, module: key, phase: "derived_row_read") }
+            }
+          })
+        _ => untouched
+      }
+    _ => untouched
+  }
+}
+
 fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
   match map_lookup(m: view.reads, key: name) {
     Present { value: _ } => view
@@ -56,11 +100,13 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
       if !shared_input_demanded(view: view, name: name) {
         SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
       } else {
-        let next = match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
+        let held = shared_input_held(view: view)
+        let next = match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held) {
           PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
           PopulationMemberRead { member: member } => SharedInputPresent { member: member }
         }
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: view.file_reads, lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: name, phase: "read") }
+        let rows = shared_input_adopt_rows(view: view, next: next)
+        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: rows.reads, lexes: view.lexes, tags: live_context_census_bump(census: rows.tags, module: name, phase: "read") }
       }
   }
 }
@@ -111,7 +157,8 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
           read: SharedInputUndemanded
         }
       } else {
-        match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
+        let held = shared_input_held(view: view)
+        match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held) {
           PopulationMemberRefused { cause: cause } =>
             SharedInputScan {
               view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputAbsent { cause: cause }), file_reads: view.file_reads, lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: name, phase: "read") },
@@ -122,10 +169,11 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
             }
           PopulationMemberRead { member: member } =>
             let f = shared_input_candidate_facts(content: member.content, constructors: constructors)
-            let tagged = live_context_census_bump(census: view.tags, module: name, phase: "read")
+            let rows = shared_input_adopt_rows(view: view, next: SharedInputPresent { member: member })
+            let tagged = live_context_census_bump(census: rows.tags, module: name, phase: "read")
             if f.marker || f.target {
               SharedInputScan {
-                view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), file_reads: view.file_reads, lexes: view.lexes, tags: tagged },
+                view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), file_reads: rows.reads, lexes: view.lexes, tags: tagged },
                 candidate: true,
                 has_marker: f.marker,
                 has_target: f.target,
@@ -133,7 +181,7 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
               }
             } else {
               SharedInputScan {
-                view: SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: view.lexes, tags: tagged },
+                view: SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: rows.reads, lexes: view.lexes, tags: tagged },
                 candidate: false,
                 has_marker: f.marker,
                 has_target: f.target,
@@ -260,10 +308,6 @@ fn shared_input_census_phase_tag_count(view: SharedInputView, allowed: List<Stri
       if shared_input_tag_is_phase(tag: tag, allowed: allowed) { inner + 1 } else { inner }
     })
   })
-}
-
-fn shared_input_view_phase_count(view: SharedInputView, name: String, phase: String) -> Int {
-  fold_list(xs: shared_input_view_tags(view: view, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
 }
 
 fn shared_input_phase_tags(view: SharedInputView, load: LiveContextLoad, name: String) -> List<String> {
