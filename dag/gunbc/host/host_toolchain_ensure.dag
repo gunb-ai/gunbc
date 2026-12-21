@@ -26,6 +26,7 @@ import gunbc.host.host_effect {
 import gunbc.host.host_effect_realize { host_effect_apply_gated }
 import gunbc.fleet.fleet_converge_apply { fleet_compute_host_for_identity }
 import gunbc.os_install_actuator_selection {
+  is_install_actuator_subject,
   srv3_os_install_actuator_selection, OsInstallActuatorSelection,
   ActuatorSelected, ActuatorUnsatisfiable,
 }
@@ -138,7 +139,7 @@ fn host_toolchain_target_host_under(
     CodexRuntime => host_toolchain_inventory_target_host(host: host)
     CompilePool => host_toolchain_inventory_target_host(host: host)
     OsInstallActuator =>
-      if host == operator_host_srv3 {
+      if is_install_actuator_subject(host: host) {
         match selection {
           ActuatorSelected { host: h } => TargetHostResolved { host: h }
           ActuatorUnsatisfiable { reason: why } => TargetHostActuatorUnsatisfiable { reason: why }

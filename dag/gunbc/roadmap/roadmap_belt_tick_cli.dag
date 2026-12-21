@@ -1,6 +1,17 @@
 module gunbc.roadmap.roadmap_belt_tick_cli
 
-import std.types { String, List, NonEmptyStr }
+import std.types { String, List, NonEmptyStr, CommitSha }
+import extdeps.git.object_store { git_object_id_wire_hex }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
+import gunbc.live_deploy.spec { deployment_pair_root }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
+import gunbc.live_deploy.release_pair_activation {
+  InstanceActivationTarget, pair_activation_target, ActivatedWithRevision,
+  ActivationPendingReadiness, ActivationUndetermined, Refused,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_observe_instance_activation, ActivationVerdictRun, ActivationUnobservable, ActivationCrossInvocation,
+}
 import gunbc.dispatch_credential_acquisition {
   credential_acquisition_slots, credential_acquisition_store, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready,
   credential_recover_root,
@@ -22,10 +33,10 @@ import gunbc.host.host_layout { attempt_unit_spool_stall_record_path }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import gunbc.live_deploy.release_locus {
-  ReleaseRecordReport, ReleaseRecordUnreadable, release_record_report_of, release_record_sibling_dir,
+  ReleaseRecordReport, ReleaseRecordMatched, ReleaseRecordUnreadable, release_record_report_of,
   observe_release_tree_receipt,
 }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import gunbc.live_deploy.release_locus { release_locus_sibling_tree_receipt_path }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import extdeps.shell
 import extdeps.languages.json.emit { serialize_json, JsonValue, json_object, json_kv, json_string }
@@ -281,11 +292,10 @@ fn belt_pair_serve_gate_at(instance: HostDashboardInstance, observation: Deploye
 
 fn belt_release_record_read(instance: HostDashboardInstance) -> ReleaseRecordReport {
   let serve_binary = instance.serve_binary as String
-  let dir = release_record_sibling_dir(serve_binary: serve_binary)
-  if dir == "" {
+  let receipt_path = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  if receipt_path == "" {
     ReleaseRecordUnreadable { cause: join(["the instance declares no serve binary directory: ", serve_binary], "") }
   } else {
-    let receipt_path = join([dir, "/", release_locus_tree_receipt_name], "")
     let read = Filesystem.Read(path: receipt_path)
     release_record_report_of(
       read: observe_release_tree_receipt(
@@ -297,21 +307,64 @@ fn belt_release_record_read(instance: HostDashboardInstance) -> ReleaseRecordRep
   }
 }
 
+fn belt_lab_activation_error(instance: HostDashboardInstance, revision: CommitSha, record: ReleaseRecordReport) -> String? {
+  if instance.instance_id != srv1_dashboard_lab_id {
+    Absent
+  } else {
+    match record {
+      ReleaseRecordMatched { source_revision, artifact_digest } =>
+        if source_revision != (revision as String) {
+          Present { value: "lab release receipt and running revision disagree" }
+        } else {
+          match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            DesiredDeploymentFound { row } => {
+              let expected = match deployment_pair_root(mode: row.pair_delivery) {
+                Present { value: base_root } =>
+                  pair_activation_target(selection: pair_invocation_selection(
+                    base_root: base_root as String, head: revision, digest: artifact_digest as NonEmptyStr,
+                  ))
+                Absent => InstanceActivationTarget {
+                  head: revision, digest: artifact_digest as NonEmptyStr,
+                  executable: instance.serve_binary as String, source_root: instance.repo_root as String,
+                }
+              }
+              match exec_observe_instance_activation(unit: row.names.unit_name, expected: expected, port: instance.listen_port as Int) {
+                ActivationVerdictRun { verdict: ActivatedWithRevision { revision: _ } } => Absent
+                ActivationVerdictRun { verdict: ActivationPendingReadiness { reason } } => Present { value: reason as String }
+                ActivationVerdictRun { verdict: ActivationUndetermined { reason } } => Present { value: reason as String }
+                ActivationVerdictRun { verdict: Refused { cause } } => Present { value: cause as String }
+                ActivationCrossInvocation { cause } => Present { value: cause as String }
+                ActivationUnobservable { cause } => Present { value: cause as String }
+              }
+            }
+            _ => Present { value: "lab service unit could not be identified" }
+          }
+        }
+      _ => Present { value: "lab release receipt is missing or invalid" }
+    }
+  }
+}
+
 fn belt_served_observation_exit(instance: HostDashboardInstance, observed_at: String, binding: DeployedReleaseBinding) -> ProcessExit {
   match binding {
     ReleaseBoundToTree { revision: r, surface: sfc } =>
-      match served_observation_observe_and_write_for_instance(
-        instance: instance,
-        observed_at: observed_at,
-        identity: ServedReleaseIdentity { revision: r, surface: sfc },
-        record: belt_release_record_read(instance: instance),
-      ) {
-        BeltPassRecorded => ExitSuccess
-        BeltPassFailed { reason: r } => exit_failure(reason: r)
-        BeltPassDeferred { reason: r } =>
-          exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
-        BeltPassRefused { reason: r } =>
-          exit_failure(reason: join(["served observation write returned refused: ", r], ""))
+      let record = belt_release_record_read(instance: instance)
+      match belt_lab_activation_error(instance: instance, revision: git_object_id_wire_hex(oid: r) as CommitSha, record: record) {
+        Present { value } => exit_failure(reason: concat("lab standings withheld because release activation could not be confirmed. ", value))
+        Absent =>
+          match served_observation_observe_and_write_for_instance(
+            instance: instance,
+            observed_at: observed_at,
+            identity: ServedReleaseIdentity { revision: r, surface: sfc },
+            record: record,
+          ) {
+            BeltPassRecorded => ExitSuccess
+            BeltPassFailed { reason: r } => exit_failure(reason: r)
+            BeltPassDeferred { reason: r } =>
+              exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
+            BeltPassRefused { reason: r } =>
+              exit_failure(reason: join(["served observation write returned refused: ", r], ""))
+          }
       }
     ReleaseMixed { tree_revision: _, process_revision: _ } =>
       exit_failure(reason: "served observation refused: deployed release is not bound to one tree revision")

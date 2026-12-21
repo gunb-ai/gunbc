@@ -1,4 +1,6 @@
 module test.claim.runner.deploy_slot_account_witness
+import test.fixture.synthetic_runner_slots { synthetic_slot, synthetic_unit }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -31,7 +33,6 @@ import extdeps.systemd { SystemdUnitActiveState, Active, Inactive, Failed, UnitL
 import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
 import gunbc.runner.runner_slot_job_role { deploy_slot_account_operation, DeployJobSlot, CiJobSlot }
 import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import product.host_identity { HostIdentity }
 import gunbc.runner.runner_slot_provision { fleet_runner_slot_artifact }
 import extdeps.github.actions_runner { ActionsRunnerRelease, actions_runner_release_2_336_0, actions_runner_release_2_338_2 }
 import gunbc.executor_privileged_operation { executor_privileged_operation_argv }
@@ -94,7 +95,7 @@ fn fixture_file(subject: String) -> FleetHostFileDesired {
 test fn the_role_dropin_waits_for_the_account_and_the_tree() -> Bool {
   let files = [fixture_file(subject: "runner-slot-role-dropin"), fixture_file(subject: "runner-depriv-dropin")]
   let held = DeploySlotAccountPresent { uid: 996, passwd_line: "fixture" as NonEmptyStr }
-  let unit = "actions-runner@srv1-02.service" as NonEmptyStr
+  let unit = synthetic_unit(index: 2)
   let missing = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: DeploySlotAccountMissing { cause: "fixture" as NonEmptyStr }, trees: []))
   let pending = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: held, trees: [RunnerSlotTreePending { unit: unit, cause: "fixture" as NonEmptyStr }]))
   let ready = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: held, trees: [RunnerSlotTreeRebuilt { unit: unit }]))
@@ -120,11 +121,11 @@ fn tree_rebuilds(s: RunnerSlotTreeStep) -> Bool {
 }
 
 fn deploy_target() -> RunnerSlotTreeTarget {
-  RunnerSlotTreeTarget { unit: "actions-runner@srv1-02.service" as NonEmptyStr, slot_dir: "/opt/actions-runner/srv1-02" as NonEmptyStr, role: DeployJobSlot, owner: "ghdeploy" as NonEmptyStr }
+  RunnerSlotTreeTarget { unit: synthetic_unit(index: 2), slot_dir: concat("/opt/actions-runner/", synthetic_slot(index: 2)) as NonEmptyStr, role: DeployJobSlot, owner: "ghdeploy" as NonEmptyStr }
 }
 
 fn ci_target() -> RunnerSlotTreeTarget {
-  RunnerSlotTreeTarget { unit: "actions-runner@srv3-11.service" as NonEmptyStr, slot_dir: "/opt/actions-runner/srv3-11" as NonEmptyStr, role: CiJobSlot, owner: "ghrunner" as NonEmptyStr }
+  RunnerSlotTreeTarget { unit: synthetic_unit(index: 11), slot_dir: concat("/opt/actions-runner/", synthetic_slot(index: 11)) as NonEmptyStr, role: CiJobSlot, owner: "ghrunner" as NonEmptyStr }
 }
 
 fn instantiated_slot(target: RunnerSlotTreeTarget) -> RunnerSlotInstantiation {
@@ -160,7 +161,7 @@ test fn a_tree_on_another_runner_release_is_rebuilt() -> Bool {
 
 test fn the_tree_release_read_is_three_valued_and_executes_nothing_in_the_tree() -> Bool {
   let argv = runner_slot_tree_release_argv(target: ci_target(), runner_release: pinned())
-  argv == ["grep", "-q", "-F", "-w", "-e", "Runner.Listener/2.338.2", "--", "/opt/actions-runner/srv3-11/bin/Runner.Listener.deps.json"]
+  argv == ["grep", "-q", "-F", "-w", "-e", "Runner.Listener/2.338.2", "--", "/opt/actions-runner/fixture-west-11/bin/Runner.Listener.deps.json"]
     && runner_slot_tree_release_argv(target: ci_target(), runner_release: actions_runner_release_2_336_0) != argv
     && classify_runner_slot_tree_release(exit_code: 0) == Present { value: true }
     && classify_runner_slot_tree_release(exit_code: 1) == Present { value: false }
@@ -175,7 +176,7 @@ test fn the_fleet_pins_the_release_the_tree_read_expects() -> Bool {
 }
 
 test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
-  match runner_host_deploy_for(host: "srv1" as HostIdentity) {
+  match runner_host_deploy_for(host: operator_host_srv1) {
     RunnerHostDeployFound { deploy: d } => {
       let ts = runner_slot_tree_targets_of(deploy: d)
       let deploys = filter(ts, t => match t.role { DeployJobSlot => true CiJobSlot => false })
@@ -190,8 +191,8 @@ test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
 }
 
 test fn the_tree_owner_read_is_three_valued() -> Bool {
-  let d = "/opt/actions-runner/srv1-02"
-  classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/opt/actions-runner/srv1-02\n") == Present { value: true }
+  let d = "/opt/actions-runner/fixture-west-02"
+  classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/opt/actions-runner/fixture-west-02\n") == Present { value: true }
     && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "") == Present { value: false }
     && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 1, stdout: "") == none
     && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/somewhere/else\n") == none
@@ -199,17 +200,17 @@ test fn the_tree_owner_read_is_three_valued() -> Bool {
 
 test fn the_tree_is_held_only_at_the_owner_only_mode() -> Bool {
   let argv = runner_slot_tree_owned_find_argv(target: deploy_target())
-  argv == ["find", "/opt/actions-runner/srv1-02", "-maxdepth", "0", "-type", "d", "-user", "ghdeploy", "-perm", "0700"]
-    && runner_slot_tree_owned_find_argv(target: ci_target()) != ["find", "/opt/actions-runner/srv3-11", "-maxdepth", "0", "-type", "d", "-user", "ghrunner", "-perm", "0700"]
+  argv == ["find", "/opt/actions-runner/fixture-west-02", "-maxdepth", "0", "-type", "d", "-user", "ghdeploy", "-perm", "0700"]
+    && runner_slot_tree_owned_find_argv(target: ci_target()) != ["find", "/opt/actions-runner/fixture-west-11", "-maxdepth", "0", "-type", "d", "-user", "ghrunner", "-perm", "0700"]
 }
 
 test fn the_rebuild_removes_the_tree_and_extracts_as_the_account() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
   length(lines) == 4
-    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/srv1-02")
+    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-02")
     && string_contains(s: nth(xs: lines, i: 1), pattern: "ghdeploy")
     && string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "/opt/actions-runner/srv1-02")
+    && string_contains(s: nth(xs: lines, i: 1), pattern: "/opt/actions-runner/fixture-west-02")
     && string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghdeploy")
     && string_contains(s: nth(xs: lines, i: 2), pattern: "/var/lib/gunbc/stage/runner.tar.gz")
     && starts_with(s: nth(xs: lines, i: 3), prefix: elevated_prefix())
@@ -219,7 +220,7 @@ test fn the_rebuild_removes_the_tree_and_extracts_as_the_account() -> Bool {
 test fn a_ci_slot_rebuild_extracts_as_its_job_user() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: ci_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
   length(lines) == 4
-    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/srv3-11")
+    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-11")
     && string_contains(s: nth(xs: lines, i: 1), pattern: "ghrunner")
     && !string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
     && string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghrunner")
@@ -228,7 +229,7 @@ test fn a_ci_slot_rebuild_extracts_as_its_job_user() -> Bool {
 
 test fn the_rebuild_extract_preserves_the_owner_only_tree_mode() -> Bool {
   let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
-  string_contains(s: nth(xs: lines, i: 2), pattern: "-C /opt/actions-runner/srv1-02")
+  string_contains(s: nth(xs: lines, i: 2), pattern: "-C /opt/actions-runner/fixture-west-02")
     && ends_with(s: nth(xs: lines, i: 2), suffix: "--no-overwrite-dir")
     && length(filter(lines, l => string_contains(s: l, pattern: "--no-overwrite-dir"))) == 1
 }
@@ -285,58 +286,58 @@ fn step_refused(s: RunnerSlotTreeStep) -> Bool {
 }
 
 test fn the_existence_read_answers_from_listing_content_and_refusals_are_never_absence() -> Bool {
-  (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "srv3-10\nsrv3-11\n", stderr: "", entry: "srv3-11") {
+  (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\nfixture-west-11\n", stderr: "", entry: synthetic_slot(index: 11)) {
     TreePresent => true
     _ => false
   })
-    && (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "srv3-10\n", stderr: "", entry: "srv3-11") {
+    && (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\n", stderr: "", entry: synthetic_slot(index: 11)) {
       TreeAbsent => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: a password is required", entry: "srv3-11") {
+    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: a password is required", entry: synthetic_slot(index: 11)) {
       TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: /etc/sudoers is corrupted, no permission", entry: "srv3-11") {
+    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: /etc/sudoers is corrupted, no permission", entry: synthetic_slot(index: 11)) {
       TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 2, stdout: "", stderr: "ls: cannot access '/opt/actions-runner': No such file or directory", entry: "srv3-11") {
+    && (match classify_runner_slot_tree_presence(exit_code: 2, stdout: "", stderr: "ls: cannot access '/opt/actions-runner': No such file or directory", entry: synthetic_slot(index: 11)) {
       TreeAbsent => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 3, stdout: "", stderr: "ls: read error", entry: "srv3-11") {
+    && (match classify_runner_slot_tree_presence(exit_code: 3, stdout: "", stderr: "ls: read error", entry: synthetic_slot(index: 11)) {
       TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && runner_slot_tree_presence_argv(slot_dir: "/opt/actions-runner/srv3-11") == parent_listing_argv(parent: "/opt/actions-runner")
-    && runner_slot_tree_presence_entry(slot_dir: "/opt/actions-runner/srv3-11") == "srv3-11"
+    && runner_slot_tree_presence_argv(slot_dir: "/opt/actions-runner/fixture-west-11") == parent_listing_argv(parent: "/opt/actions-runner")
+    && runner_slot_tree_presence_entry(slot_dir: "/opt/actions-runner/fixture-west-11") == "fixture-west-11"
 }
 
 fn reading_with(active: SystemdUnitActiveState) -> SlotReadOutcome {
-  SlotRead { reading: SlotActuationReading { unit: "actions-runner@srv3-11.service" as NonEmptyStr, load: UnitLoaded, file: Absent, active: active, result: ServiceResultSuccess, main_pid: NoMainProcess } }
+  SlotRead { reading: SlotActuationReading { unit: synthetic_unit(index: 11), load: UnitLoaded, file: Absent, active: active, result: ServiceResultSuccess, main_pid: NoMainProcess } }
 }
 
 test fn butch_s_exact_state_takes_the_first_install_route_and_an_active_treeless_slot_refuses() -> Bool {
-  (match runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: reading_with(active: Inactive), presence: TreeAbsent) {
+  (match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Inactive), presence: TreeAbsent) {
     SlotNotInstantiated => true
     _ => false
   })
-    && (match runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: reading_with(active: Failed), presence: TreeAbsent) {
+    && (match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Failed), presence: TreeAbsent) {
       SlotNotInstantiated => true
       _ => false
     })
-    && match runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: reading_with(active: Active), presence: TreeAbsent) {
-      SlotInstantiationAnomalous { unit: u, detail: d } => (u as String) == "actions-runner@srv3-11.service" && string_contains(s: d, pattern: "active")
+    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Active), presence: TreeAbsent) {
+      SlotInstantiationAnomalous { unit: u, detail: d } => (u as String) == "actions-runner@fixture-west-11.service" && string_contains(s: d, pattern: "active")
       _ => false
     }
-    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: reading_with(active: Active), presence: TreePresent))
-    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: SlotReadRefused { reason: "leg refused" }, presence: TreePresent))
-    && match runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: SlotReadRefused { reason: "systemctl show exit=1" }, presence: TreeAbsent) {
-      SlotInstantiationUnreadable { unit: u, cause: _ } => (u as String) == "actions-runner@srv3-11.service"
+    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Active), presence: TreePresent))
+    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: synthetic_unit(index: 11), read: SlotReadRefused { reason: "leg refused" }, presence: TreePresent))
+    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: SlotReadRefused { reason: "systemctl show exit=1" }, presence: TreeAbsent) {
+      SlotInstantiationUnreadable { unit: u, cause: _ } => (u as String) == "actions-runner@fixture-west-11.service"
       _ => false
     }
-    && match runner_slot_instantiation(unit: "actions-runner@srv3-11.service" as NonEmptyStr, read: reading_with(active: Inactive), presence: TreePresenceUnreadable { cause: "sudo refused" }) {
+    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Inactive), presence: TreePresenceUnreadable { cause: "sudo refused" }) {
       SlotInstantiationUnreadable { unit: _, cause: _ } => true
       _ => false
     }
@@ -355,19 +356,19 @@ test fn a_never_instantiated_slot_queues_its_first_install_without_draining() ->
 }
 
 test fn a_queued_slot_leaves_the_cap_bracket_set() -> Bool {
-  let units = ["actions-runner@srv3-11.service" as NonEmptyStr, "actions-runner@srv3-12.service" as NonEmptyStr]
-  let one_queued_one_not = [RunnerSlotTreeQueuedForFirstInstall { unit: "actions-runner@srv3-11.service" as NonEmptyStr }, RunnerSlotTreeRebuilt { unit: "actions-runner@srv3-12.service" as NonEmptyStr }]
-  map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: one_queued_one_not), u => u as String) == ["actions-runner@srv3-12.service"]
-    && map(cap_bracket_units(units: units, holder: HolderIdentified { unit: "actions-runner@srv3-12.service" as NonEmptyStr }, trees: one_queued_one_not), u => u as String) == []
-    && map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: []), u => u as String) == ["actions-runner@srv3-11.service", "actions-runner@srv3-12.service"]
+  let units = [synthetic_unit(index: 11), synthetic_unit(index: 12)]
+  let one_queued_one_not = [RunnerSlotTreeQueuedForFirstInstall { unit: synthetic_unit(index: 11) }, RunnerSlotTreeRebuilt { unit: synthetic_unit(index: 12) }]
+  map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: one_queued_one_not), u => u as String) == ["actions-runner@fixture-west-12.service"]
+    && map(cap_bracket_units(units: units, holder: HolderIdentified { unit: synthetic_unit(index: 12) }, trees: one_queued_one_not), u => u as String) == []
+    && map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: []), u => u as String) == ["actions-runner@fixture-west-11.service", "actions-runner@fixture-west-12.service"]
 }
 
 test fn a_queued_slot_is_not_held_back_from_actuation() -> Bool {
-  match runner_slot_tree_actuation(standing: RunnerSlotTreeQueuedForFirstInstall { unit: "actions-runner@srv3-11.service" as NonEmptyStr }) {
+  match runner_slot_tree_actuation(standing: RunnerSlotTreeQueuedForFirstInstall { unit: synthetic_unit(index: 11) }) {
     Absent => true
     Present { value: _ } => false
   }
-    && match runner_slot_tree_actuation(standing: RunnerSlotTreeRefused { unit: "actions-runner@srv3-11.service" as NonEmptyStr, cause: "fixture" as NonEmptyStr }) {
+    && match runner_slot_tree_actuation(standing: RunnerSlotTreeRefused { unit: synthetic_unit(index: 11), cause: "fixture" as NonEmptyStr }) {
       Present { value: SlotActuationRefused { unit: _, step: s, reason: _ } } => s == "slot-tree"
       Absent => false
       _ => false

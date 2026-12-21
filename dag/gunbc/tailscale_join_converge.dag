@@ -69,7 +69,6 @@ import gunbc.auth.secret_ref_credential {
   fetch_secret_ref_credential,
 }
 import gunbc.fleet.fleet_ssh_locus { FleetSshContextReady, FleetSshContextRefused, prepare_fleet_ssh_agent_context }
-import product.host_identity { host_identity_eq }
 import extdeps.tailscale.machine_name { tailscale_status_json_command }
 import extdeps.dns.domain_name { DnsLabel }
 import gunbc.file_access { FileTreeScope }
@@ -813,7 +812,7 @@ fn tailscale_join_first_matching(
   match candidates {
     Empty => Absent
     Cons { head: head, tail: tail } =>
-      if host_identity_eq(a: head, b: supplied as HostIdentity) {
+      if (head as String) == supplied {
         Present { value: head }
       } else {
         tailscale_join_first_matching(supplied: supplied, candidates: tail)

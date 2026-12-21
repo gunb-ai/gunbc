@@ -19,7 +19,6 @@ import gunbc.fleet.fleet_host_backing {
   provisioning_over_bmc_via_ram_image,
   provisioning_over_bmc_via_network_boot,
 }
-import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
 import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
 import gunbc.fleet.hetzner_cloud_acquisition { hetzner_guest_bindings, HetznerGuestBinding }
 import gunbc.fleet.fleet_host_identity {
@@ -33,6 +32,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
   operator_host_33d28b,
   operator_host_srv15,
+  operator_host_c7692b,
 }
 
 type FleetParticipation
@@ -166,36 +166,40 @@ fn cax41_guest(route: ProviderRoute, resource: ProviderResourceBinding) -> HostB
 }
 
 data fleet_enrollments: List<HostEnrollmentIntent> = concat([
-  HostEnrollmentIntent { host: operator_host_srv1, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv1) },
+  HostEnrollmentIntent { host: operator_host_srv1, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv2) },
+  HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv2 } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv3) },
+  HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: FreshStandup, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv4) },
+  HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv14) },
+  HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptButch } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
+  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: ken_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_6ce85c) },
+  HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: dan_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_33d28b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot(), unit: machine_unit_standing(machine: operator_host_33d28b) },
+  HostEnrollmentIntent { host: operator_host_33d28b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
     apply_mode: FreshStandup,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv15, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot(), unit: machine_unit_standing(machine: operator_host_srv15) },
+  HostEnrollmentIntent { host: operator_host_srv15, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
+    apply_mode: FreshStandup,
+    reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
+    run_scoped_federation: NoRunScopedFederation },
+  HostEnrollmentIntent { host: operator_host_c7692b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
     apply_mode: FreshStandup,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent {
     host: operator_host_mtcollins1,
     participation: ci_runner_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_ram_image(), unit: machine_unit_standing(machine: operator_host_mtcollins1) },
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_ram_image() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptMtcollins1 } }, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
   },
 ], hetzner_guest_intents)

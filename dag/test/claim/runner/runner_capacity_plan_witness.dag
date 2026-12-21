@@ -42,6 +42,7 @@ import gunbc.live_deploy.serving_child_observations {
   serving_child_engine_bound,
   user_work_request_footprint_of,
   user_work_serving_census_headroom,
+  user_work_serving_door_residency,
   user_work_slice_fits,
 }
 import gunbc.runner.runner_slot_desired {
@@ -65,8 +66,8 @@ import gunbc.design_ruling {
   srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
   remote_build_capacity_ruling_default_approved_2026_11_27,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits_for_host, restricted_compile_request_footprint }
 import gunbc.runner.runner_capacity_plan {
   parse_positive_width,
   desired_github_identities,
@@ -245,9 +246,18 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
           RuledSeatsNamed { seats: _ } => false
           RuledRestrictedSeatsNamed { seats } => seats == 7
         })
+    || ((r.host as String) == "host-c7692b"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_john_tok_measuring_window_five_seats_operator_ruled_2026_12_19"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 5
+        })
     )
-    && ruled_build_pool_reservations.length() == 7
+    && ruled_build_pool_reservations.length() == 8
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv1").length() == 1
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-c7692b").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
@@ -292,11 +302,12 @@ test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_only_srv1_carries_its
 }
 
 test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: operator_host_e2d4b7) {
     Absent => false
     Present { value: limits } => {
       let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: operator_host_e2d4b7))
-      let expected = 2 * byte_size_count(b: footprint) + byte_size_count(b: user_work_serving_census_headroom)
+      let probes = remote_build_probe_slots_for_host(host: operator_host_e2d4b7) * byte_size_count(b: user_work_serving_door_residency)
+      let expected = 2 * byte_size_count(b: footprint) + probes + byte_size_count(b: user_work_serving_census_headroom)
       remote_build_host_is_serving(host: operator_host_e2d4b7)
         && remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
         && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)

@@ -1,0 +1,45 @@
+module gunbc.recurring_failure_mode.an_output_policy_nothing_installs_writes_every_channel
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundBelowTheLadder, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data an_output_policy_nothing_installs_writes_every_channel: RecurringFailureMode = RecurringFailureMode {
+  identity: "an_output_policy_nothing_installs_writes_every_channel" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "an entry declaration that names the output consumer it writes for, from which the seed derives and installs the channel decisions before the first write, sufficient that a gunbc process with no declared consumer is refused at its entry rather than writing every channel at the Full fallback",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: gunbc.output_policy decides which output channels a process writes, and the seed realizes the decision only after an entry installs it with set_output_policy. When nothing installs it, output_decision answers Full for every channel, and that is indistinguishable from a policy that chose Full. The authority is still modeled, its witnesses still pass, and no process reads it.",
+
+    "HOW IT HAPPENED, WHICH IS THE PART WORTH CARRYING: the installer was not removed as a decision. gunbc#16872 deleted claim_batch, the installer's last caller. gunbc#17420 then removed install_output_policy as unused code, which was true by then. Each change was correct about its own subject. Together they turned the policy off for every gunbc process, and no claim could notice, because the claims exercise channel_decision over its arguments and never the installed decision of a running process.",
+
+    "HARM, MEASURED: a remote build answer carries the build unit's whole stderr back under an output bound. With the policy uninstalled, a compile of gunbc.compute.restricted_compile_serve wrote 12,751,465 bytes, 12,749,300 of them advisory diagnostics that no consumer of the answer reads, and claim runs carried every shell-trace begin and done line. An answer larger than the bound cut the transfer at its file-size limit (the seat-stranding receipt in remote_build_admission_counts_seats_it_does_not_take).",
+
+    "THE TELL: a seed function whose doc names the .dag authority it realizes and whose fallback is the behaviour the authority exists to change, with no caller that installs it. A grep for the setter's call sites settles it without a build.",
+
+    "THIS CHANGE: the remote build unit declares what its answer's reader reads (restricted_compile_answer_read_channels), the decisions are derived from that in .dag (channel_decision_for_reader) and carried in the unit's environment, and gunbc's main installs them before argv decode, refusing a value that omits, repeats or invents a channel. Advisory diagnostics are split into their own channel so a reader that needs refusals does not also receive advisories. The operator path still installs nothing and is still at the Full fallback: that residue is this row's open population, and the trigger above names the capability that closes it.",
+
+    "THE BOUND THAT FOLLOWS (operator ruling gunbc.design_ruling::remote_build_answer_bound_is_per_request_with_a_256_kib_refusal_allowance_2026_12_17): once the answer carries only what its reader reads, its size is a function of the request, so the one fixed limit is replaced by a bound derived per request (restricted_compile_answer_bound). It is the answer's frame (attribution line, start-step labels, invocation id and end markers from their producers, plus the build's own cargo output), then for each claim module its trace line from the producer that runs it, a per-run allowance and the run's summary line, then for each claim label the label and the widest verdict tail the located-line grammar admits (fields at the u64 width the seed writes them in), then a 256 KiB allowance for refusal text. The transfer unit's LimitFSIZE and the reader's within-bound check both read that one value, so an answer over it still ends typed over-bound. Four parts are not modeled yet and are declared allowance rows instead (restricted_compile_answer_allowances): the cargo output, a compile run's own lines, a claims run's preamble and the summary line's words. Each row cites the measurement it covers and the margin over it, and names what would derive it (derivation_owed); a claim holds every row at no less than twice its measurement.",
+
+    "OWED, NOT IN THIS CHANGE (found while measuring the refusal allowance): a closure failure is a fact about a module, but the claim runner reports it once per label. v1_compiler::target_invocation_host claim_route_fold writes the module's EntryResolveRefusal ClosureDiagnostics text as detail= on every selected member's located line, so a remote run of test.claim.output_policy_witness repeated one ~8 KB diagnostic on each of its 23 lines, for a 215 KB answer. A larger module failing at closure would exceed the refusal allowance and end typed over-bound instead of showing its diagnostic. The repair belongs in the runner: report the closure refusal once per module, with each label's line referring to it. A larger allowance is not the repair.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.output_policy", decl_name: "channel_decision_for_reader"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_answer_read_channels"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_answer_channels_witness", decl_name: "the_build_unit_declares_the_policy_its_answer_reader_derives"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_answer_bound"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_answer_budget_witness", decl_name: "a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound"),
+  ],
+}

@@ -1,7 +1,7 @@
 module gunbc.compute.remote_build_client
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
-import std.optional { Present, Absent }
+import std.optional { Optional, Present, Absent }
 import std.delivery { Answered, ProvenNotSent, Uncertain, Running, Finished }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, skip, take_prefix }
@@ -70,21 +70,26 @@ import gunbc.compute.remote_build_placement {
   remote_build_survey, remote_build_survey_probe, remote_build_placement_order, remote_build_placed_step, remote_build_placed_passed,
 }
 import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_eval_steps_key, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
-import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word, work_refusal_claim_module_not_run_word }
+import gunbc.compute.work_request { work_refusal_word_read, WorkRefusalBuildEnvironmentMovedRead, work_refusal_build_environment_moved_word, work_ending_wire, WorkEndedRefusedByInfrastructure }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
-  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_word, claim_route_verdict_word, invocation_exit_status,
-  InvocationTermination, InvocationRefused,
+  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_word, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, claim_route_eval_step_budget_key,
   ClaimRouteJudgement, ClaimJudgedHeldOverEvalStepBudget, ClaimJudgedHeldEvalStepsUnjudged, ClaimJudgedUnobserved,
   claim_route_judgement, claim_route_judgement_admitted, ClaimRouteCounts, claim_route_counts,
   ClaimRouteFinding, ClaimRouteEveryClaimHeld, claim_route_finding, claim_route_finding_termination, claim_route_finding_word,
 }
+import gunbc.invocation_termination {
+  invocation_exit_status,
+  InvocationTermination, InvocationRefused,
+}
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
-  remote_build_probe_text, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+  remote_build_probe_text, remote_build_keyed_probe_words, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
+import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_of_word }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteRunDeclared, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_claim_module_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinMeasuring, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -265,6 +270,18 @@ fn remote_build_work_leg_overrun_detail(deadline: Second) -> String {
   )
 }
 
+fn remote_build_send_leg_overrun_detail(
+  deadline: Second,
+  host: HostIdentity,
+  snapshot: GitObjectId,
+) -> String {
+  concat(
+    remote_build_work_leg_overrun_detail(deadline: deadline),
+    concat(", on host ", concat(host as String,
+      concat(" with snapshot ", git_object_id_wire_hex(oid: snapshot) as String))),
+  )
+}
+
 fn remote_build_client_leg(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>) -> RemoteBuildLeg {
   remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: none)
 }
@@ -307,7 +324,11 @@ type RemoteBuildDeliveryRecord {
 }
 
 fn remote_build_probe_host(context: FleetSshExecutionContext, candidate: RemoteBuildCandidate) -> RemoteBuildSurveyed {
-  match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: split(s: remote_build_probe_text as String, delimiter: " ")) {
+  remote_build_probe_host_with(context: context, candidate: candidate, words: split(s: remote_build_probe_text as String, delimiter: " "))
+}
+
+fn remote_build_probe_host_with(context: FleetSshExecutionContext, candidate: RemoteBuildCandidate, words: List<String>) -> RemoteBuildSurveyed {
+  match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: words) {
     RemoteBuildLegNotSent { detail } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: candidate.host, answer: HostUnreachable { detail: detail } } }
     RemoteBuildLegRan { target: _, outcome: probe } =>
       match probe {
@@ -327,12 +348,30 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
   }
 }
 
+fn remote_build_reattach_probe_words(request: RemoteBuildRequest) -> List<String>? {
+  match restricted_request_attempt_key(request_words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.parentless))) {
+    Absent => none
+    Present { value: key } => Present { value: remote_build_keyed_probe_words(key: key) }
+  }
+}
+
+fn remote_build_reattach_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
+  match remote_build_reattach_probe_words(request: request) {
+    Absent => RemoteBuildHostTry { answer: HostCannotServe { detail: "the request's words name no attempt identity, so whether its work is still open on the host cannot be read back and nothing is re-sent" }, delivery: none }
+    Present { value: words } =>
+      match remote_build_probe_host_with(context: context, candidate: candidate, words: words) {
+        SurveyedAnswered { attempt } => RemoteBuildHostTry { answer: attempt.answer, delivery: none }
+        SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+      }
+  }
+}
+
 fn remote_build_send_to_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
   match remote_build_leg_source(worktree: worktree, request: request) {
     LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
     LegSourceReady { commit, payload } => {
       let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit))
-      let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, words: remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload })
+      let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, snapshot: commit, words: remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload })
       let cleanup = remote_build_release_payload(dir: payload.dir)
       RemoteBuildHostTry {
         answer: answer,
@@ -346,15 +385,17 @@ fn remote_build_send_to_host(context: FleetSshExecutionContext, worktree: String
   }
 }
 
-fn remote_build_send_request(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
+fn remote_build_send_request(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, snapshot: GitObjectId, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
   match remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: payload) {
     RemoteBuildLegNotSent { detail } => HostRefusedRequest { detail: detail }
     RemoteBuildLegRan { target: _, outcome: sent } =>
       match sent {
         SessionOverran { deadline: d } =>
-          HostOutcomeUnknown { detail: remote_build_work_leg_overrun_detail(deadline: d) }
+          HostOutcomeUnknown { detail: remote_build_send_leg_overrun_detail(deadline: d, host: host, snapshot: snapshot) }
         SessionWireInconsistent { fault: f } =>
-          HostOutcomeUnknown { detail: ssh_session_exec_wire_refusal_text(fault: f) }
+          HostOutcomeUnknown { detail: concat(ssh_session_exec_wire_refusal_text(fault: f),
+            concat(", on host ", concat(host as String,
+              concat(" with snapshot ", git_object_id_wire_hex(oid: snapshot) as String)))) }
         SessionCompleted { exit_code: e, stdout: o, stderr: er } =>
           remote_build_answer_from_exit(exit_code: e, stdout: o, stderr: er)
       }
@@ -510,6 +551,7 @@ type RemoteBuildDriven {
 type RemoteBuildDriveState {
   attempts: List<RemoteBuildAttempt>
   deliveries: List<RemoteBuildDeliveryRecord>
+  stop: RemoteBuildWalkStop?
 }
 
 fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> RemoteBuildDriven {
@@ -566,7 +608,7 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
         }
       }
     }
-    _ => RemoteBuildDriven { step: walked.step, passed: walked.passed, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none, capacity: capacity }
+    _ => remote_build_walk_stop_driven(waited: waited, capacity: capacity)
   }
 }
 
@@ -586,7 +628,39 @@ type RemoteBuildWalked {
   deliveries: List<RemoteBuildDeliveryRecord>
 }
 
-fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, candidates: List<RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalked {
+type RemoteBuildWalkStop {
+  attempts: List<RemoteBuildAttempt>
+  next_host: String
+  needs: Int
+  leaves: Int?
+}
+
+type RemoteBuildWalkOutcome {
+  walked: RemoteBuildWalked
+  stop: RemoteBuildWalkStop?
+}
+
+fn remote_build_walk_round(state: RemoteBuildDriveState, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, now: EpochSecs?, send: fn(RemoteBuildCandidate) -> RemoteBuildHostTry) -> RemoteBuildDriveState {
+  if remote_build_attempt_affordable(deadline: deadline, now: now) {
+    let tried = send(candidate)
+    RemoteBuildDriveState {
+      attempts: concat(state.attempts, [RemoteBuildAttempt { host: candidate.host, answer: tried.answer }]),
+      deliveries: concat(state.deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] }),
+      stop: state.stop,
+    }
+  } else {
+    RemoteBuildDriveState {
+      attempts: state.attempts,
+      deliveries: state.deliveries,
+      stop: match state.stop {
+        Present { value: s } => Present { value: s }
+        Absent => Present { value: remote_build_walk_stop(candidate: candidate, attempts: state.attempts, deadline: deadline, now: now) }
+      },
+    }
+  }
+}
+
+fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, candidates: List<RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
   let surveyed = remote_build_survey(
     candidates: candidates,
     refuse: c => match remote_build_host_placement(requirements: request.requirements, classes: executor_execution_class_roster, host: c.host) {
@@ -596,20 +670,23 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
     probe: c => remote_build_probe_host(context: context, candidate: c),
   )
   let placement = remote_build_placement_order(surveyed: surveyed)
-  let state = fold(placement.order, init: RemoteBuildDriveState { attempts: [], deliveries: [] }, f: fn(acc, round) {
+  let state = fold(placement.order, init: RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }, f: fn(acc, round) {
     match remote_build_next_step(candidates: placement.order, attempts: acc.attempts) {
-      RemoteBuildTryHost { candidate } => {
-        let tried = remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
-        RemoteBuildDriveState {
-          attempts: concat(acc.attempts, [RemoteBuildAttempt { host: candidate.host, answer: tried.answer }]),
-          deliveries: concat(acc.deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] }),
-        }
-      }
+      RemoteBuildTryHost { candidate } => remote_build_walk_round(
+        state: acc,
+        candidate: candidate,
+        deadline: deadline,
+        now: remote_build_client_clock_secs(),
+        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline),
+      )
       RemoteBuildAnswered { host: _, answer: _ } => acc
       RemoteBuildNoHostAvailable { attempts: _ } => acc
     }
   })
-  RemoteBuildWalked { step: remote_build_placed_step(placement: placement, sends: state.attempts), passed: remote_build_placed_passed(placement: placement, sends: state.attempts), deliveries: state.deliveries }
+  RemoteBuildWalkOutcome {
+    walked: RemoteBuildWalked { step: remote_build_placed_step(placement: placement, sends: state.attempts), passed: remote_build_placed_passed(placement: placement, sends: state.attempts), deliveries: state.deliveries },
+    stop: state.stop,
+  }
 }
 
 type RemoteBuildCapacityWaitEnding
@@ -746,10 +823,11 @@ fn remote_build_candidates_of_hosts(roster: List<RemoteBuildCandidate>, hosts: L
 type RemoteBuildWaitedWalk {
   walked: RemoteBuildWalked
   capacity: RemoteBuildCapacityWaits
+  stop: RemoteBuildWalkStop?
 }
 
-fn remote_build_waited_walk(walked: RemoteBuildWalked, waits: Nat, waited: Second, ending: RemoteBuildCapacityWaitEnding, excluded: List<RemoteBuildHostExclusion>) -> RemoteBuildWaitedWalk {
-  RemoteBuildWaitedWalk { walked: walked, capacity: RemoteBuildCapacityWaits { waits: waits, waited: waited, ending: ending, excluded: excluded } }
+fn remote_build_waited_walk(walked: RemoteBuildWalked, waits: Nat, waited: Second, ending: RemoteBuildCapacityWaitEnding, excluded: List<RemoteBuildHostExclusion>, stop: RemoteBuildWalkStop?) -> RemoteBuildWaitedWalk {
+  RemoteBuildWaitedWalk { walked: walked, capacity: RemoteBuildCapacityWaits { waits: waits, waited: waited, ending: ending, excluded: excluded }, stop: stop }
 }
 
 fn remote_build_rewalked(first: RemoteBuildWalked, rest: RemoteBuildWalked) -> RemoteBuildWalked {
@@ -765,28 +843,29 @@ fn remote_build_walked_passed_once_its_step_is_replaced(walked: RemoteBuildWalke
 }
 
 fn remote_build_walk_waiting(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, roster: List<RemoteBuildCandidate>, candidates: List<RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: List<RemoteBuildHostNotBefore>, excluded: List<RemoteBuildHostExclusion>, waits: Nat, waited: Second, remaining: Nat) -> RemoteBuildWaitedWalk {
-  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
+  let outcome = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
+  let walked = outcome.walked
   let at = match deadline { Absent => none  Present { value: d } => Present { value: d.at } }
   let now = remote_build_client_clock_secs()
   match remote_build_capacity_wait(step: walked.step, carried: carried, excluded: excluded, now: now, deadline: at, waits: waits) {
-    CapacityWaitEnds { ending, excluded: out } => remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: ending, excluded: out)
+    CapacityWaitEnds { ending, excluded: out } => remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: ending, excluded: out, stop: outcome.stop)
     CapacityWaitThenRewalk { wake, eligible: _, waiting, excluded: out } => {
       let pause = match now { Present { value: n } => match checked_int_to_nat(n: wake - n) { Present { value: k } => k  Absent => 0 }  Absent => 0 }
       if remaining == 0 {
-        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitRoundsSpent, excluded: out)
+        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitRoundsSpent, excluded: out, stop: outcome.stop)
       } else if !sleep_delay_seconds_second_carrier_projection(duration: second(count: pause)) {
-        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitPaceFailed { wait: second(count: pause) }, excluded: out)
+        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitPaceFailed { wait: second(count: pause) }, excluded: out, stop: outcome.stop)
       } else {
         let slept = second(count: second_count(s: waited) + pause)
         match remote_build_client_clock_secs() {
-          Absent => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitUnclocked, excluded: out)
+          Absent => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitUnclocked, excluded: out, stop: outcome.stop)
           Present { value: woke } => {
             let next = remote_build_candidates_of_hosts(roster: roster, hosts: remote_build_hosts_eligible_at(waiting: waiting, at: woke))
             match remote_build_walk_refusal(now: Present { value: woke }, caller: at, candidates: count(next)) {
-              Present { value: detail } => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: second(count: pause), detail: detail }, excluded: out)
+              Present { value: detail } => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: second(count: pause), detail: detail }, excluded: out, stop: outcome.stop)
               Absent => {
                 let rest = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: woke), excluded: out, waits: waits + 1, waited: slept, remaining: remaining - 1)
-                RemoteBuildWaitedWalk { walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity }
+                RemoteBuildWaitedWalk { walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity, stop: match rest.stop { Present { value: s } => Present { value: s }  Absent => outcome.stop } }
               }
             }
           }
@@ -859,13 +938,56 @@ fn remote_build_walk_refusal(now: EpochSecs?, caller: EpochSecs?, candidates: In
       match now {
         Absent => Present { value: "the caller declared a deadline and the client clock could not be read, so the walk could not be placed inside it" }
         Present { value: at } =>
-          if at + candidates * (second_count(s: remote_build_step_budget()) as Int) <= deadline {
+          if remote_build_resend_admitted(now: at, deadline: deadline) {
             none
           } else {
-            Present { value: join(["the caller's bound leaves ", int_to_decimal_string(value: deadline - at), " s, and the walk needs ", int_to_decimal_string(value: candidates * (second_count(s: remote_build_step_budget()) as Int)), " s for one attempt at each of its ", int_to_decimal_string(value: candidates), " candidate(s); nothing was sent"], "") }
+            Present { value: join(["the caller's bound leaves ", int_to_decimal_string(value: deadline - at), " s and one attempt at a candidate needs ", int_to_decimal_string(value: (second_count(s: remote_build_step_budget()) as Int)), " s of them; nothing was sent, and the walk has ", int_to_decimal_string(value: candidates), " candidate(s)"], "") }
           }
       }
   }
+}
+
+fn remote_build_attempt_affordable(deadline: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Bool {
+  match deadline {
+    Absent => true
+    Present { value: d } =>
+      match now {
+        Absent => false
+        Present { value: at } => remote_build_resend_admitted(now: at, deadline: d.at)
+      }
+  }
+}
+
+fn remote_build_walk_stop(candidate: RemoteBuildCandidate, attempts: List<RemoteBuildAttempt>, deadline: RemoteBuildWaitDeadline?, now: EpochSecs?) -> RemoteBuildWalkStop {
+  let needs = (second_count(s: remote_build_step_budget()) as Int)
+  let leaves = match deadline {
+    Absent => none
+    Present { value: d } =>
+      match now {
+        Absent => none
+        Present { value: at } => Present { value: d.at - at }
+      }
+  }
+  RemoteBuildWalkStop { attempts: attempts, next_host: candidate.host as String, needs: needs, leaves: leaves }
+}
+
+fn remote_build_walk_stop_text(stop: RemoteBuildWalkStop) -> String {
+  let priced = match stop.leaves {
+    Present { value: l } => join(["the caller's bound leaves ", int_to_decimal_string(value: l), " s and one attempt at ", stop.next_host, " needs ", int_to_decimal_string(value: stop.needs), " s"], "")
+    Absent => join(["the client clock could not be read, so no attempt could be placed inside the caller's bound, and one attempt at ", stop.next_host, " needs ", int_to_decimal_string(value: stop.needs), " s"], "")
+  }
+  join(["the walk stopped after ", int_to_decimal_string(value: count(stop.attempts)), " attempted candidate(s): ", priced], "")
+}
+
+fn remote_build_walk_reattach(stop: RemoteBuildWalkStop?) -> RemoteBuildReattachReceipt {
+  match stop {
+    Present { value: s } => ReattachWalkStoppedWithinCallerBound { detail: remote_build_walk_stop_text(stop: s) }
+    Absent => ReattachNotOpened
+  }
+}
+
+fn remote_build_walk_stop_driven(waited: RemoteBuildWaitedWalk, capacity: RemoteBuildCapacityWaits) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: waited.walked.step, passed: waited.walked.passed, deliveries: waited.walked.deliveries, reattach: remote_build_walk_reattach(stop: waited.stop), standing: none, capacity: capacity }
 }
 
 fn remote_build_reattach_interval() -> Second {
@@ -891,6 +1013,7 @@ type RemoteBuildReattachReceipt
   | ReattachSettledBy { resends: Nat, capacity_full: Nat }
   | ReattachWindowSpent { resends: Nat, capacity_full: Nat, bound_by: RemoteBuildWaitBoundBy, attach: RemoteBuildAttachKey }
   | ReattachRefused { resends: Nat, capacity_full: Nat, attach: RemoteBuildAttachKey, detail: String }
+  | ReattachWalkStoppedWithinCallerBound { detail: String }
 
 type RemoteBuildReattachWaited {
   standing: RemoteBuildDelivery
@@ -927,7 +1050,7 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               if !remote_build_resend_admitted(now: now, deadline: deadline.at) {
                 spent
               } else {
-                let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
+                let tried = remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
                 let step = remote_build_reattach_reading(open: open, a: tried.answer)
                 match step.reading {
@@ -964,6 +1087,75 @@ type RemoteBuildRequestResult {
   reattach: RemoteBuildReattachReceipt
   standing: RemoteBuildDelivery?
   capacity: RemoteBuildCapacityWaits
+  environment: RemoteBuildEnvironmentRetry
+}
+
+type RemoteBuildEnvironmentRetry
+  = EnvironmentRetryNotTaken
+  | EnvironmentMovedSentAgain { first_host: HostIdentity }
+
+type RemoteBuildEnvironmentDriven {
+  driven: RemoteBuildDriven
+  retry: RemoteBuildEnvironmentRetry
+}
+
+fn remote_build_environment_retry(first: RemoteBuildDriven, again: fn(Bool) -> RemoteBuildDriven) -> RemoteBuildEnvironmentDriven {
+  match first.step {
+    RemoteBuildAnswered { host, answer } =>
+      if remote_build_answer_names_a_moved_environment(a: answer) {
+        RemoteBuildEnvironmentDriven { driven: remote_build_driven_after_a_moved_environment(first: first, second: again(true)), retry: EnvironmentMovedSentAgain { first_host: host } }
+      } else {
+        RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
+      }
+    _ => RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
+  }
+}
+
+fn remote_build_driven_after_a_moved_environment(first: RemoteBuildDriven, second: RemoteBuildDriven) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: second.step, passed: second.passed, deliveries: concat(first.deliveries, second.deliveries), reattach: second.reattach, standing: second.standing, capacity: second.capacity }
+}
+
+fn remote_build_request_result_settled(operation: RemoteBuildOperation, first: RemoteBuildDriven, again: fn(Bool) -> RemoteBuildDriven) -> RemoteBuildRequestResult {
+  let settled = remote_build_environment_retry(first: first, again: again)
+  remote_build_request_result_of_driven(operation: operation, driven: settled.driven, environment: settled.retry)
+}
+
+fn remote_build_answer_names_a_moved_environment(a: RemoteBuildHostAnswer) -> Bool {
+  match a {
+    HostWorkFailed { receipt } =>
+      match receipt.split(sep: "\n") |> first {
+        Absent => false
+        Present { value: line } => match parse_json_document(s: line) {
+          JsonDocumentUnreadable { gap: _ } => false
+          JsonDocumentParsed { value: doc } =>
+            remote_build_outcome_names_a_moved_environment(outcome: doc)
+              || match remote_test_field_array(obj: doc, key: "modules") {
+                   Present { value: modules } => any(modules, m => match json_field(obj: m, key: "outcome") { FieldRead { value } => remote_build_outcome_names_a_moved_environment(outcome: value)  _ => false })
+                   Absent => false
+                 }
+        }
+      }
+    _ => false
+  }
+}
+
+fn remote_build_outcome_names_a_moved_environment(outcome: JsonValue) -> Bool {
+  remote_test_field_is(obj: outcome, key: "ending", text: work_ending_wire(e: WorkEndedRefusedByInfrastructure))
+    && match remote_test_field_string(obj: outcome, key: "refusal") {
+         Present { value: word } => match work_refusal_word_read(word: word) { WorkRefusalBuildEnvironmentMovedRead => true  _ => false }
+         Absent => false
+       }
+}
+
+fn remote_build_environment_retry_json(r: RemoteBuildEnvironmentRetry) -> JsonValue {
+  match r {
+    EnvironmentRetryNotTaken => json_object(members: [json_kv(key: "retries", value: json_int(n: 0))])
+    EnvironmentMovedSentAgain { first_host } => json_object(members: [
+      json_kv(key: "retries", value: json_int(n: 1)),
+      json_kv(key: "cause", value: json_string(s: work_refusal_build_environment_moved_word as String)),
+      json_kv(key: "first_host", value: json_string(s: first_host as String)),
+    ])
+  }
 }
 
 type RemoteBuildRun
@@ -1087,14 +1279,18 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
-fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: operation, step: driven.step, passed: driven.passed, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity }
+fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven, environment: RemoteBuildEnvironmentRetry = EnvironmentRetryNotTaken) -> RemoteBuildRequestResult {
+  RemoteBuildRequestResult { operation: operation, step: driven.step, passed: driven.passed, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity, environment: environment }
 }
 
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
-    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
-    remote_build_request_result_of_driven(operation: op, driven: driven)
+    let request = RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }
+    remote_build_request_result_settled(
+      operation: op,
+      first: remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
+      again: _ => remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
+    )
   })
 }
 
@@ -1211,6 +1407,17 @@ fn remote_build_answer_text(a: RemoteBuildHostAnswer) -> String {
   }
 }
 
+fn remote_build_work_refusal_word(receipt: String) -> String? {
+  match receipt.split(sep: "\n") |> first {
+    Absent => none
+    Present { value: line } => match parse_json_document(s: line) {
+      JsonDocumentUnreadable { gap: _ } => none
+      JsonDocumentParsed { value: doc } =>
+        if remote_test_field_is(obj: doc, key: "ending", text: work_ending_wire(e: WorkEndedRefusedByInfrastructure)) { remote_test_field_string(obj: doc, key: "refusal") } else { none }
+    }
+  }
+}
+
 fn remote_build_retry_hint_word(h: RetryHint) -> String {
   match h {
     RetryHintNone => "none"
@@ -1226,6 +1433,10 @@ fn remote_build_attempt_json(a: RemoteBuildAttempt) -> JsonValue {
     json_kv(key: "text", value: json_string(s: remote_build_answer_text(a: a.answer))),
   ]
   let members = match a.answer {
+    HostWorkFailed { receipt } => match remote_build_work_refusal_word(receipt: receipt) {
+      Present { value: word } => concat(base, [json_kv(key: "refusal", value: json_string(s: word))])
+      Absent => base
+    }
     HostCapacityFull { retry, detail: _ } => concat(base, [json_kv(key: "retry", value: json_string(s: remote_build_retry_hint_word(h: retry)))])
     HostNameUnresolved { name, detail: _ } => concat(base, [json_kv(key: "unresolved_name", value: json_string(s: name))])
     _ => base
@@ -1240,6 +1451,7 @@ fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
       json_kv(key: "entry", value: json_string(s: m.entry as String)),
       json_kv(key: "functions", value: json_array(elements: m.functions |> map(name => json_string(s: name as String)))),
     ]))))])
+    RemoteRunDeclared { row } => json_object(members: [json_kv(key: "declared", value: json_string(s: declared_operation_word(key: row) as String))])
   }
 }
 
@@ -1260,6 +1472,7 @@ fn remote_build_request_result_members(x: RemoteBuildRequestResult) -> List<Json
   let tail = [
     json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
     json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
+    json_kv(key: "environment_retry", value: remote_build_environment_retry_json(r: x.environment)),
   ]
   concat(concat(concat(head, mid), tail), remote_build_capacity_wait_members(c: x.capacity))
 }
@@ -1364,6 +1577,7 @@ fn remote_build_reattach_json(r: RemoteBuildReattachReceipt) -> JsonValue {
   match r {
     ReattachNotOpened => json_object(members: [json_kv(key: "window", value: json_string(s: "not-opened"))])
     ReattachNotSentWithinCallerBound { detail } => json_object(members: [json_kv(key: "window", value: json_string(s: "not-sent-within-caller-bound")), json_kv(key: "detail", value: json_string(s: detail))])
+    ReattachWalkStoppedWithinCallerBound { detail } => json_object(members: [json_kv(key: "window", value: json_string(s: "walk-stopped-within-caller-bound")), json_kv(key: "detail", value: json_string(s: detail))])
     ReattachSettledBy { resends, capacity_full } =>
       json_object(members: concat([json_kv(key: "window", value: json_string(s: "settled"))], remote_build_reattach_counts(resends: resends, capacity_full: capacity_full)))
     ReattachWindowSpent { resends, capacity_full, bound_by, attach } =>
@@ -1441,6 +1655,35 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
 data remote_build_operator_cli_worktree: String = "."
 data remote_build_operator_cli_compile_word: String = "compile"
 data remote_build_operator_cli_test_word: String = "test"
+data remote_build_operator_cli_cargo_word: String = "cargo"
+
+fn remote_cargo_row_words() -> String {
+  join(map(declared_operation_keys, k => declared_operation_word(key: k) as String), ", ")
+}
+
+fn remote_cargo_cli(worktree: String, row_word: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
+  match declared_operation_of_word(word: row_word) {
+    Absent => ExitFailure { code: 2, reason: join(["gunbc remote cargo: the operation must be a declared row (", remote_cargo_row_words(), "); got ", row_word], "") }
+    Present { value: row } =>
+      match remote_build_cli_wait_bound(text: wait_bound) {
+        CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote cargo", text: text) }
+        CliWaitUnbounded => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
+        CliWaitBounded { bound } => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
+      }
+  }
+}
+
+fn remote_cargo_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
+  match remote_build_cli_isolation(text: isolation) {
+    Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote cargo", text: isolation) }
+    Present { value: profile } =>
+      match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+        SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote cargo: snapshot refused at ", step, ": ", detail], "") }
+        SnapshotResolved { commit } =>
+          remote_build_exit(verb: "gunbc remote cargo", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteRunDeclared { row: row }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+      }
+  }
+}
 
 fn remote_build_cli_text_option(text: String) -> String? {
   if text == "" { none } else { Present { value: text } }
@@ -1450,7 +1693,7 @@ fn remote_build_operator_cli_refusal(operation: String) -> String {
   if operation == "gate" {
     "gunbc remote: gate is not offered remotely: the serving route admits one-file compiles and hermetic claim runs only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
-    concat("gunbc remote: OPERATION must be compile or test; got ", operation)
+    concat("gunbc remote: OPERATION must be compile, test or cargo; got ", operation)
   }
 }
 
@@ -1475,6 +1718,8 @@ fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
 fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
   if operation == remote_build_operator_cli_compile_word {
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+  } else if operation == remote_build_operator_cli_cargo_word {
+    remote_cargo_cli(worktree: remote_build_operator_cli_worktree, row_word: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else if operation == remote_build_operator_cli_test_word {
     remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {
@@ -1566,7 +1811,9 @@ fn remote_test_claim_judgement(c: RemoteTestClaim) -> ClaimRouteJudgement {
 type RemoteTestReading
   = RemoteTestClaimsRead { claims: List<RemoteTestClaim> }
   | RemoteTestTooBigForMemory { entry: String, cause: String }
+  | RemoteTestOverTimeGrant { entry: String, cause: String }
   | RemoteTestNotRun { entry: String, killed: String }
+  | RemoteTestModuleRefusedByTheHost { entry: String, refusal: String, cause: String }
   | RemoteTestNoReading { detail: String }
 
 fn remote_test_field_string(obj: JsonValue, key: String) -> String? {
@@ -1598,56 +1845,125 @@ fn remote_test_field_array(obj: JsonValue, key: String) -> List<JsonValue>? {
 type RemoteTestModuleRead
   = RemoteTestModuleClaimsRead { claims: List<RemoteTestClaim> }
   | RemoteTestModuleOverMemory { entry: String, cause: String }
+  | RemoteTestModuleOverTime { entry: String, cause: String }
   | RemoteTestModuleNotRun { entry: String }
-  | RemoteTestModuleUnread
+  | RemoteTestModuleRefusal { entry: String, word: String, cause: String }
+  | RemoteTestModuleUnread { entry: String, cause: String }
 
-fn remote_test_outcome_refusal_is(outcome: JsonValue?, word: String) -> Bool {
-  match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "refusal", text: word)  Absent => false }
+type RemoteTestClaimDropCause
+  = DropMissingLabel
+  | DropMissingVerdict
+  | DropUnknownVerdictWord { word: String }
+  | DropStandingMalformed
+
+type RemoteTestClaimDrop { position: Int, label: String, cause: RemoteTestClaimDropCause }
+
+type RemoteTestClaimsFold
+  = RemoteTestClaimsComplete { claims: List<RemoteTestClaim> }
+  | RemoteTestClaimsEntryAbsent
+  | RemoteTestClaimsEntryMismatch { asked: String, answered: String }
+  | RemoteTestClaimsArrayAbsent
+  | RemoteTestClaimDropped { position: Int, label: String, cause: RemoteTestClaimDropCause }
+  | RemoteTestClaimsCountMismatch { asked: List<String>, answered: List<String>, read: List<String> }
+
+type RemoteTestClaimFoldStep { seen: Int, kept: List<RemoteTestClaim>, answered: List<String>, drop: Optional<RemoteTestClaimDrop> }
+
+fn remote_test_claim_dropped(step: RemoteTestClaimFoldStep, drop: RemoteTestClaimDrop) -> RemoteTestClaimFoldStep {
+  match step.drop {
+    Present { value: held } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: step.kept, answered: step.answered, drop: Present { value: held } }
+    Absent => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: step.kept, answered: step.answered, drop: Present { value: drop } }
+  }
 }
 
-fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
-  let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
-  let this_module = remote_test_field_is(obj: answered, key: "entry", text: asked.entry as String)
-  if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_memory_grant_exceeded_word as String) {
-    RemoteTestModuleOverMemory {
-      entry: asked.entry as String,
-      cause: match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: "cause") { Present { value: c } => c  Absent => "" }  Absent => "" },
-    }
-  } else if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_claim_module_not_run_word as String) {
-    RemoteTestModuleNotRun { entry: asked.entry as String }
-  } else {
-    match remote_test_module_claims(asked: asked, answered: answered) {
-      Present { value: claims } => RemoteTestModuleClaimsRead { claims: claims }
-      Absent => RemoteTestModuleUnread
+fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: JsonValue) -> RemoteTestClaimFoldStep {
+  match remote_test_field_string(obj: c, key: "label") {
+    Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: "", cause: DropMissingLabel })
+    Present { value: label } => match remote_test_field_string(obj: c, key: "verdict") {
+      Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropMissingVerdict })
+      Present { value: word } => match claim_route_verdict_of_word(word: word) {
+        Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
+        Present { value: verdict } => match remote_build_claim_standing_of(claim: c) {
+          RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
+          RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+        }
+      }
     }
   }
 }
 
-fn remote_test_module_claims(asked: RemoteClaimModule, answered: JsonValue) -> List<RemoteTestClaim>? {
+fn remote_test_claims_gate(step: RemoteTestClaimFoldStep, asked: RemoteClaimModule) -> RemoteTestClaimsFold {
+  match step.drop {
+    Present { value: d } => RemoteTestClaimDropped { position: d.position, label: d.label, cause: d.cause }
+    Absent => if count(step.kept) != count(asked.functions) {
+      RemoteTestClaimsCountMismatch { asked: asked.functions, answered: step.answered, read: map(step.kept, c => c.label) }
+    } else {
+      RemoteTestClaimsComplete { claims: step.kept }
+    }
+  }
+}
+
+fn remote_test_module_claims_fold(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestClaimsFold {
   let entry = asked.entry as String
   match remote_test_field_string(obj: answered, key: "entry") {
-    Absent => none
-    Present { value: e } => if e != entry { none } else {
+    Absent => RemoteTestClaimsEntryAbsent
+    Present { value: e } => if e != entry { RemoteTestClaimsEntryMismatch { asked: entry, answered: e } } else {
       match remote_test_field_array(obj: answered, key: "claims") {
-        Absent => none
-        Present { value: claims } => {
-          let read = flat_map(claims, c => match remote_test_field_string(obj: c, key: "label") {
-            Absent => []
-            Present { value: label } => match remote_test_field_string(obj: c, key: "verdict") {
-              Absent => []
-              Present { value: word } => match claim_route_verdict_of_word(word: word) {
-                Absent => []
-                Present { value: verdict } => match remote_build_claim_standing_of(claim: c) {
-                  RemoteBuildClaimStandingMalformed => []
-                  RemoteBuildClaimStandingOf { standing } => [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]
-                }
-              }
-            }
-          })
-          if count(read) == count(claims) && count(read) == count(asked.functions) { Present { value: read } } else { none }
-        }
+        Absent => RemoteTestClaimsArrayAbsent
+        Present { value: claims } => remote_test_claims_gate(step: fold_list(xs: claims, empty: RemoteTestClaimFoldStep { seen: 0, kept: [], answered: [], drop: none }, cons: (step, c) => remote_test_claim_fold_step(step: step, entry: entry, c: c)), asked: asked)
       }
     }
+  }
+}
+
+fn remote_test_claim_drop_line(cause: RemoteTestClaimDropCause) -> String {
+  match cause {
+    DropMissingLabel => "it declares no label"
+    DropMissingVerdict => "it declares no verdict"
+    DropUnknownVerdictWord { word } => join(["its verdict word ", word, " is not a verdict this client knows"], "")
+    DropStandingMalformed => "its eval-step standing is malformed"
+  }
+}
+
+fn remote_test_claims_fold_line(fold: RemoteTestClaimsFold) -> String {
+  match fold {
+    RemoteTestClaimsComplete { claims: _ } => "the module answered every asked function once"
+    RemoteTestClaimsEntryAbsent => "the module in the claims document names no entry, so it is not the one asked"
+    RemoteTestClaimsEntryMismatch { asked, answered } => join(["the module in the claims document is ", answered, ", not the one asked (", asked, ")"], "")
+    RemoteTestClaimsArrayAbsent => "the module in the claims document carries no claims array at all"
+    RemoteTestClaimDropped { position, label, cause } => join(["claim ", to_string(value: position), if label == "" { "" } else { join([" (", label, ")"], "") }, " was dropped: ", remote_test_claim_drop_line(cause: cause)], "")
+    RemoteTestClaimsCountMismatch { asked, answered, read } => join(["the module reads ", to_string(value: count(read)), " claims against ", to_string(value: count(answered)), " answered and ", to_string(value: count(asked)), " asked; asked [", join(asked, ", "), "] answered [", join(answered, ", "), "] read [", join(read, ", "), "]"], "")
+  }
+}
+
+fn remote_test_outcome_field(outcome: JsonValue?, key: String) -> String {
+  match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: key) { Present { value: c } => c  Absent => "" }  Absent => "" }
+}
+
+fn remote_test_outcome_refusal(outcome: JsonValue?) -> String? {
+  match outcome { Present { value: o } => remote_test_field_string(obj: o, key: "refusal")  Absent => none }
+}
+
+fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
+  let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
+  let entry = asked.entry as String
+  let this_module = remote_test_field_is(obj: answered, key: "entry", text: entry)
+  let fold = remote_test_module_claims_fold(asked: asked, answered: answered)
+  if this_module {
+    match remote_test_outcome_refusal(outcome: outcome) {
+      Absent => match fold {
+        RemoteTestClaimsComplete { claims } => RemoteTestModuleClaimsRead { claims: claims }
+        _ => RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
+      }
+      Present { value: word } => match work_refusal_word_read(word: word) {
+        WorkRefusalMemoryGrantExceededRead => RemoteTestModuleOverMemory { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalTimeGrantExceededRead => RemoteTestModuleOverTime { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalClaimModuleNotRunRead => RemoteTestModuleNotRun { entry: entry }
+        WorkRefusalBuildEnvironmentMovedRead => RemoteTestModuleRefusal { entry: entry, word: word, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalWordUnmapped { word: raw } => RemoteTestModuleRefusal { entry: entry, word: raw, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+      }
+    }
+  } else {
+    RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
   }
 }
 
@@ -1724,22 +2040,24 @@ fn remote_test_answered_readings(asked: List<RemoteClaimModule>, was_served: Boo
       if all(reads, r => remote_test_read_all_held(r: r)) != was_served {
         remote_test_each_no_reading(asked: asked, detail: if was_served { "the answer was served, but a module in it did not answer every claim held" } else { "the work was answered failed, but every module in it answered every claim held" })
       } else {
-        let killed = flat_map(reads, r => match r { RemoteTestModuleOverMemory { entry, cause: _ } => [entry]  _ => [] as List<String> })
+        let killed = flat_map(reads, r => match r { RemoteTestModuleOverMemory { entry, cause: _ } => [entry]  RemoteTestModuleOverTime { entry, cause: _ } => [entry]  _ => [] as List<String> })
         zip_map(a: asked, b: reads, f: (m, r) => RemoteTestModuleReading { entry: m.entry as String, reading: match r {
           RemoteTestModuleClaimsRead { claims } => RemoteTestClaimsRead { claims: claims }
           RemoteTestModuleOverMemory { entry, cause } => RemoteTestTooBigForMemory { entry: entry, cause: cause }
+          RemoteTestModuleOverTime { entry, cause } => RemoteTestOverTimeGrant { entry: entry, cause: cause }
           RemoteTestModuleNotRun { entry } => match (if count(killed) == 1 { killed |> first } else { none }) {
             Present { value: k } => RemoteTestNotRun { entry: entry, killed: k }
-            Absent => RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module killed at the memory limit" }
+            Absent => RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module stopped at a grant of the unit" }
           }
-          RemoteTestModuleUnread => RemoteTestNoReading { detail: "the module in the claims document is not the one asked, or does not answer each asked function once" }
+          RemoteTestModuleUnread { entry: _, cause } => RemoteTestNoReading { detail: cause }
+          RemoteTestModuleRefusal { entry, word, cause } => RemoteTestModuleRefusedByTheHost { entry: entry, refusal: word, cause: cause }
         } })
       }
   }
 }
 
 fn remote_test_not_run_unpaired() -> RemoteTestReading {
-  RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module killed at the memory limit" }
+  RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module stopped at a grant of the unit" }
 }
 
 type RemoteTestRound {
@@ -1818,7 +2136,9 @@ fn remote_test_reading_judgements(reading: RemoteTestReading) -> List<ClaimRoute
   match reading {
     RemoteTestNoReading { detail: _ } => [ClaimJudgedUnobserved]
     RemoteTestTooBigForMemory { entry: _, cause: _ } => [ClaimJudgedUnobserved]
+    RemoteTestOverTimeGrant { entry: _, cause: _ } => [ClaimJudgedUnobserved]
     RemoteTestNotRun { entry: _, killed: _ } => [ClaimJudgedUnobserved]
+    RemoteTestModuleRefusedByTheHost { entry: _, refusal: _, cause: _ } => [ClaimJudgedUnobserved]
     RemoteTestClaimsRead { claims } => if count(claims) == 0 { [ClaimJudgedUnobserved] } else { map(claims, c => remote_test_claim_judgement(c: c)) }
   }
 }
@@ -1899,7 +2219,9 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> JsonValue {
     match m.reading {
       RemoteTestClaimsRead { claims } => json_kv(key: "claims", value: json_array(elements: map(claims, c => remote_test_claim_json(c: c))))
       RemoteTestTooBigForMemory { entry: _, cause } => json_kv(key: "too_big_for_the_builds_memory", value: json_string(s: cause))
+      RemoteTestOverTimeGrant { entry: _, cause } => json_kv(key: "over_the_builds_time_grant", value: json_string(s: cause))
       RemoteTestNotRun { entry: _, killed } => json_kv(key: "not_run_after", value: json_string(s: killed))
+      RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => json_kv(key: "refused_by_the_host", value: json_object(members: [json_kv(key: "refusal", value: json_string(s: refusal)), json_kv(key: "cause", value: json_string(s: cause))]))
       RemoteTestNoReading { detail } => json_kv(key: "no_result", value: json_string(s: detail))
     },
   ])
@@ -1939,12 +2261,29 @@ fn remote_test_outcome_members(run: RemoteTestRounds) -> List<JsonKeyValue> {
   }
 }
 
+fn remote_test_not_sent_causes(run: RemoteTestRounds) -> List<String> {
+  flat_map(run.rounds, fn(round) {
+    match round.run {
+      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
+        flat_map(results, fn(r) {
+          match r.reattach {
+            ReattachNotSentWithinCallerBound { detail } => [join(["nothing was sent: ", detail], "")]
+            ReattachWalkStoppedWithinCallerBound { detail } => [join(["the walk stopped: ", detail], "")]
+            _ => [] as List<String>
+          }
+        })
+      RemoteBuildNotSent { step: _, detail } => [join(["nothing was sent: ", detail], "")]
+    }
+  })
+}
+
 fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> String {
   let counts = remote_test_claim_counts(run: run)
   let finding = remote_test_finding(run: run)
   let over = remote_test_over_eval_step_budget(run: run)
   let unjudged = remote_test_eval_steps_unjudged(run: run)
   let unread = remote_test_modules_without_reading(run: run)
+  let notsent = remote_test_not_sent_causes(run: run)
   let unclean = (match finding { ClaimRouteEveryClaimHeld => true  _ => false }) && !remote_test_rounds_clean(run: run)
   join(flat_map([
     [join([
@@ -1955,6 +2294,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
       to_string(value: counts.unobserved), " ", claim_route_verdict_word(verdict: ClaimUnobserved),
     ], "")],
     if count(over) == 0 { [] as List<String> } else { [concat("over the eval-step budget: ", join(map(over, o => join([o.label, " ", to_string(value: o.eval_steps), " > ", to_string(value: o.budget_steps)], "")), ", "))] },
+    if count(notsent) == 0 { [] as List<String> } else { [concat("cause: ", join(notsent, "; "))] },
     if count(unjudged) == 0 { [] as List<String> } else { [concat("eval steps unjudged: ", join(unjudged, ", "))] },
     if count(unread) == 0 { [] as List<String> } else { [concat("modules without a reading: ", join(unread, ", "))] },
     if unclean { ["a round did not end clean: its staged payload was not released"] } else { [] as List<String> },

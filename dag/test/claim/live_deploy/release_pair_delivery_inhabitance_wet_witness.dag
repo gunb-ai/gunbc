@@ -1,0 +1,217 @@
+module test.claim.live_deploy.release_pair_delivery_inhabitance_wet_witness
+
+import std.types {
+  String,
+  Bool,
+  NonEmptyStr,
+  CommitSha,
+  FilePath,
+}
+import std.process {
+  ExitSuccess,
+  ExitFailure,
+}
+import std.algebra { string_contains }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+}
+import extdeps.exec.command { LocalExec }
+import extdeps.shell.exec {
+  ProcessOutputPresent,
+  ProcessRefused,
+}
+import extdeps.posix.sh_invocation { posix_sh_program_command }
+import gunbc.command_runner { run_shell_command_capture }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_deployment_stage {
+  Dev,
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
+}
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_release_record_read }
+import gunbc.live_deploy.release_locus {
+  TreeReceiptObserved,
+  ReleaseRevisionBinding,
+  RevisionBoundAtEmission,
+  RevisionNotInstalled,
+  release_locus_dir,
+  release_locus_sibling_tree_receipt_path,
+  observe_release_tree_receipt,
+  ReleaseRecordMatched,
+}
+import gunbc.live_deploy.release_pair_delivery {
+  DeliveryPlan,
+  PlanToInstall,
+  PackPresent,
+  VerifiedOn,
+  release_pair_install_plan,
+  release_pair_source_dir,
+  release_pair_selector_path,
+}
+import gunbc.live_deploy.release_pair_activation {
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
+}
+import gunbc.live_deploy.release_pair_activation_exec { exec_launcher_admit }
+import gunbc.live_deploy.release_pair_deliver_cli { release_pair_deliver_installed_leg }
+
+fn inh_serve_unit() -> NonEmptyStr { "gunbc-leafb-inhabitance-nonexistent-001.service" as NonEmptyStr }
+
+fn sh_ok(script: String, arg: String) -> Bool {
+  match run_shell_command_capture(
+    command: posix_sh_program_command(script: concat(concat("set -- '", concat(arg, "'; ")), script)),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+
+fn sh_text(script: String, arg: String) -> String {
+  match run_shell_command_capture(
+    command: posix_sh_program_command(script: concat(concat("set -- '", concat(arg, "'; ")), script)),
+    transport: LocalExec,
+  ) {
+    ProcessOutputPresent { text: t } => t.trim()
+    _ => ""
+  }
+}
+
+fn sha256_first(path: String) -> String {
+  sh_text(script: "sha256sum \"$1\" | awk '\{print $1}'", arg: path)
+}
+
+fn readlink_of(path: String) -> String {
+  sh_text(script: "readlink \"$1\"", arg: path)
+}
+
+fn isolated_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "leaf-b-inhabitance" as NonEmptyStr),
+    instance_id: "leaf-b-inhabitance" as NonEmptyStr,
+    stage: Dev,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "leaf_b_inhabitance_serve" as NonEmptyStr,
+    listen_port: 18132,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+
+fn sibling_bytes(serve_binary: String) -> String {
+  Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content
+}
+
+fn sibling_says(serve_binary: String, revision: String, digest: String) -> Bool {
+  match observe_release_tree_receipt(
+    success: true,
+    body: sibling_bytes(serve_binary: serve_binary),
+    error: "unused" as NonEmptyStr,
+  ) {
+    TreeReceiptObserved { revision: r, installed_digest: d } =>
+      (r as String) == revision && (d as String) == digest
+    _ => false
+  }
+}
+
+fn plan_for(base_root: String, serving: ReleaseRevisionBinding, head: CommitSha, pack: String, digest: String) -> DeliveryPlan {
+  let plan = release_pair_install_plan(
+    base_root: base_root,
+    serving: serving,
+    main_head: head,
+    source_head: head,
+    fetch: PackPresent {
+      sha256: digest as NonEmptyStr,
+      pack_dir: join([base_root, "/packs"], "") as NonEmptyStr,
+      binary_source: pack as NonEmptyStr,
+    },
+    verify: VerifiedOn {
+      pack_dir: join([base_root, "/packs"], "") as NonEmptyStr,
+      source_dir: release_pair_source_dir(base_root: base_root, revision: head) as NonEmptyStr,
+    },
+    serve_unit: inh_serve_unit(),
+    serve_binary: join([base_root, "/bin/gunbc"], ""),
+  )
+  match plan {
+    PlanToInstall { place_binary, write_source_receipt, restart_command: _, revision } =>
+      PlanToInstall {
+        place_binary: place_binary, write_source_receipt: write_source_receipt,
+        restart_command: "exit 23", revision: revision,
+      }
+    _ => plan
+  }
+}
+
+fn delivered_pair_observed(root: String, digest: String, gate_exit: String) -> Bool {
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let pack = join([root, "/packs/a.bin"], "")
+  let head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
+  let locus = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head })
+  let plan = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head, pack: pack, digest: digest)
+  let result = release_pair_deliver_installed_leg(
+    base_root: root, serve_unit: inh_serve_unit() as String,
+    repo_root: root, instance: isolated_instance(root: root), plan: plan,
+  )
+  let refused = match result {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason } => reason as String
+  }
+  let selected = readlink_of(path: release_pair_selector_path(base_root: root))
+  let admission = exec_launcher_admit(base_root: root, serve_binary: serve_binary)
+  if gate_exit != "0" {
+    string_contains(s: refused, pattern: "dashboard preparation exited")
+      && selected == "" && sibling_bytes(serve_binary: serve_binary) == ""
+      && match admission { StartupAdmissionRefused { cause: _ } => true  _ => false }
+  } else {
+    string_contains(s: refused, pattern: "restart of the serve unit was refused")
+      && selected == locus && digest != ""
+      && sha256_first(path: join([locus, "/gunbc"], "")) == digest
+      && sibling_says(serve_binary: serve_binary, revision: head as String, digest: digest)
+      && match belt_release_record_read(instance: isolated_instance(root: root)) {
+        ReleaseRecordMatched { source_revision, artifact_digest } =>
+          source_revision == (head as String) && (artifact_digest as String) == digest
+        _ => false
+      }
+      && match admission {
+        StartupAdmissionBound { plan: _, revision } => revision == head
+        _ => false
+      }
+  }
+}
+
+fn run_isolated_delivery(gate_exit: String) -> Bool {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-delivery.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let root = made.path as String
+    let head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
+    let pack = join([root, "/packs/a.bin"], "")
+    let serve_binary = join([root, "/bin/gunbc"], "")
+    let ready = shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+      && shell.Mkdir.Parents(path: join([root, "/packs"], "") as FilePath).success
+      && shell.Mkdir.Parents(path: join([root, "/serving"], "") as FilePath).success
+      && shell.Mkdir.Parents(path: release_pair_source_dir(base_root: root, revision: head) as FilePath).success
+      && Filesystem.Write(path: serve_binary, content: "fixed").success
+      && Filesystem.Write(path: pack, content: join(["#!/bin/sh\nexit ", gate_exit, "\n"], "")).success
+      && sh_ok(script: "chmod +x \"$1\"", arg: pack)
+    let observed = ready && delivered_pair_observed(root: root, digest: sha256_first(path: pack), gate_exit: gate_exit)
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    observed && removed.success
+  }
+}
+
+test fn the_production_installed_leg_delivers_the_first_pair_where_the_belt_reads() -> Bool {
+  run_isolated_delivery(gate_exit: "0")
+}
+
+test fn a_failed_gate_cannot_publish_a_selector_or_a_sibling_receipt() -> Bool {
+  run_isolated_delivery(gate_exit: "19")
+}

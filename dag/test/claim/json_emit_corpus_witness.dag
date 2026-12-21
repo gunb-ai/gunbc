@@ -1,5 +1,7 @@
 module test.claim.json_emit_corpus_witness
 
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 
@@ -26,9 +28,9 @@ fn emit_has_no_unblessed_json_number_lexeme_cast(emit_content: String) -> Bool {
   !string_contains(s: emit_content, pattern: "as JsonNumberLexeme")
 }
 
-fn all_json_emit_corpus_grep_witnesses() -> Bool {
-  let grammar = filesystem_read(path: json_grammar_path)
-  let emit = filesystem_read(path: json_emit_path)
+test fn all_json_emit_corpus_grep_witnesses() -> Bool {
+  let grammar = Filesystem.Read(path: json_grammar_path, expect: ExpectSuccess)
+  let emit = Filesystem.Read(path: json_emit_path, expect: ExpectSuccess)
   json_number_lexeme_branded_in_grammar(grammar_content: grammar.content)
     && json_number_lexeme_record_carrier_gone(grammar_content: grammar.content)
     && grammar_mints_json_number_lexeme(grammar_content: grammar.content)

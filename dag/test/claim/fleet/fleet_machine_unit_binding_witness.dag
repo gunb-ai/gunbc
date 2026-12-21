@@ -51,7 +51,6 @@ import gunbc.fleet.fleet_machine_unit_binding {
   admit_machine_units,
   fleet_machine_unit_admission,
   machine_unit_admission_refusals,
-  machine_unit_standing,
   machine_unit_standing_in,
   bound_unit_keys_except_in,
 }
@@ -365,10 +364,10 @@ test fn unread_machine_is_absent_and_its_backing_unobserved() -> Bool {
     Absent => true
     Present { value: _ } => false
   }
-  let unobserved = match resolve_host_unit(backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: unread,
-  }) {
+  let unobserved = match resolve_host_unit(
+    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+    unit_standing: unread,
+  ) {
     HostUnitUnobserved { trigger: _ } => true
     _ => false
   }
@@ -407,7 +406,7 @@ test fn board_swap_rebinds_the_handle_and_old_subject_refuses() -> Bool {
 
 test fn production_evidence_admits_and_mtcollins1_binds_its_observed_unit() -> Bool {
   let clean = machine_unit_admission_refusals(standings: fleet_machine_unit_admission.standings).length() == 0
-  let same = match machine_unit_standing(machine: operator_host_mtcollins1) {
+  let same = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Present { value: u } => match u {
       UnitKeyBound { key: k } => match mtcollins1_unit_key_standing {
         UnitKeyBound { key: expected } => k == expected
@@ -454,11 +453,11 @@ fn provider_fixture() -> UnitIdentityInputs {
 }
 
 test fn hetzner_guests_bind_their_provider_resource_id_through_the_real_fold() -> Bool {
-  let nbg_binds = match machine_unit_standing(machine: operator_host_183527) {
+  let nbg_binds = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_183527) {
     Present { value: UnitKeyBound { key: k } } => (k.value as String) == "169308819"
     _ => false
   }
-  let hel_binds = match machine_unit_standing(machine: operator_host_3dde7f) {
+  let hel_binds = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_3dde7f) {
     Present { value: UnitKeyBound { key: k } } => (k.value as String) == "169308796"
     _ => false
   }
@@ -572,11 +571,11 @@ test fn a_guest_repeat_with_the_same_resource_still_binds_one_unit() -> Bool {
 
 test fn adding_the_guests_leaves_the_board_bindings_unchanged() -> Bool {
   let no_refusals = machine_unit_admission_refusals(standings: fleet_machine_unit_admission.standings).length() == 0
-  let mtcollins1_bound = match machine_unit_standing(machine: operator_host_mtcollins1) {
+  let mtcollins1_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Present { value: UnitKeyBound { key: _ } } => true
     _ => false
   }
-  let srv4_bound = match machine_unit_standing(machine: operator_host_srv4) {
+  let srv4_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv4) {
     Present { value: UnitKeyBound { key: _ } } => true
     _ => false
   }
