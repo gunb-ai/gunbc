@@ -35,6 +35,7 @@ pub use crate::std_primitive_projection::{
     primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster,
     PrimitiveIdentity, PrimitiveProjection,
 };
+pub use crate::std_render_repeat_string_bootstrap::repeat_string;
 pub use crate::std_syntax::BinOp;
 use crate::std_syntax::BinOp::*;
 use crate::std_trait_derive_shape::PairCompletionBody::{
@@ -286,6 +287,14 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
             },
         )
     }
+}
+
+pub fn rust_indent_unit() -> String {
+    "    ".to_string()
+}
+
+pub fn rust_indent(level: i64) -> String {
+    crate::std_render_repeat_string_bootstrap::repeat_string(rust_indent_unit(), level)
 }
 
 pub fn rust_struct_derives() -> String {
