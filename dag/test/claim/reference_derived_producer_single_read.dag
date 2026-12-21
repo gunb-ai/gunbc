@@ -186,11 +186,6 @@ fn srd_same_keys(left: List<String>, right: List<String>) -> Bool {
   )
 }
 
-// The end-to-end control over the REAL route: importers = alpha alone, the provider X
-// discovered only through alpha's fully-qualified reference (no import line anywhere).
-// RED means: a discovered provider's located roots were discarded by the closure step, so
-// the pool carries no backing for X and the alpha->X edge is silently lost. The absent-Y
-// assertion keeps this control from being vacuously satisfied by an over-generating route.
 test fn reference_derived_resolution_facts_carries_the_discovered_provider_backing() -> Bool {
   let keys = srd_e2e_edge_keys(
     importers: [srd_named_fact(m: srd_alpha_module, p: srd_alpha_path)]
@@ -199,15 +194,6 @@ test fn reference_derived_resolution_facts_carries_the_discovered_provider_backi
     && !srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_y_module)))
 }
 
-// The route-equality control: the real route (closure BFS, census, pool build, fold) and the
-// supplied-population door must project the SAME edge keys over the same corpus, both
-// importers included. RED means the two routes disagree — either door reading a population
-// the other never sees (the pre-fix shape: provider backing present at the supplied door,
-// absent on the real route). The green pair with it: the supplied door alone already agreed
-// with the disk over this corpus (tests above), so the only new agreement under test is the
-// real route's. Read/parse multiplicity of the real route is evidenced beside this unit's
-// verdict by its eval_steps standing against the supplied-door units, never asserted inside
-// this bool.
 test fn the_real_route_projects_the_same_edges_as_the_supplied_door() -> Bool {
   let e2e = srd_e2e_edge_keys(
     importers: [
