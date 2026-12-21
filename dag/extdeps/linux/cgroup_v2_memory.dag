@@ -9,7 +9,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Https, Uri }
 import std.measure { ByteSize, byte_size, byte_size_count }
 import std.types { Int, NonEmptyStr, String, List }
-import std.nat { Nat, nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string, nat_range_inclusive }
 import std.optional { Present, Absent }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -459,6 +459,23 @@ fn cgroup_swap_snapshot(dir: String, read: fn(String) -> CgroupFileRead) -> Cgro
     }
   }
 }
+type CgroupLiveMemoryCounts {
+  current: Nat?
+  peak: Nat?
+}
+
+fn cgroup_live_memory_counts(dir: String, read: fn(String) -> CgroupFileRead) -> CgroupLiveMemoryCounts {
+  let current = match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryCurrent)) {
+    CgroupCountRead { value: v } => Present { value: v }
+    CgroupCountRefused { refusal: _ } => none
+  }
+  let peak = match cgroup_read_count(read: read, dir: dir, name: cgroup_memory_interface_file_name(f: MemoryPeak)) {
+    CgroupCountRead { value: v } => Present { value: v }
+    CgroupCountRefused { refusal: _ } => none
+  }
+  CgroupLiveMemoryCounts { current: current, peak: peak }
+}
+
 data cgroup_memory_stat_keys: List<String> = [
     "anon",
     "file",
@@ -499,4 +516,80 @@ fn cgroup_limit_display(read: CgroupFileRead) -> String {
 
 fn cgroup_memory_limits_group(dir: String, read: fn(String) -> CgroupFileRead) -> String {
   join([dir, "[memory.max=", cgroup_limit_display(read: read("memory.max")), " memory.high=", cgroup_limit_display(read: read("memory.high")), " memory.swap.max=", cgroup_limit_display(read: read("memory.swap.max")), "]"], "")
+}
+
+fn cgroup_memory_observation_group(read: fn(String) -> CgroupFileRead) -> String {
+  join(["memory.current=", cgroup_limit_display(read: read("memory.current")), " memory.peak=", cgroup_limit_display(read: read("memory.peak")), " memory.swap.current=", cgroup_limit_display(read: read("memory.swap.current"))], "")
+}
+
+fn cgroup_memory_events_group(read: fn(String) -> CgroupFileRead) -> String {
+  let body = cgroup_limit_display(read: read("memory.events"))
+  join(["memory.events=", join(filter(split(s: body, delimiter: "\n"), line => line != ""), " ")], "")
+}
+
+fn cgroup_memory_stat_group(read: fn(String) -> CgroupFileRead) -> String {
+  let body = cgroup_limit_display(read: read("memory.stat"))
+  join(["memory.stat[", join(map(cgroup_memory_stat_keys(), key => join([key, "=", cgroup_memory_stat_field(body: body, key: key)], "")), " "), "]"], "")
+}
+
+fn cgroup_parent_dir(path: NonEmptyStr) -> NonEmptyStr {
+  let parts = filter(split(s: path as String, delimiter: "/"), p => p != "")
+  if count(parts) <= 1 { "/" } else { join(["/", join(parts.take(n: count(parts) - 1), "/")], "") }
+}
+
+type CgroupAncestorChainFold {
+  chain: List<NonEmptyStr>
+  current: NonEmptyStr
+  stopped: Bool
+}
+
+fn cgroup_ancestor_chain(dir: NonEmptyStr, mount_root: NonEmptyStr) -> List<NonEmptyStr> {
+  fold(nat_range_inclusive(lo: 1, hi: count(split(s: dir as String, delimiter: "/"))),
+    init: CgroupAncestorChainFold { chain: [] as List<NonEmptyStr>, current: dir, stopped: false },
+    f: (acc, step) =>
+      if acc.stopped {
+        acc
+      } else {
+        let pushed = acc.chain |> list_push(acc.current)
+        if acc.current == mount_root {
+          CgroupAncestorChainFold { chain: pushed, current: acc.current, stopped: true }
+        } else {
+          let next = cgroup_parent_dir(path: acc.current)
+          CgroupAncestorChainFold {
+            chain: pushed,
+            current: next,
+            stopped: next == "/" || !starts_with(s: next as String, prefix: mount_root as String),
+          }
+        }
+      }).chain
+}
+
+type CgroupLimitsFold {
+  rendered: List<String>
+  stopped: Bool
+}
+
+fn cgroup_level_binds(read: fn(String, String) -> CgroupFileRead, dir: String) -> Bool {
+  let maximum = cgroup_limit_display(read: read(dir, "memory.max"))
+  let high = cgroup_limit_display(read: read(dir, "memory.high"))
+  (maximum != "max" && maximum != "absent") || (high != "max" && high != "absent")
+}
+
+fn cgroup_binding_limits_group(levels: List<NonEmptyStr>, mount_root: NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
+  join(fold(levels,
+    init: CgroupLimitsFold { rendered: [] as List<String>, stopped: false },
+    f: (acc, level) =>
+      if acc.stopped {
+        acc
+      } else {
+        let rendered = cgroup_memory_limits_group(dir: level as String, read: name => read(level as String, name))
+        CgroupLimitsFold {
+          rendered: acc.rendered |> list_push(rendered),
+          stopped: count(acc.rendered) > 0 && (level == mount_root || cgroup_level_binds(read: read, dir: level as String)),
+        }
+      }).rendered, " > ")
+}
+
+fn cgroup_memory_diagnostic_render(phase: NonEmptyStr, pid: Nat, dir: NonEmptyStr, mount_root: NonEmptyStr, read: fn(String, String) -> CgroupFileRead) -> String {
+  join(["required-regen: cgroup-diag phase=", phase as String, " pid=", nat_to_decimal_string(value: pid), " cgroup=", dir as String, " ", cgroup_memory_observation_group(read: name => read(dir as String, name)), " ", cgroup_memory_events_group(read: name => read(dir as String, name)), " ", cgroup_memory_stat_group(read: name => read(dir as String, name)), " limits=", cgroup_binding_limits_group(levels: cgroup_ancestor_chain(dir: dir, mount_root: mount_root), mount_root: mount_root, read: read)], "")
 }

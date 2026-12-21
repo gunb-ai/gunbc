@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_review_role
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Int, List, Bool, NonEmptyStr }
 import extdeps.posix.signal { linux_standard_signal_render, linux_standard_signal_number }
 import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
@@ -28,6 +29,7 @@ import gunbc.roadmap.roadmap_refused_retry {
   RefusalCauseClass, RefusalCauseInfrastructure, RefusalCauseCandidate,
 }
 import gunbc.design_argument { ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued }
+
 
 type ReviewReason {
   path: String
@@ -154,7 +156,7 @@ fn review_verdict_detail(v: HeadVerdict) -> String {
 }
 
 type ReviewLaunchCoordinate {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   criterion_key: String
   head_sha: String
@@ -821,7 +823,7 @@ fn review_all_approved(evidence: List<CriterionReviewEvidence>) -> Bool {
 
 fn review_brief(
   criterion: ReviewCriterion,
-  node_id: String,
+  node_id: MintedIdentity,
   boundary: String,
   red_control: String,
   acceptance_command: String,
