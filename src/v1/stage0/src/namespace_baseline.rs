@@ -793,10 +793,16 @@ fn evaluate_owned_item_in(
     }
     let dag_root = root.join(DAG_SOURCE_ROOT);
     let entry_display = entry.display().to_string();
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[dag_root.display().to_string()],
-        &entry_display,
+    let roots = [dag_root.display().to_string()];
+    let resolved = super::demand_acquire::DemandAcquisition::for_entry(
+        &roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
     )
+    .and_then(|session| {
+        session
+            .resolve_path(&entry_display, &[item])
+            .map_err(|e| e.message().to_owned())
+    })
     .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
         revision: revision.to_string(),
         cause,
@@ -866,106 +872,6 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
         std::process::id(),
         stamp
     ))
-}
-
-/// The repo-relative files that declare the parse environment's closure, per the real resolver.
-///
-/// ASKED OF THE RESOLVER, NOT LISTED. The closure is 13 modules today and that number appears
-/// nowhere: a hardcoded roster would be a second authority for what the grammar depends on and would
-/// go stale, silently, the first time `std.syntax` gained an import -- a stale roster still resolves.
-/// The resolved graph's own span files ARE the closure.
-pub fn environment_closure_paths() -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    closure_paths_of(&LiveDagIndex::new())
-}
-
-/// The observed environment closure in the live checkout. Historical revisions have their own roots.
-#[derive(Default)]
-pub struct LiveDagIndex {
-    paths: std::cell::OnceCell<BTreeSet<String>>,
-}
-
-impl LiveDagIndex {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-fn closure_paths_of(live: &LiveDagIndex) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    if let Some(paths) = live.paths.get() {
-        return Ok(paths.clone());
-    }
-    let root = super::workspace_root();
-    let entry_rel = ENVIRONMENT_MODULE_PATH;
-    let entry = root.join(entry_rel);
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[root.join(DAG_SOURCE_ROOT).display().to_string()],
-        &entry.display().to_string(),
-    )
-    .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
-        revision: "live-tree".into(),
-        cause,
-    })?;
-    let mut paths = BTreeSet::new();
-    for module in resolved.graph.modules.iter() {
-        for item in module.items.iter() {
-            let file = item.span.file.clone();
-            if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
-                paths.insert(file[idx..].to_string());
-            }
-        }
-    }
-    if paths.is_empty() {
-        return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
-            revision: "live-tree".to_string(),
-            cause: format!("the resolved closure of {entry_rel} named no files"),
-        });
-    }
-    let _ = live.paths.set(paths.clone());
-    Ok(paths)
-}
-
-/// Whether two revisions share a parse environment, and the base's environment when they do not.
-#[derive(Debug, Clone)]
-pub enum EnvironmentAgreement {
-    /// Every file declaring the environment is byte-identical across the two revisions.
-    ///
-    /// Equal object ids are equal content, so the environments are identical BY CONSTRUCTION rather
-    /// than by a comparison that could be wrong. Nothing needs loading, and the changed-file
-    /// baseline reconstruction stays valid.
-    Identical,
-    /// The declaring files differ, so the base must be read under its own environment.
-    Differs {
-        base_environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-        differing_paths: Vec<String>,
-    },
-}
-
-/// Decide whether the base and head grammars agree, loading the base's environment only if not.
-///
-/// THE CHEAP CHECK COMES FIRST because the expensive one must not be paid on every run: object
-/// identity over the closure's files answers "same grammar?" with a handful of `rev-parse` calls,
-/// and only a real difference pays for materializing and evaluating the base corpus. The ordinary
-/// pull request changes no grammar and therefore costs nothing here.
-pub fn environment_agreement(
-    repo: &std::path::Path,
-    base: &str,
-    head: &str,
-    live: &LiveDagIndex,
-) -> Result<EnvironmentAgreement, EnvironmentLoadRefusal> {
-    let closure = closure_paths_of(live)?;
-    let mut differing = Vec::new();
-    for path in &closure {
-        if blob_id_at(repo, base, path)? != blob_id_at(repo, head, path)? {
-            differing.push(path.clone());
-        }
-    }
-    if differing.is_empty() {
-        return Ok(EnvironmentAgreement::Identical);
-    }
-    Ok(EnvironmentAgreement::Differs {
-        base_environment: load_parse_environment_at(repo, base)?,
-        differing_paths: differing,
-    })
 }
 
 /// The path whose declarations the kernel-name set is derived from.

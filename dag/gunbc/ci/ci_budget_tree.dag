@@ -1,5 +1,7 @@
 module gunbc.ci.ci_budget_tree
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
+import std.optional { Absent, Present }
 import std.realization_width { byte_size_saturating_sub }
 import gunbc.host.host_memory_observation { gunbc_ci_host_fixed_overhead_for, host_usable_ram_ceiling_bytes }
 import gunbc.ci.ci_runner_placement { HostOverheadResolution, HostOverheadResolved, HostOverheadUnresolved, host_overhead_or_refusal }
@@ -73,36 +75,40 @@ fn ci_host_overhead_claim(overhead: ByteSize) -> BudgetClaim {
   }
 }
 
-fn host_budget_tree_at(name: String, offer: ComputeOffer, session_slice: ByteSize) -> HostBudgetTreeStanding {
+fn host_budget_tree_at(offer: ComputeOffer, session_slice: ByteSize) -> HostBudgetTreeStanding {
   match host_overhead_bytes(offer: offer) {
     HostOverheadUnresolved { reason: why } => HostBudgetTreeRefused { reason: why }
     HostOverheadResolved { bytes: overhead } =>
-      HostBudgetTreeDerived { tree: BudgetNode {
-        name: name,
-        appropriation: appropriation_of(b: host_ram_of(offer: offer)),
-        claims: [ci_host_overhead_claim(overhead: overhead)],
-        children: [
-          BudgetNode {
-            name: "gha_runner_pool",
-            appropriation: appropriation_of(b: byte_size_saturating_sub(total: allocatable_given(offer: offer, overhead: overhead), reserved: session_slice)),
-            claims: [],
-            children: []
-          },
-          BudgetNode {
-            name: "dashboard_session_pool",
-            appropriation: appropriation_of(b: session_slice),
-            claims: [],
-            children: []
-          }
-        ]
-      } }
+      match canonical_hostname_for_fleet_slot(fleet_slot: offer.supply.physical.identity) {
+        Absent => HostBudgetTreeRefused { reason: "no unambiguous allocated hostname for the budget offer" }
+        Present { value: hostname } =>
+          HostBudgetTreeDerived { tree: BudgetNode {
+            name: hostname as String,
+            appropriation: appropriation_of(b: host_ram_of(offer: offer)),
+            claims: [ci_host_overhead_claim(overhead: overhead)],
+            children: [
+              BudgetNode {
+                name: "gha_runner_pool",
+                appropriation: appropriation_of(b: byte_size_saturating_sub(total: allocatable_given(offer: offer, overhead: overhead), reserved: session_slice)),
+                claims: [],
+                children: []
+              },
+              BudgetNode {
+                name: "dashboard_session_pool",
+                appropriation: appropriation_of(b: session_slice),
+                claims: [],
+                children: []
+              }
+            ]
+          } }
+      }
   }
 }
 
-fn host_budget_tree(name: String, offer: ComputeOffer) -> HostBudgetTreeStanding {
+fn host_budget_tree(offer: ComputeOffer) -> HostBudgetTreeStanding {
   match session_pool_bytes_live(offer: offer) {
     HostBudgetBytesRefused { reason: why } => HostBudgetTreeRefused { reason: why }
-    HostBudgetBytesDerived { bytes: session } => host_budget_tree_at(name: name, offer: offer, session_slice: session)
+    HostBudgetBytesDerived { bytes: session } => host_budget_tree_at(offer: offer, session_slice: session)
   }
 }
 
@@ -117,13 +123,8 @@ fn runner_pool_bytes(offer: ComputeOffer) -> HostBudgetBytes {
   }
 }
 
-data srv1_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv1", offer: srv1_offer)
-data srv2_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv2", offer: srv2_offer)
-data srv3_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv3", offer: srv3_offer)
-
-data srv4_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv4", offer: srv4_offer)
-
-data fleet_budget_trees: List<HostBudgetTreeStanding> = [srv1_budget_tree, srv2_budget_tree, srv3_budget_tree, srv4_budget_tree]
+data fleet_budget_trees: List<HostBudgetTreeStanding> =
+  map([srv1_offer, srv2_offer, srv3_offer, srv4_offer], offer => host_budget_tree(offer: offer))
 
 fn budget_tree_gha_runner_pool_node(tree: BudgetNode) -> BudgetChild {
   budget_child_named(node: tree, name: "gha_runner_pool")

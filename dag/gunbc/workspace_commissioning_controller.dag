@@ -4,7 +4,7 @@ import std.types { String }
 import gunbc.workspace_commissioning_executor_fence { WorkspaceExecutorControllerPermit, workspace_executor_controller_still_owned }
 import gunbc.workspace_slot_mutation { workspace_commissioning_mutation_held }
 import gunbc.runner.runner_microvm_cell_readiness { StoreRead, StoreRootOwned, CellSettled, record_cell , record_ready_cell_at, StoreNotRootOwned, StoreUnreadable }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import product.fabric.sanitation { CellId, CellReady, SlotScopedNetwork, cell_readiness_from_observations, CellQuarantined }
 import gunbc.runner.runner_microvm_network { SlotNetworkSanitationSubject }
 import gunbc.workspace_initial_sanitation { workspace_observe_initial_sanitation, WorkspaceInitialSanitationReadback, WorkspaceInitialSanitationUnavailable }
@@ -52,7 +52,7 @@ fn workspace_commissioning_controller_step(admitted: WorkspaceCommissionedSlot,
   provenance: WorkspaceCommissioningProvenance, network: SlotNetworkSanitationSubject, execution: WorkspaceExecutorControllerPermit) -> WorkspaceCommissioningReconciliation
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_controller", decl_name: "workspace_commissioning_reconcile")]
 {
-  if !workspace_executor_controller_still_owned(permit: execution) || !workspace_commissioning_mutation_held(slot_key: runner_slot_instance_name(slot: provenance.slot), plan_hash: provenance.plan_hash) {
+  if !workspace_executor_controller_still_owned(permit: execution) || !workspace_commissioning_mutation_held(slot_key: runner_slot_storage_key(slot: provenance.slot), plan_hash: provenance.plan_hash) {
     WorkspaceCommissioningReconciliationRefused { reason: "commissioning mutation exclusion changed before journal publication" }
   } else {
   match workspace_commissioning_no_hold_refusal(provenance: provenance) {
@@ -63,7 +63,7 @@ fn workspace_commissioning_controller_step(admitted: WorkspaceCommissionedSlot,
     WorkspaceInitialSanitationReadback { observation } => if observation.slot != admitted.slot
       || observation.observation_identity != provenance.sanitation_observation {
       WorkspaceCommissioningReconciliationRefused { reason: "fresh sanitation differs from the reviewed commissioning subject; no phase may advance" }
-    } else { match cell_readiness_from_observations(cell: runner_slot_instance_name(slot: admitted.slot) as CellId,
+    } else { match cell_readiness_from_observations(cell: runner_slot_storage_key(slot: admitted.slot) as CellId,
       network_scope: SlotScopedNetwork, observations: observation.observations) {
       CellReady { cell: _ } => {
   match workspace_commissioning_store_observe(root: workspace_commissioning_store_root, provenance: provenance) {
@@ -75,7 +75,7 @@ fn workspace_commissioning_controller_step(admitted: WorkspaceCommissionedSlot,
         WorkspaceCommissioningTransitionRefused { reason } => WorkspaceCommissioningReconciliationRefused { reason: reason }
         WorkspaceCommissioningAlreadyCommitted => match read_cell_readiness_store() {
           StoreRead { ownership: StoreRootOwned, records } => {
-            let cell = runner_slot_instance_name(slot: provenance.slot) as String
+            let cell = runner_slot_storage_key(slot: provenance.slot) as String
             let own = filter(records, r => (record_cell(record: r) as String) == cell)
             if own.count() == 1 && (match own.first() {
               Absent => false

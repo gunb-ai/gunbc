@@ -113,34 +113,8 @@ pub fn parse_dag_content_checked(
     })
 }
 
-/// SIBLING PARSE-TO-`None` PATH — SILENCE REPAIRED, SIGNATURE DELIBERATELY NOT CHANGED HERE.
-///
-/// This still collapses a parse failure into `None`, i.e. into absence, and the
-/// SIGNATURE stays that way on purpose: its consumer population has MIXED policies
-/// rather than one intentional policy — `decls_parse_only_from_disk` converts `None`
-/// into a fail-closed error, while at least one census walk (`coproduct_reflection`'s
-/// `decl_facts_corpus_walk`) uses `let Some(parsed) = ... else { continue; }` and
-/// silently excludes the file. Converting the signature would change those censuses'
-/// denominators, which is a separate subject with its own witnesses.
-///
-/// What was repaired here (RFM: parse_errors_are_swallowed_before_the_batch_names_the_file)
-/// is the SILENCE, not the signature: before this, the ErrorNode — message, file, offset —
-/// was in scope at the collapse and dropped, so every layer above could only name the file
-/// it was handed (`claim_batch: cannot parse --entry <path> while validating functions`).
-/// A parse failure now renders its message with its position (the same located-render the
-/// parse sweep carries) BEFORE the None is returned. Absence may still be the correct
-/// READING of a parse failure for a given caller — but "could not look" is no longer
-/// allowed to be unspeakable (gunbc.design_argument::fail_closed: an answer must not hide that nothing was
-/// looked at).
-///
-/// So this comment still does NOT claim absence is the correct reading for the class.
-/// The sibling population is unreconciled and this change neither reconciles nor closes
-/// it; closing it means routing those callers through the typed helper or recording, per
-/// caller, why absence is the correct reading of a parse failure there. ONE HAS BEEN ROUTED:
-/// the keyed declaration read (`coproduct_reflection`'s `keyed_decl_facts`, through
-/// `decl_facts_of_source_checked`) takes `parse_dag_content_checked`, because for a read that
-/// answers a named key an unread file is not an absence. What still lands here is the census
-/// walk and `decls_parse_only_from_disk`, whose readings of `None` are their own to justify.
+/// Report a located parse diagnostic before returning absence to optional readers.
+/// Keyed declaration reads use `parse_dag_content_checked` to distinguish errors from absence.
 pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile> {
     match parse_dag_content_checked(content, filename) {
         Ok(parsed) => Some(parsed),
@@ -151,7 +125,16 @@ pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile>
         // headless arm was never printed and still is not: it is not a parse diagnostic, and the
         // censuses that skip on None have always read it as absence.
         Err(refusal @ DagParseRefusal::ParseDiagnostic { .. }) => {
-            eprintln!("{}", dag_parse_refusal_sentence(&refusal));
+            // ALLOWED, WITH ITS REASON: clippy.toml asks a library for a structured return
+            // instead of a print, and that return is `parse_dag_content_checked`. This
+            // Option boundary exists for the unreconciled None consumers named above, so
+            // converting them here would change census denominators, which is that
+            // population's own subject. Until it is reconciled, the print is the
+            // RFM repair that keeps the diagnostic from being swallowed.
+            #[allow(clippy::disallowed_macros)]
+            {
+                eprintln!("{}", dag_parse_refusal_sentence(&refusal));
+            }
             None
         }
         Err(DagParseRefusal::ModuleHeadAbsent { .. }) => None,

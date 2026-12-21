@@ -89,6 +89,13 @@ test fn a_positive_override_is_still_clamped_to_the_ceiling() -> Bool {
   capped == typed_module_cache_entries_ceiling
 }
 
+test fn a_small_override_precedes_an_unreadable_budget_without_applying_the_floor() -> Bool {
+  cap_entries_or(
+    c: typed_module_cache_entry_cap_with_override(override_entries: 1, r: unreadable_budget()),
+    fallback: 0
+  ) == 1
+}
+
 test fn a_zero_override_falls_through_to_the_derived_cap() -> Bool {
   let fell_through = cap_entries_or(
     c: typed_module_cache_entry_cap_with_override(override_entries: 0, r: ordinary_budget()),

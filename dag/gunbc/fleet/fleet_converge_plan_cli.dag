@@ -94,7 +94,7 @@ import extdeps.posix.test_utility { test_regular_file_command }
 import extdeps.languages.bash.invocation { bash_program_command }
 import gunbc.command_runner { run_shell_command_observe_outcome, run_shell_command_capture, run_shell_commands, process_outcome_admitted }
 import gunbc.host.host_axis_caps { CapMember, caps_managed_dropin_paths }
-import gunbc.runner.runner_unit { runner_unit_dropin_dir }
+import gunbc.runner.runner_unit { runner_slot_name_in_host_grammar, runner_unit_dropin_dir }
 import gunbc.runner.runner_slot_retirement {
   SlotRetirementEvidence,
   SlotRetirementEvidenceAbsent,
@@ -105,7 +105,6 @@ import gunbc.runner.runner_slot_retirement {
 }
 import gunbc.runner.runner_slot_provision {
   runner_slot_member_observed,
-  runner_slot_name_in_host_grammar,
   RunnerSlotProvenance,
   SlotProvenanceObserved,
   RunnerSlotRegistration, SlotUnregistered, SlotRegisteredPersistent, SlotRegisteredEphemeral, SlotRegistrationUnreadable,
@@ -116,6 +115,7 @@ import gunbc.runner.runner_slot_provision {
   observe_runner_slot_members_wet,
 }
 import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { registered_host_handle }
 import extdeps.github.actions_runner {
   actions_runner_registration_file_name,
   actions_runner_registration_decode,
@@ -415,12 +415,16 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
           },
         }
       }
-    ScopeDecoded { scope: FabricExecutionCellsOnly } => FleetConvergeRequestObserved {
-      request: FabricExecutionCellsConverge {
-        host: host,
-        observed_fabric_cells: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: host as HostIdentity)),
-      },
-    }
+    ScopeDecoded { scope: FabricExecutionCellsOnly } =>
+      match registered_host_handle(raw: host as String) {
+        Absent => FleetConvergeRequestUnobserved { reason: "fabric execution cells require a registered machine handle" }
+        Present { value: identity } => FleetConvergeRequestObserved {
+          request: FabricExecutionCellsConverge {
+            host: host,
+            observed_fabric_cells: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: identity)),
+          },
+        }
+      }
     ScopeDecoded { scope: LaunchEnvironment } => FleetConvergeRequestObserved {
       request: LaunchEnvironmentConverge {
         host: host,
@@ -434,7 +438,10 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
         reason: "observe_fleet_converge_request_wet is host-and-scope-wire; LiveDeployConverge is minted from DesiredDeployment and LiveDeployMemberBasis, not a hostname",
       }
     ScopeDecoded { scope: FullHost } =>
-          match observe_runner_slot_members_with_provenance_wet(host: host) {
+      match registered_host_handle(raw: host as String) {
+        Absent => FleetConvergeRequestUnobserved { reason: "full host observation requires a registered machine handle" }
+        Present { value: identity } =>
+          match observe_runner_slot_members_with_provenance_wet(host: identity) {
             RunnerSlotsUnobserved { reason: why } => FleetConvergeRequestUnobserved { reason: why as String }
             RunnerSlotsObserved { members: observed_slots } =>
               match observe_cap_members_wet() {
@@ -443,9 +450,9 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
                 }
                 CapMembersAbsent => {
                   let observed_timers = observe_timer_members_wet()
-                  let observed_fabric_cells = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: host as HostIdentity))
-                  let observed_unit_standings = observe_runner_unit_standings_wet(host: host)
-                  let observed_retirement = observe_slot_retirement_evidence_wet(host: host)
+                  let observed_fabric_cells = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: identity))
+                  let observed_unit_standings = observe_runner_unit_standings_wet(host: identity)
+                  let observed_retirement = observe_slot_retirement_evidence_wet(host: identity)
                   let observed_host_grants = observe_host_grants_wet(host: host)
                   FleetConvergeRequestObserved {
                     request: FullHostConverge {
@@ -463,9 +470,9 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
                 }
                 CapMembersObserved { members: observed_caps } => {
                   let observed_timers = observe_timer_members_wet()
-                  let observed_fabric_cells = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: host as HostIdentity))
-                  let observed_unit_standings = observe_runner_unit_standings_wet(host: host)
-                  let observed_retirement = observe_slot_retirement_evidence_wet(host: host)
+                  let observed_fabric_cells = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: identity))
+                  let observed_unit_standings = observe_runner_unit_standings_wet(host: identity)
+                  let observed_retirement = observe_slot_retirement_evidence_wet(host: identity)
                   let observed_host_grants = observe_host_grants_wet(host: host)
                   FleetConvergeRequestObserved {
                     request: FullHostConverge {
@@ -483,12 +490,13 @@ fn observe_fleet_converge_request_wet(scope_wire: String, host: NonEmptyStr) -> 
                 }
               }
           }
+      }
   }
 }
 
-fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvidence
+fn observe_slot_retirement_evidence_wet(host: HostIdentity) -> SlotRetirementEvidence
 {
-  match runner_host_deploy_for(host: host as HostIdentity) {
+  match runner_host_deploy_for(host: host) {
     RunnerHostDeployUnmodeled { host: h } =>
       SlotRetirementEvidenceAbsent {
         cause: join([h as String, " has no runner host deploy row, so it has no width transition and no retirement was observed"], ""),
@@ -499,16 +507,16 @@ fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvid
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       SlotRetirementEvidenceAbsent {
-        cause: join([sp.host_label as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
+        cause: join([sp.host as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
       }
     RunnerHostDeployFound { deploy: _ } =>
-      match interruption_authorization_for_host(host: host as HostIdentity) {
+      match interruption_authorization_for_host(host: host) {
         HostInterruptionAuthorizationAbsent { host: _, cause: c } =>
           SlotRetirementEvidenceAbsent { cause: c }
         HostInterruptionAuthorizationPresent { authorization: host_auth } =>
           observe_transition_retirement_evidence(
             transport: LocalShell,
-            host: host as HostIdentity,
+            host: host,
             auth: host_auth,
           )
       }
@@ -580,9 +588,9 @@ fn observe_host_grants_wet(host: NonEmptyStr) -> HostGrantObservation
   }
 }
 
-fn observe_runner_unit_standings_wet(host: NonEmptyStr) -> RunnerUnitStandings
+fn observe_runner_unit_standings_wet(host: HostIdentity) -> RunnerUnitStandings
 {
-  match runner_host_deploy_for(host: host as HostIdentity) {
+  match runner_host_deploy_for(host: host) {
     RunnerHostDeployRefused { host: h, cause: c } =>
       UnitStandingsUnobserved {
         reason: join([h as String, " is refused as a runner host (", c, "), so it desires no units and no standing was read"], "") as NonEmptyStr,
@@ -593,7 +601,7 @@ fn observe_runner_unit_standings_wet(host: NonEmptyStr) -> RunnerUnitStandings
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       UnitStandingsUnobserved {
-        reason: join([sp.host_label as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
+        reason: join([sp.host as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
       }
     RunnerHostDeployFound { deploy: d } => {
       let reads = map(runner_host_activation_units(deploy: d), u => observe_runner_unit_standing_wet(unit: u))
@@ -1486,10 +1494,10 @@ type RunnerSlotProvenanceRead
   = SlotProvenanceRead { member: RunnerSlotMember }
   | SlotProvenanceRefused { reason: String }
 
-fn observe_runner_slot_provenance_wet(host: NonEmptyStr, member: RunnerSlotMember) -> RunnerSlotProvenanceRead
+fn observe_runner_slot_provenance_wet(host: HostIdentity, member: RunnerSlotMember) -> RunnerSlotProvenanceRead
 {
   let name = member.instance_name
-  if !runner_slot_name_in_host_grammar(host: host as HostIdentity, instance_name: name) {
+  if !runner_slot_name_in_host_grammar(host: host, instance_name: name) {
     SlotProvenanceRead {
       member: runner_slot_member_observed(
         instance_name: name as String,
@@ -1528,7 +1536,7 @@ fn observe_runner_slot_provenance_wet(host: NonEmptyStr, member: RunnerSlotMembe
   }
 }
 
-fn observe_runner_slot_members_with_provenance_wet(host: NonEmptyStr) -> RunnerSlotObservation
+fn observe_runner_slot_members_with_provenance_wet(host: HostIdentity) -> RunnerSlotObservation
 {
   match observe_runner_slot_members_wet() {
     RunnerSlotsUnobserved { reason: why } => RunnerSlotsUnobserved { reason: why }
