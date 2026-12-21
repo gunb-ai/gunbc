@@ -1,6 +1,7 @@
 module test.claim.roadmap.roadmap_decomposition_witness
 
 import std.types { Bool, Int, List, String }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_decomposition {
   roadmap_decompositions, decompositions_all_have_nodes, decomposition_has_node, decomposition, decomposition_nodes_unique,
@@ -39,7 +40,7 @@ test fn every_decomposition_names_a_declared_node() -> Bool {
 }
 
 test fn a_decomposition_for_an_undeclared_node_is_refused() -> Bool {
-  !decomposition_has_node(d: decomposition(node: "no-such-node-2026-11-17", waits_on: [], stages: [[leaf(label: "planted", days: 1)]]))
+  !decomposition_has_node(d: decomposition(node: "no-such-node-2026-11-17", identity: "rn_FIXTURE_NO_SUCH_NODE_2026_11_17" as MintedIdentity, waits_on: [], stages: [[leaf(label: "planted", days: 1)]]))
 }
 
 test fn index_distinguishes_missing_unique_and_repeated_nodes() -> Bool {
@@ -52,15 +53,15 @@ test fn index_distinguishes_missing_unique_and_repeated_nodes() -> Bool {
 }
 
 test fn coverage_distinguishes_an_empty_decomposition_from_no_row() -> Bool {
-  let child = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
-  let parent = decomposition(node: "parent", waits_on: [], stages: [])
+  let child = decomposition(node: "child", identity: "rn_FIXTURE_CHILD" as MintedIdentity, waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let parent = decomposition(node: "parent", identity: "rn_FIXTURE_PARENT" as MintedIdentity, waits_on: [], stages: [])
   let stages = stages_per_node(pieces: [parent])
   waits_cover_parents(d: child, parents: [nid(s: "missing")], stages: stages)
     && !waits_cover_parents(d: child, parents: [parent.node], stages: stages)
 }
 
 test fn duplicate_parent_edges_still_refuse_a_wait() -> Bool {
-  let d = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let d = decomposition(node: "child", identity: "rn_FIXTURE_CHILD" as MintedIdentity, waits_on: [], stages: [[leaf(label: "x", days: 1)]])
   let w = waits(item: "parent", from_stage: 0, into_stage: 0)
   dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item]), parent_stages: 1)
     && !dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item, w.item]), parent_stages: 1)
@@ -113,7 +114,7 @@ test fn every_findings_family_names_a_probe_leaf_of_its_item() -> Bool {
 }
 
 test fn a_findings_family_naming_no_probe_is_refused() -> Bool {
-  !decomposition_findings_probes_exist(d: decomposition(node: "native-seven", waits_on: [], stages: [[leaf(label: "something else", days: 1)], [findings_family(label: "one finding", days: 1, probe: "no such probe", owner: "native-seven")]]))
+  !decomposition_findings_probes_exist(d: decomposition(node: "native-seven", identity: "rn_FIXTURE_NATIVE_SEVEN" as MintedIdentity, waits_on: [], stages: [[leaf(label: "something else", days: 1)], [findings_family(label: "one finding", days: 1, probe: "no such probe", owner: "native-seven")]]))
 }
 
 test fn every_family_owner_is_declared() -> Bool {
@@ -125,12 +126,12 @@ test fn every_stage_dependency_is_well_formed() -> Bool {
 }
 
 test fn a_dependency_on_a_non_parent_is_refused() -> Bool {
-  let d = decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let d = decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as MintedIdentity, waits_on: [], stages: [[leaf(label: "x", days: 1)]])
   !dependency_is_well_formed(d: d, w: waits(item: "factory", from_stage: 0, into_stage: 0))
 }
 
 test fn a_dependency_on_a_stage_the_parent_lacks_is_refused() -> Bool {
-  let d = decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let d = decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as MintedIdentity, waits_on: [], stages: [[leaf(label: "x", days: 1)]])
   dependency_is_well_formed(d: d, w: waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)) && !dependency_is_well_formed(d: d, w: waits(item: "ci-parse-publication-proof", from_stage: 9, into_stage: 0))
 }
 
@@ -139,7 +140,7 @@ test fn every_decomposed_parent_is_waited_on() -> Bool {
 }
 
 test fn a_child_that_drops_a_decomposed_parent_is_refused() -> Bool {
-  !decomposition_waits_on_every_decomposed_parent(d: decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]]))
+  !decomposition_waits_on_every_decomposed_parent(d: decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as MintedIdentity, waits_on: [], stages: [[leaf(label: "x", days: 1)]]))
 }
 
 test fn a_closed_piece_has_no_work_scheduled() -> Bool {

@@ -31,7 +31,7 @@ import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
 }
 import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, srv2_deploy_desired_deployment, selected_deployment_spec, DesiredDeployment }
 import gunbc.live_deploy.spec {
-  NotPairDelivered, PairDelivered, PairDelivery,
+  NotPairDelivered, PairDelivered, OperatorAdmittedPair, PairDelivery,
   deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path,
   deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
 }
@@ -935,7 +935,7 @@ test fn a_twin_apply_writes_neither_productions_tree_sync_env_nor_its_serve_unit
     && !has_word(words: env, w: prod.names.tree_sync_env_path as String)
     && unit != []
     && !has_word(words: unit, w: deployment_systemd_unit_path(names: prod.names) as String)
-    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join([" --arg handler=", lab_spec().service.serve_function as String, " "], ""))
+    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join(["\"--arg\" \"handler=", lab_spec().service.serve_function as String, "\""], ""))
 }
 
 test fn the_production_apply_writes_its_own_tree_sync_env_and_names_its_own_handler() -> Bool {
@@ -1264,12 +1264,12 @@ fn retires_the_pair(spec: DeploymentSpec, legs: List<DeployApplyLeg>) -> Bool {
     && step_index(legs: legs, step: "belt-pair-delivery-timer-retire") < step_index(legs: legs, step: "belt-pair-delivery-service-retire")
 }
 
-test fn the_lab_plan_installs_no_pair_delivery_and_retires_both_units() -> Bool {
+test fn the_lab_uses_operator_admission_and_retires_both_automatic_delivery_units() -> Bool {
   let spec = lab_spec()
   let legs = full_legs(spec: spec)
   match srv1_lab_desired_deployment().pair_delivery {
-    NotPairDelivered => true
-    PairDelivered { base_root: _ } => false
+    OperatorAdmittedPair { base_root } => base_root == spec.service.instance_root
+    _ => false
   }
     && installs_no_pair(legs: legs)
     && retires_the_pair(spec: spec, legs: legs)
