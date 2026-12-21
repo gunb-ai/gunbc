@@ -33,6 +33,7 @@ import gunbc.fabric.fabric_event_log { PoolCheckpointWrite, PoolCheckpointRefuse
 import gunbc.compute.restricted_compile_units { restricted_compile_transfer_seconds }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
 import extdeps.systemd { Result }
+import extdeps.linux.cgroup_v2 { decode_cgroup_events_populated, CgroupEventsDecoded, CgroupEventsUnparseable }
 import extdeps.systemd.systemctl { systemctl_show_user_property_argv }
 import extdeps.systemd.systemd_run {
   systemd_service_result_parse, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported, ServiceResultFormatNotGrounded,
@@ -386,10 +387,27 @@ fn restricted_request_door_standing_of(attempt: RestrictedRequestAttemptHeld, ex
   }
 }
 
+type RestrictedRequestBuildSliceStanding
+  = BuildSliceEmpty
+  | BuildSliceRunning
+  | BuildSliceUnread { reason: String }
+
+fn restricted_request_build_slice_standing_of(read_success: Bool, content: String, error: String) -> RestrictedRequestBuildSliceStanding {
+  if !read_success {
+    BuildSliceUnread { reason: concat("the build slice's cgroup.events could not be read: ", error) }
+  } else {
+    match decode_cgroup_events_populated(body: content) {
+      CgroupEventsDecoded { populated } => if populated { BuildSliceRunning } else { BuildSliceEmpty }
+      CgroupEventsUnparseable { cause } => BuildSliceUnread { reason: concat("the build slice's cgroup.events did not decode: ", cause) }
+    }
+  }
+}
+
 type RestrictedRequestTransferStop {
   exit_code: Int
   stderr: String
   after: RestrictedRequestTransferStanding
+  build: RestrictedRequestBuildSliceStanding
 }
 
 type RestrictedRequestSeatAfterStop
@@ -417,7 +435,12 @@ fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, 
 fn restricted_request_seat_after_stop(stop: RestrictedRequestTransferStop) -> RestrictedRequestSeatAfterStop {
   let asked = if stop.exit_code == 0 { "the attempt's transfer unit was stopped" } else { join(["the attempt's transfer unit was asked to stop (the stop exited ", to_string(value: stop.exit_code), ": ", trim(s: stop.stderr), ")"], "") }
   match stop.after {
-    TransferUnitGone => SeatFreedAtOnce
+    TransferUnitGone =>
+      match stop.build {
+        BuildSliceEmpty => SeatFreedAtOnce
+        BuildSliceRunning => SeatKeptAfterStop { reason: join([asked, " and is gone, but the build slice still runs a build unit, and only the request's answer names its own build unit, so this attempt's build may be the one still running"], "") }
+        BuildSliceUnread { reason } => SeatKeptAfterStop { reason: join([asked, " and is gone, but whether the build slice still runs a build is unread, so the build's end is not proven: ", reason], "") }
+      }
     TransferUnitLive { listing } => SeatKeptAfterStop { reason: join([asked, " and is still listed, so its build may still run: ", listing], "") }
     TransferUnitUnread { reason } => SeatKeptAfterStop { reason: join([asked, " and could not be listed afterwards, so the build's end is not proven: ", reason], "") }
   }

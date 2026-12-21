@@ -43,7 +43,7 @@ import gunbc.compute.restricted_request_attempt {
   restricted_request_attempt_release, restricted_request_record_head, restricted_compile_records_root, restricted_request_transfer_listing_args,
   restricted_request_transfer_standing_of, RestrictedRequestTransferStanding,
   restricted_request_attempt_settlement, RestrictedRequestAttemptSettlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
-  SettleChildStoppedAtLegDeadline, SeatFreedAtOnce, SeatKeptAfterStop, RestrictedRequestTransferStop, restricted_request_attempt_transfer_unit,
+  SettleChildStoppedAtLegDeadline, SeatFreedAtOnce, SeatKeptAfterStop, RestrictedRequestTransferStop, RestrictedRequestBuildSliceStanding, BuildSliceUnread, restricted_request_build_slice_standing_of, restricted_request_attempt_transfer_unit,
   RestrictedRequestChildEnd, ChildEndsAtLegDeadline, ChildEndsAtSeatTerm, restricted_request_attempt_child_end, restricted_request_child_end_at,
   restricted_request_attempt_door_unit, restricted_request_door_result_args, restricted_request_door_standing_of, RestrictedRequestDoorStanding,
   DoorEndedWithinItsBound, DoorReachedItsBound, DoorEndedOtherwise, DoorStandingUnread,
@@ -51,12 +51,12 @@ import gunbc.compute.restricted_request_attempt {
 import extdeps.filesystem.filesystem_io {
   Filesystem, filesystem_stage_stdin, FilesystemStdinStage, StdinStaged, StdinDeadlineExceeded, StdinLimitExceeded, StdinStageFailed,
 }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path }
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path, cgroup_v2_events_path }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice, MemoryMax, RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunCommandReady, SystemdRunCommandRefused }
 import extdeps.systemd.systemctl { systemctl_binary_path, systemctl_reset_failed_user_argv, systemctl_stop_user_argv }
 import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.compute.restricted_compile_units { restricted_compile_socket_unit_name }
+import gunbc.compute.restricted_compile_units { restricted_compile_socket_unit_name, restricted_compile_slice_unit_name }
 import gunbc.compute.unit_bounds { gunbc_user_work_named_scope_command }
 import extdeps.linux.cgroup_v2_memory {
   MemoryCurrent, MemoryEvents, cgroup_memory_interface_file_name,
@@ -636,7 +636,18 @@ fn remote_build_front_door_scope_reset(scope: NonEmptyStr) -> RemoteBuildScopeRe
 
 fn remote_build_front_door_transfer_stop(attempt: RestrictedRequestAttemptHeld) -> RestrictedRequestTransferStop {
   let stop = gunbc.WitnessBin.Run(workdir: "/" as FilePath, bin_path: systemctl_binary_path() as FilePath, args: systemctl_stop_user_argv(unit: restricted_request_attempt_transfer_unit(attempt: attempt)), expect: OutcomeIsData)
-  RestrictedRequestTransferStop { exit_code: stop.exit_code, stderr: stop.stderr, after: remote_build_front_door_transfer_standing(attempt: attempt) }
+  let after = remote_build_front_door_transfer_standing(attempt: attempt)
+  RestrictedRequestTransferStop { exit_code: stop.exit_code, stderr: stop.stderr, after: after, build: remote_build_front_door_build_slice_standing() }
+}
+
+fn remote_build_front_door_build_slice_standing() -> RestrictedRequestBuildSliceStanding {
+  match systemd_slice_cgroup_path(mount_point: cgroup_v2_mount_point, slice: restricted_compile_slice_unit_name) {
+    SliceNameNotASlice { spelling: s } => BuildSliceUnread { reason: concat("the build slice's name is not a slice name: ", s) }
+    SliceCgroupPath { path: dir } => {
+      let read = Filesystem.Read(path: cgroup_v2_events_path(cgroup_path: dir) as String)
+      restricted_request_build_slice_standing_of(read_success: read.success, content: read.content, error: read.error)
+    }
+  }
 }
 
 fn remote_build_front_door_transfer_standing(attempt: RestrictedRequestAttemptHeld) -> RestrictedRequestTransferStanding {
