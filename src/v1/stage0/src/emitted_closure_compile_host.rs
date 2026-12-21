@@ -3719,9 +3719,9 @@ mod tests {
     fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
         let scratch = build_probe_scratch("r5-prec");
         let home = scratch.join("home");
-        std::fs::create_dir_all(home.join(".cargo")).expect("home .cargo");
+        std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
-            home.join(".cargo/config.toml"),
+            home.join("config.toml"),
             "[profile.release]\nopt-level = 0\n",
         )
         .expect("home config");
@@ -3733,11 +3733,8 @@ mod tests {
         .expect("ancestor config");
         let build = scratch.join("build");
         std::fs::create_dir_all(build.join(".cargo")).expect("build .cargo");
-        std::os::unix::fs::symlink(
-            home.join(".cargo/config.toml"),
-            build.join(".cargo/config.toml"),
-        )
-        .expect("nearer config symlinks to the home file");
+        std::os::unix::fs::symlink(home.join("config.toml"), build.join(".cargo/config.toml"))
+            .expect("nearer config symlinks to the home file");
         let with_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
             .expect("the nearer symlink is a discovered config; the key must mint");
         std::fs::remove_file(build.join(".cargo/config.toml")).expect("remove nearer");
