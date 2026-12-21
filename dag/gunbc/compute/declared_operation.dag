@@ -1,26 +1,12 @@
 module gunbc.compute.declared_operation
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
+import std.types { String, Int, List }
 import std.algebra { skip }
 import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.rust.cargo_build { CargoExitStatus, CargoSucceeded, CargoFailedToComplete, CargoStatusUndocumented, cargo_exit_status_of }
 import gunbc.repo.repo_self_build { repo_self_clippy_argv }
 import gunbc.compute.work_output { DeclaredOutput }
-
-type DeclaredOperationKey = ClippyAllTargets {}
-
-data declared_operation_keys: List<DeclaredOperationKey> = [ClippyAllTargets {}]
-
-fn declared_operation_word(key: DeclaredOperationKey) -> NonEmptyStr {
-  match key {
-    ClippyAllTargets {} => "clippy" as NonEmptyStr
-  }
-}
-
-fn declared_operation_of_word(word: String) -> DeclaredOperationKey? {
-  declared_operation_keys |> filter(k => (declared_operation_word(key: k) as String) == word) |> first
-}
+import gunbc.compute.declared_operation_key { DeclaredOperationKey, ClippyAllTargets }
 
 type DeclaredOperationProgram = CargoProgram {}
 

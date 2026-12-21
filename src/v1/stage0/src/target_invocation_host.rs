@@ -161,6 +161,17 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+/// Whether `operand` is exactly a registry label bound to a declared operation row. Such a label
+/// runs on a remote-build serving host by default (`gunbc test`'s route), because its only
+/// realization is `RunDeclared` there; the remote client decodes the same label against
+/// `gunbc.instrument_targets` `declared_operation_bound_to`.
+pub fn operand_is_declared_operation_label(operand: &str) -> bool {
+    instrument_registry().iter().any(|(label, producer)| {
+        matches!(producer, TargetProducer::DeclaredOperation { .. })
+            && render_label(label) == operand
+    })
+}
+
 #[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
@@ -196,6 +207,15 @@ pub enum InvocationRefusal {
         field: String,
         path: String,
     },
+    /// A declared-operation label (`gunbc.target_binding` `DeclaredOperationProducer`) asked to run
+    /// on this host. Its only realization is `RunDeclared` on a remote-build serving host; no
+    /// local-provider entry admits a declared row yet (planning piece
+    /// `gunbc.planning.piece.declared_operation_runs_through_the_local_provider`), so the request
+    /// refuses at exit 2 rather than hand-rolling the command here.
+    DeclaredOperationHasNoLocalEntry {
+        label: String,
+        row: String,
+    },
 }
 
 /// THE REFUSAL NAMES WHAT WOULD HAVE WORKED, AND IT IS DERIVED RATHER THAN WRITTEN DOWN.
@@ -221,6 +241,11 @@ fn invocation_refusal_rendered(refusal: &InvocationRefusal) -> String {
                 format!(
                     "gunbc test: no such target: {target}\n{}",
                     rostered_targets_rendered()
+                )
+            }
+            InvocationRefusal::DeclaredOperationHasNoLocalEntry { label, row } => {
+                format!(
+                    "gunbc test: REFUSED: {label} is the declared operation `{row}`, realized as RunDeclared on a remote-build serving host, and no local-provider entry admits a declared row yet (gunbc.planning.piece.declared_operation_runs_through_the_local_provider); this request runs here (--local, --wet, --record, --fixture-store, CI, a served unit or GUNBC_TEST_ROUTE=local), so nothing ran. Drop what routes it here to run it remotely"
                 )
             }
             InvocationRefusal::InstrumentSubjectAbsent { label, field, path } => {
@@ -417,6 +442,15 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
+        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: invocation_refusal_rendered(
+                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                    label: label.to_string(),
+                    row: row.to_string(),
+                },
+            ),
+        },
     }
 }
 
@@ -7539,7 +7573,8 @@ mod registry_rows_identity_tests {
             | TargetProducer::TypedGraphExclusiveBytes
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
-            | TargetProducer::CardinalityRealization => (None, None, None),
+            | TargetProducer::CardinalityRealization
+            | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)
     }

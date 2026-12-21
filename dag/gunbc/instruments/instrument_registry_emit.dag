@@ -19,6 +19,7 @@ import gunbc.instrument_targets {
   v2_native_cli_source_roots
 }
 import gunbc.target_binding { TargetBinding, TargetProducer }
+import gunbc.compute.declared_operation_key { declared_operation_word }
 import gunbc.target_invocation {
   ClaimRouteVerdict,
   claim_route_universe,
@@ -265,6 +266,13 @@ fn target_producer_host_arms(producer: TargetProducer) -> TargetProducerHostArms
           )
         }
       }
+    DeclaredOperationProducer { row: r } =>
+      realized_host_arms(
+        position: 15,
+        arm: "DeclaredOperation",
+        doc: "`gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.",
+        fields: [ host_static_str_field(name: "row", value: declared_operation_word(key: r) as String) ],
+      )
   }
 }
 

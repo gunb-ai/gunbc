@@ -148,7 +148,6 @@ pub enum CliBootstrapExecutionClass {
 pub enum AdmittedBootstrapOperationIdentity {
     GunbcProductBuildBootstrapOperation,
     GunbcFleetConvergeOperation,
-    GunbcRemoteBuildOperation,
 }
 
 pub fn admitted_bootstrap_operation_declaration(
@@ -157,7 +156,6 @@ pub fn admitted_bootstrap_operation_declaration(
     match identity.clone() {
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => gunbc_build_operation_ref(),
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => gunbc_fleet_converge_operation_ref(),
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => gunbc_remote_build_operation_ref(),
 }
 }
 
@@ -399,55 +397,6 @@ pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBi
         receipt: Rc::new(CliBootstrapReceiptChannel {
             parameter: "receipt_path".to_string(),
             path: ".gunbc-converge-receipts".to_string(),
-        }),
-        execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
-    })
-}
-
-pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
-        module_path: "gunbc.compute.remote_build_client".to_string(),
-        decl_name: "remote_build_operator_cli_entry".to_string(),
-        field: Rc::new(DeclField::WholeDeclaration),
-    })
-}
-
-pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
-    Rc::new(CliBootstrapDagOperationBinding {
-        operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
-        source_origin: CliBootstrapSourceOrigin::RunningBinarySources {},
-        source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
-        public_operands: Rc::new(vec![
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "operation".to_string(),
-                operand_field: "operation".to_string(),
-            }),
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "target".to_string(),
-                operand_field: "target".to_string(),
-            }),
-        ]),
-        public_options: Rc::new(vec![
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "identity_file".to_string(),
-                option_field: "identity_file".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "host".to_string(),
-                option_field: cli_remote_build_host_option_field(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "isolation".to_string(),
-                option_field: "isolation".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "wait_bound".to_string(),
-                option_field: "wait_bound".to_string(),
-            }),
-        ]),
-        receipt: Rc::new(CliBootstrapReceiptChannel {
-            parameter: "receipt_path".to_string(),
-            path: ".gunbc-remote-receipts".to_string(),
         }),
         execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
     })
@@ -1088,8 +1037,6 @@ pub struct BootstrapSuccessorOperation;
 pub struct GunbcProductBuildBootstrapOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcFleetConvergeOperation;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GunbcRemoteBuildOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallerWorktreeSources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
