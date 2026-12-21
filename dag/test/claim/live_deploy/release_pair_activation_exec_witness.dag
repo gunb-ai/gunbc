@@ -3581,8 +3581,18 @@ test fn witness_sudo_grant_list_whole_listing_never_admits() -> Bool {
   full_rule_never_admits && bare_path_never_admits && unrelated_never_admits && runas_all_never_admits && exact_argv_entry_admits
 }
 
-test fn witness_sudo_grant_list_per_command_localshell_hermetic_fails_closed() -> Bool {
-  match realize_sudo_nopasswd_grant_list_probe_on_host(
+test fn witness_sudo_grant_list_per_command_localshell_absent_sudo_fails_closed() -> Bool {
+  let presence = w_exec_text(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      "if [ -x /usr/bin/sudo ]; then printf PRESENT; else printf ABSENT; fi",
+    ],
+  ))
+  if string_contains(s: presence, pattern: "PRESENT") {
+    false
+  } else {
+    match realize_sudo_nopasswd_grant_list_probe_on_host(
     probe: w_lease_adopt_ln_probe(),
     transport: LocalShell,
     intent: HostEffectIntent {
@@ -3597,6 +3607,7 @@ test fn witness_sudo_grant_list_per_command_localshell_hermetic_fails_closed() -
       string_contains(s: why, pattern: "sudo was not run")
         && string_contains(s: why, pattern: "never Admit")
     Converged { evidence: _, applied: _ } => false
+  }
   }
 }
 
