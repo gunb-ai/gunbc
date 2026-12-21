@@ -21850,81 +21850,6 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// WHAT EACH MODULE REACHES, held once per prepared subject instead of rebuilt once per scope.
-///
-/// The precedence walk in `claim_scope_for` asks one question of every module it visits: what
-/// does this module reach — its reference targets, then the modules its own imports pulled in.
-/// The answer depends on the module and the prepared subject, never on which scope is asking,
-/// but it was recomputed per scope: `reference_targets_of` re-walks that module's reference set
-/// and re-runs longest-declared-prefix selection over the declarer index every time, and
-/// `parents_of` rebuilt a whole-subject map per scope to read one entry from it. On the floor
-/// that is 660 scopes x ~427 modules of identical recomputation, measured at 17.1s of the
-/// 56.5s scope-construction total (`[floor-scope-split]` `order_ms`).
-///
-/// WHAT IS NOT MEMOIZED, and must not be: the WALK. The order a scope visits these lists in is
-/// a function of its entry, and that order IS the scope's identity — it decides which module
-/// wins a colliding bare name and it is what `scope_identity` folds over. So the traversal, its
-/// `seen` set and its frontier stay per scope; only the per-module answer they consume is
-/// shared, and it is the same list, in the same sequence, that the unmemoized walk built.
-struct ScopeOrderIndex {
-    /// Module -> the names its `ResolvedFuncEnv.parents` carries, in the compiler's own
-    /// precedence sequence. Built eagerly in one pass: every scope needs the entry's row, and
-    /// the walk needs a row per module it visits.
-    parents_by_module: HashMap<String, Vec<String>>,
-    /// Module -> reference targets followed by parents, the exact concatenation the walk
-    /// consumed when it built both per visit. Filled on first visit.
-    reached_by_module: std::cell::RefCell<HashMap<String, Rc<Vec<String>>>>,
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-/// A fresh order index over one subject — no memo shared with anything. The equivalence
-/// control builds one per scope, which reproduces the pre-memo walk exactly: a module is
-/// visited at most once per scope (the `seen` set), so a scope-private memo never hits.
-fn build_scope_order_index(prepared: &PreparedRepository) -> Rc<ScopeOrderIndex> {
-    let parents_by_module: HashMap<String, Vec<String>> = prepared
-        .graph
-        .modules
-        .iter()
-        .map(|m| {
-            (
-                m.func_env.name.clone(),
-                m.func_env
-                    .parents
-                    .iter()
-                    .map(|p| p.name.clone())
-                    .collect::<Vec<String>>(),
-            )
-        })
-        .collect();
-    Rc::new(ScopeOrderIndex {
-        parents_by_module,
-        reached_by_module: std::cell::RefCell::new(HashMap::new()),
-    })
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-/// One module's reached list, memoized. The concatenation order — reference targets first,
-/// then parents — is the walk's own, preserved exactly.
-fn scope_order_reached(
-    order_index: &ScopeOrderIndex,
-    ref_index: &ReferenceClosureIndex,
-    module: &str,
-) -> Rc<Vec<String>> {
-    if let Some(hit) = order_index.reached_by_module.borrow().get(module) {
-        return hit.clone();
-    }
-    let mut reached: Vec<String> = reference_targets_of(ref_index, module);
-    if let Some(parents) = order_index.parents_by_module.get(module) {
-        reached.extend(parents.iter().cloned());
-    }
-    let built = Rc::new(reached);
-    order_index
-        .reached_by_module
-        .borrow_mut()
-        .insert(module.to_string(), built.clone());
-    built
-}
-
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn reference_closure_index(
     prepared: &PreparedRepository,
@@ -22176,59 +22101,13 @@ pub fn reference_targets_of(index: &ReferenceClosureIndex, module: &str) -> Vec<
     out.into_iter().collect()
 }
 
-/// THE DISCRIMINATING CONTROL for both per-subject memos, and the only other caller: the same
-/// construction with each withheld. It re-derives every module's scope contribution from the
-/// module itself AND walks the precedence order against a scope-private order index, which is
-/// what every scope did before either memo existed — so an equivalence witness can build both
-/// and compare answers, and identities, rather than argue about a cache key.
+/// Build a fresh precedence order and interpreter indexes for the scope witness.
+/// The reference closure remains shared by prepared subject.
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn claim_scope_for_without_memos(
     prepared: &PreparedRepository,
     entry_module_path: &str,
 ) -> Result<PreparedClaimScope, String> {
-    claim_scope_for_with_memos(
-        prepared,
-        entry_module_path,
-        None,
-        build_scope_order_index(prepared),
-        None,
-    )
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-/// `reference_index` is the ONE knob a caller has over the bounded per-subject memo, and `None`
-/// is exactly today's behaviour: consult and register in `REFERENCE_CLOSURE_INDEXES`, refusing a
-/// subject beyond `FLOOR_PREPARED_SUBJECTS_PER_PROCESS`. Every production caller passes `None`,
-/// so the corpus subject and the `policy_prepared` subject observe no change from this parameter
-/// existing.
-///
-/// `Some(index)` is for a caller that has built the index for THIS subject itself and must not
-/// occupy a slot -- a self-contained, immediately-discarded fixture subject built inside a floor
-/// claim. Registering such a subject would spend one of a bounded population on a throwaway and
-/// refuse the next real one.
-fn claim_scope_for_with_memos(
-    prepared: &PreparedRepository,
-    entry_module_path: &str,
-    fragments: Option<&v1_interpreter::ScopeFragmentCache>,
-    order_index: Rc<ScopeOrderIndex>,
-    reference_index: Option<Rc<ReferenceClosureIndex>>,
-) -> Result<PreparedClaimScope, String> {
-    // THE CLOSURE COMES FROM THE COMPILER, NOT FROM A SECOND IMPORT SCAN.
-    //
-    // `TypedModule.func_env` is the module's `ResolvedFuncEnv`, and its `parents` field is —
-    // per that carrier's own note — "the module's transitive import closure held FLAT,
-    // precedence-ordered (first = highest precedence: the last direct import's closure first,
-    // then earlier imports'; own local always wins before any parent), deduped by env name
-    // keeping the first occurrence", with the old deep-first walk's shadowing "preserved
-    // exactly".
-    //
-    // That is the population the entry-major path bound against, computed by the compiler that
-    // resolved it. An earlier revision re-derived it here by scanning `import` lines out of the
-    // corpus copy preparation then retained, which was a SECOND answer to a question the
-    // prepared artifacts had already answered — and one that could differ from the first, in
-    // the direction that
-    // silently narrows: the old closure also admitted modules reached by bare reference, which
-    // no scan of import lines can see.
     let order_started = std::time::Instant::now();
     let entry_module = prepared
         .graph
@@ -22261,14 +22140,17 @@ fn claim_scope_for_with_memos(
     let authored_region = order.len();
     // Then the REFERENCE closure, transitively, appended after the import closure so that a
     // module reached both ways keeps the compiler's precedence position and this only ever ADDS
-    // visibility. Breadth-first from the entry over a sorted frontier, so the resulting order is
+    // visibility. Walk from the entry in deterministic order, so the resulting order is
     // a function of the graph and not of a hash map's iteration -- order is part of the scope's
     // identity (`scope_identity`), and a scope whose identity varied run to run would defeat
     // every cache keyed on it.
-    let ref_index = match reference_index {
-        Some(index) => index,
-        None => reference_closure_index(prepared)?,
-    };
+    let ref_index = reference_closure_index(prepared)?;
+    let modules: std::collections::HashMap<_, _> = prepared
+        .graph
+        .modules
+        .iter()
+        .map(|module| (module.func_env.name.as_str(), module))
+        .collect();
     // A REFERENCED MODULE ARRIVES WITH ITS OWN IMPORT CLOSURE, not alone.
     //
     // The entry module's closure is taken from `func_env.parents` above precisely because a
@@ -22285,8 +22167,13 @@ fn claim_scope_for_with_memos(
     // The definer was one edge away the whole time, across an edge this walk did not traverse.
     let mut frontier: Vec<String> = vec![entry_module.func_env.name.clone()];
     while let Some(current) = frontier.pop() {
-        let reached = scope_order_reached(&order_index, &ref_index, &current);
-        for target in reached.iter() {
+        // Each module is enqueued once. Follow references before import parents.
+        let reached = reference_targets_of(&ref_index, &current);
+        let parents = modules
+            .get(current.as_str())
+            .into_iter()
+            .flat_map(|module| module.func_env.parents.iter().map(|parent| &parent.name));
+        for target in reached.iter().chain(parents) {
             if seen.insert(target.clone()) {
                 order.push(target.clone());
                 frontier.push(target.clone());
@@ -22416,7 +22303,6 @@ fn claim_scope_for_with_memos(
         &scoped_graph,
         prepared.source_indices.clone(),
         Some(&order),
-        fragments,
     );
     let indexes_nanos = indexes_started.elapsed().as_nanos();
     // WHICH OF THOSE AMBIGUOUS NAMES IS ACTUALLY READ THROUGH THE SHARED SLOT, decided
