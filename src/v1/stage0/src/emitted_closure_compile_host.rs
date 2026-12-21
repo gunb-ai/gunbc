@@ -2730,6 +2730,8 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
+    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
+        std::collections::BTreeSet::new();
     // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
     // precedence level and never deduplicates discoveries by physical file, so a nearer config
     // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
@@ -2746,7 +2748,7 @@ fn discovered_cargo_config_digest_at(
             collect_discovered_cargo_config(
                 &path,
                 &format!("cargo-home/{name}"),
-                &mut std::collections::BTreeSet::new(),
+                &mut seen,
                 &mut Vec::new(),
                 &mut entries,
             )?;
@@ -2774,7 +2776,7 @@ fn discovered_cargo_config_digest_at(
             collect_discovered_cargo_config(
                 &path,
                 &format!("ancestor-{depth}/.cargo/{name}"),
-                &mut std::collections::BTreeSet::new(),
+                &mut seen,
                 &mut Vec::new(),
                 &mut entries,
             )?;
