@@ -26,8 +26,10 @@ import gunbc.cloudflare.r2_origin { FabricWorkspace }
 import gunbc.fabric.fabric_blob_r2 { put_fabric_blob }
 import gunbc.cloudflare.r2_staged_transfer { WriteCredentialShredded, WriteCredentialResidueRemains }
 import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
+import extdeps.exec.command { argv_command }
+import gunbc.gunbc_cli_command { gunbc_program }
 import gunbc.host.gunbc_client_install {
-  gunbc_client_archive_member, gunbc_client_fleet_target, gunbc_client_object_key,
+  gunbc_client_archive_member, gunbc_client_fleet_target, gunbc_client_object_key, gunbc_client_version_flag, gunbc_client_revision_of_version,
 }
 
 data gunbc_client_publish_receipt_path: String = "target/gunbc-client-publish-receipt.txt"
@@ -62,6 +64,19 @@ fn gunbc_client_runner_architecture() -> GunbcClientArchitectureReading {
         GunbcClientArchitectureRefused { why: join(["uname -m exited ", to_string(o.exit_code), ": ", o.stderr], "") }
       } else {
         gunbc_client_architecture_of(spelling: trim(o.stdout), wanted: gunbc_client_fleet_target.arch)
+      }
+  }
+}
+
+fn gunbc_client_built_revision() -> String? {
+  match run_shell_command_observe_outcome(command: argv_command(program: gunbc_program(), arguments: [gunbc_client_version_flag as String]), transport: LocalExec {}) {
+    ProcessNotSpawned { program: _, cause: _ } => Absent
+    ProcessRan { observation: o } =>
+      if o.exit_code != 0 { Absent } else {
+        match gunbc_client_revision_of_version(stdout: o.stdout) {
+          Present { value: r } => Present { value: r as String }
+          Absent => Absent
+        }
       }
   }
 }
@@ -136,20 +151,26 @@ fn gunbc_client_publish_wet() -> ProcessExit {
   match gunbc_client_runner_architecture() {
     GunbcClientArchitectureRefused { why: why } =>
       gunbc_client_publish_finish(receipt: join([head, "verdict=refused-architecture ", why, "\n"], ""), outcome: exit_failure(reason: concat("gunbc_client_publish: the pinned client target is not this runner's architecture: ", why)))
-    GunbcClientArchitectureMatches => {
-      let staging = shell.Mktemp.Dir()
-      if staging.success == false {
-        gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: exit_failure(reason: "gunbc_client_publish: no private staging directory could be minted"))
-      } else {
-        let archive = join([staging.path as String, "/gunbc-client.tar"], "")
-        match gunbc_client_run_refusal(run: run_shell_command_observe_outcome(command: tar_create_reproducible_member_command(archive: archive, from_directory: gunbc_client_publish_built_directory, member: gunbc_client_archive_member as String), transport: LocalExec {})) {
-          Present { value: why } => {
-            let removed = shell.Remove.RecursiveForce(path: staging.path)
-            gunbc_client_publish_finish(receipt: join([head, "verdict=refused-archive ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: exit_failure(reason: concat("gunbc_client_publish: the client archive could not be built: ", why)))
-          }
-          Absent => gunbc_client_publish_archive(head: head, archive: archive, staging: staging.path as String)
-        }
+    GunbcClientArchitectureMatches =>
+      match gunbc_client_built_revision() {
+        Absent => gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-revision the built client did not answer --version with one revision\n"), outcome: exit_failure(reason: "gunbc_client_publish: the built client did not report its revision"))
+        Present { value: revision } => gunbc_client_publish_built(head: concat(head, join(["revision=", revision, "\n"], "")))
       }
+  }
+}
+
+fn gunbc_client_publish_built(head: String) -> ProcessExit {
+  let staging = shell.Mktemp.Dir()
+  if staging.success == false {
+    gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: exit_failure(reason: "gunbc_client_publish: no private staging directory could be minted"))
+  } else {
+    let archive = join([staging.path as String, "/gunbc-client.tar"], "")
+    match gunbc_client_run_refusal(run: run_shell_command_observe_outcome(command: tar_create_reproducible_member_command(archive: archive, from_directory: gunbc_client_publish_built_directory, member: gunbc_client_archive_member as String), transport: LocalExec {})) {
+      Present { value: why } => {
+        let removed = shell.Remove.RecursiveForce(path: staging.path)
+        gunbc_client_publish_finish(receipt: join([head, "verdict=refused-archive ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: exit_failure(reason: concat("gunbc_client_publish: the client archive could not be built: ", why)))
+      }
+      Absent => gunbc_client_publish_archive(head: head, archive: archive, staging: staging.path as String)
     }
   }
 }

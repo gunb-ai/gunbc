@@ -2,15 +2,15 @@ module gunbc.host.gunbc_client_install_run
 
 import std.types { Bool, List, NonEmptyStr, String, FilePath }
 import std.optional { Present, Absent }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, trim }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.fabric_blob { FabricBlobAddress, FabricBlobReading, fabric_blob_object_name, fabric_blob_fault_text, fabric_blob_reading_path, fabric_blob_reading_digest }
 import std.content_hash { content_hash_eq_cryptographic }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.crypto.hash { sha256_digest, sha256sum_file_command }
+import extdeps.crypto.hash { sha256_digest, sha256sum_file_command, sha256sum_line_digest }
 import extdeps.ssh.session { SessionCompleted, SessionOverran, SessionWireInconsistent }
-import extdeps.tools.gnu_coreutils { mkdir_parents_command, dd_fsync_into_staging_command, rm_recursive_force_command }
+import extdeps.tools.gnu_coreutils { mkdir_parents_command, mktemp_directory_command, dd_fsync_into_staging_command }
 import extdeps.tools.chown { chown_argv, ChownOwnerNames }
 import extdeps.posix.identity { PosixOwnerNames }
 import extdeps.sudo.elevation { sudo_elevate_command }
@@ -34,11 +34,9 @@ import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegU
 import gunbc.host.verified_binary_install {
   VerifiedBinaryInstallParams, verified_binary_install_admitted_plan, verified_binary_install_plan_refusal_message, Planned, RefusedToInstall,
 }
-import gunbc.compute.remote_build_client { remote_build_operator_cli_carries_word }
-import gunbc.compute.declared_operation { ClippyAllTargets, declared_operation_word }
 import gunbc.host.gunbc_client_install {
   GunbcClientPin, GunbcClientPinPublished, GunbcClientPinUnpublished, gunbc_client_pin,
-  gunbc_client_install_path, gunbc_client_install_directory, gunbc_client_remote_verb_word, gunbc_client_archive_member, gunbc_client_object_key,
+  gunbc_client_install_path, gunbc_client_install_directory, gunbc_client_archive_member, gunbc_client_version_flag, gunbc_client_version_names_revision, gunbc_client_object_key,
 }
 
 data gunbc_client_install_receipt_path: String = "target/gunbc-client-install-receipt.txt"
@@ -50,6 +48,13 @@ data gunbc_client_install_subjects: List<HostIdentity> = [operator_host_srv1, op
 data gunbc_client_install_owner: PosixOwnerNames = PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr }
 
 data gunbc_client_install_mode: NonEmptyStr = "0755"
+
+data gunbc_client_host_staging_prefix: String = "/tmp/gunbc-client."
+
+data gunbc_client_host_staging_template: NonEmptyStr = "/tmp/gunbc-client.XXXXXXXXXX"
+
+data gunbc_client_host_archive_name: String = "gunbc-client.tar"
+
 
 type GunbcClientInstallRun {
   host: String
@@ -65,30 +70,44 @@ fn gunbc_client_install_subject_admitted(raw: String) -> HostIdentity? {
   gunbc_client_install_subjects |> filter(h => (h as String) == raw) |> first
 }
 
-fn gunbc_client_host_staging_root(address: FabricBlobAddress) -> String {
-  join(["/tmp/gunbc-client-", fabric_blob_object_name(address: address) as String], "")
+fn gunbc_client_host_archive_path(staging: String) -> String {
+  join([staging, "/", gunbc_client_host_archive_name], "")
 }
 
-fn gunbc_client_host_archive_path(address: FabricBlobAddress) -> String {
-  concat(gunbc_client_host_staging_root(address: address), ".tar")
+fn gunbc_client_host_member_path(staging: String) -> String {
+  join([staging, "/", gunbc_client_archive_member as String], "")
 }
 
-fn gunbc_client_install_params(address: FabricBlobAddress) -> VerifiedBinaryInstallParams {
+fn gunbc_client_staging_argv() -> List<String> {
+  argv_words(command: mktemp_directory_command(template: gunbc_client_host_staging_template))
+}
+
+fn gunbc_client_staging_of(stdout: String) -> String? {
+  let dir = trim(s: stdout)
+  if starts_with(s: dir, prefix: gunbc_client_host_staging_prefix) && !dir.contains(" ") && string_length(s: dir) == string_length(s: gunbc_client_host_staging_template as String) {
+    Present { value: dir }
+  } else {
+    Absent
+  }
+}
+
+fn gunbc_client_install_params(address: FabricBlobAddress, staging: String) -> VerifiedBinaryInstallParams {
   VerifiedBinaryInstallParams {
     url: concat("r2:gunbai-fabric-workspace/", gunbc_client_object_key(address: address) as String) as NonEmptyStr,
     digest: sha256_digest(hex: fabric_blob_object_name(address: address)),
     archive_member: gunbc_client_archive_member as String,
-    download_path: gunbc_client_host_archive_path(address: address) as NonEmptyStr,
-    extract_root: gunbc_client_host_staging_root(address: address),
+    download_path: gunbc_client_host_archive_path(staging: staging) as NonEmptyStr,
+    extract_root: staging,
     dest_path: gunbc_client_install_path,
     exec_mode: gunbc_client_install_mode,
     elevated: true,
   }
 }
 
-fn gunbc_client_carries_probe_argv() -> List<String> {
-  [gunbc_client_install_path as String, gunbc_client_remote_verb_word as String, remote_build_operator_cli_carries_word, declared_operation_word(key: ClippyAllTargets {}) as String]
+fn gunbc_client_version_argv() -> List<String> {
+  [gunbc_client_install_path as String, gunbc_client_version_flag as String]
 }
+
 
 fn gunbc_client_install_dir_argv() -> List<String> {
   argv_words(command: sudo_elevate_command(command: argv_words(command: mkdir_parents_command(path: gunbc_client_install_directory as String))))
@@ -118,8 +137,8 @@ fn gunbc_client_run(target: SshTarget, context: FleetSshExecutionContext, argv: 
   host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: argv, kind: ActuationLeg))
 }
 
-fn gunbc_client_upload(target: SshTarget, context: FleetSshExecutionContext, reading: FabricBlobReading, address: FabricBlobAddress) -> HostLeg {
-  match portable_remote_words(raws: argv_words(command: dd_fsync_into_staging_command(path: gunbc_client_host_archive_path(address: address)))) {
+fn gunbc_client_upload(target: SshTarget, context: FleetSshExecutionContext, reading: FabricBlobReading, staging: String) -> HostLeg {
+  match portable_remote_words(raws: argv_words(command: dd_fsync_into_staging_command(path: gunbc_client_host_archive_path(staging: staging)))) {
     Absent => LegNotDispatched { reason: "the staging write words are not portable under the far-side shell re-parse" }
     Present { value: words } =>
       match fleet_ssh_exec_key_leg_from_file(context: context, leg: FleetBareWordLeg { target: target, words: words, kind: ActuationLeg }, input_file: fabric_blob_reading_path(reading: reading) as FilePath) {
@@ -149,39 +168,103 @@ fn gunbc_client_refused(host: String, stages: List<String>, stage: String, cause
   GunbcClientInstallRun { host: host, stages: stages, outcome: GunbcClientInstallRefused { stage: stage, cause: cause } }
 }
 
-fn gunbc_client_install_staged(host: String, target: SshTarget, context: FleetSshExecutionContext, reading: FabricBlobReading, address: FabricBlobAddress) -> GunbcClientInstallRun {
-  let hex = fabric_blob_object_name(address: address) as String
-  let params = gunbc_client_install_params(address: address)
-  let staging = gunbc_client_run(target: target, context: context, argv: argv_words(command: mkdir_parents_command(path: gunbc_client_host_staging_root(address: address))))
-  if !gunbc_client_leg_held(leg: staging) {
-    gunbc_client_refused(host: host, stages: [], stage: "host staging directory", cause: gunbc_client_leg_text(leg: staging))
-  } else {
-    let upload = gunbc_client_upload(target: target, context: context, reading: reading, address: address)
-    if !gunbc_client_leg_held(leg: upload) {
-      gunbc_client_refused(host: host, stages: ["held host staging directory"], stage: "archive written to the host", cause: gunbc_client_leg_text(leg: upload))
-    } else {
-      let sum = gunbc_client_run(target: target, context: context, argv: argv_words(command: sha256sum_file_command(path: gunbc_client_host_archive_path(address: address))))
-      let s2 = ["held host staging directory", "held archive written to the host"]
-      match sum {
-        LegAnswered { exit_code: e, stdout: line, stderr: er } => if e != 0 { gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: join(["exit ", to_string(e), " ", er], "")) } else {
-          match verified_binary_install_admitted_plan(p: params, observed_sha256sum_line: line) {
-            RefusedToInstall { refusal: _, dest_path: _, source_url: _ } =>
-              gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: match verified_binary_install_plan_refusal_message(plan: verified_binary_install_admitted_plan(p: params, observed_sha256sum_line: line)) { Present { value: m } => m  Absent => "refused" })
-            Planned { steps: steps } =>
-              gunbc_client_steps(
-                target: target, context: context,
-                steps: concat(concat([gunbc_client_install_dir_argv()], steps |> map(c => argv_words(command: c))), [gunbc_client_install_chown_argv(), gunbc_client_carries_probe_argv()]),
-                stages: concat(s2, [concat("held host sha256 re-check sha256:", hex)]), host: host, digest_hex: hex,
-              )
+fn gunbc_client_sha256_of(leg: HostLeg) -> String? {
+  match leg {
+    LegAnswered { exit_code: e, stdout: line, stderr: _ } =>
+      if e != 0 { Absent } else {
+        match sha256sum_line_digest(line: line) {
+          Present { value: d } => Present { value: d.hex as String }
+          Absent => Absent
+        }
+      }
+    LegNotDispatched { reason: _ } => Absent
+    LegUnanswered { cause: _ } => Absent
+  }
+}
+
+fn gunbc_client_install_readback(host: String, target: SshTarget, context: FleetSshExecutionContext, stages: List<String>, member_hex: String, archive_hex: String, revision: NonEmptyStr) -> GunbcClientInstallRun {
+  let installed = gunbc_client_run(target: target, context: context, argv: argv_words(command: sha256sum_file_command(path: gunbc_client_install_path as String)))
+  match gunbc_client_sha256_of(leg: installed) {
+    Absent => gunbc_client_refused(host: host, stages: stages, stage: "readback: installed bytes", cause: gunbc_client_leg_text(leg: installed))
+    Present { value: got } =>
+      if got != member_hex {
+        gunbc_client_refused(host: host, stages: stages, stage: "readback: installed bytes", cause: join(["the installed file's sha256 is ", got, ", not the verified member's ", member_hex], ""))
+      } else {
+        let version = gunbc_client_run(target: target, context: context, argv: gunbc_client_version_argv())
+        let s2 = concat(stages, [concat("held readback: installed bytes are the verified member sha256:", member_hex)])
+        match version {
+          LegAnswered { exit_code: e, stdout: out, stderr: er } =>
+            if e == 0 && gunbc_client_version_names_revision(stdout: out, revision: revision) {
+              GunbcClientInstallRun { host: host, stages: concat(s2, [concat("held readback: the installed client runs here and reports revision ", revision as String)]), outcome: GunbcClientInstalled { digest_hex: archive_hex } }
+            } else {
+              gunbc_client_refused(host: host, stages: s2, stage: "readback: installed client revision", cause: join(["exit ", to_string(e), "; stdout ", trim(s: out), "; stderr ", er, "; the pin names revision ", revision as String], ""))
+            }
+          _ => gunbc_client_refused(host: host, stages: s2, stage: "readback: installed client revision", cause: gunbc_client_leg_text(leg: version))
+        }
+      }
+  }
+}
+
+fn gunbc_client_install_planned(host: String, target: SshTarget, context: FleetSshExecutionContext, stages: List<String>, steps: List<ArgvCommand>, staging: String, archive_hex: String, revision: NonEmptyStr) -> GunbcClientInstallRun {
+  match steps {
+    Empty => gunbc_client_refused(host: host, stages: stages, stage: "install plan", cause: "the verified plan carries no extract step")
+    Cons { head: extract, tail: rest } => {
+      let extracted = gunbc_client_steps(target: target, context: context, steps: [gunbc_client_install_dir_argv(), argv_words(command: extract)], stages: stages, host: host, digest_hex: archive_hex)
+      match extracted.outcome {
+        GunbcClientInstallRefused { stage: _, cause: _ } => extracted
+        GunbcClientInstalled { digest_hex: _ } => {
+          let member = gunbc_client_run(target: target, context: context, argv: argv_words(command: sha256sum_file_command(path: gunbc_client_host_member_path(staging: staging))))
+          match gunbc_client_sha256_of(leg: member) {
+            Absent => gunbc_client_refused(host: host, stages: extracted.stages, stage: "staged member sha256", cause: gunbc_client_leg_text(leg: member))
+            Present { value: member_hex } => {
+              let moved = gunbc_client_steps(target: target, context: context, steps: concat(rest |> map(c => argv_words(command: c)), [gunbc_client_install_chown_argv()]), stages: concat(extracted.stages, [concat("held staged member sha256:", member_hex)]), host: host, digest_hex: archive_hex)
+              match moved.outcome {
+                GunbcClientInstallRefused { stage: _, cause: _ } => moved
+                GunbcClientInstalled { digest_hex: _ } => gunbc_client_install_readback(host: host, target: target, context: context, stages: moved.stages, member_hex: member_hex, archive_hex: archive_hex, revision: revision)
+              }
+            }
           }
         }
-        _ => gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: gunbc_client_leg_text(leg: sum))
       }
     }
   }
 }
 
-fn gunbc_client_install_fetched(host: HostIdentity, target: SshTarget, address: FabricBlobAddress) -> GunbcClientInstallRun {
+fn gunbc_client_install_staged(host: String, target: SshTarget, context: FleetSshExecutionContext, reading: FabricBlobReading, address: FabricBlobAddress, revision: NonEmptyStr) -> GunbcClientInstallRun {
+  let hex = fabric_blob_object_name(address: address) as String
+  let made = gunbc_client_run(target: target, context: context, argv: gunbc_client_staging_argv())
+  let made_dir = match made {
+    LegAnswered { exit_code: 0, stdout: out, stderr: _ } => gunbc_client_staging_of(stdout: out)
+    _ => Absent
+  }
+  match made_dir {
+    Absent => gunbc_client_refused(host: host, stages: [], stage: "host staging directory (mktemp -d, mode 0700)", cause: gunbc_client_leg_text(leg: made))
+    Present { value: staging } => {
+      let s1 = [concat("held host staging directory (mktemp -d, mode 0700) ", staging)]
+      let params = gunbc_client_install_params(address: address, staging: staging)
+      let upload = gunbc_client_upload(target: target, context: context, reading: reading, staging: staging)
+      if !gunbc_client_leg_held(leg: upload) {
+        gunbc_client_refused(host: host, stages: s1, stage: "archive written to the host", cause: gunbc_client_leg_text(leg: upload))
+      } else {
+        let s2 = concat(s1, ["held archive written to the host"])
+        let sum = gunbc_client_run(target: target, context: context, argv: argv_words(command: sha256sum_file_command(path: gunbc_client_host_archive_path(staging: staging))))
+        match sum {
+          LegAnswered { exit_code: e, stdout: line, stderr: er } => if e != 0 { gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: join(["exit ", to_string(e), " ", er], "")) } else {
+            match verified_binary_install_admitted_plan(p: params, observed_sha256sum_line: line) {
+              RefusedToInstall { refusal: _, dest_path: _, source_url: _ } =>
+                gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: match verified_binary_install_plan_refusal_message(plan: verified_binary_install_admitted_plan(p: params, observed_sha256sum_line: line)) { Present { value: m } => m  Absent => "refused" })
+              Planned { steps: steps } =>
+                gunbc_client_install_planned(host: host, target: target, context: context, stages: concat(s2, [concat("held host sha256 re-check sha256:", hex)]), steps: steps, staging: staging, archive_hex: hex, revision: revision)
+            }
+          }
+          _ => gunbc_client_refused(host: host, stages: s2, stage: "host sha256 re-check", cause: gunbc_client_leg_text(leg: sum))
+        }
+      }
+    }
+  }
+}
+
+fn gunbc_client_install_fetched(host: HostIdentity, target: SshTarget, address: FabricBlobAddress, revision: NonEmptyStr) -> GunbcClientInstallRun {
   match select_access_token_source() {
     AccessTokenSourceUnavailable { cause: c } => gunbc_client_refused(host: host as String, stages: [], stage: "read token", cause: c as String)
     AccessTokenSourceSelected { source: s } => {
@@ -196,7 +279,7 @@ fn gunbc_client_install_fetched(host: HostIdentity, target: SshTarget, address: 
             match prepare_fleet_ssh_agent_context(attempt_raw: gunbc_client_install_attempt_raw) {
               FleetSshContextRefused { cause: c } => gunbc_client_refused(host: host as String, stages: ["held runner digest check"], stage: "fleet ssh", cause: c)
               FleetSshContextReady { context: context, receipt: _ } => {
-                let staged = gunbc_client_install_staged(host: host as String, target: target, context: context, reading: r, address: address)
+                let staged = gunbc_client_install_staged(host: host as String, target: target, context: context, reading: r, address: address, revision: revision)
                 GunbcClientInstallRun { host: staged.host, stages: concat(["held runner digest check"], staged.stages), outcome: staged.outcome }
               }
             }
@@ -214,10 +297,10 @@ fn gunbc_client_install_for(raw: String, pin: GunbcClientPin) -> GunbcClientInst
     Present { value: host } =>
       match pin {
         GunbcClientPinUnpublished { target: _ } => gunbc_client_refused(host: raw, stages: [], stage: "pin", cause: "gunbc.host.gunbc_client_install gunbc_client_pin is unpublished: the GunbcClientPublish mode has not published a client, so there is nothing to install")
-        GunbcClientPinPublished { target: _, archive: address } =>
+        GunbcClientPinPublished { target: _, archive: address, revision: revision } =>
           match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host as String), principal: executor_bootstrap_principal.login) {
             SshTargetRefused { endpoint: e, refusal: why } => gunbc_client_refused(host: raw, stages: [], stage: "target", cause: ssh_target_refusal_text(endpoint: e, refusal: why))
-            SshTargetResolved { target: t } => gunbc_client_install_fetched(host: host, target: t, address: address)
+            SshTargetResolved { target: t } => gunbc_client_install_fetched(host: host, target: t, address: address, revision: revision)
           }
       }
   }
