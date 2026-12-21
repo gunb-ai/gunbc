@@ -1573,12 +1573,14 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let held = source_roots
         .iter()
         .any(|root| located_dir.starts_with(source_root_identity(root)));
-    let rel = located
-        .strip_prefix(&ws)
-        .unwrap_or(&located)
-        .to_string_lossy()
-        .into_owned();
-    read_set_record("contain", &rel);
+    if held {
+        let rel = located
+            .strip_prefix(&ws)
+            .unwrap_or(&located)
+            .to_string_lossy()
+            .into_owned();
+        read_set_record("contain", &rel);
+    }
     held
 }
 
