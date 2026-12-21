@@ -608,30 +608,33 @@ fn full_path_to_an_arm_of_a_declared_sum_is_accepted() {
     );
 }
 
-/// Negative of the arm row: the same arm named WITHOUT its owner is not a declaration under any
-/// full path, so the direct read refuses it exactly once. (Measured accepted-by-nothing-but the
-/// direct read on the pre-change binary: rc=1, direct read 1, search 0.)
+/// Re-spec of the arm-without-owner row (stern ruling msg_eddd16ba): the old premise was wrong,
+/// because the census lists a module-unique variant shortcut (`symbol_index_insert_unique_disj_variant_aliases`,
+/// 04_infer.dag:15704, shortcut key at :15727-15738), so `sk11.dr.arms.Right` is genuinely listed and
+/// accepted; the shortcut itself is named as an integration concern, not pinned as behaviour. What must
+/// refuse exactly once is a dotted name that has NO census listing under a module that IS live: neither
+/// a declaration, nor a listed variant shortcut, nor an arm of a Disj owner.
 #[test]
-fn full_path_naming_an_arm_without_its_owner_refuses_once() {
+fn missing_full_path_under_a_live_module_refuses_once() {
     let msgs = error_diag_messages(vec![
         src(
             "dr_arms.dag",
             "module sk11.dr.arms\ntype Sum = Left | Right\n",
         ),
         src(
-            "dr_arm_use.dag",
-            "module sk11.dr.arm_use\ntype Holder { h: sk11.dr.arms.Right }\n",
+            "dr_live_use.dag",
+            "module sk11.dr.live_use\ntype Holder { h: sk11.dr.arms.Nope }\n",
         ),
     ]);
-    eprintln!("[arm-no-owner] error messages:\n{}", msgs.join("\n"));
+    eprintln!("[live-module] error messages:\n{}", msgs.join("\n"));
     assert_eq!(
-        direct_read_refusals(&msgs, "sk11.dr.arms.Right").len(),
+        direct_read_refusals(&msgs, "sk11.dr.arms.Nope").len(),
         1,
-        "a full path whose owner segment is missing must refuse exactly once; got {msgs:?}"
+        "a dotted name with no census listing under a live module must refuse exactly once; got {msgs:?}"
     );
     assert!(
-        search_refusals(&msgs, "sk11.dr.arms.Right").is_empty(),
-        "the search must not answer an arm path a second time; got {msgs:?}"
+        search_refusals(&msgs, "sk11.dr.arms.Nope").is_empty(),
+        "the search must not answer the same path a second time; got {msgs:?}"
     );
 }
 
