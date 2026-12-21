@@ -778,6 +778,55 @@ struct LexicalReads {
     values: BTreeSet<(String, String)>,
 }
 
+/// The same lexical environments protect short reads and newly introduced path heads.
+pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+
+impl<'a> LexicalScopes<'a> {
+    pub fn new(transport: &'a OccurrenceTransport) -> Self {
+        Self::from_occurrences(&module_occurrences(transport))
+    }
+
+    fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
+        let transport = occurrences.transport;
+        // In Wrap { inner: u }, the parser stamps u under the field binding.
+        // Its scope is the whole arm, so peel one such ancestor per nesting level.
+        let field_bindings: HashSet<_> = transport
+            .declarations
+            .iter()
+            .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
+            .map(|d| d.occurrence)
+            .collect();
+        let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
+        for binder in transport.declarations.iter() {
+            if binder.category != OccurrenceCategory::LexicalValueOccurrence {
+                continue;
+            }
+            let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
+                continue;
+            };
+            let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
+            while scope.last().is_some_and(|id| field_bindings.contains(id)) {
+                scope.pop();
+            }
+            scopes
+                .entry(&projection.authored_name)
+                .or_default()
+                .push(scope);
+        }
+
+        Self(scopes)
+    }
+
+    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+        let path = &reference.containment.ancestors;
+        self.0.get(spelling).is_some_and(|candidates| {
+            candidates
+                .iter()
+                .any(|scope| path.iter().take(scope.len()).eq(scope))
+        })
+    }
+}
+
 /// A local value shadows both reads of its name and calls through that name.
 /// A binder is in scope when its path is a prefix of the reference's path.
 fn lexical_reads_from_transport(
@@ -785,31 +834,7 @@ fn lexical_reads_from_transport(
     declared: &BTreeSet<String>,
 ) -> LexicalReads {
     let transport = occurrences.transport;
-    // In Wrap { inner: u }, the parser stamps u under the field binding.
-    // Its scope is the whole arm, so peel one such ancestor per nesting level.
-    let field_bindings: HashSet<_> = transport
-        .declarations
-        .iter()
-        .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
-        .map(|d| d.occurrence)
-        .collect();
-    let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
-    for binder in transport.declarations.iter() {
-        if binder.category != OccurrenceCategory::LexicalValueOccurrence {
-            continue;
-        }
-        let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
-            continue;
-        };
-        let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
-        while scope.last().is_some_and(|id| field_bindings.contains(id)) {
-            scope.pop();
-        }
-        scopes
-            .entry(&projection.authored_name)
-            .or_default()
-            .push(scope);
-    }
+    let scopes = LexicalScopes::from_occurrences(occurrences);
 
     // The first argument inherits the call's role. Visit parents first so
     // take(label: convert(x)) counts take and convert, skipping the argument
@@ -857,12 +882,7 @@ fn lexical_reads_from_transport(
         if !declared.contains(enclosing) {
             continue;
         }
-        let path = &reference.containment.ancestors;
-        let shadowed = scopes.get(spelling).is_some_and(|candidates| {
-            candidates
-                .iter()
-                .any(|scope| path.iter().take(scope.len()).eq(scope))
-        });
+        let shadowed = scopes.shadows(spelling, reference);
         if !shadowed {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
