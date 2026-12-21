@@ -44,7 +44,6 @@ data qualified_matching_source: String = "module test.claim.tmp_fn_value_arrow_p
 
 data qualified_mismatched_parameter_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn convert(s: String) -> String { s }\nfn apply(f: fn(Int) -> Int) -> Int { f(1) }\nfn host() -> Int { apply(f: test.claim.tmp_fn_value_arrow_probe.convert) }\n"
 
-
 data local_lambda_at_kernel_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn take(n: Int) -> Int { n }\nfn host() -> Int {\n  let f = fn(x) { 1 }\n  take(n: f)\n}\n"
 
 data local_lambda_return_mismatch_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn apply(f: fn(Int) -> Int) -> Int { f(1) }\nfn host() -> Int {\n  let g = fn(x) { \"s\" }\n  apply(f: g)\n}\n"
@@ -58,7 +57,6 @@ data map_named_function_elements_source: String = "module test.claim.tmp_fn_valu
 data map_local_lambda_elements_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn host(xs: List<String>) -> List<String> {\n  let g = fn(p) { \"a\" }\n  let ys: List<String> = xs |> map(g)\n  ys\n}\n"
 
 data map_named_function_wrong_elements_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn nm(p: String) -> String { p }\nfn host(xs: List<String>) -> List<Int> {\n  let ys: List<Int> = xs |> map(nm)\n  ys\n}\n"
-
 
 data generic_formal_non_function_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn apply<T>(f: fn(T) -> T) -> Int { 0 }\nfn host() -> Int { apply(f: 7) }\n"
 
@@ -231,6 +229,15 @@ data matching_aliased_callable_formals_source: String = "module test.claim.tmp_f
 
 data applied_formal_other_head_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype Bag<T> { item: T }\ntype IntRec = Rec<Int>\nfn take_bag(b: Bag<Int>) -> Int { 0 }\nfn apply_cb<T>(x: T, f: fn(T) -> Int) -> Int { f(x) }\nfn host(x: IntRec) -> Int { apply_cb(x: x, f: take_bag) }\n"
 
+fn refuses_naming_the_produced_instantiation_unpinned(source: String, produced: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(source)),
+    selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains(produced), severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+  measure: measure_occurrences())
+}
+
 fn refuses_naming_the_produced_instantiation(source: String, produced: String) -> CompileFixtureRow {
   rows_all([
     row_count(
@@ -331,20 +338,31 @@ test data nested_inner_other_instantiation_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: nested_inner_other_instantiation_source, produced: "Rec<Node(Inner<Primitive(String)>)>")
 
 test data two_owners_same_binder_spelling_refuses: CompileFixtureRow =
-  refuses_naming_the_produced_instantiation(source: two_owners_same_binder_spelling_source, produced: "Bag<Primitive()>")
+  refuses_naming_the_produced_instantiation_unpinned(source: two_owners_same_binder_spelling_source, produced: "Rec<")
 
 data pair_known_position_mismatch_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Pair<A, B> { first: A, second: B }\nfn use_pair<U>(p: Pair<U, String>) -> Int { 0 }\nfn apply_plain(f: fn(Pair<Int, Int>) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: use_pair) }\n"
 
-data two_owners_same_binder_spelling_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Rec<T> { payload: T }\ntype Bag<T> { item: T }\nfn take_bag<T>(b: Bag<T>) -> Int { 0 }\nfn apply_rec(f: fn(Rec<Int>) -> Int) -> Int { 0 }\nfn host() -> Int { apply_rec(f: take_bag) }\n"
+data two_owners_same_binder_spelling_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype T { tag: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_tag(r: Rec<T>) -> Int { r.payload.tag }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_tag) }\n"
 
 data nested_inner_other_instantiation_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn take_str(r: Rec<Inner<String>>) -> Int { 0 }\nfn apply_plain(f: fn(Rec<Inner<Int>>) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_str) }\n"
 
+data fn_value_arity_mismatch_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn take_two(r: Rec<Int>, y: Int) -> Int { 0 }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_two) }\n"
+
+test data fn_value_argument_arity_mismatch_refuses: CompileFixtureRow =
+  refuses_as_type_mismatch(source: fn_value_arity_mismatch_source)
+
 data unsubstituted_owner_binder_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_rec) }\nfn take_rec(r: Rec<Int>) -> Int { r.payload }\n"
 
-test data unsubstituted_owner_binder_at_callable_formal_is_not_judged: CompileFixtureRow =
+test data unsubstituted_owner_binder_at_callable_formal_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation_unpinned(source: unsubstituted_owner_binder_at_callable_formal_source, produced: "Rec<Primitive(Int)>")
+
+data integer_fold_cons_alias_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String, List }\nimport std.algebra { fold_list }\nimport std.nat { decimal_digit_value, DecimalDigit }\nimport v2.std.integer { int_add, int_mul }\nfn digits_magnitude_to_int(xs: List<DecimalDigit>) -> Int {\n  fold_list(\n    xs: xs,\n    empty: 0,\n    cons: fn(acc, d) { int_add(a: int_mul(a: acc, b: 10), b: decimal_digit_value(d: d)) }\n  )\n}\n"
+
+test data integer_fold_list_cons_returning_declared_alias_accepted: CompileFixtureRow =
   row_count(
-    fixture: single_module_fixture(inline_fixture_module(unsubstituted_owner_binder_at_callable_formal_source)),
-    selector: selector_classes(["TypeMismatch"], severity_blocking()),
+    fixture: single_module_fixture(inline_fixture_module(content: integer_fold_cons_alias_source)),
+    selector: selector_all_blocking(),
     cmp: cmp_eq(),
     k: 0,
   measure: measure_occurrences())
+

@@ -4658,8 +4658,15 @@ fn declared_realizes_as_kernel_numeric(
 }
 
 fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
-  match callable_settled_product(n: n, env: env) {
-    Present { value: settled } => Present { value: settled.settled.head }
+  if n.declaration == none && n.connective != Conj { return none }
+  match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
+    Present { value: settled } =>
+      let head = settled.head
+      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
+        Present { value: decl } =>
+          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+        Absent => none
+      }
     Absent => none
   }
 }
@@ -5843,13 +5850,6 @@ fn callable_component_ground_mismatch(
   }
 }
 
-fn callable_product_head_mismatch(declared: Node, produced: Node, env: TypeEnv) -> Bool {
-  match product_declarations_agree(declared: declared, produced: produced, env: env) {
-    Present { value: heads_agree } => !heads_agree
-    Absent => false
-  }
-}
-
 fn callable_applied_arguments_disagree(declared: SettledType, produced: SettledType, owner: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
   let arity = owner.params |> count
   if arity == 0 { false }
@@ -5857,7 +5857,7 @@ fn callable_applied_arguments_disagree(declared: SettledType, produced: SettledT
   else { declared.args |> enumerate |> any(pair =>
     match list_at_optional(xs: produced.args, index: pair.first) {
       Present { value: other } =>
-        callable_applied_argument_disagrees(left: pair.second, right: other, owner: owner, env: env, source_indices: source_indices, depth: 0)
+        callable_applied_argument_disagrees(left: pair.second, right: other, owner: owner, env: env, source_indices: source_indices)
       Absent => false
     }) }
 }
@@ -5867,39 +5867,100 @@ fn callable_applied_argument_disagrees(
   right: Node,
   owner: Node,
   env: TypeEnv,
-  source_indices: Map<String, NewlineIndex>,
-  depth: Int
+  source_indices: Map<String, NewlineIndex>
 ) -> Bool {
   if is_unsolved_type_variable(n: left) || is_unsolved_type_variable(n: right) { false }
   else {
     let left_reference = callable_node_declaration_reference(n: left, source_indices: source_indices, env: env)
     let right_reference = callable_node_declaration_reference(n: right, source_indices: source_indices, env: env)
     if callable_applied_arguments_are_unknown(left: left_reference, right: right_reference, owner: owner) { false }
-    else if !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env }) { true }
+    else if callable_applied_position_is_name_shadowed_alias(left: left, right: right, env: env, source_indices: source_indices) { false }
+    else if left.connective == Arrow && right.connective == Arrow {
+      callable_applied_signature_positions_disagree(left: left, right: right, owner: owner, env: env, source_indices: source_indices)
+    }
     else {
       callable_applied_argument_nesting_disagrees(
         left: left, right: right, left_reference: left_reference, right_reference: right_reference,
-        owner: owner, env: env, source_indices: source_indices, depth: depth)
+        owner: owner, env: env, source_indices: source_indices, inside_instantiation: false)
     }
   }
 }
 
-fn callable_applied_argument_heads_agree(
+fn callable_applied_signature_positions_disagree(
   left: Node,
   right: Node,
-  left_reference: DeclarationRef?,
-  right_reference: DeclarationRef?,
+  owner: Node,
+  env: TypeEnv,
   source_indices: Map<String, NewlineIndex>
 ) -> Bool {
-  match left_reference {
-    Present { value: left_head } =>
-      match right_reference {
-        Present { value: right_head } => declaration_ref_eq(a: left_head, b: right_head)
-        Absent => canonical_template_name(n: left, source_indices: source_indices)
-          == canonical_template_name(n: right, source_indices: source_indices)
-      }
-    Absent => canonical_template_name(n: left, source_indices: source_indices)
-      == canonical_template_name(n: right, source_indices: source_indices)
+  let left_count = left.params |> count
+  if left_count != (right.params |> count) { false }
+  else {
+    left.params |> enumerate |> any(pair =>
+      match list_at_optional(xs: right.params, index: pair.first) {
+        Present { value: other } =>
+          callable_applied_position_pair_disagrees(
+            left: callable_param_type(p: pair.second), right: callable_param_type(p: other),
+            owner: owner, env: env, source_indices: source_indices)
+        Absent => false
+      })
+      || callable_applied_position_pair_disagrees(
+        left: resolved_type(n: left), right: resolved_type(n: right),
+        owner: owner, env: env, source_indices: source_indices)
+  }
+}
+
+fn callable_applied_position_pair_disagrees(
+  left: Node,
+  right: Node,
+  owner: Node,
+  env: TypeEnv,
+  source_indices: Map<String, NewlineIndex>
+) -> Bool {
+  if is_unsolved_type_variable(n: left) || is_unsolved_type_variable(n: right) { false }
+  else {
+    let left_reference = callable_node_declaration_reference(n: left, source_indices: source_indices, env: env)
+    let right_reference = callable_node_declaration_reference(n: right, source_indices: source_indices, env: env)
+    if callable_applied_arguments_are_unknown(left: left_reference, right: right_reference, owner: owner) { false }
+    else if callable_applied_position_is_name_shadowed_alias(left: left, right: right, env: env, source_indices: source_indices) { false }
+    else {
+      callable_applied_argument_nesting_disagrees(
+        left: left, right: right, left_reference: left_reference, right_reference: right_reference,
+        owner: owner, env: env, source_indices: source_indices, inside_instantiation: true)
+    }
+  }
+}
+
+fn callable_applied_position_cross_head_disagrees(
+  left: Node,
+  right: Node,
+  inside_instantiation: Bool,
+  env: TypeEnv,
+  source_indices: Map<String, NewlineIndex>
+) -> Bool {
+  if inside_instantiation {
+    if (left.declaration == none) != (right.declaration == none) { false }
+    else if left.declaration == none { !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env }) }
+    else { true }
+  }
+  else { !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env }) }
+}
+
+fn callable_applied_position_is_name_shadowed_alias(left: Node, right: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let left_applied = (left.children |> count) > 0
+  let right_applied = (right.children |> count) > 0
+  if left_applied == right_applied { false }
+  else if authored_name_at(source_indices: source_indices, node: left) != authored_name_at(source_indices: source_indices, node: right) { false }
+  else {
+    let applied = if left_applied { left } else { right }
+    match applied.declaration {
+      Absent => false
+      Present { value: applied_ref } =>
+        match settled_type(n: applied, source_indices: source_indices, env: env, fuel: 16) {
+          Absent => false
+          Present { value: settled_applied } => !declaration_ref_eq(a: settled_applied.head, b: applied_ref)
+        }
+    }
   }
 }
 
@@ -5911,25 +5972,36 @@ fn callable_applied_argument_nesting_disagrees(
   owner: Node,
   env: TypeEnv,
   source_indices: Map<String, NewlineIndex>,
-  depth: Int
+  inside_instantiation: Bool
 ) -> Bool {
-  if depth > 4 { false }
-  else {
-    let left_args = left.children |> map(ch => child_type_node(ch: ch))
-    let right_args = right.children |> map(ch => child_type_node(ch: ch))
-    let left_count = left_args |> count
-    if left_count == 0 || left_count != (right_args |> count) { false }
-    else if !callable_applied_argument_heads_agree(
-      left: left, right: right, left_reference: left_reference, right_reference: right_reference,
-      source_indices: source_indices) { false }
-    else { left_args |> enumerate |> any(pair =>
-      match list_at_optional(xs: right_args, index: pair.first) {
-        Present { value: other } =>
-          callable_applied_argument_disagrees(
-            left: pair.second, right: other, owner: owner, env: env,
-            source_indices: source_indices, depth: depth + 1)
-        Absent => false
-      }) }
+  match left_reference {
+    Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+    Present { value: left_head } =>
+      match right_reference {
+        Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+        Present { value: right_head } =>
+          if !declaration_ref_eq(a: left_head, b: right_head) {
+            callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+          }
+          else { match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
+            Absent => false
+            Present { value: left_settled } =>
+              match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
+                Absent => false
+                Present { value: right_settled } =>
+                  let left_count = left_settled.args |> count
+                  if left_count == 0 || left_count != (right_settled.args |> count) { false }
+                  else { left_settled.args |> enumerate |> any(pair =>
+                    match list_at_optional(xs: right_settled.args, index: pair.first) {
+                      Present { value: other } =>
+                        callable_applied_position_pair_disagrees(
+                          left: pair.second, right: other, owner: owner, env: env,
+                          source_indices: source_indices)
+                      Absent => false
+                    }) }
+              }
+          } }
+      }
   }
 }
 

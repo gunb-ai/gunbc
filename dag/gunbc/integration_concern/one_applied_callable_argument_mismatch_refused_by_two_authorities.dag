@@ -1,0 +1,47 @@
+module gunbc.integration_concern.one_applied_callable_argument_mismatch_refused_by_two_authorities
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, one_applied_callable_argument_mismatch_refused_by_two_authorities_authorities }
+
+data one_applied_callable_argument_mismatch_refused_by_two_authorities: IntegrationConcern = IntegrationConcern {
+  identity: "one_applied_callable_argument_mismatch_refused_by_two_authorities",
+  kind: SuspectedFork {
+    authorities: one_applied_callable_argument_mismatch_refused_by_two_authorities_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_component_ground_mismatch"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "declared_type_obligation_diags"),
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_applied_arguments_disagree"),
+    ],
+  },
+  question: "Which authority decides that an applied callable argument names the wrong instantiation? The callable leaf compares each applied position against the owner's binder and refuses as a type mismatch; the declared-type obligation separately refuses the same argument as not inhabiting its declared type at the generic type argument. One wrong instantiation then produces two located blocking refusals, and the witness row both_sides_aliased_refuses_one_type_mismatch pins one. Should the callable leaf own the refusal and the obligation decline for that position, or the reverse, so one fact yields one diagnostic?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "948ce622b3d62588fb691c38ba2f0b02c6eedf87",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_component_ground_mismatch") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "declared_type_obligation_diags") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_applied_arguments_disagree") },
+        ],
+      },
+      account: "With the applied-argument comparison at the callable leaf, the both-sides-aliased callback fixture (one wrong instantiation in a callback formal applied through an alias on both sides) reports two blocking rows: a type mismatch naming the produced instantiation and a DeclaredTypeNotInhabited row for the generic type argument. The witness expectation stays at one refusal; the row is red and left red here, because collapsing the fork decides which authority owns the fact, which is the call-boundary question, not the evidence-preservation change.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_call_arguments_generic") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_component_ground_mismatch"),
+        control: Absent,
+        statement: "a callback or function-value argument naming the wrong instantiation still refuses as a blocking diagnostic until the fork is collapsed, whichever authority survives",
+      },
+    ],
+    next: climbs_when(capability: "one authority decides an applied callable argument mismatch, the both_sides_aliased_refuses_one_type_mismatch row pins exactly one blocking refusal on that fixture, and the surviving authority keeps the produced instantiation and location in the subject"),
+  },
+}
