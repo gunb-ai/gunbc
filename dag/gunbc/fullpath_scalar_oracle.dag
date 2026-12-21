@@ -425,3 +425,52 @@ fn run13call_main() -> CliWireResponse {
     }
   }
 }
+
+fn run13pA_main() -> CliWireResponse {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CliWirePrintable { bytes: "grammar-unprepared\n", exit: ExitSuccess }
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let read = Filesystem.Read(path: subject_file)
+      if !read.success {
+        CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
+      } else {
+        let rows = r13_rows()
+        let sides = roster_home_sides(rows: rows, prepared: prepared, lex: lex)
+        let closures = roster_control_closures()
+        let outcome = roster_sweep_text_rows(sides: sides, companions: [], path: subject_file, text: read.content, prepared: prepared, lex: lex, candidates: rows, closures: closures)
+        let verdict = match outcome {
+          RosterClean => "SWEEP-A-CLEAN\n"
+          RosterRefused { reason: r } => concat("SWEEP-A-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
+          _ => "SWEEP-A-EDITED\n"
+        }
+        CliWirePrintable { bytes: concat("=== RUN13pA sweep-only PASS-A (8 rows, no applied) ===\n", verdict), exit: ExitSuccess }
+      }
+    }
+  }
+}
+
+fn run13apB_main() -> CliWireResponse {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CliWirePrintable { bytes: "grammar-unprepared\n", exit: ExitSuccess }
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let read = Filesystem.Read(path: subject_file)
+      if !read.success {
+        CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
+      } else {
+        let rows = r13_rows()
+        let rows2 = fold_list(xs: rows, empty: [], cons: fn(acc, r) { if (r.call == "Ok") || (r.call == "Err") || (r.call == "unicode_surrogate_first_code_point") || (r.call == "unicode_surrogate_last_code_point") { acc } else { list_snoc_item(xs: acc, item: r) } })
+        let sides2 = roster_home_sides(rows: rows2, prepared: prepared, lex: lex)
+        let closures = roster_control_closures()
+        let outcome2 = roster_sweep_text_rows(sides: sides2, companions: [], path: subject_file, text: read.content, prepared: prepared, lex: lex, candidates: rows2, closures: closures)
+        let applied2 = roster_applied(before: read.content, outcome: outcome2)
+        let note = match applied2 {
+          RosterApplyWritten { content: c } => concat("APPLIED-B-WRITTEN len=", concat(num(string_length(s: c)), "\n"))
+          RosterApplyRefused { reason: r } => concat("APPLIED-B-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
+        }
+        CliWirePrintable { bytes: concat("=== RUN13apB sweep+applied PASS-B ===\n", note), exit: ExitSuccess }
+      }
+    }
+  }
+}
