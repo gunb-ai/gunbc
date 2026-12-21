@@ -7135,7 +7135,8 @@ fn dag_call_direct_arg_slots_into(node: Node, acc: List<Optional<Node>>) -> List
   match parse_production_emitted_identity_optional(node: node) {
     Present { value: id } =>
       if id == ^dag_surface_arg {
-        Cons { head: parse_production_captured_child_optional(node: node), tail: acc }
+        let next: List<Optional<Node>> = Cons { head: parse_production_captured_child_optional(node: node), tail: acc }
+        next
       } else {
         fold(node.children, init: acc, f: fn(a, e) { dag_call_direct_arg_slots_edge(acc: a, e: e) })
       }

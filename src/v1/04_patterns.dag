@@ -24,12 +24,12 @@ import v1.std.core { Unmarked,
   field_binding_pattern, field_binding_name_at,
   LitBool, LitNull,
   with_optional_cardinality,
-  none_type, error_type, no_span, kernel_span,
+  none_type, error_type, no_span, kernel_span, resolved_node_is_kernel_identity_for_name,
   qualified_last_segment
 }
 
 import v1.compiler.infer_types {
-  child_type_node,
+  child_type_node, kernel_container_carrier,
   extract_optional_inner_node,
   declaration_is_std_optional
 }
@@ -38,7 +38,7 @@ import v1.compiler.infer_env {
   TypeEnv,
   lookup_type_by_name, lookup_type_for,
   symbol_index_lookup,
-  declaration_ref_of_type_node, declaration_ref_of_declaration_node,
+  declaration_ref_of_type_node, declaration_ref_of_declaration_node, settled_type,
   substitute_type_slots_scoped
 }
 
@@ -351,13 +351,28 @@ fn qualified_head_identity_agrees(resolved: Node, scrut_node: Node, variant_name
   } else {
     match declaration_ref_of_declaration_node(decl: resolved, source_indices: env.source_indices, env: env) {
       Present { value: head_ref } =>
-        match scrut_node.declaration {
+        let direct = match scrut_node.declaration {
           Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
           Absent =>
             match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: env.source_indices, env: env) {
               Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
               Absent => false
             }
+        }
+        if direct || scrut_node.return_cardinality == CardOptional {
+          direct
+        } else {
+          let minted_carrier = if resolved_node_is_kernel_identity_for_name(node: scrut_node, name: scrut_node.name) {
+            kernel_container_carrier(name: scrut_node.name)
+          } else { none }
+          match minted_carrier {
+            Present { value: carrier } => declaration_ref_eq(a: head_ref, b: carrier)
+            Absent =>
+              match settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
+                Present { value: subject } => declaration_ref_eq(a: head_ref, b: subject.head)
+                Absent => false
+              }
+          }
         }
       Absent => false
     }

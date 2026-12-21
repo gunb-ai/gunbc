@@ -6,7 +6,7 @@ import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candida
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
-import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
+import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
@@ -118,6 +118,7 @@ import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_de
 import v1.compiler.infer_types {
   TextJudgment, TextJudgedIn, TextNotAsked, TextNotAskedInVariantFieldSummary,
   nominal_type_ref, make_container_type, make_callable_type, KernelTypeBuild,
+  kernel_container_carrier_module, kernel_container_carrier,
   node_is_keyed_collection, node_is_element_collection, node_is_collection, node_is_set_collection, collection_carrier_node, is_fully_resolved,
   kernel_profile_lookup, build_type_substitution, apply_type_substitution,
   resolve_type_variables_from_template, template_return_has_variables, template_return_is_receiver_self,
@@ -870,12 +871,15 @@ fn expected_deciding_variant_owner(expected: Node?, name: String, scope: InferSc
   } else { none }
 }
 
+fn indexed_variant_owner(resolved: Node, name: String, scope: InferScope) -> Node? {
+  if resolved.connective == Disj && has_child_named(n: resolved, name: qualified_last_segment(name: name), source_indices: scope.type_env.source_indices) {
+    Present { value: resolved }
+  } else { none }
+}
+
 fn variant_owner_node(scope: InferScope, name: String) -> Node? {
   match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: name) {
-    Present { value: resolved } =>
-      if resolved.connective == Disj && has_child_named(n: resolved, name: qualified_last_segment(name: name), source_indices: scope.type_env.source_indices) {
-        Present { value: resolved }
-      } else { none }
+    Present { value: resolved } => indexed_variant_owner(resolved: resolved, name: name, scope: scope)
     Absent =>
   match map_get(scope.locals, name) {
     Present { value: binding } =>
@@ -2905,6 +2909,22 @@ fn equality_route_for(identity: String) -> EqualityRouteDeclaration? {
   equality_route_declarations |> filter(d => type_declaration_identity_key(decl_file: d.decl_file, declared_name: d.declared_name) == identity) |> first
 }
 
+fn equality_route_at_reference(n: Node, identity: String, scope: InferScope) -> EqualityRouteDeclaration? {
+  let si = scope.type_env.source_indices
+  if !contains(authored_name_at(source_indices: si, node: n), ".") {
+    return equality_route_for(identity: identity)
+  }
+  let route_identity = match carried_declaration_ref(n: n, source_indices: si, env: scope.type_env) {
+    Present { value: d } =>
+      match declaration_node_of_ref(d: d, env: scope.type_env) {
+        Present { value: owner } => node_declaration_identity(n: owner, source_indices: si)
+        Absent => identity
+      }
+    Absent => identity
+  }
+  equality_route_for(identity: route_identity)
+}
+
 data equality_root_refused_leaf_names: List<String> = equality_route_declarations |> filter(d => !d.admitted_at_root) |> map(d => d.declared_name)
 
 fn equality_operand_root_is_refused_route(n: Node, scope: InferScope) -> Bool {
@@ -3145,7 +3165,7 @@ fn equality_operand_walk(n: Node, scope: InferScope, visited: Map<String, Bool>,
         EqualityWalk { refusal: none, step: EqualityThroughPlan { declaration: identity }, plans: [] }
       } else {
         let visited2 = if identity == "::" { visited } else { map_insert(visited, identity, true) }
-        match equality_route_for(identity: identity) {
+        match equality_route_at_reference(n: peeled, identity: identity, scope: scope) {
           Present { value: route } => equality_route_walk(route: route, name: name, at_root: at_root)
           Absent =>
             if (peeled.connective == Arrow) {
@@ -3314,7 +3334,7 @@ fn equality_argument_by_target(n: Node, scope: InferScope, depth: Int) -> Bool {
       equality_argument_by_target(n: equality_optional_payload(n: peeled), scope: scope, depth: depth + 1)
     } else {
       let identity = type_reference_identity(n: peeled, source_indices: source_indices)
-      match equality_route_for(identity: identity) {
+      match equality_route_at_reference(n: peeled, identity: identity, scope: scope) {
         Present { value: _ } => false
         Absent =>
           match map_get(scope.type_env.equality_by_target, identity) {
@@ -4076,6 +4096,21 @@ fn refinement_inhabitance(declared: Node, produced: Node, scope: InferScope) -> 
   }
 }
 
+fn qualified_carrier_matches_kernel_value(declared: Node, produced: Node, env: TypeEnv) -> Bool {
+  let name = authored_name_at(source_indices: env.source_indices, node: declared)
+  if !contains(name, ".") { false }
+  else {
+    match type_reference_declaration_ref(n: declared, source_indices: env.source_indices, env: env) {
+      Present { value: target } =>
+        match declaration_literal_grounding(declaration: target) {
+          Present { value: kind } => node_is_kernel_mint_named(n: produced, name: minted_kernel_name_of_literal_source(kind: kind))
+          Absent => false
+        }
+      Absent => false
+    }
+  }
+}
+
 fn produced_is_kernel_grounded_carrier_or_its_alias(declared_name: String, produced_name: String, env: TypeEnv) -> Bool {
   if !env_name_is_kernel_grounded_carrier(name: declared_name, env: env) {
     false
@@ -4217,6 +4252,8 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
       text: TextJudgedIn { env: scope.type_env }) {
     Inhabits
   } else if carrier_verdict == Present { value: true } {
+    Inhabits
+  } else if qualified_carrier_matches_kernel_value(declared: declared, produced: produced, env: scope.type_env) {
     Inhabits
   } else if produced_is_kernel_grounded_carrier_or_its_alias(declared_name: declared_name, produced_name: produced_name, env: scope.type_env) {
     Inhabits
@@ -5117,16 +5154,11 @@ fn structured_application_site_type_mismatch(
   }
 }
 
-data kernel_container_carrier_module: String = "std.algebra"
-
 fn structured_formal_carrier_declaration(formal_peeled: Node, scope: InferScope) -> DeclarationRef? {
   let source_indices = scope.type_env.source_indices
   let name = authored_name_at(source_indices: source_indices, node: formal_peeled)
   if is_container_type(name: name) {
-    match container_template_alias_algebra(name: name) {
-      Present { value: carrier } => Present { value: decl_ref(module_path: kernel_container_carrier_module, decl_name: carrier) }
-      Absent => none
-    }
+    kernel_container_carrier(name: name)
   } else {
     settled_declaration_of_type_name(type_name: name, type_env: scope.type_env)
   }
@@ -5976,6 +6008,7 @@ fn direct_call_arg_type_mismatch(
   else if substitution_is_optional { false }
   else if direct_call_formal_has_unbound_type_variable(n: substitution_basis) || direct_call_formal_has_unbound_type_variable(n: actual) { false }
   else if type_node_is_callable(n: formal) || type_node_is_callable(n: actual) { false }
+  else if qualified_carrier_matches_kernel_value(declared: formal, produced: actual, env: type_env) { false }
   else if produced_is_kernel_grounded_carrier_or_its_alias(
       declared_name: authored_name_at(source_indices: source_indices, node: formal),
       produced_name: authored_name_at(source_indices: source_indices, node: actual),
@@ -7915,10 +7948,26 @@ fn unshadowed_field_spine(texpr: Node, scope: InferScope) -> FieldAccessSpine? {
   }
 }
 
+fn qualified_service_projection(path: String, suffix: List<String>, scope: InferScope) -> Node? {
+  if (suffix |> count) == 0 { none }
+  else {
+    let service = join(suffix, ".")
+    let declared_here = match map_get(scope.type_env.symbol_index.services, service) {
+      Present { value: entry } => path == concat(entry.module_path, ".", service)
+      Absent => false
+    }
+    if declared_here && map_has(scope.service_registry, service) {
+      Present { value: nominal_type_ref(name: service) }
+    } else {
+      qualified_service_projection(path: path, suffix: suffix |> skip(1), scope: scope)
+    }
+  }
+}
+
 fn service_spine_projection(spine: FieldAccessSpine, scope: InferScope) -> Node? {
   match map_get(scope.service_registry, spine.dotted) {
-    Absent => none
     Present { value: _ } => Present { value: nominal_type_ref(name: spine.dotted) }
+    Absent => qualified_service_projection(path: spine.dotted, suffix: module_path_segments(path: spine.dotted) |> skip(1), scope: scope)
   }
 }
 
@@ -7980,19 +8029,32 @@ fn qualified_or_service_projection(texpr: Node, scope: InferScope, expected: Nod
     Present { value: spine } =>
       match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: spine.dotted) {
         Present { value: decl } =>
-          let raw = match decl.inferred {
-            Present { value: Resolved { node: rt } } => rt
-            _ => match decl.type_annotation {
-              Present { value: ann } => ann
-              Absent => decl
-            }
+          let owner_module = qualified_all_but_last(name: spine.dotted)
+          match indexed_variant_owner(resolved: decl, name: spine.dotted, scope: scope) {
+            Present { value: owner } =>
+              let parent = v1.compiler.infer_env.qualified_projection_decl_node(
+                n: owner, module_path: owner_module, census: scope.type_env.symbol_index, source_indices: scope.type_env.source_indices
+              )
+              let binding = VariantValueBinding {
+                parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: parent),
+                parent_identity: variant_parent_identity_of(owner: Present { value: parent }, scope: scope)
+              }
+              Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: binding, value_type: parent) }
+            Absent =>
+              let raw = match decl.inferred {
+                Present { value: Resolved { node: rt } } => rt
+                _ => match decl.type_annotation {
+                  Present { value: ann } => ann
+                  Absent => decl
+                }
+              }
+              let declared = qualify_borrowed_type_names(
+                n: raw, owner_module_path: owner_module,
+                env: scope.type_env, excluded: empty_map(), keep_existing_occurrence: false
+              )
+              let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
+              Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: FunctionValueBinding, value_type: value_type) }
           }
-          let declared = qualify_borrowed_type_names(
-            n: raw, owner_module_path: qualified_all_but_last(name: spine.dotted),
-            env: scope.type_env, excluded: empty_map(), keep_existing_occurrence: false
-          )
-          let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
-          Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: FunctionValueBinding, value_type: value_type) }
         Absent =>
           match service_spine_projection(spine: spine, scope: scope) {
             Present { value: svc_type } =>
@@ -10823,7 +10885,9 @@ fn std_optional_payload_member_name(scope: InferScope) -> String? {
 
 fn name_is_std_optional_present_arm(scope: InferScope, name: String) -> Bool {
   match std_optional_present_arm_name(scope: scope) {
-    Present { value: arm_name } => arm_name == name
+    Present { value: arm_name } =>
+      arm_name == name || (arm_name == qualified_last_segment(name: name)
+        && qualified_constructor_is_std_optional(variant_name: name, env: scope.type_env))
     Absent => false
   }
 }
@@ -14579,10 +14643,13 @@ fn realization_read_names(n: Node, source_indices: Map<String, NewlineIndex>) ->
 }
 
 fn realization_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let items = fold(modules, init: [], f: (acc, m) => concat(acc, module_items(n: m.module)))
-  let declaration_index = fold(items, init: empty_map(), f: (idx, item) =>
-    fold(get_declared_names(item: item, source_indices: source_indices), init: idx, f: (ix, nm) =>
-      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, item))))
+  let declaration_index = fold(modules, init: empty_map(), f: (idx, m) => {
+    let owner = authored_name_at(source_indices: source_indices, node: m.module)
+    fold(module_items(n: m.module), init: idx, f: (by_item, item) =>
+      fold(get_declared_names(item: item, source_indices: source_indices), init: by_item, f: (ix, nm) =>
+        fold([nm, concat(owner, ".", nm)], init: ix, f: (names, key) =>
+          map_insert(names, key, list_push(match map_get(names, key) { Present { value: l } => l  Absent => [] }, item)))))
+  })
   let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>

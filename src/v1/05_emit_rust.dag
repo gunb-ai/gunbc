@@ -59,7 +59,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ExprRecordLit, ExprListLit, ExprBinOp, ExprUnaryOp, ExprLambda, ExprStringInterp, ExprBlock,
   ExprCast, ExprForEach, ExprIndex, ExprSlice, ExprReturn, make_expr_node, FieldSummary,
   StoredField, EnumAccessor, OptionalUnwrap, TupleFirst, TupleSecond, OptionalValue,
-  VarBindingKind, LocalValueBinding, FunctionValueBinding, VariantValueBinding,
+  VarBindingKind, LocalValueBinding, FunctionValueBinding, VariantValueBinding, ServiceValueBinding,
   MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
   CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics, MethodSemantics,
   PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, MatchPattern,
@@ -2609,6 +2609,7 @@ fn lookup_item_for_value_ref(resolved_name: String, self_module: String, binding
   match binding_kind {
     Present { value: LocalValueBinding } => ItemNotFound
     Present { value: MatchBoundBinding } => ItemNotFound
+    Present { value: ServiceValueBinding } => ItemNotFound
     _ => lookup_item_for_declared_value_ref(resolved_name: resolved_name, self_module: self_module, registry: registry, refs: refs)
   }
 }
@@ -10344,6 +10345,31 @@ fn rust_variant_path(parent: String, rust_name: String) -> String {
   concat(qualified_last_segment(name: parent), "::", qualified_last_segment(name: rust_name))
 }
 
+fn rust_variant_parent_path(parent_identity: VariantParentIdentity) -> String? {
+  match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
+}
+
+fn rust_variant_value_path(parent: String, name: String, binding_kind: VarBindingKind?, refs: ValueRefIndex) -> String {
+  let rust_name = value_ref_qualified_leaf(name: name)
+  if name == rust_name { return rust_variant_path(parent: parent, rust_name: rust_name) }
+  let parent_path = match map_get(refs.item_leaf_owner_modules, qualified_last_segment(name: parent)) {
+    Present { value: LeafAmbiguous } =>
+      rust_variant_parent_path(parent_identity: variant_binding_parent_identity(binding_kind: binding_kind))
+    _ => none
+  }
+  match parent_path {
+    Present { value: path } => concat(path, "::", rust_name)
+    Absent => rust_variant_path(parent: parent, rust_name: rust_name)
+  }
+}
+
 fn rust_variant_path_opt(rust_name: String, resolved_parent: String?) -> String {
   match resolved_parent {
     Present { value: parent } => rust_variant_path(parent: parent, rust_name: rust_name)
@@ -10498,14 +10524,7 @@ fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_iden
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
-  let identity_parent_path = match parent_identity {
-    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
-      match d.field {
-        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
-        _ => Absent
-      }
-    _ => Absent
-  }
+  let identity_parent_path = rust_variant_parent_path(parent_identity: parent_identity)
   let qualified = if optional_variant {
     rust_name
   } else {
@@ -10787,14 +10806,7 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
-  let identity_parent_path = match parent_identity {
-    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
-      match d.field {
-        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
-        _ => Absent
-      }
-    _ => Absent
-  }
+  let identity_parent_path = rust_variant_parent_path(parent_identity: parent_identity)
   let qualified = if optional_variant {
     rust_name
   } else {
@@ -11303,7 +11315,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
         } else if is_optional_variant_name(name: leaf_name) && is_optional_like_parent_name(name: enum_name) {
           rust_optional_variant_spelling(name: leaf_name)
         } else {
-          rust_variant_path(parent: enum_name, rust_name: leaf_name)
+          rust_variant_value_path(parent: enum_name, name: name, binding_kind: binding_kind, refs: emit_info.value_refs)
         }
         if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
           rust_shared_wrap_ctor(inner_expr: body)
@@ -11390,7 +11402,7 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
           let qualified = if is_optional_variant_name(name: leaf_name) && is_optional_like_parent_name(name: enum_name) {
             rust_optional_variant_spelling(name: leaf_name)
           } else {
-            rust_variant_path(parent: enum_name, rust_name: leaf_name)
+            rust_variant_value_path(parent: enum_name, name: expr_var_name_at(texpr: texpr, source_indices: si), binding_kind: binding_kind, refs: emit_info.value_refs)
           }
           if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
             rust_shared_wrap_ctor(inner_expr: qualified)

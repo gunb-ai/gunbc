@@ -55,7 +55,9 @@ import v1.compiler.infer_env {
   env_with_type_variable_bindings, bare_name_miss_diagnostic,
   type_ref_measure_binding_authority, TypeRefMeasureBinding, TypeRefMeasureBound, TypeRefMeasureDisagreesWithProduction, TypeRefMeasureUnbound,
   width_resolution_declaration, symbol_index_lookup, lookup_unit_variant_phantom_type, UnitVariantPhantomLookup, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
-  UnitVariantContribution
+  UnitVariantContribution,
+  bare_occurrence_binding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName,
+  BareOccurrenceUnbound, BareOccurrenceUndecided, BareOccurrenceIsKernelName
 }
 
 fn type_param_kind_diagnostics(carrier: Node, decl: Node, type_name: String, env: TypeEnv, module_name: String, binders: List<Node>) -> List<ErrorNode> {
@@ -118,6 +120,25 @@ type KindInhabitance
   | KindDeclarationUnresolved
   | KindScopeUnavailable
 
+fn parameter_kind_declaration(kind_node: Node, env: TypeEnv) -> Node? {
+  let name = authored_name(env: env, node: kind_node)
+  match map_get(env.symbol_index.file_modules, kind_node.span.file) {
+    Absent => lookup_type_by_name(env: env, name: name)
+    Present { value: owner } =>
+      if owner == env.module_path {
+        lookup_type_by_name(env: env, name: name)
+      } else {
+        match bare_occurrence_binding(index: env.symbol_index, name: name, reference: kind_node) {
+          BareOccurrenceDeclaredInItsFile { declaration: d } => Present { value: d }
+          BareOccurrenceImportedByName { module_path: _, declaration: d } => Present { value: d }
+          BareOccurrenceIsKernelName => lookup_type_by_name(env: env, name: name)
+          BareOccurrenceUnbound => none
+          BareOccurrenceUndecided => none
+        }
+      }
+  }
+}
+
 fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> KindInhabitance {
   let arg_is_type_var = match arg.inferred {
     Present { value: inf } => is_type_variable(inferred: inf)
@@ -126,14 +147,21 @@ fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_na
   if arg_is_type_var { KindInhabited }
   else if expr_literal_int_optional(expr: arg) != none { KindInhabited }
   else {
-    match lookup_type_by_name(env: env, name: authored_name(env: env, node: kind_node)) {
+    match parameter_kind_declaration(kind_node: kind_node, env: env) {
       Absent => KindDeclarationUnresolved
       Present { value: kind_decl } =>
         let kind_name = authored_name(env: env, node: kind_node)
         let arg_name = authored_name(env: env, node: arg)
-        if kind_decl.children |> any(c => node_authored_or_own_name(n: c, env: env) == arg_name) { KindInhabited }
+        if kind_decl.connective == Disj && qualified_last_segment(name: arg_name) != arg_name {
+          match map_get(env.symbol_index.file_modules, kind_decl.span.file) {
+            Present { value: owner } =>
+              if kind_decl.children |> any(c => concat(owner, ".", node_authored_or_own_name(n: c, env: env)) == arg_name) { KindInhabited }
+              else { KindNotInhabited }
+            Absent => KindDeclarationUnresolved
+          }
+        } else if kind_decl.children |> any(c => node_authored_or_own_name(n: c, env: env) == arg_name) { KindInhabited }
         else if kind_names_admissible_inhabitant(kind_decl: kind_decl, arg_name: arg_name, env: env) { KindInhabited }
-        else if kind_inhabitant_matches_resolved(kind_node: kind_node, arg: arg, env: env, module_name: module_name) { KindInhabited }
+        else if kind_decl.connective != Disj && kind_inhabitant_matches_resolved(kind_node: kind_node, arg: arg, env: env, module_name: module_name) { KindInhabited }
         else if forwarded_type_parameter_inhabits_kind(name: arg_name, kind_name: kind_name, env: env, binders: binders) { KindInhabited }
         else if binders |> count == 0 && (node_is_type_parameter_reference(n: arg) || arg_is_env_bound_type_parameter(arg: arg, env: env)) { KindScopeUnavailable }
         else { KindNotInhabited }
@@ -170,7 +198,7 @@ fn kind_lookup_trace(kind_decl: Node, env: TypeEnv) -> String {
 }
 
 fn kind_decl_for_message(kind_node: Node, env: TypeEnv) -> Node {
-  match lookup_type_by_name(env: env, name: authored_name(env: env, node: kind_node)) {
+  match parameter_kind_declaration(kind_node: kind_node, env: env) {
     Present { value: d } => d
     Absent => kind_node
   }
@@ -712,6 +740,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
       }
     )
     let is_parameterized_alias = decl.inferred != none && decl.children |> count == 0 && decl.connective == NoConnective
+      && !v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: decl)
     if is_parameterized_alias {
       let alias_target = match decl.inferred {
         Present { value: Resolved { node: target } } => substitute_type_slots(n: target, slot_bindings: slot_bindings, decl_name: type_name, source_indices: env.source_indices)

@@ -1,0 +1,35 @@
+module test.claim.qualified_imports.numeric_carrier_witness
+
+test fn the_qualified_measure_supplier_accepts_its_numeric_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module watts\nfn power() -> std.measure.Watt { std.measure.watt(250) }\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_different_nat_does_not_accept_a_kernel_integer() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "supplier.dag",
+          content: "module supplier\ntype Nat = Nothing | Something { prev: Nat }\nfn watt(count: supplier.Nat) -> String { \"fake\" }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\nfn power() -> String { supplier.watt(250) }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    classes: ["DeclaredTypeNotInhabited", "TypeMismatch"],
+    k: 1
+  )
+}

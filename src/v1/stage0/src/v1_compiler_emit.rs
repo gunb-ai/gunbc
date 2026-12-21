@@ -1757,7 +1757,11 @@ pub fn render_node_type(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let tn = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let head = crate::v1_compiler_infer_types::reground_dotted_container_head(
+            n.clone(),
+            source_indices.clone(),
+        );
+        let tn = crate::v1_std_core::authored_name_at(source_indices.clone(), head);
         let n_is_error = if (n.inferred.clone() != std::option::Option::None) {
             crate::v1_std_core::is_compiler_error(n.inferred.clone().clone().unwrap())
         } else {

@@ -451,13 +451,29 @@ fn make_kernel_record_type(type_name: String, fields: List<Node>) -> Node {
   }
 }
 
+data kernel_container_carrier_module: String = "std.algebra"
+
+fn kernel_container_carrier(name: String) -> DeclarationRef? {
+  match container_template_alias_algebra(name: name) {
+    Present { value: carrier } => Present { value: decl_ref(module_path: kernel_container_carrier_module, decl_name: carrier) }
+    Absent => none
+  }
+}
+
+fn kernel_container_declaration(kind_name: String) -> DeclarationRef? {
+  match std.kernel_spelling.kernel_spelling_admission_optional(name: kind_name) {
+    Present { value: row } => if count(row.declarations) == 1 { row.declarations |> first } else { none }
+    Absent => none
+  }
+}
+
 fn make_container_type(kind_name: String, element: Node) -> KernelTypeBuild {
   match container_param_name(kind_name: kind_name, index: 0) {
     Present { value: param_name } =>
       KernelTypeBuild {
         ty: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: kind_name, span: kernel_span(name: kind_name), ident_span: Present { value: kernel_span(name: kind_name) }, children: [
           Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: param_name, span: kernel_span(name: param_name), ident_span: Present { value: kernel_span(name: param_name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: element } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-        ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
+        ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: kernel_container_declaration(kind_name: kind_name), expr_data: NoExprData },
         diagnostics: []
       }
     Absent =>
