@@ -1536,13 +1536,25 @@ fn closure_step_for_module_observed(
               }
           }
         } else {
-          ClosureStep {
-            reached: no_module_names,
-            unresolved: no_module_names,
-            unreadable: no_module_names,
-            facts: facts,
-            observations: observations,
-            located: no_located_roots
+          match observations_located_trees(observations: observations) {
+            Accepted { value: located_trees, diagnostics: _ } =>
+              ClosureStep {
+                reached: no_module_names,
+                unresolved: no_module_names,
+                unreadable: no_module_names,
+                facts: facts,
+                observations: observations,
+                located: located_module_roots_from_trees(trees: located_trees)
+              }
+            Rejected { diagnostics: _ } =>
+              ClosureStep {
+                reached: no_module_names,
+                unresolved: no_module_names,
+                unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                facts: facts,
+                observations: observations,
+                located: no_located_roots
+              }
           }
         }
     }
