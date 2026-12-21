@@ -216,8 +216,8 @@ test fn a_failed_gate_cannot_publish_a_selector_or_a_sibling_receipt() -> Bool {
   run_isolated_delivery(gate_exit: "19")
 }
 
-fn inh_exit0_pack(path: String) -> Bool {
-  Filesystem.Write(path: path, content: "#!/bin/sh\nexit 0\n").success
+fn inh_exit0_pack(path: String, tag: String) -> Bool {
+  Filesystem.Write(path: path, content: "#!/bin/sh\nexit 0 # " + tag + "\n").success
     && sh_ok(script: "chmod +x \"$1\"", arg: path)
 }
 
@@ -239,6 +239,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
     let pack_b = join([root, "/packs/b.bin"], "")
     let head_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
     let head_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as CommitSha
+    let locus_a = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
     let seeded =
       shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
@@ -247,19 +248,23 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
         && shell.Mkdir.Parents(path: release_pair_source_dir(base_root: root, revision: head_a) as FilePath).success
         && shell.Mkdir.Parents(path: release_pair_source_dir(base_root: root, revision: head_b) as FilePath).success
         && Filesystem.Write(path: serve_binary, content: "fixed").success
-        && inh_exit0_pack(pack_a) && inh_exit0_pack(pack_b)
+        && inh_exit0_pack(pack_a, tag: "pack-a") && inh_exit0_pack(pack_b, tag: "pack-b")
     let digest_a = sha256_first(path: pack_a)
     let digest_b = sha256_first(path: pack_b)
     let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
-    let first_leg_ran = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
-      ExitSuccess => true
-      ExitFailure { code: _, reason: _ } => true
+    let leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
     }
+    let first_leg_ran = string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused")
+      && readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
+      && sibling_says(serve_binary: serve_binary, revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", digest: digest_a)
     let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
-    let second_leg_ran = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b) {
-      ExitSuccess => true
-      ExitFailure { code: _, reason: _ } => true
+    let leg2_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
     }
+    let second_leg_ran = string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused")
     let receipt_names_b = sibling_says(serve_binary: serve_binary, revision: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", digest: digest_b)
     let selector_moved_forward = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_b
     let member_b_is_pack = digest_b != "" && sha256_first(path: join([locus_b, "/gunbc"], "")) == digest_b
@@ -300,14 +305,16 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
         && shell.Mkdir.Parents(path: release_pair_source_dir(base_root: root, revision: head_a) as FilePath).success
         && shell.Mkdir.Parents(path: release_pair_source_dir(base_root: root, revision: head_b) as FilePath).success
         && Filesystem.Write(path: serve_binary, content: "fixed").success
-        && inh_exit0_pack(pack_a) && inh_exit0_pack(pack_b)
+        && inh_exit0_pack(pack_a, tag: "pack-a") && inh_exit0_pack(pack_b, tag: "pack-b")
     let digest_a = sha256_first(path: pack_a)
     let digest_b = sha256_first(path: pack_b)
     let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
-    let first_leg_ran = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
-      ExitSuccess => true
-      ExitFailure { code: _, reason: _ } => true
+    let f5leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
+      ExitSuccess => "SUCCESS"
+      ExitFailure { code: _, reason: reason } => reason as String
     }
+    let first_leg_ran = string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused")
+      && readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
     let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
     let locked = sh_ok(script: "chmod 0555 \"$1/serving\"", arg: root)
     let blocked_leg = release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b)

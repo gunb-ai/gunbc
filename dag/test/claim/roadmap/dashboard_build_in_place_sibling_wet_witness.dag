@@ -1,6 +1,7 @@
 module test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness
 
 import std.types { String, Bool, NonEmptyStr, CommitSha, FilePath }
+import std.algebra { string_contains }
 import std.optional { Present, Absent }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -159,9 +160,11 @@ test fn the_build_in_place_lane_never_writes_through_a_staged_symlink_and_refuse
     build: build1,
     built_sum: sha256_first(serve_binary_built_path(build: build1)),
   )
-  let one_ok = setup1 && verdict1.success
-    && Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve1)).content == minted_body(revision: rev_b(), digest: sha256_first(serve_binary_built_path(build: build1)))
-    && sh_ok(script: "test -f \"$1/bin/.gunbc-tree-receipt\" && test ! -L \"$1/bin/.gunbc-tree-receipt\"", arg: root1)
+  let one_ok = setup1
+    && !verdict1.success
+    && string_contains(s: verdict1.stderr, pattern: "the binary and its receipt need fixed paths without selector links")
+    && Filesystem.Read(path: serve1).content == old_bytes
+    && sh_ok(script: "test -L \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root1)
     && Filesystem.Read(path: join([root1, "/evil"], "")).content == evil_bytes
   let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
@@ -190,6 +193,7 @@ test fn the_build_in_place_lane_never_writes_through_a_staged_symlink_and_refuse
     built_sum: sha256_first(serve_binary_built_path(build: build2)),
   )
   let two_ok = setup2 && !verdict2.success
+    && string_contains(s: verdict2.stderr, pattern: "the receipt destination is a directory — mv would bury the staged file inside it (fail-closed)")
     && Filesystem.Read(path: serve2).content == old_bytes
     && sh_ok(script: "test -d \"$1/bin/.gunbc-tree-receipt\"", arg: root2)
     && sh_ok(script: "test -z \"$(ls -A \"$1/bin/.gunbc-tree-receipt\")\"", arg: root2)
