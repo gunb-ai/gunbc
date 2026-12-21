@@ -49673,9 +49673,6 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             Some(_) => emit_candidate_host_boundary_delegation(sub.clone(), method.clone()),
             std::option::Option::None => match method.clone().as_str() {
                 "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
-                "invoke_bound_target_producer" => {
-                    emit_candidate_invoke_bound_host_method(sub.clone(), method.clone())
-                }
                 _ => emit_candidate_refusal_host_method(
                     method.clone(),
                     params.clone(),
@@ -49852,7 +49849,11 @@ pub fn cli_dispatch_host_boundary_template(method: String) -> Option<String> {
                 if (method.clone() == "build_slice_identity_verb".to_string()) {
                     Some("identity_verb".to_string())
                 } else {
-                    std::option::Option::None
+                    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+                        Some("test_producer".to_string())
+                    } else {
+                        std::option::Option::None
+                    }
                 }
             }
         }
@@ -49873,11 +49874,15 @@ pub fn emit_host_boundary_function(
             if (template.clone() == "identity_verb".to_string()) {
                 emit_identity_verb_host_boundary_function(sub.clone(), method.clone())
             } else {
-                v1_rt::concat(
-                    "compile_error!(\"REFUSED: host boundary template has no renderer: "
-                        .to_string(),
-                    v1_rt::concat(template.clone(), "\");\n".to_string()),
-                )
+                if (template.clone() == "test_producer".to_string()) {
+                    emit_test_producer_host_boundary_function(sub.clone(), method.clone())
+                } else {
+                    v1_rt::concat(
+                        "compile_error!(\"REFUSED: host boundary template has no renderer: "
+                            .to_string(),
+                        v1_rt::concat(template.clone(), "\");\n".to_string()),
+                    )
+                }
             }
         }
     }
@@ -49893,26 +49898,68 @@ pub fn run_verb_host_body_argument_slots() -> Rc<Vec<String>> {
     ])
 }
 
-pub fn run_verb_host_body_argument_text(ty: String, field: String) -> String {
-    if (ty.clone() == "Vec<String>".to_string()) {
+pub fn host_body_argument_text(ty: String, field: String, passing: String) -> String {
+    if ((passing.clone() == "by_reference".to_string())
+        && (ty.clone() == "Vec<String>".to_string()))
+    {
         v1_rt::concat(
             "        &".to_string(),
             v1_rt::concat(field.clone(), ",\n".to_string()),
         )
     } else {
-        if (ty.clone() == "Option<String>".to_string()) {
+        if ((passing.clone() == "by_reference".to_string())
+            && (ty.clone() == "Option<String>".to_string()))
+        {
             v1_rt::concat(
                 "        ".to_string(),
                 v1_rt::concat(field.clone(), ".as_deref(),\n".to_string()),
             )
         } else {
-            if (ty.clone() == "String".to_string()) {
+            if ((passing.clone() == "by_reference".to_string())
+                && (ty.clone() == "String".to_string()))
+            {
                 v1_rt::concat(
                     "        ".to_string(),
                     v1_rt::concat(field.clone(), ",\n".to_string()),
                 )
             } else {
-                v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body has no argument form for field type ".to_string(), v1_rt::concat(ty.clone(), "\"),\n".to_string()))
+                if ((passing.clone() == "by_value".to_string())
+                    && (ty.clone() == "Vec<String>".to_string()))
+                {
+                    v1_rt::concat(
+                        "        ".to_string(),
+                        v1_rt::concat(field.clone(), ",\n".to_string()),
+                    )
+                } else {
+                    if ((passing.clone() == "by_value".to_string())
+                        && (ty.clone() == "Option<String>".to_string()))
+                    {
+                        v1_rt::concat(
+                            "        ".to_string(),
+                            v1_rt::concat(field.clone(), ",\n".to_string()),
+                        )
+                    } else {
+                        if ((passing.clone() == "by_value".to_string())
+                            && (ty.clone() == "String".to_string()))
+                        {
+                            v1_rt::concat(
+                                "        ".to_string(),
+                                v1_rt::concat(field.clone(), ",\n".to_string()),
+                            )
+                        } else {
+                            if ((passing.clone() == "by_value".to_string())
+                                && (ty.clone() == "bool".to_string()))
+                            {
+                                v1_rt::concat(
+                                    "        ".to_string(),
+                                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                                )
+                            } else {
+                                v1_rt::concat("        compile_error!(\"REFUSED: host body has no argument form for a field of type ".to_string(), v1_rt::concat(ty.clone(), v1_rt::concat(" passed ".to_string(), v1_rt::concat(passing.clone(), "\"),\n".to_string()))))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -49940,7 +49987,7 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
             .len() as i64)
                 > 0);
             if bound.clone() {
-                run_verb_host_body_argument_text(ty, slot.clone())
+                host_body_argument_text(ty, slot.clone(), "by_reference".to_string())
             } else {
                 v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body slot names a field the run row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
             }
@@ -50136,6 +50183,113 @@ pub fn emit_identity_verb_host_boundary_function(
     }
 }
 
+pub fn test_producer_kernel_path(method: String) -> Option<String> {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        Some(
+            "v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel"
+                .to_string(),
+        )
+    } else {
+        std::option::Option::None
+    }
+}
+
+pub fn test_producer_host_body_argument_slots(method: String) -> Rc<Vec<String>> {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        Rc::new(vec![
+            "@host.dry_run".to_string(),
+            "operands".to_string(),
+            "hermetic".to_string(),
+            "wet".to_string(),
+            "record".to_string(),
+            "fixture_store".to_string(),
+            "source_roots".to_string(),
+            "eval_step_standing".to_string(),
+            "local".to_string(),
+        ])
+    } else {
+        Rc::new(vec![])
+    }
+}
+
+pub fn test_producer_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String) -> String {
+    if (slot.clone() == "@host.dry_run".to_string()) {
+        "        host.dry_run,\n".to_string()
+    } else {
+        {
+            let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
+            let bound = ((Rc::new({
+                let mut __result = Vec::new();
+                for name in
+                    crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone())
+                        .iter()
+                        .cloned()
+                {
+                    if (name.clone() == slot.clone()) {
+                        __result.push(name);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0);
+            if bound.clone() {
+                host_body_argument_text(ty, slot.clone(), "by_value".to_string())
+            } else {
+                v1_rt::concat("        compile_error!(\"REFUSED: test producer host body slot names a field the test row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
+            }
+        }
+    }
+}
+
+pub fn emit_test_producer_host_boundary_function(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let param_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "    ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let call_args = Rc::new({
+            let mut __result = Vec::new();
+            for slot in test_producer_host_body_argument_slots(method.clone())
+                .iter()
+                .cloned()
+            {
+                __result.push(test_producer_host_body_slot_argument(
+                    sub.clone(),
+                    slot.clone(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        match test_producer_kernel_path(method.clone()) {
+    Some(kernel) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the routing it decides, the producer kernel it\n".to_string()), "    // hands the request to, and the test verdict that decides the exit through the host's\n".to_string()), "    // own apply, which is the one place the exit code becomes a process exit.\n".to_string()), "    let disposition = ".to_string()), kernel.clone()), "(\n".to_string()), call_args.clone()), "    );\n".to_string()), "    super::Verdict {\n".to_string()), "        status: disposition.status,\n".to_string()), "        message: disposition.message,\n".to_string()), "    }\n".to_string()), "    .apply()\n".to_string()), "}\n".to_string()),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
+}
+    }
+}
+
 pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
     Rc::new({
         let mut __result = Vec::new();
@@ -50184,48 +50338,6 @@ pub fn emit_gunbc_cli_dispatch_host_generated() -> Rc<TextFile> {
             emit_gunbc_cli_dispatch_host_boundary_methods(),
         ),
     })
-}
-
-pub fn emit_candidate_invoke_bound_host_method(
-    sub: Rc<CliSubcommandRow>,
-    method: String,
-) -> String {
-    {
-        let fields =
-            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
-        let sig_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "        ".to_string(),
-                    v1_rt::concat(
-                        field.clone(),
-                        v1_rt::concat(
-                            ": ".to_string(),
-                            v1_rt::concat(
-                                cli_dispatch_field_type(sub.clone(), field.clone()),
-                                ",\n".to_string(),
-                            ),
-                        ),
-                    ),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let request_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "                ".to_string(),
-                    v1_rt::concat(field.clone(), ",\n".to_string()),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
-    }
 }
 
 pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
