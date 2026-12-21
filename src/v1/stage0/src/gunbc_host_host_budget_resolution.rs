@@ -10,9 +10,6 @@ use crate::gunbc_compute_user_work_standing::UserWorkScopeStanding::ExternallyBo
 pub use crate::gunbc_compute_user_work_standing::{
     user_work_scope_standing_wire, UserWorkScopeStanding,
 };
-pub use crate::std_decl_ref::DeclarationRef;
-pub use crate::std_disposition::Disposition;
-use crate::std_disposition::Disposition::Terminal;
 pub use crate::std_measure::{byte_size, byte_size_count, ByteSize};
 pub use crate::std_nat::{nat_to_decimal_string, Nat};
 pub use crate::std_optional::Optional;
@@ -23,17 +20,6 @@ use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
-
-pub fn host_budget_resolution_authority_disposition() -> Rc<Disposition> {
-    thread_local! {
-            static CACHED: Rc<Disposition> = {
-                Rc::new(Disposition::Terminal {
-        reason: "Single authority for what a host memory PLANNING ceiling RESOLVES TO, given readings the caller already holds: which candidate wins, whether an environment request verified against an observation, whether the winning source is degraded or enforceable, and how the resolution renders. It imports no platform reader and performs no observation — obtaining a reading from a kernel is gunbc.host.host_budget_source's, which is why the seam sits here (gunbc.design_argument::interface_realization_policy). An observation value stays where measured; an operator environment value is separately a request that may narrow an observation but never replace or widen it.".to_string(),
-    })
-            };
-        }
-    CACHED.with(|c: &Rc<Disposition>| c.clone())
-}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
