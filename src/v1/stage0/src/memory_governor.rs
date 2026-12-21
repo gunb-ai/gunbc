@@ -757,7 +757,7 @@ pub fn read_cgroup_memory(
     dir: &Path,
 ) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
         CgroupMemorySnapshotRefused { refusal: r } => Err(r),
@@ -766,7 +766,7 @@ pub fn read_cgroup_memory(
 
 pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
         CgroupSwapSnapshotRefused { refusal: r } => Err(r),
