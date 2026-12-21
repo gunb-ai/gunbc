@@ -130,7 +130,7 @@ pub fn run_claim_measured(
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
     let cache_namespace = if super::native_cache_namespace::NATIVE_CACHE_MEASUREMENT_CLAIMS
         .contains(&function)
-        && ctx.execution_mode.is_wet_dispatch()
+        && v1_interpreter::execution_mode_is_wet_dispatch(ctx.execution_mode)
     {
         match super::native_cache_namespace::provision_cache_namespace(function) {
             Ok(namespace) => Some(namespace),

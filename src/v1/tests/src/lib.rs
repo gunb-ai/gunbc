@@ -33,7 +33,6 @@ mod class_b_trim_specimen_test;
 #[cfg(test)]
 mod declaration_named_in_module_reexport_test;
 #[cfg(test)]
-#[cfg(test)]
 mod field_of_fractions_construction_test;
 #[cfg(test)]
 mod field_of_fractions_single_declaration_test;
