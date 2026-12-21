@@ -1337,9 +1337,8 @@ fn custom_root_census_walk(
             // header IS a name: `extract_module_path` returns the header line's whole remainder, and a
             // header that is not a name would be filed under a key no reader can ask for -- invisible
             // rather than refused. The name rule is the layout's own, not a second predicate.
-            let Some(name) = extract_module_path(&content).filter(|declared| {
-                super::source_layout_lookup::module_name_is_wellformed(declared)
-            }) else {
+            let Some(name) = extract_module_path(&content)
+            else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
