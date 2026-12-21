@@ -39,6 +39,11 @@ import gunbc.host.memory_stall_refusal {
 }
 import extdeps.github.log_annotations { annotation_group_prefix, annotation_endgroup, neutralize_workflow_commands }
 import std.render_repeat_string_bootstrap { repeat_string }
+
+import gunbc.observation_duration_render {
+  ci_human_duration,
+  ci_human_elapsed,
+}
 import std.observation {
   ClassDone,
   ClassFailed,
@@ -115,11 +120,7 @@ fn ci_gibibyte_tenths(b: ByteSize) -> Nat {
   (byte_size_count(b) * ci_one_decimal) / gibibyte_scale_factor_bytes()
 }
 
-fn ci_milliseconds_per_minute() -> Nat {
-  milliseconds_per_second() * seconds_per_minute()
-}
 
-data ci_minute_switch_seconds: Nat = 90
 
 fn ci_tenths_text(tenths: Nat) -> String {
   concat(to_string(tenths / 10), concat(".", to_string(tenths % 10)))
@@ -133,25 +134,7 @@ fn ci_human_percent(bp: BasisPoint) -> String {
   concat(ci_tenths_text(tenths: basis_point_count(bp: bp) / 10), "%")
 }
 
-fn ci_human_duration(d: Millisecond) -> String {
-  let ms = millisecond_count(m: d)
-  if ms < milliseconds_per_second() {
-    concat(to_string(ms), "ms")
-  } else if ms < (ci_minute_switch_seconds * milliseconds_per_second()) {
-    concat(to_string(ms / milliseconds_per_second()), " seconds")
-  } else {
-    concat(to_string(ms / ci_milliseconds_per_minute()), " minutes")
-  }
-}
 
-fn ci_human_elapsed(d: Nanosecond) -> String {
-  let ns = nanosecond_count(n: d)
-  if ns < nanoseconds_per_millisecond() {
-    concat(to_string(ns), "ns")
-  } else {
-    ci_human_duration(d: nanosecond_to_millisecond_floor(n: d))
-  }
-}
 
 fn ci_measured_bytes_text(m: Measured<ByteSize>) -> String {
   match m {
@@ -668,183 +651,20 @@ fn ci_batch_summary_text(
   )
 }
 
-data ci_witness_claim_column_width: Nat = 60
 
-fn ci_witness_package_from_entry_path(path: String) -> String {
-  if path.ends_with(suffix: ".dag") {
-    substring(s: path, start: 0, end: string_length(s: path) - 4)
-  } else {
-    path
-  }
-}
 
-fn ci_witness_package_path(subject: String) -> String {
-  if string_contains(s: subject, pattern: "/") {
-    ci_witness_package_from_entry_path(path: subject)
-  } else {
-    join(subject.split(delimiter: "."), "/")
-  }
-}
 
-fn ci_witness_bazel_target_label(subject: String, function: String) -> String {
-  concat("//", concat(ci_witness_package_path(subject: subject), concat(":", function)))
-}
 
-type CiWitnessRuntimeCause
-  = WitnessCauseNoSuchFunction
-  | WitnessCauseNoSuchVariable
-  | WitnessCauseNoSuchField
-  | WitnessCauseTypeError
-  | WitnessCauseCrossRepresentationEquality
-  | WitnessCauseStringRealizationStraddle
-  | WitnessCauseVariantRealizationRefused
-  | WitnessCausePoolRootContributesNothing
-  | WitnessCauseDeclFactsKeyedReadRefused
-  | WitnessCausePatternMatchFailure
-  | WitnessCauseDivisionByZero
-  | WitnessCauseIntegerOverflow
-  | WitnessCauseUnimplemented
-  | WitnessCauseEarlyReturn
-  | WitnessCauseAuthDeclaredButUnwired
-  | WitnessCauseServiceConfigUnresolved
-  | WitnessCauseServiceConfigMissing
-  | WitnessCauseArgvExceedsHostArgMax
-  | WitnessCauseHostToolRelativePathAmbiguous
-  | WitnessCauseShellOutputLimitExceeded
-  | WitnessCauseShellSpawnRefused
-  | WitnessCauseCallContractMismatch
-  | WitnessCauseHostIoFailed
-  | WitnessCauseMappedOutcomeEscaped
 
-fn ci_witness_runtime_cause_token(cause: CiWitnessRuntimeCause) -> String {
-  match cause {
-    WitnessCauseNoSuchFunction => "no-such-function"
-    WitnessCauseNoSuchVariable => "no-such-variable"
-    WitnessCauseNoSuchField => "no-such-field"
-    WitnessCauseTypeError => "type-error"
-    WitnessCauseCrossRepresentationEquality => "cross-representation-equality"
-    WitnessCauseStringRealizationStraddle => "string-realization-straddle"
-    WitnessCauseVariantRealizationRefused => "variant-realization-refused"
-    WitnessCausePoolRootContributesNothing => "pool-root-contributes-nothing"
-    WitnessCauseDeclFactsKeyedReadRefused => "decl-facts-keyed-read-refused"
-    WitnessCausePatternMatchFailure => "pattern-match-failure"
-    WitnessCauseDivisionByZero => "division-by-zero"
-    WitnessCauseIntegerOverflow => "integer-overflow"
-    WitnessCauseUnimplemented => "unimplemented"
-    WitnessCauseEarlyReturn => "early-return"
-    WitnessCauseAuthDeclaredButUnwired => "auth-declared-but-unwired"
-    WitnessCauseServiceConfigUnresolved => "service-config-unresolved"
-    WitnessCauseServiceConfigMissing => "service-config-missing"
-    WitnessCauseArgvExceedsHostArgMax => "argv-exceeds-host-arg-max"
-    WitnessCauseHostToolRelativePathAmbiguous => "host-tool-relative-path-ambiguous"
-    WitnessCauseShellOutputLimitExceeded => "shell-output-limit-exceeded"
-    WitnessCauseShellSpawnRefused => "shell-spawn-refused"
-    WitnessCauseCallContractMismatch => "call-contract-mismatch"
-    WitnessCauseHostIoFailed => "host-io-failed"
-    WitnessCauseMappedOutcomeEscaped => "mapped-outcome-escaped"
-  }
-}
 
-type CiWitnessVerdict
-  = WitnessPassed
-  | WitnessFailed
-  | WitnessNotBool
-  | WitnessRuntimeError { cause: CiWitnessRuntimeCause }
-  | WitnessBudgetRefused
-  | WitnessHostToolUnresolved
-  | WitnessKnownRed
-  | WitnessRouteGap
 
-fn ci_witness_outcome_token(verdict: CiWitnessVerdict) -> String {
-  match verdict {
-    WitnessPassed => "PASSED"
-    WitnessFailed => "FAILED"
-    WitnessNotBool => "NOT-BOOL"
-    WitnessRuntimeError { cause: _ } => "ERROR"
-    WitnessBudgetRefused => "BUDGET-REFUSED"
-    WitnessHostToolUnresolved => "TOOL-UNRESOLVED"
-    WitnessKnownRed => "KNOWN-RED"
-    WitnessRouteGap => "NO-ROUTE"
-  }
-}
 
-fn ci_witness_cause_field(verdict: CiWitnessVerdict) -> String {
-  match verdict {
-    WitnessPassed => ""
-    WitnessFailed => ""
-    WitnessNotBool => ""
-    WitnessRuntimeError { cause: c } =>
-      concat(" cause=", ci_witness_runtime_cause_token(cause: c))
-    WitnessBudgetRefused => ""
-    WitnessHostToolUnresolved => ""
-    WitnessKnownRed => ""
-    WitnessRouteGap => ""
-  }
-}
 
-fn ci_witness_claim_suffix(verdict: CiWitnessVerdict, wall: Nanosecond) -> String {
-  concat(
-    ci_witness_outcome_token(verdict: verdict),
-    concat(
-      " in ",
-      concat(ci_human_elapsed(d: wall), ci_witness_cause_field(verdict: verdict))
-    )
-  )
-}
 
-fn ci_witness_pad_to_column(label: String, width: Nat) -> String {
-  let len = string_length(s: label)
-  if len >= width {
-    label
-  } else {
-    concat(label, repeat_string(s: " ", n: width - len))
-  }
-}
 
-fn ci_witness_claim_result_text(
-  subject: String,
-  function: String,
-  verdict: CiWitnessVerdict,
-  wall: Nanosecond,
-) -> String {
-  let label = ci_witness_bazel_target_label(subject: subject, function: function)
-  let padded = ci_witness_pad_to_column(label: label, width: ci_witness_claim_column_width)
-  concat(padded, ci_witness_claim_suffix(verdict: verdict, wall: wall))
-}
 
-type CiRaiseFrame {
-  decl: String
-  file: String
-  start: Nat
-}
 
-fn ci_raise_frame_text(frame: CiRaiseFrame) -> String {
-  join([frame.decl, "@", frame.file, ":", to_string(frame.start)], "")
-}
 
-fn ci_witness_runtime_error_detail_text(
-  subject: String,
-  function: String,
-  frames: List<CiRaiseFrame>,
-  elided: Nat,
-  message: String,
-) -> String {
-  let label = ci_witness_bazel_target_label(subject: subject, function: function)
-  let innermost = fold(frames, init: "", f: (acc, fr) =>
-    if acc == "" { ci_raise_frame_text(frame: fr) } else { acc })
-  let path = fold(frames, init: "", f: (acc, fr) =>
-    if acc == "" { ci_raise_frame_text(frame: fr) } else { join([acc, "<-", ci_raise_frame_text(frame: fr)], "") })
-  let raised = if innermost == "" { "unrecorded" } else { innermost }
-  let call_path = if path == "" { "unrecorded" } else { path }
-  let elided_field = if elided == 0 { "" } else { concat(" elided=", to_string(elided)) }
-  join([
-    label,
-    " error-at raised_in=", raised,
-    " call_path=", call_path,
-    elided_field,
-    " message=", replace(message, "\n", "\\n")
-  ], "")
-}
 
 fn ci_shared_fill_row_text(
   cache: String,

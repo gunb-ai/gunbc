@@ -1,0 +1,37 @@
+module gunbc.observation_duration_render
+
+import std.types { String }
+import std.nat { Nat }
+import std.measure {
+  Millisecond,
+  Nanosecond,
+  millisecond_count,
+  nanosecond_count,
+  nanoseconds_per_millisecond,
+  nanosecond_to_millisecond_floor,
+  milliseconds_per_second,
+  seconds_per_minute,
+}
+
+fn ci_milliseconds_per_minute() -> Nat {
+  milliseconds_per_second() * seconds_per_minute()
+}
+data ci_minute_switch_seconds: Nat = 90
+fn ci_human_duration(d: Millisecond) -> String {
+  let ms = millisecond_count(m: d)
+  if ms < milliseconds_per_second() {
+    concat(to_string(ms), "ms")
+  } else if ms < (ci_minute_switch_seconds * milliseconds_per_second()) {
+    concat(to_string(ms / milliseconds_per_second()), " seconds")
+  } else {
+    concat(to_string(ms / ci_milliseconds_per_minute()), " minutes")
+  }
+}
+fn ci_human_elapsed(d: Nanosecond) -> String {
+  let ns = nanosecond_count(n: d)
+  if ns < nanoseconds_per_millisecond() {
+    concat(to_string(ns), "ns")
+  } else {
+    ci_human_duration(d: nanosecond_to_millisecond_floor(n: d))
+  }
+}

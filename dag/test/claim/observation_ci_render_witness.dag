@@ -57,6 +57,10 @@ import gunbc.output_policy {
   VerbosityEnv,
 }
 import gunbc.observation_ci_render {
+  ci_shared_fill_unattributed_text, UnattributedHitOutsideFold, UnattributedHitInClaimWithoutFill,
+}
+
+import gunbc.observation_ci_render {
   ci_batch_summary_text,
   ci_batch_summary_line,
   ci_routine_projection,
@@ -79,17 +83,22 @@ import gunbc.observation_ci_render {
   ci_escalation_line,
   ci_escalation_blocked_line,
   ci_human_bytes,
-  ci_human_duration,
   ci_human_percent,
   ci_collapsed_summary,
   ci_run_summary_line,
   ci_refusal_restate_line,
-  ci_witness_claim_result_text,
-  ci_witness_runtime_error_detail_text,
-  CiRaiseFrame,
-  ci_witness_runtime_cause_token,
-  CiWitnessVerdict,
-  ci_witness_outcome_token,
+  ci_shared_fill_row_text,
+  ci_shared_fill_total_text,
+  HeartbeatSample,
+  FloorRunSummary,
+  ci_group_open,
+  ci_group_close,
+  ci_escalation_emission_count,
+  ci_window_is_responsive,
+  ci_run_summary_glyph,
+}
+
+import gunbc.observation_ci_witness_render {
   WitnessPassed,
   WitnessFailed,
   WitnessNotBool,
@@ -98,18 +107,22 @@ import gunbc.observation_ci_render {
   WitnessHostToolUnresolved,
   WitnessKnownRed,
   WitnessRouteGap,
-  ci_witness_bazel_target_label,
-  ci_shared_fill_row_text,
-  ci_shared_fill_total_text,
-  ci_shared_fill_unattributed_text, UnattributedHitOutsideFold, UnattributedHitInClaimWithoutFill,
+}
+
+import gunbc.observation_duration_render {
+  ci_human_duration,
   ci_human_elapsed,
-  HeartbeatSample,
-  FloorRunSummary,
-  ci_group_open,
-  ci_group_close,
-  ci_escalation_emission_count,
-  ci_window_is_responsive,
-  ci_run_summary_glyph,
+}
+
+import gunbc.observation_ci_witness_render {
+  ci_witness_claim_result_text,
+  ci_witness_runtime_error_detail_text,
+  CiRaiseFrame,
+  ci_witness_runtime_cause_token,
+  CiWitnessVerdict,
+  ci_witness_outcome_token,
+  ci_witness_cause_field,
+  ci_witness_bazel_target_label,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -911,4 +924,34 @@ test fn w_every_verdict_arm_renders_a_distinct_token() -> Bool {
     && t4 != t7
     && t5 != t7
     && t6 != t7
+}
+
+test fn w_cause_tokens_name_the_four_seed_only_causes() -> Bool {
+  ci_witness_runtime_cause_token(cause: WitnessCauseCallDepthExceeded) == "call-depth-exceeded"
+    && ci_witness_runtime_cause_token(cause: WitnessCauseTailDivergenceExceeded) == "tail-divergence-exceeded"
+    && ci_witness_runtime_cause_token(cause: WitnessCauseRestResponseUndecodable) == "rest-response-undecodable"
+    && ci_witness_runtime_cause_token(cause: WitnessCauseFillBudgetExceeded) == "fill-budget-exceeded"
+}
+
+test fn w_verdict_tokens_name_the_three_seed_only_arms() -> Bool {
+  ci_witness_outcome_token(verdict: WitnessPassedOverBudget) == "PASSED-OVER-BUDGET"
+    && ci_witness_outcome_token(verdict: WitnessPanicked) == "PANICKED"
+    && ci_witness_outcome_token(verdict: WitnessNotAttempted) == "NOT-ATTEMPTED"
+}
+
+test fn w_seed_only_verdicts_carry_no_cause_field() -> Bool {
+  ci_witness_cause_field(verdict: WitnessPassedOverBudget) == ""
+    && ci_witness_cause_field(verdict: WitnessPanicked) == ""
+    && ci_witness_cause_field(verdict: WitnessNotAttempted) == ""
+}
+
+test fn w_seed_only_verdict_renders_in_the_claim_column() -> Bool {
+  let text = ci_witness_claim_result_text(
+    subject: "test.claim.foo",
+    function: "w_bar",
+    verdict: WitnessPanicked,
+    wall: nanosecond(count: 1000000)
+  )
+  string_contains(s: text, pattern: "//test/claim/foo:w_bar")
+    && string_contains(s: text, pattern: "PANICKED in ")
 }
