@@ -4854,124 +4854,43 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
 const MEMORY_ENVELOPE_REQUIRED_ENV: &str = "GUNBC_MEMORY_ENVELOPE_REQUIRED";
 const MEMORY_ENVELOPE_SLOT_VALUE: &str = "slot";
 
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeRequirement`. Absent and unreadable are
-/// different answers, exactly as for the bind request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeRequirement {
-    NotRequested,
-    SlotRequired,
-    Unreadable { raw: String },
-}
+use crate::gunbc_host_memory_policy::{
+    self as memory_policy, MemoryEnvelopeDecision, MemoryEnvelopeGrain, MemoryEnvelopeRefusalCause,
+    MemoryEnvelopeRequirement,
+};
 
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeGrain` / `memory_envelope_grain_label`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MemoryEnvelopeGrain {
-    Leaf,
-    Existing,
-    Slot,
-}
-
-impl MemoryEnvelopeGrain {
-    fn label(self) -> &'static str {
-        match self {
-            MemoryEnvelopeGrain::Leaf => "leaf",
-            MemoryEnvelopeGrain::Existing => "existing",
-            MemoryEnvelopeGrain::Slot => "slot",
-        }
-    }
-}
-
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeRefusalCause`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeRefusalCause {
-    GrainUnknown { raw: String },
-    Absent { grain: MemoryEnvelopeGrain },
-}
-
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeDecision`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeDecision {
-    NotRequired,
-    Bounded { grain: MemoryEnvelopeGrain },
-    Refused { cause: MemoryEnvelopeRefusalCause },
-}
-
-/// Mirror of `gunbc.host.memory_envelope` `memory_envelope_requirement_from_text`.
 fn memory_envelope_requirement_from_text(raw: Option<&str>) -> MemoryEnvelopeRequirement {
-    match raw {
-        None => MemoryEnvelopeRequirement::NotRequested,
-        Some(v) if v == MEMORY_ENVELOPE_SLOT_VALUE => MemoryEnvelopeRequirement::SlotRequired,
-        Some(v) => MemoryEnvelopeRequirement::Unreadable { raw: v.to_string() },
-    }
+    Rc::unwrap_or_clone(memory_policy::memory_envelope_requirement_from_text(
+        raw.map(str::to_owned),
+    ))
 }
 
-/// THE PURE DECISION, mirroring `gunbc.host.memory_envelope` `memory_envelope_decision` arm for arm:
-/// every input is a parameter so the discriminating cases -- above all a slot requirement over a
-/// process no numeric memory.max binds, which must refuse -- are reachable from a test on any
-/// machine. `numeric_max_binds` is the governor's `binding_cap_cgroup_dir` walk, read once by the
-/// shell below; a body of `max` is no limit.
 fn memory_envelope_decision(
     bind: &crate::memory_governor::CgroupBindDecision,
     requirement: &MemoryEnvelopeRequirement,
     numeric_max_binds: bool,
 ) -> MemoryEnvelopeDecision {
-    use crate::memory_governor::CgroupBindDecision as Bind;
-    let bounded_or_absent = |grain: MemoryEnvelopeGrain| {
-        if numeric_max_binds {
-            MemoryEnvelopeDecision::Bounded { grain }
-        } else {
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent { grain },
-            }
-        }
-    };
-    match requirement {
-        MemoryEnvelopeRequirement::Unreadable { raw } => MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::GrainUnknown { raw: raw.clone() },
-        },
-        MemoryEnvelopeRequirement::NotRequested => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
-                bounded_or_absent(MemoryEnvelopeGrain::Existing)
-            }
-            Bind::NotRequested => MemoryEnvelopeDecision::NotRequired,
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf,
-                },
-            },
-        },
-        MemoryEnvelopeRequirement::SlotRequired => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
-                bounded_or_absent(MemoryEnvelopeGrain::Existing)
-            }
-            Bind::NotRequested => bounded_or_absent(MemoryEnvelopeGrain::Slot),
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf,
-                },
-            },
-        },
-    }
+    Rc::unwrap_or_clone(memory_policy::envelope_for_binding(
+        Rc::new(bind.clone()),
+        Rc::new(requirement.clone()),
+        numeric_max_binds,
+    ))
 }
 
-/// THE PURE VERDICT, mirroring `gunbc.host.memory_envelope` `memory_envelope_verdict`: violated on any
-/// OOM kill the step added, any swap resident at exit, an unreadable swap gauge, a swap peak that
-/// rose during the step, or a swap peak that could not be observed (`None`: no memory.swap.peak on
-/// this kernel) under a cgroup whose memory.swap.max is not zero -- unobservable is not "did not
-/// rise", and only a zero swap limit makes the missing counter moot.
 fn memory_envelope_violated(
     oom_kills_delta: u64,
     swap_current: Option<u64>,
     swap_peak_rose: Option<bool>,
     swap_max_zero: bool,
 ) -> bool {
-    let swap_rose_or_unobservable = match swap_peak_rose {
-        Some(rose) => rose,
-        None => !swap_max_zero,
-    };
-    oom_kills_delta > 0 || swap_current.map(|v| v > 0).unwrap_or(true) || swap_rose_or_unobservable
+    // Only positivity is tested. Saturation preserves it across the Int boundary.
+    let counter = |n| i64::try_from(n).unwrap_or(i64::MAX);
+    memory_policy::memory_envelope_violated(
+        counter(oom_kills_delta),
+        swap_current.map(counter),
+        swap_peak_rose,
+        swap_max_zero,
+    )
 }
 
 /// What bounds this run's memory, decided before any producer, with the readings taken at the
@@ -4987,7 +4906,7 @@ enum MemoryEnvelope {
 }
 
 /// The effectful shell: read the requirement and the one host fact the decision needs, decide
-/// through the mirror, and take the start readings of the cgroup the decision named.
+/// through the generated policy, and take the start readings of the cgroup the decision named.
 fn memory_envelope_requirement(
     bind: &crate::memory_governor::CgroupBindDecision,
 ) -> Result<MemoryEnvelope, String> {
@@ -4999,10 +4918,10 @@ fn memory_envelope_requirement(
     // the first version used answers where counters may be read, never whether anything bounds them.
     let binding_dir = crate::memory_governor::binding_cap_cgroup_dir();
     let required_by = match (&requirement, bind) {
-        (MemoryEnvelopeRequirement::SlotRequired, Bind::NotRequested) => {
+        (MemoryEnvelopeRequirement::EnvelopeSlotRequired, Bind::BindNotRequested) => {
             format!("{MEMORY_ENVELOPE_REQUIRED_ENV}={MEMORY_ENVELOPE_SLOT_VALUE}")
         }
-        (MemoryEnvelopeRequirement::SlotRequired, _) => format!(
+        (MemoryEnvelopeRequirement::EnvelopeSlotRequired, _) => format!(
             "{MEMORY_ENVELOPE_REQUIRED_ENV}={MEMORY_ENVELOPE_SLOT_VALUE} and the bind {}",
             crate::memory_governor::BIND_MEMORY_CGROUP_ENV
         ),
@@ -5012,26 +4931,24 @@ fn memory_envelope_requirement(
         ),
     };
     match memory_envelope_decision(bind, &requirement, binding_dir.is_some()) {
-        MemoryEnvelopeDecision::NotRequired => Ok(MemoryEnvelope::NotRequired),
-        MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::GrainUnknown { raw },
-        } => Err(format!(
-            "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeGrainUnknown — \
+        MemoryEnvelopeDecision::EnvelopeNotRequired => Ok(MemoryEnvelope::NotRequired),
+        MemoryEnvelopeDecision::EnvelopeRefused { cause } => match cause.as_ref() {
+            MemoryEnvelopeRefusalCause::EnvelopeGrainUnknown { raw } => Err(format!(
+                "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeGrainUnknown — \
              {MEMORY_ENVELOPE_REQUIRED_ENV}={raw:?} names no envelope grain this binary knows \
              (it knows {MEMORY_ENVELOPE_SLOT_VALUE:?}); a run that asked to be bounded with a \
              value the binary cannot read proceeds nowhere"
-        )),
-        MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::Absent { grain },
-        } => Err(format!(
-            "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — {required_by} \
+            )),
+            MemoryEnvelopeRefusalCause::EnvelopeAbsent { grain } => Err(format!(
+                "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — {required_by} \
              requires a cgroup memory.max to bind this process (grain {}), and no cgroup on its \
              path to the root carries a numeric memory.max: a body of `max` is no limit \
              (extdeps.linux.cgroup_v2_memory CgroupMemoryUnlimited), and an unconverged slot is \
              refused rather than receipted as a bound",
-            grain.label()
-        )),
-        MemoryEnvelopeDecision::Bounded { grain } => {
+                memory_policy::memory_envelope_grain_label(*grain)
+            )),
+        },
+        MemoryEnvelopeDecision::EnvelopeBounded { grain } => {
             let Some(dir) = binding_dir else {
                 return Err(
                     "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — the decision \
@@ -5119,7 +5036,7 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
          peak_bytes={} (peak: {peak_scope}) high_events_delta={high_events_delta} \
          max_events_delta={max_events_delta} oom_kills_delta={oom_kills_delta} \
          swap_current_bytes={} swap_peak_delta={swap_peak_text}",
-        grain.label(),
+        memory_policy::memory_envelope_grain_label(*grain),
         end.dir,
         end.limit_max,
         end.limit_high,
@@ -5152,7 +5069,7 @@ mod memory_envelope_tests {
     };
 
     fn existing() -> Bind {
-        Bind::UnnecessaryLimitAlreadyBinds {
+        Bind::BindUnnecessaryLimitAlreadyBinds {
             source: HostBudgetSource::CgroupMemoryMax {
                 cgroup_dir: "/sys/fs/cgroup/system.slice/actions-runner@srv4-15.service"
                     .to_string(),
@@ -5164,15 +5081,15 @@ mod memory_envelope_tests {
     fn requirement_reads_absent_slot_and_anything_else_as_three_answers() {
         assert_eq!(
             memory_envelope_requirement_from_text(None),
-            MemoryEnvelopeRequirement::NotRequested
+            MemoryEnvelopeRequirement::EnvelopeNotRequested
         );
         assert_eq!(
             memory_envelope_requirement_from_text(Some("slot")),
-            MemoryEnvelopeRequirement::SlotRequired
+            MemoryEnvelopeRequirement::EnvelopeSlotRequired
         );
         assert_eq!(
             memory_envelope_requirement_from_text(Some("leaf")),
-            MemoryEnvelopeRequirement::Unreadable {
+            MemoryEnvelopeRequirement::EnvelopeRequirementUnreadable {
                 raw: "leaf".to_string()
             }
         );
@@ -5182,16 +5099,16 @@ mod memory_envelope_tests {
     #[allow(non_snake_case)]
     fn RED_a_slot_requirement_with_no_numeric_max_refuses_as_absent() {
         let d = memory_envelope_decision(
-            &Bind::NotRequested,
-            &MemoryEnvelopeRequirement::SlotRequired,
+            &Bind::BindNotRequested,
+            &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
             false,
         );
         assert_eq!(
             d,
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Slot
-                }
+            MemoryEnvelopeDecision::EnvelopeRefused {
+                cause: Rc::new(MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeSlot
+                })
             }
         );
     }
@@ -5200,12 +5117,12 @@ mod memory_envelope_tests {
     fn a_slot_requirement_under_a_numeric_max_is_bounded_at_the_slot() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::NotRequested,
-                &MemoryEnvelopeRequirement::SlotRequired,
+                &Bind::BindNotRequested,
+                &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
                 true
             ),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Slot
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeSlot
             }
         );
     }
@@ -5215,11 +5132,11 @@ mod memory_envelope_tests {
         for binds in [true, false] {
             assert_eq!(
                 memory_envelope_decision(
-                    &Bind::NotRequested,
-                    &MemoryEnvelopeRequirement::NotRequested,
+                    &Bind::BindNotRequested,
+                    &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                     binds
                 ),
-                MemoryEnvelopeDecision::NotRequired
+                MemoryEnvelopeDecision::EnvelopeNotRequired
             );
         }
     }
@@ -5228,18 +5145,22 @@ mod memory_envelope_tests {
     fn binds_are_bounded_at_their_own_grains() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::NotRequested,
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                 true
             ),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Leaf
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeLeaf
             }
         );
         assert_eq!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::SlotRequired, true),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Existing
+            memory_envelope_decision(
+                &existing(),
+                &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
+                true
+            ),
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeExisting
             }
         );
     }
@@ -5247,28 +5168,24 @@ mod memory_envelope_tests {
     #[test]
     #[allow(non_snake_case)]
     fn RED_a_refused_bind_and_an_unknown_value_refuse() {
-        let refused = Bind::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        let refused = Bind::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
         assert!(matches!(
-            memory_envelope_decision(&refused, &MemoryEnvelopeRequirement::SlotRequired, true),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf
-                }
-            }
+            memory_envelope_decision(&refused, &MemoryEnvelopeRequirement::EnvelopeSlotRequired, true),
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeLeaf
+                })
         ));
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::Unreadable {
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeRequirementUnreadable {
                     raw: "leaf".to_string()
                 },
                 true
             ),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::GrainUnknown { .. }
-            }
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeGrainUnknown { .. })
         ));
     }
 
@@ -5277,6 +5194,18 @@ mod memory_envelope_tests {
         assert!(!memory_envelope_violated(0, Some(0), Some(false), false));
         assert!(!memory_envelope_violated(0, Some(0), None, true));
         assert!(memory_envelope_violated(1, Some(0), Some(false), false));
+        assert!(memory_envelope_violated(
+            u64::MAX,
+            Some(0),
+            Some(false),
+            false
+        ));
+        assert!(memory_envelope_violated(
+            0,
+            Some(u64::MAX),
+            Some(false),
+            false
+        ));
         assert!(memory_envelope_violated(0, Some(1), Some(false), false));
         assert!(memory_envelope_violated(0, None, Some(false), false));
         assert!(memory_envelope_violated(0, Some(0), Some(true), false));
@@ -5294,28 +5223,28 @@ mod memory_envelope_tests {
     fn RED_an_applied_or_existing_bind_over_no_numeric_max_refuses_at_its_grain() {
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::NotRequested,
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                 false
             ),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf
-                }
-            }
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeLeaf
+                })
         ));
         assert!(matches!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::NotRequested, false),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Existing
-                }
-            }
+            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::EnvelopeNotRequested, false),
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeExisting
+                })
         ));
         assert!(matches!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::NotRequested, true),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Existing
+            memory_envelope_decision(
+                &existing(),
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
+                true
+            ),
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeExisting
             }
         ));
     }
