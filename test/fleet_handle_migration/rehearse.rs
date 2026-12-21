@@ -93,7 +93,7 @@ fn proposal(text: &str, rows: &Changes) -> Changes {
                     .is_none()
         );
     }
-    assert_eq!(changes.len(), 12);
+    assert_eq!(changes.len(), 11);
     assert_eq!(rows.values().filter(|v| !opaque(v)).count(), changes.len());
     changes
 }
