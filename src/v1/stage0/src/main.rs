@@ -602,7 +602,9 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             },
         );
         Verdict {
-            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),
+            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
+                outcome.termination,
+            ) as i32,
             message: Some(outcome.message),
         }
         .apply()
@@ -680,6 +682,15 @@ fn test_route_unpinned(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> TestRoute {
     let set = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
+    if fixture_store
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        return TestRoute::Refused(
+            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
+                .to_string(),
+        );
+    }
     if local || wet || record || fixture_store.is_some() {
         return TestRoute::Local;
     }
@@ -736,7 +747,9 @@ fn test_route_unpinned(
 /// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
 /// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
 fn run_test_remotely(operands: &[String], host: &str) -> Verdict {
-    eprintln!("gunbc test: running remotely; receipts in .gunbc-remote-receipts/");
+    eprintln!(
+        "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
+    );
     let mut worst = 0;
     for operand in operands {
         match cli_run::try_remote_dag_operation("test", operand.as_str(), host) {
@@ -773,7 +786,7 @@ fn remote_client_unavailable_message(
         Err(why) => format!("no receipt was written: {why}"),
     };
     format!(
-        "gunbc test: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. --wet and --record run here",
+        "gunbc test: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. --local, --wet and --record run here",
         cause.word(),
         cause.detail()
     )
