@@ -1,4 +1,4 @@
-//! Local admission for the remote-build client (`gunbc remote compile|test`).
+//! Local admission for the remote-build client (the `gunbc test` claim route and the remote routes that share its client).
 //!
 //! WHY. The remote client resolves and evaluates its own program on the session host before it
 //! dispatches anything (~2.5-3 GB RSS), and then holds that memory for the whole capacity wait
@@ -25,6 +25,8 @@
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use crate::gunbc_cli_dispatch_surface::gunbc_cli_test_command;
 
 pub(crate) const HOST_SLOTS_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOTS";
 pub(crate) const WORKTREE_SLOTS_ENV: &str = "GUNBC_REMOTE_CLIENT_WORKTREE_SLOTS";
@@ -378,10 +380,10 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         std::process::exit(2);
     }
     let _remote_client_slots = if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-        match admit_remote_client("gunbc remote") {
+        match admit_remote_client(&gunbc_cli_test_command()) {
             Ok(slots) => slots,
             Err(why) => {
-                eprintln!("gunbc remote: REFUSED: {why}");
+                eprintln!("gunbc {}: REFUSED: {why}", gunbc_cli_test_command());
                 std::process::exit(2);
             }
         }

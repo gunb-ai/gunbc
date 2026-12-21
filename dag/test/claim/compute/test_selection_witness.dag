@@ -163,9 +163,9 @@ test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() ->
   match remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
     ExitFailure { code: 2, reason: r } =>
       r == join([
-        "gunbc remote test: run `gunbc remote test //test/claim/cassette_partition_witness:all` -- the pattern is refused: ",
+        "gunbc test: run `gunbc test //test/claim/cassette_partition_witness:all` -- the pattern is refused: ",
         "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...: a claim label is the declared module path and the test fn, ",
-        "as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path; run `gunbc remote --help` for the label forms",
+        "as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path; run `gunbc test --help` for the label forms",
       ], "")
     _ => false
   }
@@ -179,7 +179,7 @@ fn text_ends_with(text: String, suffix: String) -> Bool {
   text.length() >= suffix.length() && text.substring(start: text.length() - suffix.length(), end: text.length()) == suffix
 }
 
-data help_pointer: String = "; run `gunbc remote --help` for the label forms"
+data help_pointer: String = "; run `gunbc test --help` for the label forms"
 
 fn remote_admission_reason(operand: String) -> String {
   match remote_build_operator_cli_dispatch(operation: "test", target: operand, receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
@@ -191,7 +191,7 @@ fn remote_admission_reason(operand: String) -> String {
 test fn the_remote_test_admission_refusals_without_a_correction_point_at_the_label_forms() -> Bool {
   all(["not a pattern", "//v2/test/claim/parse:all", "//gunbc/instruments:self-host"], operand => {
     let r = remote_admission_reason(operand: operand)
-    text_starts_with(text: r, prefix: "gunbc remote test: the pattern is refused: ")
+    text_starts_with(text: r, prefix: "gunbc test: the pattern is refused: ")
       && text_ends_with(text: r, suffix: help_pointer)
       && !string_contains(s: r, pattern: "run `gunbc remote test ")
   })
@@ -212,7 +212,7 @@ test fn the_remote_test_selection_refusals_lead_with_a_derived_command_only_for_
   let no_fn = remote_selection_detail(operand: "//test/claim/cassette_partition_witness:helper")
   let helpers = remote_selection_detail(operand: "//test/claim/helpers/...")
   let no_module = remote_selection_detail(operand: "//test/claim/cassete_partition_witness:all")
-  text_starts_with(text: no_fn, prefix: "run `gunbc remote test //test/claim/cassette_partition_witness:all` -- no-test-fn: ")
+  text_starts_with(text: no_fn, prefix: "run `gunbc test //test/claim/cassette_partition_witness:all` -- no-test-fn: ")
     && text_ends_with(text: no_fn, suffix: help_pointer)
     && text_starts_with(text: helpers, prefix: "no-test-fn: ") && text_ends_with(text: helpers, suffix: help_pointer)
     && text_starts_with(text: no_module, prefix: "no-module: ") && text_ends_with(text: no_module, suffix: help_pointer)

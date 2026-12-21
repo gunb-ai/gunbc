@@ -557,7 +557,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     ) -> ! {
         // Where the run happens is decided first, from what was asked and the process
         // environment alone (`test_route`): a hermetic //test/claim request runs on a
-        // remote-build serving host through the same operation `gunbc remote test` invokes,
+        // remote-build serving host through the same operation `gunbc test` invokes,
         // and a remote refusal is the answer -- nothing falls back to this host.
         // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
         // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
@@ -618,7 +618,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
 enum TestRoute {
     /// This host, through the bound target producer.
     Local,
-    /// A remote-build serving host, one `gunbc remote test <operand>` per operand.
+    /// A remote-build serving host, one `gunbc test <operand>` per operand.
     Remote,
     /// Neither: the request cannot be honoured remotely and did not ask to run here.
     Refused(String),
