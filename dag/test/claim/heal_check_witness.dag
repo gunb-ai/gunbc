@@ -8,7 +8,7 @@ import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
 import gunbc.heal_check {
   HealFinding, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
   HealRun, HealRan, HealNotSpawned,
-  heal_recheck_command,
+  heal_recheck_command, heal_binary_admits, HealBinaryProceed, HealBinaryRefused,
 }
 import gunbc.heal_compare {
   HealTest, HealTestTrue, HealTestFalse, HealTestUnknown,
@@ -127,4 +127,18 @@ test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
     && any(seen, f => match f { HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
     && count(ordinary) == 0
     && any(declared, f => match f { DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
+}
+
+test fn the_build_slice_gate_proceeds_when_the_candidate_matches_the_checkout() -> Bool {
+  match heal_binary_admits(checkout_root: ".") {
+    HealBinaryProceed { identity: i } => i != ""
+    HealBinaryRefused { cause: _ } => false
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_checkout_cannot_be_confirmed() -> Bool {
+  match heal_binary_admits(checkout_root: "no-such-checkout-dir-for-heal-gate") {
+    HealBinaryProceed { identity: _ } => false
+    HealBinaryRefused { cause: c } => c != ""
+  }
 }

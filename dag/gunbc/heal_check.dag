@@ -189,6 +189,70 @@ fn heal_boundary_recorded(work: String, run: HealRun) -> String {
   })
 }
 
+type HealSlicePair = HealSlicePairRecord { checkout: Optional<String>, carried: Optional<String> }
+
+type HealBinaryAdmit = HealBinaryProceed { identity: String } | HealBinaryRefused { cause: String }
+
+data heal_build_slice_checkout_label: String = "checkout"
+
+data heal_build_slice_carried_label: String = "carried"
+
+data heal_check_checkout_root: String = "."
+
+fn heal_slice_token(line: String, index: Int) -> Optional<String> {
+  match split(s: line, delimiter: " ").skip(n: index).first() {
+    Absent => Absent
+    Present { value: t } => Present { value: trim(s: t) }
+  }
+}
+
+fn heal_slice_line_into(acc: HealSlicePair, line: String) -> HealSlicePair {
+  match heal_slice_token(line: line, index: 0) {
+    Absent => acc
+    Present { value: key } =>
+      if key == heal_build_slice_checkout_label {
+        match heal_slice_token(line: line, index: 1) {
+          Absent => acc
+          Present { value: v } => HealSlicePairRecord { checkout: Present { value: v }, carried: acc.carried }
+        }
+      } else if key == heal_build_slice_carried_label {
+        match heal_slice_token(line: line, index: 1) {
+          Absent => acc
+          Present { value: v } => HealSlicePairRecord { checkout: acc.checkout, carried: Present { value: v } }
+        }
+      } else {
+        acc
+      }
+  }
+}
+
+fn heal_binary_admits(checkout_root: String) -> HealBinaryAdmit {
+  let cmd = gunbc.gunbc_cli_command.gunbc_build_slice_identity_command(checkout_root: checkout_root)
+  match heal_run(command: cmd) {
+    HealNotSpawned { cause: c } =>
+      HealBinaryRefused { cause: concat("the build-slice identity verb could not be spawned: ", c) }
+    HealRan { exit_code: code, stdout: out, stderr: err } =>
+      if code != 0 {
+        HealBinaryRefused { cause: concat("the build-slice identity verb did not run cleanly: ", err) }
+      } else {
+        let pair = fold(heal_lines(text: out), init: HealSlicePairRecord { checkout: Absent, carried: Absent }, f: fn(acc, line) { heal_slice_line_into(acc: acc, line: line) })
+        let observed = match pair {
+          HealSlicePairRecord { checkout: Present { value: k }, carried: Present { value: c } } =>
+            gunbc.test_admission.ProvenanceObserved { binary: cmd.program.invocation as String, carried: c, checkout: k }
+          HealSlicePairRecord { checkout: _, carried: _ } =>
+            gunbc.test_admission.CheckoutSliceUnreadable { binary: cmd.program.invocation as String, reason: "the build-slice identity verb printed no checkout and carried line" }
+        }
+        match gunbc.test_admission.assess_binary_freshness(observed: observed) {
+          gunbc.test_admission.BinaryFresh { binary: _, identity: i } => HealBinaryProceed { identity: i }
+          gunbc.test_admission.BinaryStale { binary: b, carried: c, checkout: k } =>
+            HealBinaryRefused { cause: concat(concat(concat(concat("binary ", b), " carries "), c), concat(" but the checkout build slice is ", k)) }
+          gunbc.test_admission.BinaryFreshnessUndecided { binary: b, reason: r } =>
+            HealBinaryRefused { cause: concat(concat("build-slice freshness undecided for ", b), concat(": ", r)) }
+        }
+      }
+  }
+}
+
 type HealEmission = HealEmitted { work: String } | HealEmissionRefused { cause: String }
 
 fn heal_emission() -> HealEmission {
@@ -199,6 +263,13 @@ fn heal_emission() -> HealEmission {
 }
 
 fn heal_emission_in(work: String) -> HealEmission {
+  match heal_binary_admits(checkout_root: heal_check_checkout_root) {
+    HealBinaryRefused { cause: c } => HealEmissionRefused { cause: concat("refusing to run a candidate whose build slice is not the checkout's: ", c) }
+    HealBinaryProceed { identity: _ } => heal_emission_gated(work: work)
+  }
+}
+
+fn heal_emission_gated(work: String) -> HealEmission {
   match heal_mirror_listing() {
     HealListingRefused { cause: c } => HealEmissionRefused { cause: c }
     HealListed { entries: _ } => {
@@ -252,7 +323,11 @@ fn heal_compared(function: String, arguments: List<NamedArgumentRequest>) -> Pro
     HealEmitted { work: w } =>
       match heal_fresh_process_command(module: heal_compare_module_name, function: function, arguments: concat([NamedArgumentRequest { name: "work", value: w }], arguments)) {
         Absent => exit_failure(reason: concat("heal-check: the comparison command could not be derived for ", heal_compare_module_name))
-        Present { value: cmd } => heal_answer_of(run: heal_run(command: cmd))
+        Present { value: cmd } =>
+          match heal_binary_admits(checkout_root: heal_check_checkout_root) {
+            HealBinaryRefused { cause: c } => exit_failure(reason: concat("heal-check: refusing to spawn a comparison process whose build slice is not the checkout's: ", c))
+            HealBinaryProceed { identity: _ } => heal_answer_of(run: heal_run(command: cmd))
+          }
       }
   }
 }
