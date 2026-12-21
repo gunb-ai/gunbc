@@ -17,6 +17,11 @@ pub use crate::gunbc_host_memory_policy::{
     compile_budget_sufficient, foreign_demand_projection, memory_bind_check, stall_is_page_thrash,
     stall_window_open,
 };
+use crate::gunbc_invocation_termination::InvocationTermination::{
+    InvocationObservationDidNotHold, InvocationObservationHeld, InvocationRefused,
+    InvocationSubjectUnreached,
+};
+pub use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
 use crate::gunbc_test_admission::TestBatchRoute::*;
 use crate::gunbc_test_admission::TestExecutionModeAdmission::*;
 use crate::gunbc_test_admission::TestExecutionModeRefusal::*;
