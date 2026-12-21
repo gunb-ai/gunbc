@@ -2,9 +2,7 @@ module gunbc.host.host_budget_source
 
 import std.types { NonEmptyStr, String, Bool, List }
 import std.measure { ByteSize, byte_size, byte_size_count }
-import std.integer { int_to_decimal_string }
-import std.nat { nat_to_decimal_string }
-import std.checked_arithmetic { checked_int_to_nat }
+import std.nat { Nat, nat_to_decimal_string }
 import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
 import extdeps.linux.cgroup_v2 { kernel_provides_cgroup_v2 }
 import std.disposition { Disposition, Terminal }
@@ -205,37 +203,43 @@ fn kernel_budget_sourcing_static_source(g: KernelBudgetSourcing) -> HostBudgetSo
   }
 }
 
-type HostBudgetCgroupReading = HostBudgetCgroupReading { source: HostBudgetSource, bytes: Int }
+type HostBudgetCgroupReading = HostBudgetCgroupObserved { source: HostBudgetSource, bytes: Nat }
 
 type HostBudgetV1Reading
-  = V1ReadingObserved { cgroup_dir: NonEmptyStr, bytes: Int }
-  | V1ReadingUnlimited
-  | V1ReadingUnparseable { cgroup_dir: NonEmptyStr, body: String }
+  = HostBudgetV1Observed { cgroup_dir: NonEmptyStr, bytes: Nat }
+  | HostBudgetV1Unlimited
+  | HostBudgetV1Unparseable { cgroup_dir: NonEmptyStr, body: String }
 
 fn host_budget_v1_refusal(cgroup_v1: HostBudgetV1Reading?) -> NonEmptyStr? {
   match cgroup_v1 {
-    Present { value: V1ReadingUnparseable { cgroup_dir: dir, body: body } } =>
-      Present {
-        value: concat(
-          concat(concat("cgroup v1 memory hierarchy at ", dir), " holds this process but its hierarchical_memory_limit is unreadable ("),
-          concat(concat(body, "); a bound that may be the tightest cannot be replaced by another reading"))
-        ) as NonEmptyStr
+    Present { value: reading } =>
+      match reading {
+        HostBudgetV1Unparseable { cgroup_dir: dir, body: body } =>
+          Present {
+            value: concat(
+              concat(concat("cgroup v1 memory hierarchy at ", dir), " holds this process but its hierarchical_memory_limit is unreadable ("),
+              concat(body, "); a bound that may be the tightest cannot be replaced by another reading")
+            ) as NonEmptyStr
+          }
+        _ => none
       }
-    _ => none
+    Absent => none
   }
 }
 
 fn host_budget_v1_as_reading(cgroup_v1: HostBudgetV1Reading?) -> HostBudgetCgroupReading? {
   match cgroup_v1 {
-    Present { value: V1ReadingObserved { cgroup_dir: dir, bytes: bytes } } =>
-      Present {
-        value: HostBudgetCgroupReading {
-          source: BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: dir },
-          bytes: bytes
-        }
+    Present { value: reading } =>
+      match reading {
+        HostBudgetV1Observed { cgroup_dir: dir, bytes: bytes } =>
+          Present {
+            value: HostBudgetCgroupObserved {
+              source: BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: dir },
+              bytes: bytes
+            }
+          }
+        _ => none
       }
-    Present { value: V1ReadingUnlimited } => none
-    Present { value: V1ReadingUnparseable { cgroup_dir: _, body: _ } } => none
     Absent => none
   }
 }
@@ -255,94 +259,69 @@ fn host_budget_tighter(
   }
 }
 
-fn host_budget_negative_observation(bytes: Int) -> HostBudgetResolution {
-  HostBudgetUnreadable {
-    reason: concat(
-      concat("the winning cgroup memory reading ", int_to_decimal_string(value: bytes)),
-      " is not a byte count, so no planning allowance can be derived from it"
-    ) as NonEmptyStr
+fn host_budget_planned_against_observation(
+  observation: HostBudgetObservation,
+  requested: Nat?
+) -> HostBudgetResolution {
+  match requested {
+    Present { value: wanted } =>
+      effective_planning_budget(
+        requested: Present { value: byte_size(count: wanted) },
+        observation: Present { value: observation }
+      )
+    Absent =>
+      effective_planning_budget(requested: none, observation: Present { value: observation })
   }
 }
 
-fn host_budget_negative_request() -> HostBudgetResolution {
-  HostBudgetUnreadable {
-    reason: "GUNBC_MEMORY_BUDGET_BYTES requested a negative planning ceiling, which is not a byte count; the request may only narrow an observed limit and cannot be honoured"
-  }
-}
-
-fn host_budget_declared_unverified(requested_bytes: Int) -> HostBudgetResolution {
-  match checked_int_to_nat(n: requested_bytes) {
-    Present { value: count } => HostBudgetDeclaredUnverified {
-      requested_bytes: byte_size(count: count),
-      reason: "no observed private memory.high, memory.max or v1 hierarchical_memory_limit verifies the executor allowance; the declaration is a planning request, not an enforced process limit"
-    }
-    Absent => host_budget_negative_request()
+fn host_budget_declared_unverified(requested: Nat) -> HostBudgetResolution {
+  HostBudgetDeclaredUnverified {
+    requested_bytes: byte_size(count: requested),
+    reason: "no observed private memory.high, memory.max or v1 hierarchical_memory_limit verifies the executor allowance; the declaration is a planning request, not an enforced process limit"
   }
 }
 
 fn host_budget_unknown_planning_allowance(target_os_label: NonEmptyStr) -> HostBudgetResolution {
   HostBudgetUnreadable {
     reason: concat(
-      concat(concat("no cgroup memory.high, memory.max or v1 hierarchical_memory_limit binds this process and GUNBC_MEMORY_BUDGET_BYTES cannot verify one (target_os=", target_os_label), "), so the planning allowance is UNKNOWN. Refusing rather than admitting against the widest signal available: a host-shared reading is a number about the MACHINE, not about this slot, and admitting against one is the rc=137 SIGKILL this arm exists to prevent (BuildBuddy receipt 2026-08-30, gunbc.host.host_budget_source host_budget_source_seed_mirror_disposition). The executor must expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling.")
+      concat("no cgroup memory.high, memory.max or v1 hierarchical_memory_limit binds this process and GUNBC_MEMORY_BUDGET_BYTES cannot verify one (target_os=", target_os_label),
+      "), so the planning allowance is UNKNOWN. Refusing rather than admitting against the widest signal available: a host-shared reading is a number about the MACHINE, not about this slot, and admitting against one is the rc=137 SIGKILL this arm exists to prevent (BuildBuddy receipt 2026-08-30). The executor must expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling."
     ) as NonEmptyStr
   }
 }
 
-fn host_budget_planned_against_observation(
-  requested_bytes: Int?,
-  observation: HostBudgetObservation
-) -> HostBudgetResolution {
-  match requested_bytes {
-    Present { value: wanted } =>
-      match checked_int_to_nat(n: wanted) {
-        Present { value: wanted_count } => effective_planning_budget(
-          requested: Present { value: byte_size(count: wanted_count) },
-          observation: Present { value: observation }
-        )
-        Absent => host_budget_negative_request()
-      }
-    Absent => effective_planning_budget(
-      requested: none,
-      observation: Present { value: observation }
-    )
-  }
-}
-
-fn host_budget_resolved_from_reading(
+fn host_budget_resolution_from_reading(
   reading: HostBudgetCgroupReading,
-  requested_bytes: Int?
+  requested: Nat?
 ) -> HostBudgetResolution {
-  match checked_int_to_nat(n: reading.bytes) {
-    Present { value: count } => host_budget_planned_against_observation(
-      requested_bytes: requested_bytes,
-      observation: HostBudgetObserved { source: reading.source, bytes: byte_size(count: count) }
-    )
-    Absent => host_budget_negative_observation(bytes: reading.bytes)
-  }
+  host_budget_planned_against_observation(
+    observation: HostBudgetObserved { source: reading.source, bytes: byte_size(count: reading.bytes) },
+    requested: requested
+  )
 }
 
 fn host_budget_join_after_v1(
-  requested_bytes: Int?,
+  requested: Nat?,
   winner: HostBudgetCgroupReading?,
-  darwin_physical_bytes: Int?,
+  darwin_physical_bytes: Nat?,
   target_os_label: NonEmptyStr
 ) -> HostBudgetResolution {
   match winner {
     Present { value: reading } =>
-      host_budget_resolved_from_reading(reading: reading, requested_bytes: requested_bytes)
+      host_budget_resolution_from_reading(reading: reading, requested: requested)
     Absent =>
       match darwin_physical_bytes {
         Present { value: bytes } =>
-          host_budget_resolved_from_reading(
-            reading: HostBudgetCgroupReading {
+          host_budget_resolution_from_reading(
+            reading: HostBudgetCgroupObserved {
               source: BudgetSourceDarwinPhysicalMemory,
               bytes: bytes
             },
-            requested_bytes: requested_bytes
+            requested: requested
           )
         Absent =>
-          match requested_bytes {
-            Present { value: wanted } => host_budget_declared_unverified(requested_bytes: wanted)
+          match requested {
+            Present { value: wanted } => host_budget_declared_unverified(requested: wanted)
             Absent => host_budget_unknown_planning_allowance(target_os_label: target_os_label)
           }
       }
@@ -350,24 +329,25 @@ fn host_budget_join_after_v1(
 }
 
 fn host_budget_join(
-  requested_bytes: Int?,
+  requested: Nat?,
   cgroup_high: HostBudgetCgroupReading?,
   cgroup_max: HostBudgetCgroupReading?,
   cgroup_v1: HostBudgetV1Reading?,
-  darwin_physical_bytes: Int?,
+  darwin_physical_bytes: Nat?,
   target_os_label: NonEmptyStr
 ) -> HostBudgetResolution {
   match host_budget_v1_refusal(cgroup_v1: cgroup_v1) {
     Present { value: why } => HostBudgetUnreadable { reason: why }
-    Absent => host_budget_join_after_v1(
-      requested_bytes: requested_bytes,
-      winner: host_budget_tighter(
-        host_budget_tighter(earlier: cgroup_high, later: cgroup_max),
-        host_budget_v1_as_reading(cgroup_v1: cgroup_v1)
-      ),
-      darwin_physical_bytes: darwin_physical_bytes,
-      target_os_label: target_os_label
-    )
+    Absent =>
+      host_budget_join_after_v1(
+        requested: requested,
+        winner: host_budget_tighter(
+          earlier: host_budget_tighter(earlier: cgroup_high, later: cgroup_max),
+          later: host_budget_v1_as_reading(cgroup_v1: cgroup_v1)
+        ),
+        darwin_physical_bytes: darwin_physical_bytes,
+        target_os_label: target_os_label
+      )
   }
 }
 
@@ -385,7 +365,7 @@ fn host_budget_resolution_label(r: HostBudgetResolution) -> String {
             concat(nat_to_decimal_string(value: byte_size_count(b: wanted)), "; observed "),
             concat(
               concat(host_budget_source_label(s: observed.source) as String, "="),
-              concat(concat(nat_to_decimal_string(value: byte_size_count(b: observed.bytes)), " bytes)"))
+              concat(nat_to_decimal_string(value: byte_size_count(b: observed.bytes)), " bytes)")
             )
           )
         )
@@ -397,6 +377,6 @@ fn host_budget_resolution_label(r: HostBudgetResolution) -> String {
       why as String
     )
     HostBudgetExternallyBounded { run_id: id } =>
-      user_work_scope_standing_wire(standing: ExternallyBoundedExecutor { run_id: id }) as String
+      user_work_scope_standing_wire(s: ExternallyBoundedExecutor { run_id: id })
   }
 }
