@@ -18,7 +18,7 @@ import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchAttemptBranches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, dispatch_attempt_branches,
   git_for_each_ref_dispatch_argv,
 }
-import extdeps.git { shape_git_branch_move_in_repo_args }
+import extdeps.git { shape_git_branch_move_args }
 import gunbc.roadmap.roadmap_event_carrier { roadmap_events_dir_segment, roadmap_operations_dir_segment }
 import gunbc.roadmap.roadmap_store_identity_key {
   StoredRecord, RecordMove,
@@ -485,7 +485,7 @@ fn dispatch_branches_moved(repo: String, git_program: String, moves: List<Dispat
       let ran = gunbc.WitnessBin.Run(
         workdir: repo as FilePath,
         bin_path: git_program as FilePath,
-        args: shape_git_branch_move_in_repo_args(repo: repo, from: m.from, to: m.to),
+        args: shape_git_branch_move_args(from: m.from, to: m.to),
         expect: OutcomeIsData,
       )
       if ran.success { DispatchBranchMoveFold { moved: acc.moved + 1, failure: none } }
