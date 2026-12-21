@@ -344,15 +344,6 @@ pub(super) fn program_scope(
     field(&mut h, KEY_TAG);
     field(&mut h, b"scope");
     field(&mut h, workspace_root.to_string_lossy().as_bytes());
-    h.update((source_roots.len() as u64).to_le_bytes());
-    for root in source_roots {
-        field(
-            &mut h,
-            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root))
-                .to_string_lossy()
-                .as_bytes(),
-        );
-    }
     Ok(finish_scope(
         h,
         compiler,
