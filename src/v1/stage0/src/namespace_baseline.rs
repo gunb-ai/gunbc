@@ -106,7 +106,7 @@ pub fn diff_sides(name_status_z: &str) -> (Vec<String>, Vec<String>) {
 // compares base-side declarations against head-side ones parses both with one compiler, and has no
 // representable arm for "the base is well formed under its OWN grammar and unreadable only under
 // the head's" -- so a change that edits the grammar is refused in proportion to how thoroughly it
-// succeeded. The joint claim join reads each revision under its own grammar.
+// succeeded. The revision loader supplies the grammar selected by the revision itself.
 //
 // ONE MATERIALIZATION, THEN THE REPOSITORY'S OWN INDEX. An earlier revision of this code listed the
 // whole `.dag` tree and ran one `git show` per file -- 5,306 subprocesses on every required run --
