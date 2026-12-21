@@ -13,9 +13,10 @@ import gunbc.harness.harness_throughput {
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapEdge,
-  RoadmapNodeId, RoadmapNodeIdentity, Pointer, NotDispatchable,
+  RoadmapNodeId, Pointer, NotDispatchable,
   RoadmapAcceptanceReceipt,
 }
 import gunbc.roadmap.roadmap_status {
@@ -551,7 +552,7 @@ test fn witness_daily_workspace_surfaces_active_above_ready() -> Bool {
 fn fx_family_member_row(node_id: String, headline: String, activity: ActivityView) -> WorkRowView {
   let base = fx_row(activity: activity)
   WorkRowView {
-    node_id: node_id,
+    node_id: node_id, identity: join(["rnfx_", node_id], "") as MintedIdentity,
     headline: headline,
     summary: base.summary,
     lifecycle: base.lifecycle,
@@ -798,7 +799,7 @@ fn fx_hier_view(rn: RoadmapNode, nodes: List<RoadmapNode>, edges: List<RoadmapEd
     profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
   if any(fx_fixture_log_retired_labels(), label => (rn.node as String) == label) {
     WorkRowView {
-      node_id: view.node_id, headline: view.headline, summary: view.summary,
+      node_id: view.node_id, identity: view.identity, headline: view.headline, summary: view.summary,
       lifecycle: DoneLifecycle, scheduling: view.scheduling, activity: view.activity,
       action: view.action, supporting_facts: view.supporting_facts, disclosure: view.disclosure,
       rounds: view.rounds, worker_alive: view.worker_alive, standing: view.standing,
@@ -1454,7 +1455,7 @@ test fn witness_issue_work_history_is_newest_first() -> Bool {
 
 fn fx_explanation_view(scheduling: WorkScheduling, activity: ActivityView) -> WorkRowView {
   WorkRowView {
-    node_id: "fx-explain",
+    node_id: "fx-explain", identity: "rnfx_fx-explain" as MintedIdentity,
     headline: "explanation fixture",
     summary: none,
     lifecycle: OpenLifecycle,
@@ -1508,7 +1509,7 @@ fn fx_aln_fields(headline: String, brief: String) -> TicketFields {
 
 fn fx_aln_ticket(id: String, headline: String, brief: String) -> RoadmapNode {
   RoadmapNode {
-    identity: join(["rnfx-", id], "") as RoadmapNodeIdentity,
+    identity: join(["rnfx-", id], "") as MintedIdentity,
     node: id as RoadmapNodeId,
     line: TicketLine { ticket: fx_aln_fields(headline: headline, brief: brief) },
     carriers: [] as List<Pointer>,
@@ -1658,7 +1659,7 @@ test fn witness_parent_relation_follows_membership_not_the_plan_rows() -> Bool {
 fn fx_visibility_row(scheduling: WorkScheduling, activity: ActivityView, node_id: String) -> WorkRowView {
   let base = fx_explanation_view(scheduling: scheduling, activity: activity)
   WorkRowView {
-    node_id: node_id,
+    node_id: node_id, identity: join(["rnfx_", node_id], "") as MintedIdentity,
     headline: base.headline,
     summary: base.summary,
     lifecycle: base.lifecycle,
@@ -1715,7 +1716,7 @@ test fn issue_path_compacts_only_display_and_omits_current_title() -> Bool {
 
 fn fx_accepted_receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: "hier-task-open" as RoadmapNodeId,
+    identity: "rnfx-hier-task-open" as MintedIdentity,
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_presentation_witness" as NonEmptyStr,

@@ -1,6 +1,7 @@
 module v2.compiler.self_host.stage0_executable_assembly
 
 import gunbc.crate_partition { Stage0PartitionCrateRow }
+import gunbc.stage0.stage0_host_shell_modules { stage0_host_shell_modules }
 
 import std.types { List, Map }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -44,16 +45,6 @@ data stage0_host_shell_retained_surface_name: String = "v1-compiler retained hos
 data stage0_next_pass_bin_name: String = "gunbc"
 
 data stage0_host_shell_partition_dependencies: List<String> = ["v1-stage0-v1-infer"]
-
-fn stage0_module_is_partition_owned(
-  module_basename: String,
-  partition_rows: List<Stage0PartitionCrateRow>
-) -> Bool {
-  any(
-    xs: partition_rows,
-    predicate: fn(row) { any(xs: row.modules, predicate: fn(m) { m == module_basename }) }
-  )
-}
 
 fn stage0_partition_owner_packages(
   module_basename: String,
@@ -341,16 +332,9 @@ fn stage0_host_shell_declared_modules(
   declared_modules: List<String>,
   partition_rows: List<Stage0PartitionCrateRow>
 ) -> List<String> {
-  fold(
-    declared_modules,
-    init: [],
-    f: fn(acc, module_basename) {
-      if stage0_module_is_partition_owned(module_basename: module_basename, partition_rows: partition_rows) {
-        acc
-      } else {
-        concat(acc, [module_basename])
-      }
-    }
+  stage0_host_shell_modules(
+    declared_modules: declared_modules,
+    module_bearing_packages: map(xs: partition_rows, f: fn(row) { row.modules })
   )
 }
 

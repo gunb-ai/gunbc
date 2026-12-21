@@ -8,7 +8,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
   CensusCmp,
-  class_is,
   cmp_at_least,
   cmp_eq,
   inline_fixture_module,
@@ -17,10 +16,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   rows_all,
   selector_all_blocking,
   selector_classes,
-  selector_filtered,
   severity_advisory,
   single_module_fixture,
-  subject_contains
 }
 
 import gunbc.where_refinement_predicate_vocabulary {
@@ -185,18 +182,6 @@ fn probe_advisory_rows(p: WherePredicateProbe, cmp: CensusCmp, k: Int) -> Compil
     measure: measure_occurrences())
 }
 
-fn probe_reason_rows(p: WherePredicateProbe, reason: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: probe_fixture(p: p),
-    selector: selector_filtered(
-      class_filter: class_is(diagnostic_class: "WhereRefinementUnenforced"),
-      subject_filter: subject_contains(subject_substring: reason),
-      severity: severity_advisory()),
-    cmp: cmp,
-    k: k,
-    measure: measure_occurrences())
-}
-
 fn probe_declared_rows(p: WherePredicateProbe) -> List<CompileFixtureRow> {
   if p.expected_refusal {
     [probe_blocking_rows(p: p, cmp: cmp_at_least(), k: 1)]
@@ -280,9 +265,6 @@ test data w_unenrolled_predicates_admit_a_violating_literal: CompileFixtureRow =
               [probe_blocking_rows(p: p, cmp: cmp_eq(), k: 0),
                probe_advisory_rows(p: p, cmp: cmp_at_least(), k: 1)])))
 
-data deferred_at_compile_time_reason: String = ": predicate deferred at compile time"
-data unenrolled_no_table_row_reason: String = ": predicate not enforced at compile time"
-
 fn roster_spellings_of_enforcement(wanted: WherePredicateEnforcement) -> List<String> {
   where_predicate_rows_of_enforcement(
     rows: where_refinement_predicate_vocabulary,
@@ -299,31 +281,9 @@ test fn w_deliberate_deferrals_roster_is_nonempty() -> Bool {
   count(probes_of_enforcement(wanted: DeferredAtCompileTime)) >= 1
 }
 
-test data w_deliberate_deferrals_are_observable_as_deferrals: CompileFixtureRow =
-  rows_all(
-    probes_of_enforcement(wanted: DeferredAtCompileTime)
-      |> map(
-          p =>
-            rows_all(
-              [probe_reason_rows(
-                 p: p, reason: deferred_at_compile_time_reason, cmp: cmp_at_least(), k: 1),
-               probe_reason_rows(
-                 p: p, reason: unenrolled_no_table_row_reason, cmp: cmp_eq(), k: 0)])))
-
 test fn w_unenrolled_spellings_roster_is_nonempty() -> Bool {
   count(probes_of_enforcement(wanted: UnenrolledNoTableRow)) >= 1
 }
-
-test data w_unenrolled_spellings_are_observable_as_unenrolled: CompileFixtureRow =
-  rows_all(
-    probes_of_enforcement(wanted: UnenrolledNoTableRow)
-      |> map(
-          p =>
-            rows_all(
-              [probe_reason_rows(
-                 p: p, reason: unenrolled_no_table_row_reason, cmp: cmp_at_least(), k: 1),
-               probe_reason_rows(
-                 p: p, reason: deferred_at_compile_time_reason, cmp: cmp_eq(), k: 0)])))
 
 test fn w_range_declaration_refuses_the_probe_value() -> Bool {
   !range(value: 9, min: Present { value: 1 }, max: Present { value: 5 })

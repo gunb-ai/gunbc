@@ -35,11 +35,11 @@ import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
 import gunbc.fleet.fleet_host_identity {
   operator_host_mtjade1,
   operator_host_srv1,
-  operator_host_srv10,
-  operator_host_srv11,
-  operator_host_srv12,
+  operator_host_6967b0,
+  operator_host_f1a125,
+  operator_host_8d4987,
   operator_host_srv14,
-  operator_host_srv9,
+  operator_host_5b57b9,
 }
 import gunbc.fleet.fleet_enrollment {
   CiRunnerParticipation,
@@ -184,10 +184,10 @@ import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
 
 data p2_drawn_slots: List<HostIdentity> = [
   operator_host_mtjade1,
-  operator_host_srv9,
-  operator_host_srv10,
-  operator_host_srv11,
-  operator_host_srv12,
+  operator_host_5b57b9,
+  operator_host_6967b0,
+  operator_host_f1a125,
+  operator_host_8d4987,
 ]
 
 test fn witness_every_p2_draw_reproduces_from_its_recorded_ticket() -> Bool {
@@ -227,7 +227,7 @@ test fn witness_roster_holds_the_five_claimed_rows_and_each_named_host_once() ->
         fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: fleet_machine_registry)
           && !fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: [])
     })
-    && (match row_for(slot: operator_host_srv9) {
+    && (match row_for(slot: operator_host_5b57b9) {
       Absent => false
       Present { value: row } => match fleet_member_selector_forms(allocation: row).first() {
         Absent => false
@@ -294,7 +294,7 @@ test fn witness_literal_address_is_not_a_service_endpoint() -> Bool {
   !service_endpoint_authority_is_supported(authority: LiteralAddress)
     && service_endpoint_authority_is_supported(authority: FleetDns)
     && service_endpoint_authority_is_supported(authority: ProviderNameserver)
-    && match member_endpoint_for(slot: operator_host_srv9) {
+    && match member_endpoint_for(slot: operator_host_5b57b9) {
       Err { value: _ } => false
       Ok { value: m } => match service_endpoint_identity(
         authority: LiteralAddress,
@@ -309,9 +309,9 @@ test fn witness_literal_address_is_not_a_service_endpoint() -> Bool {
 }
 
 test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
-  match member_endpoint_for(slot: operator_host_srv9) {
+  match member_endpoint_for(slot: operator_host_5b57b9) {
     Err { value: _ } => false
-    Ok { value: member } => match member_endpoint_for(slot: operator_host_srv10) {
+    Ok { value: member } => match member_endpoint_for(slot: operator_host_6967b0) {
       Err { value: _ } => false
       Ok { value: other_member } => match service_endpoint_identity(
         authority: ProviderNameserver,
@@ -899,7 +899,7 @@ fn other_port() -> Port {
 fn service_endpoint_fixture(
   authority: ServiceEndpointAuthority,
 ) -> Result<ServiceEndpointIdentity, ServiceEndpointRefusal> {
-  match member_endpoint_for(slot: operator_host_srv9) {
+  match member_endpoint_for(slot: operator_host_5b57b9) {
     Err { value: _ } => Err {
       value: HostUnparsable { service: NtfyNotifier, raw: "no row for the fixture slot" as NonEmptyStr },
     }
@@ -1526,7 +1526,7 @@ fn notifier_url_is_https(member: ProviderEndpoint) -> Bool {
 }
 
 test fn witness_a_share_has_a_socket_and_is_refused_a_url() -> Bool {
-  match member_endpoint_for(slot: operator_host_srv9) {
+  match member_endpoint_for(slot: operator_host_5b57b9) {
     Err { value: _ } => false
     Ok { value: member } => match endpoint_for_service(member: member, role: FabricStorageShare) {
       Absent => false
