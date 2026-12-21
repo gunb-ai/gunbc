@@ -113,6 +113,7 @@ import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key
 import gunbc.compute.remote_build_client {
   remote_build_leg_answer_by, remote_build_leg_answer_margin, remote_build_host_leg_ceiling, HostLegCeilingDerived, HostLegCeilingRefused,
   remote_build_reattach_deadline_within, remote_build_last_answer_by, WaitBoundByLegDeadline,
+  remote_build_reattach_deadline_after,
 }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
@@ -666,9 +667,10 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
       match w_request() {
         Absent => false
         Present { value: request } => {
+          let run_bound = remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none)
           let waited = remote_build_reattach_loop(
             context: context, worktree: "wt", request: request, candidate: candidate,
-            deadline: remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none),
+            bound: run_bound, deadline: run_bound,
             attach: RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
             last: capacity, open: open,
             resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
@@ -1512,4 +1514,18 @@ test fn a_door_that_stopped_its_child_at_the_leg_deadline_is_a_settled_typed_ans
     && (match remote_build_readback_of(a: read) { ObservedFinished { answer: _ } => true  _ => false })
     && remote_build_answer_word(a: read) == "leg-deadline-reached"
     && (match misexited { HostOutcomeUnknown { detail: _ } => true  _ => false })
+}
+
+test fn a_resend_during_reattach_moves_the_bound_to_the_new_attempts_leg_deadline_within_the_run_bound() -> Bool {
+  let run_bound = RemoteBuildWaitDeadline { at: 9000, bound_by: WaitBoundBySeatTerm }
+  let first = remote_build_reattach_deadline_within(deadline: run_bound, answer_by: Present { value: 4000 })
+  let resent = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: Present { value: w_delivered(host: operator_host_srv4, answer_by: Present { value: 6500 }) })
+  let resent_late = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: Present { value: w_delivered(host: operator_host_srv4, answer_by: Present { value: 9900 }) })
+  let nothing_sent = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: none)
+  first.at == 4000
+    && resent.at == 6500 && match resent.bound_by { WaitBoundByLegDeadline => true  _ => false }
+    && resent_late.at == 9000 && match resent_late.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && nothing_sent.at == 4000 && match nothing_sent.bound_by { WaitBoundByLegDeadline => true  _ => false }
+    && remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: resent.at)
+    && !remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: first.at)
 }

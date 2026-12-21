@@ -641,7 +641,7 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
               Absent => RemoteBuildDriven { step: walked.step, passed: walked.passed, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" }, standing: none, capacity: capacity }
               Present { value: d } => {
                 let waited = remote_build_reattach_loop(
-                  context: context, worktree: worktree, request: request, candidate: candidate,
+                  context: context, worktree: worktree, request: request, candidate: candidate, bound: d,
                   deadline: remote_build_reattach_deadline_within(deadline: d, answer_by: remote_build_last_answer_by(deliveries: walked.deliveries, host: host)), attach: attach,
                   last: answer, open: remote_build_delivery_of(a: answer),
                   resends: 0, capacity_full: 0, deliveries: [],
@@ -983,6 +983,13 @@ fn remote_build_reattach_deadline_within(deadline: RemoteBuildWaitDeadline, answ
   }
 }
 
+fn remote_build_reattach_deadline_after(bound: RemoteBuildWaitDeadline, current: RemoteBuildWaitDeadline, delivery: RemoteBuildDeliveryRecord?) -> RemoteBuildWaitDeadline {
+  match delivery {
+    Absent => current
+    Present { value: d } => remote_build_reattach_deadline_within(deadline: bound, answer_by: d.answer_by)
+  }
+}
+
 fn remote_build_last_answer_by(deliveries: List<RemoteBuildDeliveryRecord>, host: HostIdentity) -> EpochSecs? {
   let unbounded: EpochSecs? = none
   fold(deliveries, init: unbounded, f: (acc, d) => if d.host == host { d.answer_by } else { acc })
@@ -1095,7 +1102,7 @@ fn remote_build_client_clock_secs() -> EpochSecs? {
   }
 }
 
-fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, open: RemoteBuildDelivery, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
+fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, open: RemoteBuildDelivery, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
   let spent = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: deadline.bound_by, attach: attach } }
   let unclocked = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
   if remaining == 0 {
@@ -1115,13 +1122,14 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               if !remote_build_resend_admitted(now: now, deadline: deadline.at) {
                 spent
               } else {
-                let tried = remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
+                let tried = remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: bound })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
+                let next_deadline = remote_build_reattach_deadline_after(bound: bound, current: deadline, delivery: tried.delivery)
                 let step = remote_build_reattach_reading(open: open, a: tried.answer)
                 match step.reading {
                   ReattachSettled => RemoteBuildReattachWaited { standing: step.open_next, answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
-                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
-                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
+                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
+                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, bound: bound, deadline: next_deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
                 }
               }
           }
