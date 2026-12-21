@@ -13,7 +13,7 @@ import gunbc.machine_intake.arrival_subject {
   ArrivalSubjectInPopulation, ArrivalSubjectUnknown, ArrivalSubjectIsManagedHostExecutorConfusion, ArrivalSubjectOutsideGrant,
   arrival_converge_population, arrival_population_row_in, arrival_row_grant_covers_the_door,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_021171 }
 import gunbc.machine_intake.arrival_unit_captures {
   arrival_unit_capture_row, arrival_unit_capture_rows, arrival_step_subject,
 }
@@ -101,10 +101,10 @@ test fn the_production_fold_admits_mtjade1_and_refuses_the_member_mtcollins1() -
     }
 }
 
-test fn the_production_fold_admits_srv15_and_knows_nothing_of_the_retired_srv13() -> Bool {
-  match admit_arrival_subject(wire: operator_host_srv15 as String) {
+test fn the_production_fold_admits_host_021171_and_knows_nothing_of_the_retired_srv13() -> Bool {
+  match admit_arrival_subject(wire: operator_host_021171 as String) {
     ArrivalSubjectInPopulation { subject: s } =>
-      (s.host as String) == (operator_host_srv15 as String)
+      (s.host as String) == (operator_host_021171 as String)
         && s.producer.module_path == "gunbc.machine_intake.arrival_converge"
         && s.producer.decl_name == "converge_arrival_unit_prefix"
     _ => false
@@ -115,25 +115,25 @@ test fn the_production_fold_admits_srv15_and_knows_nothing_of_the_retired_srv13(
     }
 }
 
-test fn srv15_s_row_is_granted_by_the_standing_grant_ruled_for_it_and_carries_no_write_arm() -> Bool {
-  match arrival_population_row_in(population: arrival_converge_population(), wire: operator_host_srv15 as String) {
+test fn host_021171_s_row_is_granted_by_the_standing_grant_ruled_for_it_and_carries_no_write_arm() -> Bool {
+  match arrival_population_row_in(population: arrival_converge_population(), wire: operator_host_021171 as String) {
     none => false
     Present { value: row } =>
       (row.grant.identity as String) == "srv15-live-standing-grant-2026-11-10"
         && arrival_row_grant_covers_the_door(row: row)
-        && standing_grant_hosts(g: row.grant) == [operator_host_srv15]
+        && standing_grant_hosts(g: row.grant) == [operator_host_021171]
         && length(row.grant.effects) == 2
-        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingArrivalArchive)
-        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingArrivalFirmwareQualification)
-        && !standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingBmcSecureAccountWrite)
+        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_021171 }, effect: StandingArrivalArchive)
+        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_021171 }, effect: StandingArrivalFirmwareQualification)
+        && !standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_021171 }, effect: StandingBmcSecureAccountWrite)
   }
 }
 
 test fn every_rowed_arrival_unit_keys_its_fold_steps_under_its_own_identity() -> Bool {
   length(arrival_unit_capture_rows) == 2
-    && match arrival_unit_capture_row(unit: operator_host_srv15) {
+    && match arrival_unit_capture_row(unit: operator_host_021171) {
       none => false
-      Present { value: row } => (arrival_step_subject(row: row) as String) == "srv15"
+      Present { value: row } => (arrival_step_subject(row: row) as String) == (operator_host_021171 as String)
     }
     && match arrival_unit_capture_row(unit: operator_host_mtjade1) {
       none => false
