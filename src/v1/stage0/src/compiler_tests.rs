@@ -1682,8 +1682,8 @@ mod compiler_tests {
                 let typed = graph.modules.iter().find(|m| m.module.name == "probe.if_join_identity").expect("probe module");
                 let ty = |n: &str| crate::v1_std_core::param_node_type_expr(typed.items.iter().find(|i| i.name == n).expect(n).params[0].clone());
                 let si = resolved.source_indices.clone();
-                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
-                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
+                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
+                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
                 let with_inferred = |n: &std::rc::Rc<crate::v1_std_core::Node>, inferred: crate::v1_std_core::InferredNode| {
                     let mut m = (**n).clone();
                     m.inferred = Some(std::rc::Rc::new(inferred));
@@ -2586,7 +2586,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph = resolved.graph.clone().expect("duplicate-label fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run = crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "f");
+                let run_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run = crate::v1_interpreter::evaluate_entry(&run_ctx, "f", &[]);
                 // Assert the typed outcome, never the polarity: match the specific
                 // CallContractMismatch variant AND its duplicate-specific detail text,
                 // since the same variant also covers unknown-label and
@@ -2620,7 +2621,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_np = resolved_np.graph.clone().expect("named-then-positional duplicate fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run_np = crate::v1_interpreter::run(&graph_np, resolved_np.source_indices.clone(), "f");
+                let run_np_ctx = crate::cli_run::make_eval_context(&graph_np, resolved_np.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run_np = crate::v1_interpreter::evaluate_entry(&run_np_ctx, "f", &[]);
                 match &run_np {
                     Err(crate::v1_interpreter::InterpError::CallContractMismatch { detail, .. })
                         if detail.contains("supplied more than once") => {}
@@ -2730,7 +2732,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_rt = resolved_rt.graph.clone().expect("the formal-identity runtime probe must resolve — its refusal lives at the inference seam, not in resolution");
-                let run_rt = crate::v1_interpreter::run(&graph_rt, resolved_rt.source_indices.clone(), "call_it");
+                let run_rt_ctx = crate::cli_run::make_eval_context(&graph_rt, resolved_rt.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run_rt = crate::v1_interpreter::evaluate_entry(&run_rt_ctx, "call_it", &[]);
                 match &run_rt {
                     Ok(crate::v1_interpreter::Value::Int(value)) => assert!(
                         *value == 2,
@@ -2852,9 +2855,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
+                let correct = crate::v1_interpreter::evaluate_entry(&ctx, "correct_order", &[])
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
+                let swapped = crate::v1_interpreter::evaluate_entry(&ctx, "swapped_order", &[])
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),
@@ -6713,6 +6716,16 @@ mod compiler_tests {
     }
 
     #[test]
+    fn rust_callable_positions_share_the_signature() {
+        compiler_test_thread().spawn(|| {
+            let result = compile_one("callbacks.dag", "module callbacks\ntype Handler { callback: fn(Int) -> Int }\nfn invoke(f: fn(Int) -> Int, x: Int) -> Int { f(x) }\n");
+            let emitted = &result.files.iter().find(|f| f.path.ends_with("callbacks.rs")).expect("callback module").content;
+            assert!(emitted.contains("pub callback: Rc<dyn Fn(i64) -> i64>"), "{}", emitted);
+            assert!(emitted.contains("pub fn invoke(f: impl Fn(i64) -> i64 + Clone, x: i64) -> i64"), "{}", emitted);
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
     fn call_binding_reserves_named_slots_and_preserves_claimant_order() {
         use crate::v1_compiler_infer::{
             build_call_argument_formal_correspondence, CallArgumentFormalSelection::*,
@@ -6859,7 +6872,12 @@ mod compiler_tests {
             .clone()
             .expect("the std.nat fixture must resolve");
         for (entry, op) in [("past_by_addition", "+"), ("past_by_multiplication", "*")] {
-            match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), entry) {
+            let probe_ctx = crate::cli_run::make_eval_context(
+                &graph,
+                resolved.source_indices.clone(),
+                crate::v1_interpreter::ExecutionMode::Wet,
+            );
+            match crate::v1_interpreter::evaluate_entry(&probe_ctx, entry, &[]) {
                 Err(crate::v1_interpreter::InterpError::IntegerOverflow { op: o, .. })
                     if o == op => {}
                 other => panic!(
@@ -6868,7 +6886,12 @@ mod compiler_tests {
                 ),
             }
         }
-        match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "in_range") {
+        let in_range_ctx = crate::cli_run::make_eval_context(
+            &graph,
+            resolved.source_indices.clone(),
+            crate::v1_interpreter::ExecutionMode::Wet,
+        );
+        match crate::v1_interpreter::evaluate_entry(&in_range_ctx, "in_range", &[]) {
             Ok(crate::v1_interpreter::Value::Int(4)) => {}
             other => panic!(
                 "the interpreter must compute an in-range Nat, got {:?}",
@@ -8584,7 +8607,8 @@ mod compiler_tests {
                         .graph
                         .clone()
                         .expect("the service-root fixture must resolve: it is a runtime probe");
-                    crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "shadow_entry")
+                    let shadow_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                    crate::v1_interpreter::evaluate_entry(&shadow_ctx, "shadow_entry", &[])
                 };
                 match run(vec![service, arm.clone(), with_service]) {
                     Ok(crate::v1_interpreter::Value::Bool(true)) => {}

@@ -197,17 +197,12 @@ pub fn witness_exclusion_substrings() -> Vec<String> {
         .clone()
 }
 
+#[cfg(test)]
 pub(crate) fn witness_admission_manifest_key(entry: &str, function: &str) -> String {
     format!("{entry}::{function}")
 }
 
-/// INTERIM hand-Rust scaffold (`CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting).
-///
-/// Fail-closed in BOTH directions (gunbc.design_argument::fail_closed): every occurrence of a recognized row head either
-/// parses to a key, is a verified definition or non-literal pass-through site, or PANICS with
-/// its location — a mis-parse stops the line and never silently excuses an orphan; and a
-/// consumer expressed in an unrecognized form yields NO key, so its deferred row surfaces as
-/// a loud orphan rather than being absorbed.
+#[cfg(test)]
 pub(crate) fn witness_admission_entry_function_keys_from_source(
     source_label: &str,
     content: &str,
@@ -226,6 +221,7 @@ pub(crate) fn witness_admission_entry_function_keys_from_source(
     witness_admission_keys_for_heads(source_label, content, &heads)
 }
 
+#[cfg(test)]
 fn witness_admission_keys_for_heads(
     source_label: &str,
     content: &str,
@@ -342,45 +338,7 @@ fn witness_admission_keys_for_heads(
     keys
 }
 
-pub fn witness_admission_explicit_consumer_keys() -> Vec<String> {
-    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        let mut keys = witness_admission_entry_function_keys_from_source(
-            "dag/gunbc/ci/ci_layer_roots.dag",
-            ci_layer_roots_authority_content(),
-        );
-        let wet =
-            std::fs::read_to_string(workspace_root().join(WET_RECEIPT_ENROLLMENT_AUTHORITY_REL))
-                .unwrap_or_else(|e| {
-                    panic!(
-                        "witness admission: failed to read {}: {e}",
-                        WET_RECEIPT_ENROLLMENT_AUTHORITY_REL
-                    )
-                });
-        for key in witness_admission_entry_function_keys_from_source(
-            WET_RECEIPT_ENROLLMENT_AUTHORITY_REL,
-            &wet,
-        ) {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in explicit_witness_admission_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in commit_roster_witness_claim_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        keys.sort();
-        keys
-    })
-    .clone()
-}
-
+#[cfg(test)]
 /// The occurrence's terminal outcome as a stable receipt token.
 ///
 /// EXHAUSTIVE ON PURPOSE -- there is no `_` arm. A new `ClaimOutcome` variant must fail to

@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_known_hosts_anchor_witness
 
+import test.fixture.machine_identity { fixture_handle, SyntheticA, SyntheticB, SyntheticC, SyntheticImpostor, SyntheticNotAFleetHost, SyntheticR1, SyntheticR2, SyntheticWitnessOtherHost, SyntheticWitnessPreAnchorFixture }
 import std.types { String, Bool, List, NonEmptyStr }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
@@ -50,13 +51,13 @@ fn attempt(raw: String) -> FleetSshAttemptIdentity {
   }
 }
 
-fn row(host: String, endpoint: String, key: String) -> KnownHostKeyRow {
+fn row(host: HostIdentity, endpoint: String, key: String) -> KnownHostKeyRow {
   row_at(host: host, address: fleet_name_at_ssh_port(labels: [endpoint as DnsLabel]), key: key)
 }
 
-fn row_at(host: String, address: SocketAddress, key: String) -> KnownHostKeyRow {
+fn row_at(host: HostIdentity, address: SocketAddress, key: String) -> KnownHostKeyRow {
   KnownHostKeyRow {
-    host: host as HostIdentity,
+    host: host,
     address: address,
     key_type: "ssh-ed25519",
     public_key_base64: key,
@@ -65,7 +66,7 @@ fn row_at(host: String, address: SocketAddress, key: String) -> KnownHostKeyRow 
   }
 }
 
-fn fixture_pre_anchor_host() -> HostIdentity { "witness-pre-anchor-fixture" as HostIdentity }
+fn fixture_pre_anchor_host() -> HostIdentity { fixture_handle(key: SyntheticWitnessPreAnchorFixture) }
 
 fn fixture_lease_address() -> SocketAddress {
   fleet_name_at_ssh_port(labels: ["witness-fixture-lease" as DnsLabel])
@@ -91,7 +92,7 @@ fn fixture_hop_context() -> FirstContactHopContext {
   }
 }
 
-fn fixture_other_host() -> HostIdentity { "witness-other-host" as HostIdentity }
+fn fixture_other_host() -> HostIdentity { fixture_handle(key: SyntheticWitnessOtherHost) }
 
 fn fixture_mismatched_hop_context() -> FirstContactHopContext {
   FirstContactHopContext {
@@ -121,11 +122,11 @@ test fn a_lease_row_from_another_host_does_not_resolve() -> Bool {
 }
 
 fn forward_rows() -> List<KnownHostKeyRow> {
-  [row(host: "a", endpoint: "alpha", key: "AAAA"), row(host: "b", endpoint: "bravo", key: "BBBB"), row(host: "c", endpoint: "charlie", key: "CCCC")]
+  [row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC")]
 }
 
 fn reversed_rows() -> List<KnownHostKeyRow> {
-  [row(host: "c", endpoint: "charlie", key: "CCCC"), row(host: "b", endpoint: "bravo", key: "BBBB"), row(host: "a", endpoint: "alpha", key: "AAAA")]
+  [row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA")]
 }
 
 fn identities_agree(left: List<KnownHostKeyRow>, right: List<KnownHostKeyRow>) -> Bool {
@@ -146,14 +147,14 @@ test fn w_reordered_registry_is_the_same_registry() -> Bool {
 test fn w_a_different_registry_is_a_different_registry() -> Bool {
   !identities_agree(
     left: forward_rows(),
-    right: [row(host: "a", endpoint: "alpha", key: "DDDD"), row(host: "b", endpoint: "bravo", key: "BBBB"), row(host: "c", endpoint: "charlie", key: "CCCC")],
+    right: [row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "DDDD"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC")],
   )
 }
 
 test fn w_duplicate_endpoint_refuses() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
-    row(host: "a", endpoint: "alpha", key: "AAAA"),
-    row(host: "impostor", endpoint: "alpha", key: "EVIL"),
+    row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA"),
+    row(host: fixture_handle(key: SyntheticImpostor), endpoint: "alpha", key: "EVIL"),
   ]) {
     Present { value: _ } => true
     Absent => false
@@ -173,8 +174,8 @@ fn alpha_on(port: Port) -> SocketAddress {
 
 test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
-    row_at(host: "a", address: alpha_on(port: 22), key: "AAAA"),
-    row_at(host: "a", address: alpha_on(port: 11055), key: "FFFF"),
+    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 22), key: "AAAA"),
+    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 11055), key: "FFFF"),
   ]) {
     Absent => true
     Present { value: _ } => false
@@ -183,8 +184,8 @@ test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
 
 test fn w_duplicate_non_standard_port_refuses_under_its_bracketed_field() -> Bool {
   match known_hosts_endpoint_conflict(rows: [
-    row_at(host: "a", address: alpha_on(port: 11055), key: "AAAA"),
-    row_at(host: "impostor", address: alpha_on(port: 11055), key: "EVIL"),
+    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 11055), key: "AAAA"),
+    row_at(host: fixture_handle(key: SyntheticImpostor), address: alpha_on(port: 11055), key: "EVIL"),
   ]) {
     Present { value: c } => string_contains(c, "[alpha]:11055")
     Absent => false
@@ -214,8 +215,8 @@ test fn w_ordinary_attempt_identity_is_admitted() -> Bool {
 }
 
 test fn w_two_registries_under_one_attempt_do_not_share_an_anchor_path() -> Bool {
-  known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: "r1", endpoint: "r1", key: "AAAA")]))
-    != known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: "r2", endpoint: "r2", key: "BBBB")]))
+  known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: fixture_handle(key: SyntheticR1), endpoint: "r1", key: "AAAA")]))
+    != known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: fixture_handle(key: SyntheticR2), endpoint: "r2", key: "BBBB")]))
 }
 
 test fn w_the_fleet_path_is_the_generalized_path_at_the_fleet_registry() -> Bool {
@@ -268,7 +269,7 @@ test fn the_hop_admits_only_the_token_holding_modes() -> Bool {
 }
 
 test fn the_hop_admits_nothing_for_a_host_with_no_pinned_key() -> Bool {
-  match first_contact_ssh_target(host: "not-a-fleet-host" as HostIdentity, principal: "ubuntu", admission: Present { value: first_contact_admission_for_tailscale_join_mode() }) {
+  match first_contact_ssh_target(host: fixture_handle(key: SyntheticNotAFleetHost), principal: "ubuntu", admission: Present { value: first_contact_admission_for_tailscale_join_mode() }) {
     SshTargetResolved { target: _ } => false
     SshTargetRefused { endpoint: _, refusal: _ } => true
   }

@@ -75,10 +75,10 @@ import std.materialization_object {
 import extdeps.realization.materialization_store_local { LocalStorePartsLookup }
 import std.content_hash { content_hash_tagged_structural }
 import gunbc.materialization_store_budgets { materialization_store_durable_family_budgets }
+import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
   ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
-  DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, HostComputeCapacityFull, DedicatedKernelRefused, IsolationRequirementDuplicated, UnitMemoryGrantExceeded,
   work_outcome_wire, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_is_success,
 }
@@ -913,7 +913,7 @@ test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() 
       ComputeVmEnded { outcome: _ } => false
     }
     && match vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }, result: ServiceResultOomKill), guest: VmVmmFailed { exit: 137, console: console }) {
-      ComputeVmEnded { outcome } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
+      ComputeVmEnded { outcome } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
       ComputeVmCommandSucceeded => false
     }
     && vm_verdict_is_expiry_while_running(v: vm_verdict(unit: vm_unit_stopped_at_its_term(exit_code: 143), guest: VmVmmFailed { exit: 143, console: console }))
