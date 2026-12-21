@@ -10999,7 +10999,9 @@ fn belt_workflow_attempts_observe_scoped(
   node_lookup: fn(String) -> BeltNodeLookup,
   scope: WorkflowAttemptScope,
 ) -> BeltWorkflowAttempts {
-  belt_workflow_attempts_from_refs(instance: instance, scope: scope, refs: belt_attempts_observe_for_instance(instance: instance))
+  belt_workflow_attempts_from_refs(
+    instance: instance, scope: scope, node_lookup: node_lookup, refs: belt_attempts_observe_for_instance(instance: instance),
+  )
 }
 
 type BeltWorkflowObservation
@@ -11043,6 +11045,7 @@ fn belt_workflow_worker_ordinal(workflow_observation: BeltWorkflowObservation, i
 fn belt_workflow_attempts_from_refs(
   instance: HostDashboardInstance,
   scope: WorkflowAttemptScope,
+  node_lookup: fn(String) -> BeltNodeLookup,
   refs: BeltAttempts,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltWorkflowAttempts {
@@ -13155,7 +13158,7 @@ type BeltVerificationDetail
   = VerificationDetailObserved { detail: String }
   | VerificationDetailUnreadable { reason: String }
 
-fn belt_review_verification_detail(instance: HostDashboardInstance, node_lookup: fn(String) -> BeltNodeLookup, node_id: String, attempt_key: String) -> BeltVerificationDetail {
+fn belt_review_verification_detail(instance: HostDashboardInstance, node_lookup: fn(String) -> BeltNodeLookup, node_id: String, attempt_key: String, workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow) -> BeltVerificationDetail {
   match belt_attempt_verification_evidence(
     workflow_observation: workflow_observation,
     instance: instance,
@@ -13179,7 +13182,7 @@ fn belt_review_computation_for_window(
   head_sha: String,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewComputation {
-  match belt_review_verification_detail(instance: instance, node_lookup: node_lookup, node_id: node_id as String, attempt_key: attempt_key) {
+  match belt_review_verification_detail(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id as String, attempt_key: attempt_key) {
     VerificationDetailUnreadable { reason } => BeltReviewComputationRefused { reason: reason }
     VerificationDetailObserved { detail: verification_detail } => {
       let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
