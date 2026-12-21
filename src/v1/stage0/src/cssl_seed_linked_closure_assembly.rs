@@ -6,6 +6,7 @@ use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename;
 use v1_compiler::gunbc_stage0_stage0_emitted_population_manifest::{
     emitted_population_manifest_basename, emitted_population_manifest_line_prefix,
     emitted_population_manifest_line_separator,
@@ -83,7 +84,7 @@ pub fn dag_entry_rust_module(dag_path: &Path) -> Result<String, AssemblyError> {
                 reason: "no module line".to_string(),
             }
         })?;
-    Ok(v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename(qualified))
+    Ok(rust_module_emit_filename(qualified))
 }
 
 fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {

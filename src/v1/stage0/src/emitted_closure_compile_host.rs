@@ -1602,7 +1602,7 @@ pub(crate) fn build_with_discriminating_red(
 /// `gunbc.rust_emitted_edge` `rust_module_emit_filename`, so `main` emits `main_mod` here exactly as
 /// it does in the emitter (gunbc.design_argument::closed_grounded_substrate).
 fn module_line_emit_filename(text: &str) -> Option<String> {
-    crate::cli_run::extract_module_path_public(text).map(rust_module_emit_filename)
+    crate::cli_run::extract_module_path_public(text).map(|module| rust_module_emit_filename(module))
 }
 
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
