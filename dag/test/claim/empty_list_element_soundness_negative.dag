@@ -1,0 +1,45 @@
+module test.claim.empty_list_element_soundness_negative
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  selector_all_blocking,
+  severity_blocking,
+  cmp_eq,
+}
+
+fn refuses_exactly_one_missing_annotation(source: String) -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+      selector: selector_classes(classes: ["MissingAnnotation"], severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+  ])
+}
+
+data never_grown_bare_source: String = "module test.claim.never_grown_bare_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list, Cons }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { a })\n  match acc { Cons { head: e, tail: _ } => e.v  _ => 0 }\n}\n"
+
+test fn a_bare_empty_accumulator_never_grown_fails_closed_on_element_read() -> CompileFixtureRow {
+  refuses_exactly_one_missing_annotation(source: never_grown_bare_source)
+}
+
+data qcf_id_empty_source: String ="module test.claim.qcf_id_empty_probe\nimport std.types { Int }\nimport std.algebra { Cons }\nfn id<X>(x: X) -> X { x }\nfn f() -> Int {\n  let y = id([])\n  match y { Cons { head: e, tail: _ } => 0  _ => 0 }\n}\n"
+
+test fn the_generic_empty_argument_fails_closed_on_element_read() -> CompileFixtureRow {
+  refuses_exactly_one_missing_annotation(source: qcf_id_empty_source)
+}
