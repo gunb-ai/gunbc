@@ -12878,7 +12878,7 @@ pub(crate) fn load_program(
     if let Some((root, scope)) = store_slot.as_ref() {
         report_store_commit(
             root,
-            resolved_program_store::commit(root, &workspace_root, scope, recorded, &record),
+            resolved_program_store::commit(root, &workspace_root, scope, None, recorded, &record),
             "",
         );
     }
@@ -13125,9 +13125,7 @@ fn resolve_and_commit_binary_slice(
     if let Some(root) = resolved_program_store_root {
         report_store_commit(
             root,
-            resolved_program_store::commit_addressed(
-                root, exported, scope, slice, recorded, &record,
-            ),
+            resolved_program_store::commit(root, exported, scope, Some(slice), recorded, &record),
             " origin=binary-slice",
         );
     }
