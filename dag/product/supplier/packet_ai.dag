@@ -78,8 +78,12 @@ fn packet_ai_route(region: ProviderRegionObservation) -> ProviderRouteStanding {
 }
 
 fn packet_ai_quote(product: PacketAiProduct, gpus_per_instance: Int) -> OfferQuote {
+  packet_ai_hourly_quote(cents_per_gpu: product.pricePerHourCents, gpus_per_instance: gpus_per_instance)
+}
+
+fn packet_ai_hourly_quote(cents_per_gpu: Int, gpus_per_instance: Int) -> OfferQuote {
   QuotedPerHour(MoneyPerHour {
-    amount: money_amount_micro(count: product.pricePerHourCents * 10000 * gpus_per_instance),
+    amount: money_amount_micro(count: cents_per_gpu * 10000 * gpus_per_instance),
     currency: Usd,
   })
 }

@@ -19,8 +19,8 @@ use v1_compiler::gunbc_cli_dispatch_surface::{
 fn compile_subcommand() -> std::rc::Rc<v1_compiler::gunbc_cli_dispatch_surface::CliSubcommandRow> {
     gunbc_cli_subcommands()
         .iter()
+        .find(|sub| sub.verb == "compile")
         .cloned()
-        .find(|sub| sub.verb == "compile".to_string())
         .expect("the compile subcommand is declared in the CLI surface authority")
 }
 
@@ -33,8 +33,8 @@ fn compile_declares_source_root_and_never_source_dir() {
     );
     let lingering: Vec<String> = names
         .iter()
-        .cloned()
         .filter(|n| n.ends_with(".source-dir"))
+        .cloned()
         .collect();
     assert!(
         lingering.is_empty(),

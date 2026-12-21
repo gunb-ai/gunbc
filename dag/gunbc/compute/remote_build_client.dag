@@ -1656,6 +1656,41 @@ data remote_build_operator_cli_worktree: String = "."
 data remote_build_operator_cli_compile_word: String = "compile"
 data remote_build_operator_cli_test_word: String = "test"
 data remote_build_operator_cli_cargo_word: String = "cargo"
+data remote_build_operator_cli_carries_word: String = "carries"
+data remote_cargo_row_not_carried_exit_code: Int = 3
+
+fn remote_cargo_row_not_carried(verb: String, row_word: String) -> ProcessExit {
+  ExitFailure {
+    code: remote_cargo_row_not_carried_exit_code,
+    reason: join([verb, ": this client does not carry the declared row ", row_word, "; it carries ", remote_cargo_row_words(), ". Nothing was snapshotted or asked remotely"], ""),
+  }
+}
+
+fn remote_cargo_carries_answer(row_word: String) -> ProcessExit {
+  match declared_operation_of_word(word: row_word) {
+    Absent => remote_cargo_row_not_carried(verb: "gunbc remote carries", row_word: row_word)
+    Present { value: _ } => ExitSuccess
+  }
+}
+
+fn remote_cargo_carries_document(row_word: String, answer: ProcessExit) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "probe", value: json_string(s: remote_build_operator_cli_carries_word)),
+    json_kv(key: "row", value: json_string(s: row_word)),
+    json_kv(key: "carried", value: json_bool(b: answer == ExitSuccess)),
+    json_kv(key: "carried_rows", value: json_array(elements: map(declared_operation_keys, k => json_string(s: declared_operation_word(key: k) as String)))),
+  ]))
+}
+
+fn remote_cargo_carries_cli(row_word: String, receipt_path: String) -> ProcessExit {
+  let answer = remote_cargo_carries_answer(row_word: row_word)
+  let receipt = Filesystem.Write(path: receipt_path, content: remote_cargo_carries_document(row_word: row_word, answer: answer))
+  if receipt.success {
+    answer
+  } else {
+    ExitFailure { code: 2, reason: join(["gunbc remote carries: the probe's receipt could not be written to ", receipt_path, ": ", receipt.error], "") }
+  }
+}
 
 fn remote_cargo_row_words() -> String {
   join(map(declared_operation_keys, k => declared_operation_word(key: k) as String), ", ")
@@ -1663,7 +1698,7 @@ fn remote_cargo_row_words() -> String {
 
 fn remote_cargo_cli(worktree: String, row_word: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
   match declared_operation_of_word(word: row_word) {
-    Absent => ExitFailure { code: 2, reason: join(["gunbc remote cargo: the operation must be a declared row (", remote_cargo_row_words(), "); got ", row_word], "") }
+    Absent => remote_cargo_row_not_carried(verb: "gunbc remote cargo", row_word: row_word)
     Present { value: row } =>
       match remote_build_cli_wait_bound(text: wait_bound) {
         CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote cargo", text: text) }
@@ -1693,7 +1728,7 @@ fn remote_build_operator_cli_refusal(operation: String) -> String {
   if operation == "gate" {
     "gunbc remote: gate is not offered remotely: the serving route admits one-file compiles and hermetic claim runs only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
-    concat("gunbc remote: OPERATION must be compile, test or cargo; got ", operation)
+    concat("gunbc remote: OPERATION must be compile, test, cargo or carries; got ", operation)
   }
 }
 
@@ -1720,6 +1755,8 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else if operation == remote_build_operator_cli_cargo_word {
     remote_cargo_cli(worktree: remote_build_operator_cli_worktree, row_word: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+  } else if operation == remote_build_operator_cli_carries_word {
+    remote_cargo_carries_cli(row_word: target, receipt_path: receipt_path)
   } else if operation == remote_build_operator_cli_test_word {
     remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {
