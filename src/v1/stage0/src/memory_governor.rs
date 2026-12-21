@@ -606,8 +606,16 @@ pub fn read_host_budget_resolution() -> Rc<HostBudgetResolution> {
             crate::v1_rt::host_budget_cgroup_v1(),
             crate::v1_rt::host_budget_darwin_physical(),
         ),
-        crate::cli_run::user_work_scope::externally_bounded_executor_run_id(&standing)
-            .map(|run_id| run_id.to_string()),
+        // FROZEN until the standing fold itself runs from .dag: the run id is read out of the
+        // arm the hand fold chose, here, exactly as main's hand join read it (that match lived in
+        // this file, never in cli_run). `gunbc.compute.user_work_standing` already declares this
+        // carrier; adopting it is the unit_bounds seam split, not this PR.
+        match standing {
+            crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
+                run_id,
+            } => Some(run_id),
+            _ => None,
+        },
     )
 }
 
