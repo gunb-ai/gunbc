@@ -21,9 +21,9 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
+data cca_route_source: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { concat_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: FreeMonoid<Pair>, b: FreeMonoid<Pair>) -> FreeMonoid<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
-data cca_row_path: String = "std.algebra.collection_concat_shape"
+data cca_row_path: String = "std.algebra.concat"
 
 type CcaRouteReading {
   row_references: Int
@@ -134,11 +134,11 @@ test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
 }
 
 test fn cca_signature_lookup_tells_a_primitive_row_from_a_fold_row() -> Bool {
-  (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_concat_shape") {
+  (match collection_roster_primitive_call_signature_at(path: "std.algebra.concat") {
     RosterPrimitiveCallSignature { arrow: _ } => true
     RosterPrimitiveCallSignatureUnreadable => false
     NotARosterPrimitiveCallRow => false
-  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_map_shape") {
+  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.map") {
     NotARosterPrimitiveCallRow => true
     RosterPrimitiveCallSignature { arrow: _ } => false
     RosterPrimitiveCallSignatureUnreadable => false

@@ -3,7 +3,7 @@
 
 use self::FirstDuplicateScan::*;
 use self::SoleMatch::*;
-pub use crate::std_algebra::{collection_concat_shape, list_reverse, map_lookup};
+pub use crate::std_algebra::{concat_roster_signature, list_reverse, map_lookup};
 pub use crate::std_types::{Bool, List, Map};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};

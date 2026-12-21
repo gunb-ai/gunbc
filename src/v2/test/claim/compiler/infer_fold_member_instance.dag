@@ -17,8 +17,9 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fmi_list_peers() -> List<DagSourceReadWitness> {
   [
-    bla_source(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
-    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
+    bla_source(src: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
+    bla_source(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
+    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_fold_shape() -> Int { 0 }\n\nfn collection_map_shape() -> Int { 0 }\n\nfn collection_all_shape() -> Int { 0 }\n\nfn collection_filter_shape() -> Int { 0 }\n\nfn collection_any_shape() -> Int { 0 }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n\ndata fold_roster_signature: Int = 0\n\ndata map_roster_signature: Int = 0\n\ndata all_roster_signature: Int = 0\n\ndata filter_roster_signature: Int = 0\n\ndata any_roster_signature: Int = 0\n\ndata concat_roster_signature: Int = 0\n\ndata count_roster_signature: Int = 0\n\nfn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A { init }\n\nfn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> { Empty }\n\nfn all<T>(xs: FreeMonoid<T>, f: fn(T) -> Bool) -> Bool { true }\n\nfn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool { false }\n\nfn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> { xs }\n\nfn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> { left }\n\nfn count<T>(xs: FreeMonoid<T>) -> Int { 0 }", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
   ]
 }
 
@@ -40,9 +41,9 @@ fn fmi_infer_tree(tree: ResolvedTree) -> Outcome<Bool> {
   }
 }
 
-data fmi_record_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  fold(xs, init: false, f: fn(found, e) { found || e.target == 0 })\n}\n"
+data fmi_record_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  std.algebra.fold(xs, init: false, f: fn(found, e) { found || e.target == 0 })\n}\n"
 
-data fmi_undeclared_field_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  fold(xs, init: false, f: fn(found, e) { found || e.nope == 0 })\n}\n"
+data fmi_undeclared_field_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  std.algebra.fold(xs, init: false, f: fn(found, e) { found || e.nope == 0 })\n}\n"
 
 fn fmi_reason(o: Outcome<Bool>) -> Symbol {
   match o {
@@ -204,13 +205,13 @@ fn fmi_fixture_shape_diagnostic(at: Node) -> Diagnostic {
   Diagnostic { reason: ^fmi_fixture_shape_unexpected, at: node_locus(node: at), correction: Unavailable { reason: CorrectionNotModeled } }
 }
 
-data fmi_sum_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"
+data fmi_sum_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Int {\n  std.algebra.fold(xs, init: 0, f: fn(found, e) { found + e.target })\n}\n"
 
 test fn fmi_fold_over_records_is_accepted() -> Bool {
   fmi_sum_fold_reason() == ^accepted
 }
 
-data fmi_body_not_carrier_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  fold(xs, init: false, f: fn(found, e) { e.target })\n}\n"
+data fmi_body_not_carrier_fold: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  std.algebra.fold(xs, init: false, f: fn(found, e) { e.target })\n}\n"
 
 test fn fmi_fold_step_body_not_the_carrier_refuses() -> Bool {
   fmi_body_not_carrier_reason() == ^arrow_body_does_not_inhabit_declared_return

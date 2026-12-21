@@ -1,0 +1,447 @@
+module v2.test.claim.compiler.collection_roster_named_identity
+
+import v2.extdeps.languages.dag { parse_production_emitted_identity_optional }
+import v2.compiler.body_lowering_fold { body_lower_body_subtree_lower }
+import v2.compiler.parse { parse_module }
+import v2.compiler.tokenize { tokenize }
+import v2.extdeps.languages.dag { dag_language_model }
+
+
+data crni_foreign_caller: String = "some.caller"
+
+fn crni_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
+}
+
+fn crni_std_algebra() -> v2.std.qualified_name.QualifiedName {
+  crni_qn("std.algebra")
+}
+
+fn crni_foreign() -> v2.std.qualified_name.QualifiedName {
+  crni_qn(crni_foreign_caller)
+}
+
+fn crni_ctx(imports: std.types.Map<v2.std.node.Symbol, v2.std.qualified_name.QualifiedName>, caller: v2.std.qualified_name.QualifiedName) -> v2.compiler.resolve.ResolveContext {
+  let ns = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
+    canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: caller,
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
+    declared_in: caller,
+    imported_origins: imports,
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index(),
+  }
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.ScopeRoot { module: ns },
+    type_scope: v2.compiler.resolve.ScopeRoot { module: ns },
+    namespace: ns,
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    position: std.algebra.Empty,
+    lm: v2.std.language_model.void_language_model(identity: ^crni_void_language),
+    under_module_root: false,
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence,
+  }
+}
+
+fn crni_form_is(row_form: v2.compiler.fold_lowering.CollectionRosterForm, kind: String) -> Bool {
+  match kind {
+    "authored" => match row_form {
+      v2.compiler.fold_lowering.RosterAuthoredStep => true
+      _ => false
+    }
+    "maps_to_cons" => match row_form {
+      v2.compiler.fold_lowering.RosterCallbackStep { realization: r } => match r {
+        v2.compiler.fold_lowering.CallbackMapsToCons => true
+        _ => false
+      }
+      _ => false
+    }
+    "all_by_and" => match row_form {
+      v2.compiler.fold_lowering.RosterCallbackStep { realization: r } => match r {
+        v2.compiler.fold_lowering.CallbackAllByAnd => true
+        _ => false
+      }
+      _ => false
+    }
+    "filters_by_condition" => match row_form {
+      v2.compiler.fold_lowering.RosterCallbackStep { realization: r } => match r {
+        v2.compiler.fold_lowering.CallbackFiltersByCondition => true
+        _ => false
+      }
+      _ => false
+    }
+    "any_by_or" => match row_form {
+      v2.compiler.fold_lowering.RosterCallbackStep { realization: r } => match r {
+        v2.compiler.fold_lowering.CallbackAnyByOr => true
+        _ => false
+      }
+      _ => false
+    }
+    "primitive_call" => match row_form {
+      v2.compiler.fold_lowering.RosterFreeMonoidPrimitiveCall => true
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn crni_head_homed(path: String, leaf: String, head_lexeme: String, sig_leaf: String, expected_form: String) -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: path) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => {
+      let ident = std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: leaf, field: std.decl_ref.WholeDeclaration }
+      let imports_both = std.algebra.map_insert(
+        std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: leaf), crni_std_algebra()),
+        v2.std.node.symbol_intern_lexeme(lexeme: sig_leaf),
+        crni_std_algebra())
+      let imports_sig = std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: sig_leaf), crni_std_algebra())
+      let imports_wrong = std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: sig_leaf), crni_qn("some.module"))
+      row.head == v2.std.node.symbol_intern_lexeme(lexeme: head_lexeme)
+        && row.row.decl_name == leaf
+        && crni_form_is(row_form: row.form, kind: expected_form)
+        && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: ident)
+        && v2.compiler.resolve.collection_roster_origin_composes(ctx: crni_ctx(imports_both, crni_foreign()), p: crni_qn(path))
+        && !v2.compiler.resolve.collection_roster_template_visible(ctx: crni_ctx(std.algebra.empty_map(), crni_foreign()), row: row)
+        && v2.compiler.resolve.collection_roster_template_visible(ctx: crni_ctx(imports_sig, crni_foreign()), row: row)
+        && !v2.compiler.resolve.collection_roster_template_visible(ctx: crni_ctx(imports_wrong, crni_foreign()), row: row)
+    }
+  }
+}
+
+test fn crni_fold_qualified_lowers_and_bare_parity() -> Bool {
+  crni_head_homed(path: "std.algebra.fold", leaf: "fold", head_lexeme: "fold", sig_leaf: "fold_roster_signature", expected_form: "authored")
+}
+
+test fn crni_map_qualified_lowers_and_bare_parity() -> Bool {
+  crni_head_homed(path: "std.algebra.map", leaf: "map", head_lexeme: "map", sig_leaf: "map_roster_signature", expected_form: "maps_to_cons")
+}
+
+test fn crni_all_qualified_lowers_and_bare_parity() -> Bool {
+  crni_head_homed(path: "std.algebra.all", leaf: "all", head_lexeme: "all", sig_leaf: "all_roster_signature", expected_form: "all_by_and")
+}
+
+test fn crni_filter_qualified_lowers_and_bare_parity() -> Bool {
+  crni_head_homed(path: "std.algebra.filter", leaf: "filter", head_lexeme: "filter", sig_leaf: "filter_roster_signature", expected_form: "filters_by_condition")
+}
+
+test fn crni_any_qualified_lowers_and_bare_parity() -> Bool {
+  crni_head_homed(path: "std.algebra.any", leaf: "any", head_lexeme: "any", sig_leaf: "any_roster_signature", expected_form: "any_by_or")
+}
+
+test fn crni_concat_qualified_lowers_and_bare_parity() -> Bool {
+  let homed = crni_head_homed(path: "std.algebra.concat", leaf: "concat", head_lexeme: "concat", sig_leaf: "concat_roster_signature", expected_form: "primitive_call")
+  let head_keyed = match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: "concat")) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => r.row.decl_name == "concat"
+  }
+  let sig_two_positionals = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.concat") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row) {
+      std.optional.Absent => false
+      std.optional.Present { value: arrow } => {
+        let kids = v2.std.node.positional_child_target_nodes(node: arrow)
+        std.algebra.length(xs: kids) == 2
+          && std.algebra.fold(xs: kids, init: false, f: fn(seen_formals, kid) {
+               match seen_formals {
+                 true => true
+                 false => match v2.compiler.infer.infer_formals_from_domain(domain: kid) {
+                   std.optional.Present { value: formals } => std.algebra.length(xs: formals) == 2
+                   std.optional.Absent => false
+                 }
+               }
+             })
+      }
+    }
+  }
+  homed && head_keyed && sig_two_positionals
+}
+
+test fn crni_count_is_the_size_row_identity_and_the_call_compiles() -> Bool {
+  crni_head_homed(path: "std.algebra.count", leaf: "count", head_lexeme: "count", sig_leaf: "count_roster_signature", expected_form: "primitive_call")
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "count", field: std.decl_ref.WholeDeclaration })
+}
+
+test fn crni_count_head_not_keyed_on_length_spelling() -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: "length")) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn crni_count_bare_lowers_with_row_parity() -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: "count")) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      row.row.decl_name == "count"
+        && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "count", field: std.decl_ref.WholeDeclaration })
+        && v2.compiler.resolve.collection_roster_template_visible(ctx: crni_ctx(std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: "count_roster_signature"), crni_std_algebra()), crni_foreign()), row: row)
+  }
+}
+
+test fn crni_foreign_count_does_not_bind_the_roster_row() -> Bool {
+  let foreign_count = std.decl_ref.DeclarationRef { module_path: "some.module", decl_name: "count", field: std.decl_ref.WholeDeclaration }
+  let foreign_fold_import = std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: "fold_roster_signature"), crni_qn("some.module"))
+  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.fold") {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      !v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: foreign_count)
+        && !v2.compiler.resolve.collection_roster_template_visible(ctx: crni_ctx(foreign_fold_import, crni_foreign()), row: row)
+        && !v2.compiler.resolve.collection_roster_origin_composes(ctx: crni_ctx(std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: "count"), crni_qn("some.module")), crni_foreign()), p: crni_qn("std.algebra.count"))
+  }
+}
+
+test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
+  let row_at_each = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.fold") {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.map") {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } =>
+          match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.all") {
+            std.optional.Absent => false
+            std.optional.Present { value: _ } =>
+              match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.filter") {
+                std.optional.Absent => false
+                std.optional.Present { value: _ } =>
+                  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.any") {
+                    std.optional.Absent => false
+                    std.optional.Present { value: _ } =>
+                      match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.concat") {
+                        std.optional.Absent => false
+                        std.optional.Present { value: _ } =>
+                          match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.count") {
+                            std.optional.Absent => false
+                            std.optional.Present { value: _ } => true
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+  let bare_admitted = v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "fold", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "map", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "all", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "filter", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "any", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "concat", field: std.decl_ref.WholeDeclaration })
+    && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "count", field: std.decl_ref.WholeDeclaration })
+  let eighth_absent = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.flat_map") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+  row_at_each && bare_admitted && eighth_absent
+}
+
+test fn crni_eighth_qualified_spelling_refuses() -> Bool {
+  let no_row = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.flat_map") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+  no_row
+    && !v2.compiler.resolve.collection_roster_origin_composes(ctx: crni_ctx(std.algebra.empty_map(), crni_foreign()), p: crni_qn("std.algebra.flat_map"))
+    && !v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "flat_map", field: std.decl_ref.WholeDeclaration })
+}
+
+test fn crni_eighth_bare_spelling_refuses() -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: "flat_map")) {
+    std.optional.Absent =>
+      match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: "flat_map")) {
+        std.optional.Absent => !v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "flat_map", field: std.decl_ref.WholeDeclaration })
+        std.optional.Present { value: _ } => false
+      }
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn crni_call_fold_witness(xs: std.types.List<Bool>, seed: Bool) -> Bool {
+  std.algebra.fold(xs: xs, init: seed, f: fn(acc, x) { acc || x })
+}
+
+fn crni_call_map_witness(xs: std.types.List<Int>) -> std.types.List<Int> {
+  std.algebra.map(xs: xs, f: fn(x) { x + 1 })
+}
+
+fn crni_call_all_witness(xs: std.types.List<Int>, p: fn(Int) -> Bool) -> Bool {
+  std.algebra.all(xs: xs, f: p)
+}
+
+fn crni_call_filter_witness(xs: std.types.List<Int>, p: fn(Int) -> Bool) -> std.types.List<Int> {
+  std.algebra.filter(xs: xs, predicate: p)
+}
+
+fn crni_call_any_witness(xs: std.types.List<Int>, p: fn(Int) -> Bool) -> Bool {
+  std.algebra.any(xs: xs, predicate: p)
+}
+
+fn crni_call_concat_witness(left: std.types.List<Int>, right: std.types.List<Int>) -> std.types.List<Int> {
+  std.algebra.concat(left: left, right: right)
+}
+
+fn crni_call_length_witness(xs: std.types.List<Int>) -> Int {
+  std.algebra.length(xs: xs)
+}
+
+fn crni_exit_if(label: String, held: Bool) -> std.process.ProcessExit {
+  if held { std.process.ExitSuccess } else { std.process.exit_failure(reason: label) }
+}
+
+fn crni_exit_fold_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_fold_qualified_lowers_and_bare_parity", held: crni_fold_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_map_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_map_qualified_lowers_and_bare_parity", held: crni_map_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_all_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_all_qualified_lowers_and_bare_parity", held: crni_all_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_filter_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_filter_qualified_lowers_and_bare_parity", held: crni_filter_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_any_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_any_qualified_lowers_and_bare_parity", held: crni_any_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_concat_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_concat_qualified_lowers_and_bare_parity", held: crni_concat_qualified_lowers_and_bare_parity())
+}
+
+fn crni_exit_count_row_identity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_count_is_the_size_row_identity_and_the_call_compiles", held: crni_count_is_the_size_row_identity_and_the_call_compiles())
+}
+
+fn crni_exit_count_head_unkeyed() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_count_head_not_keyed_on_length_spelling", held: crni_count_head_not_keyed_on_length_spelling())
+}
+
+fn crni_exit_count_bare_parity() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_count_bare_lowers_with_row_parity", held: crni_count_bare_lowers_with_row_parity())
+}
+
+fn crni_exit_foreign_count_not_bound() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_foreign_count_does_not_bind_the_roster_row", held: crni_foreign_count_does_not_bind_the_roster_row())
+}
+
+fn crni_exit_seven_declaring_paths() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_roster_has_exactly_the_seven_declaring_paths", held: crni_roster_has_exactly_the_seven_declaring_paths())
+}
+
+fn crni_exit_eighth_qualified_refuses() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_eighth_qualified_spelling_refuses", held: crni_eighth_qualified_spelling_refuses())
+}
+
+fn crni_exit_eighth_bare_refuses() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_eighth_bare_spelling_refuses", held: crni_eighth_bare_spelling_refuses())
+}
+
+fn crni_exit_all_thirteen() -> std.process.ProcessExit {
+  crni_exit_if(
+    label: "crni 13 cells: fold map all filter any concat count-row count-head-unkeyed count-bare foreign-count seven-paths eighth-qualified eighth-bare",
+    held: crni_fold_qualified_lowers_and_bare_parity() && crni_map_qualified_lowers_and_bare_parity() && crni_all_qualified_lowers_and_bare_parity() && crni_filter_qualified_lowers_and_bare_parity() && crni_any_qualified_lowers_and_bare_parity() && crni_concat_qualified_lowers_and_bare_parity() && crni_count_is_the_size_row_identity_and_the_call_compiles() && crni_count_head_not_keyed_on_length_spelling() && crni_count_bare_lowers_with_row_parity() && crni_foreign_count_does_not_bind_the_roster_row() && crni_roster_has_exactly_the_seven_declaring_paths() && crni_eighth_qualified_spelling_refuses() && crni_eighth_bare_spelling_refuses()
+  )
+}
+
+fn crni_emitted_first(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<Node> {
+  match parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } =>
+      if e == production {
+        std.optional.optional_present(value: root)
+      } else {
+        crni_emitted_first_kids(root: root, production: production)
+      }
+    std.optional.Absent => crni_emitted_first_kids(root: root, production: production)
+  }
+}
+
+fn crni_emitted_first_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<Node> {
+  std.algebra.fold(
+    xs: root.children,
+    init: std.optional.optional_absent(),
+    f: fn(acc, e) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => crni_emitted_first(root: e.target, production: production)
+      }
+    }
+  )
+}
+
+fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
+  let head_bound = match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.algebra.fold(
+      xs: v2.std.node.node_subtree_nodes(root: tree.root),
+      init: false,
+      f: fn(found, m) {
+        found
+          || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+               std.optional.Present { value: p } =>
+                 v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == head_path
+               std.optional.Absent => false
+             })
+      }
+    )
+  }
+  let lm = dag_language_model()
+  let route_produced = match tokenize(text: src, file: ^crni_dr_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match crni_emitted_first(root: artifact.tree, production: ^dag_surface_fn_body) {
+            std.optional.Absent => false
+            std.optional.Present { value: body } =>
+              match crni_emitted_first(root: body, production: ^dag_surface_expr) {
+                std.optional.Absent => false
+                std.optional.Present { value: expr } =>
+                  match body_lower_body_subtree_lower(captured: expr) {
+                    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => true
+                    _ => false
+                  }
+              }
+          }
+      }
+  }
+  head_bound && route_produced
+}
+data crni_qual_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data crni_bare_fold_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data crni_qual_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
+
+data crni_bare_map_src: String = "module p\n\nimport std.algebra { FreeMonoid }\nimport std.algebra { map_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  map(xs, f: fn(x) { x.target })\n}\n"
+
+test fn crni_fold_qualified_lowers_via_direct_route() -> Bool {
+  crni_lower_direct_route(src: crni_qual_fold_src, head_path: "std.algebra.fold")
+}
+
+test fn crni_fold_bare_lowers_via_direct_route() -> Bool {
+  crni_lower_direct_route(src: crni_bare_fold_src, head_path: "std.algebra.fold")
+}
+
+test fn crni_map_qualified_lowers_via_direct_route() -> Bool {
+  crni_lower_direct_route(src: crni_qual_map_src, head_path: "std.algebra.map")
+}
+
+test fn crni_map_bare_lowers_via_direct_route() -> Bool {
+  crni_lower_direct_route(src: crni_bare_map_src, head_path: "std.algebra.map")
+}
+
+test fn crni_lowering_routes_all_hold() -> Bool {
+  crni_fold_qualified_lowers_via_direct_route()
+    && crni_fold_bare_lowers_via_direct_route()
+    && crni_map_qualified_lowers_via_direct_route()
+    && crni_map_bare_lowers_via_direct_route()
+}
+
+fn crni_exit_lowering_routes() -> std.process.ProcessExit {
+  crni_exit_if(label: "crni_lowering_routes_all_hold", held: crni_lowering_routes_all_hold())
+}

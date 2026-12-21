@@ -1,0 +1,218 @@
+module v2.test.claim.compiler.probe_roster_tmp
+
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
+import std.types { Bool, Int }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
+import std.optional { Absent, Present }
+import v2.std.node { node_subtree_nodes, symbol_lexeme }
+import std.algebra { fold_list }
+import std.process { ExitSuccess, ProcessExit, exit_failure }
+import v2.extdeps.languages.dag { parse_production_captured_child_optional }
+import v2.compiler.fold_lowering { fold_call_head_declaration_path }
+import v2.compiler.body_lowering_fold { body_lower_try_fold_loop, body_lower_body_subtree_lower }
+import v2.test.claim.compiler.collection_roster_named_identity { crni_emitted_first }
+
+
+fn tag(d_reason: Symbol) -> String { symbol_lexeme(sym: d_reason) }
+
+fn refs_of(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJECT:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "OK:",
+        cons: fn(acc, n) {
+          match declaration_reference_path_optional(node: n) {
+            Present { value: q } => join([acc, " ", qualified_name_to_dotted_string(qn: q)], "")
+            Absent => acc
+          }
+        }
+      )
+  }
+}
+
+data pf_qual: String = "module p\n\nimport v2.std.collection { List }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_bare: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_ccc: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { count_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
+
+data pf_kodi: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
+
+test fn probe_qual_fold() -> ProcessExit { probe_report(label: "QUAL", truth: refs_of(src: pf_qual)) }
+
+test fn probe_bare_fold() -> ProcessExit { probe_report(label: "BARE", truth: refs_of(src: pf_bare)) }
+
+test fn probe_ccc() -> ProcessExit { probe_report(label: "CCC", truth: refs_of(src: pf_ccc)) }
+
+test fn probe_kodi() -> ProcessExit { probe_report(label: "KODI", truth: refs_of(src: pf_kodi)) }
+
+fn probe_report(label: String, truth: String) -> ProcessExit {
+  exit_failure(reason: join([label, "=", truth], ""))
+}
+
+data pf_min: String = "module p\n\nimport std.algebra { FreeMonoid, count_roster_signature }\n\nfn g(xs: FreeMonoid<Int>) -> Int {\n  count(xs)\n}\n"
+
+data pf_ccc_main: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { count_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
+
+data pf_listonly: String = "module p\n\nimport v2.std.collection { List }\n\nfn h(n: List<Int>) -> Int {\n  0\n}\n"
+
+test fn probe_min() -> ProcessExit { probe_report(label: "MIN", truth: refs_of(src: pf_min)) }
+
+test fn probe_ccc_main() -> ProcessExit { probe_report(label: "CCCMAIN", truth: refs_of(src: pf_ccc_main)) }
+
+test fn probe_listonly() -> ProcessExit { probe_report(label: "LISTONLY", truth: refs_of(src: pf_listonly)) }
+
+
+data pf_bare_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid, fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_qual_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_qual_map_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn use_map(xs: FreeMonoid<Pair>) -> Int {\n  std.algebra.map(xs: xs, f: fn(x) { x.target })\n}\n"
+
+data pf_own_concat_fm: String = "module p\n\nimport std.algebra { FreeMonoid, concat_roster_signature }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+
+data pf_bare_noimp_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\nfn f(a: FreeMonoid<Int>, b: FreeMonoid<Int>) -> FreeMonoid<Int> {\n  concat(a, b)\n}\n"
+
+data pf_record_fold_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: FreeMonoid<Pair>) -> Bool {\n  fold(xs, init: false, f: fn(found, e) { found || e.target == 0 })\n}\n"
+
+test fn probe_bare_fold_fm() -> ProcessExit { probe_report(label: "BAREFOLD", truth: refs_of(src: pf_bare_fold_fm)) }
+
+test fn probe_qual_fold_fm() -> ProcessExit { probe_report(label: "QUALFOLD", truth: refs_of(src: pf_qual_fold_fm)) }
+
+test fn probe_qual_map_fm() -> ProcessExit { probe_report(label: "QUALMAP", truth: refs_of(src: pf_qual_map_fm)) }
+
+test fn probe_own_concat_fm() -> ProcessExit { probe_report(label: "OWNCONCAT", truth: refs_of(src: pf_own_concat_fm)) }
+
+test fn probe_bare_noimp_fm() -> ProcessExit { probe_report(label: "NOIMP", truth: refs_of(src: pf_bare_noimp_fm)) }
+
+test fn probe_record_fold_fm() -> ProcessExit { probe_report(label: "RECFOLD", truth: refs_of(src: pf_record_fold_fm)) }
+
+test fn probe_all2() -> ProcessExit {
+  probe_report(label: "ALL2", truth: join(["BAREFOLD[", refs_of(src: pf_bare_fold_fm), "] QUALFOLD[", refs_of(src: pf_qual_fold_fm), "] QUALMAP[", refs_of(src: pf_qual_map_fm), "] OWNCONCAT[", refs_of(src: pf_own_concat_fm), "] NOIMP[", refs_of(src: pf_bare_noimp_fm), "] RECFOLD[", refs_of(src: pf_record_fold_fm), "]"], ""))
+}
+
+test fn probe_all() -> ProcessExit {
+  probe_report(label: "ALL", truth: join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "] MIN[", refs_of(src: pf_min), "] CCCMAIN[", refs_of(src: pf_ccc_main), "] LISTONLY[", refs_of(src: pf_listonly), "]"], ""))
+}
+
+
+fn probe_dr_truth(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "DR:",
+        cons: fn(acc, m) {
+          match parse_production_captured_child_optional(node: m) {
+            Absent => acc
+            Present { value: c } =>
+              join([
+                acc,
+                " [hp=",
+                match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: c) {
+                  Present { value: p } => p
+                  Absent => "none"
+                },
+                " hpM=",
+                match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: m) {
+                  Present { value: p } => p
+                  Absent => "none"
+                },
+                " tlM=",
+                match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: m) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                },
+                " tlC=",
+                match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: c) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                },
+                "]"
+              ], "")
+          }
+        }
+      )
+  }
+}
+
+test fn probe_direct_route_fold() -> ProcessExit { probe_report(label: "DRFOLD", truth: probe_dr_truth(src: pf_qual_fold_fm)) }
+
+test fn probe_direct_route_map() -> ProcessExit { probe_report(label: "DRMAP", truth: probe_dr_truth(src: pf_qual_map_fm)) }
+
+fn probe_dr_all(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "DA:",
+        cons: fn(acc, n) {
+          match fold_call_head_declaration_path(fold_call: n) {
+            Present { value: p } =>
+              join([acc, " [p=", p, " tl=",
+                match body_lower_try_fold_loop(node: n) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                }, "]"], "")
+            Absent => acc
+          }
+        }
+      )
+  }
+}
+
+test fn probe_dr_all_fold() -> ProcessExit { probe_report(label: "DAFOLD", truth: probe_dr_all(src: pf_qual_fold_fm)) }
+
+test fn probe_dr_all_bare() -> ProcessExit { probe_report(label: "DABARE", truth: probe_dr_all(src: pf_bare_fold_fm)) }
+
+fn probe_route2(src: String, head_path: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      match crni_emitted_first(root: tree.root, production: ^dag_surface_fn_body) {
+        Absent => "NOFNBODY"
+        Present { value: body } =>
+          match crni_emitted_first(root: body, production: ^dag_surface_expr) {
+            Absent => "NOEXPR"
+            Present { value: expr } =>
+              join([
+                "rp=",
+                match body_lower_body_subtree_lower(captured: expr) {
+                  Accepted { value: Present { value: _ }, diagnostics: _ } => "prod"
+                  Accepted { value: Absent, diagnostics: _ } => "abs"
+                  Rejected { diagnostics: ds } => join(["rej:", tag(d_reason: diagnostics_fatal_reason(d: ds))], "")
+                }
+              ], "")
+          }
+      }
+  }
+}
+
+test fn probe_route2_fold() -> ProcessExit { probe_report(label: "R2FOLD", truth: probe_route2(src: pf_qual_fold_fm, head_path: "std.algebra.fold")) }
+
+test fn probe_route2_bare() -> ProcessExit { probe_report(label: "R2BARE", truth: probe_route2(src: pf_bare_fold_fm, head_path: "std.algebra.fold")) }
+
+fn probe_infer_truth(o: v2.std.diagnostic.Outcome<Bool>) -> String {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+    v2.std.diagnostic.Rejected { diagnostics: d } => join(["rej:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+  }
+}
+
+test fn probe_infer_fm() -> ProcessExit { probe_report(label: "IFM", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: pf_record_fold_fm))) }
+
+test fn probe_infer_list() -> ProcessExit { probe_report(label: "ILIST", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: v2.test.claim.compiler.infer_fold_member_instance.fmi_record_fold))) }
+
+test fn probe_infer_sum_list() -> ProcessExit { probe_report(label: "ISUM", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: v2.test.claim.compiler.infer_fold_member_instance.fmi_sum_fold))) }
+
+data pf_qual_concat_fm: String = "module p\n\nimport std.algebra { FreeMonoid }\n\nfn f(a: FreeMonoid<Int>, b: FreeMonoid<Int>) -> FreeMonoid<Int> {\n  std.algebra.concat(a, b)\n}\n"
+
+test fn probe_qual_concat_fm() -> ProcessExit { probe_report(label: "QUALCONCAT", truth: refs_of(src: pf_qual_concat_fm)) }

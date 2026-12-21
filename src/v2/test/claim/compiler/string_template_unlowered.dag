@@ -22,7 +22,7 @@ data stu_literal_src: String = "module p\n\nfn f(x: String) -> String {\n  \"hel
 
 data stu_eval_src: String = "module p\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn consume_f() -> String {\n  f()\n}\n"
 
-data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn collection_concat_shape(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  collection_concat_shape(1, 2)\n}\n"
+data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn concat_roster_signature(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  concat_roster_signature(1, 2)\n}\n"
 
 fn stu_path_is(n: Node, dotted: String) -> Bool {
   match declaration_reference_path_optional(node: n) {
@@ -40,7 +40,7 @@ fn stu_count_paths(root: Node, dotted: String) -> Int {
 fn stu_binds_concat_row(root: Node) -> Bool {
   fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
     acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       Absent => false
     })
   })
@@ -113,16 +113,16 @@ test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool 
   match fmi_assemble(src: stu_shadow_src) {
     Rejected { diagnostics: _ } => false
     Accepted { value: tree, diagnostics: _ } =>
-      (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+      (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
         && (fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted)
   }
 }
 
-test fn an_authored_collection_concat_shape_binds_the_local_not_the_roster() -> Bool {
+test fn an_authored_concat_roster_signature_binds_the_local_not_the_roster() -> Bool {
   match fmi_assemble(src: stu_shadow_src) {
     Rejected { diagnostics: _ } => false
     Accepted { value: tree, diagnostics: _ } =>
-      (stu_count_paths(root: tree.root, dotted: "p.collection_concat_shape") >= 1)
-        && (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+      (stu_count_paths(root: tree.root, dotted: "p.concat_roster_signature") >= 1)
+        && (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
   }
 }

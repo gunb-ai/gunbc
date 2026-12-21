@@ -138,7 +138,7 @@ fn freemonoid_empty<T>() -> FreeMonoid<T> {
 }
 
 fn list_append<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
-  left |> concat(right)
+  concat(left, right)
 }
 
 fn list_push<T>(xs: FreeMonoid<T>, item: T) -> FreeMonoid<T> {
@@ -178,7 +178,7 @@ type MapIntroductionEntry<K, V> {
 
 fn map_from_entries<K, V>(entries: FreeMonoid<MapIntroductionEntry<K, V>>) -> FinitelySupportedFunction<K, V> {
   let entries_seed: FinitelySupportedFunction<K, V> = empty_map()
-  entries |> fold(init: entries_seed, f: fn(acc, entry) { map_entry_insert(acc: acc, entry: entry) })
+  fold(xs: entries, init: entries_seed, f: fn(acc, entry) { map_entry_insert(acc: acc, entry: entry) })
 }
 
 fn map_entry_insert<K, V>(acc: FinitelySupportedFunction<K, V>, entry: MapIntroductionEntry<K, V>) -> FinitelySupportedFunction<K, V> {
@@ -271,36 +271,74 @@ type AlgebraFieldTemplate {
   callback_element_position: Int?
 }
 
-fn collection_filter_shape() -> AlgebraFieldTemplate {
-  { name: "filter", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: ReceiverSelf, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 } }
+data filter_roster_signature: AlgebraFieldTemplate = {
+  name: "filter", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: ReceiverSelf, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
-fn collection_fold_shape() -> AlgebraFieldTemplate {
-  { name: "fold", param_types: [ReceiverSelf, AlgebraTypeVariable { id: "FoldAccumulator" }, CallableOf { params: [AlgebraTypeVariable { id: "FoldAccumulator" }, ReceiverElement], return_type: AlgebraTypeVariable { id: "FoldAccumulator" } }], return_type: AlgebraTypeVariable { id: "FoldAccumulator" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 1 } }
+data fold_roster_signature: AlgebraFieldTemplate = {
+  name: "fold", param_types: [ReceiverSelf, AlgebraTypeVariable { id: "FoldAccumulator" }, CallableOf { params: [AlgebraTypeVariable { id: "FoldAccumulator" }, ReceiverElement], return_type: AlgebraTypeVariable { id: "FoldAccumulator" } }], return_type: AlgebraTypeVariable { id: "FoldAccumulator" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 1 }
 }
 
-fn collection_map_shape() -> AlgebraFieldTemplate {
-  { name: "map", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: AlgebraTypeVariable { id: "MappedElement" } }], return_type: ContainerOf { source: SameAsReceiver, element: AlgebraTypeVariable { id: "MappedElement" } }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 } }
+
+data map_roster_signature: AlgebraFieldTemplate = {
+  name: "map", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: AlgebraTypeVariable { id: "MappedElement" } }], return_type: ContainerOf { source: SameAsReceiver, element: AlgebraTypeVariable { id: "MappedElement" } }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
 fn collection_flat_map_shape() -> AlgebraFieldTemplate {
   { name: "flat_map", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: ContainerOf { source: SameAsReceiver, element: AlgebraTypeVariable { id: "MappedElement" } } }], return_type: ContainerOf { source: SameAsReceiver, element: AlgebraTypeVariable { id: "MappedElement" } }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 } }
 }
 
-fn collection_any_shape() -> AlgebraFieldTemplate {
-  { name: "any", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 } }
+data any_roster_signature: AlgebraFieldTemplate = {
+  name: "any", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
-fn collection_all_shape() -> AlgebraFieldTemplate {
-  { name: "all", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 } }
+data all_roster_signature: AlgebraFieldTemplate = {
+  name: "all", param_types: [ReceiverSelf, CallableOf { params: [ReceiverElement], return_type: NamedTemplate { name: "Bool" } }], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: Present { value: 0 }
 }
 
-fn collection_concat_shape() -> AlgebraFieldTemplate {
-  { name: "concat", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
+data concat_roster_signature: AlgebraFieldTemplate = {
+  name: "concat", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
 }
 
-fn collection_count_shape() -> AlgebraFieldTemplate {
-  { name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Int" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
+data count_roster_signature: AlgebraFieldTemplate = {
+  name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Int" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
+}
+
+
+fn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A {
+  fold_list(xs: xs, empty: init, cons: f)
+}
+
+fn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> {
+  list_map(xs: xs, f: f)
+}
+
+fn all<T>(xs: FreeMonoid<T>, f: fn(T) -> Bool) -> Bool {
+  for_all(xs: xs, predicate: f)
+}
+
+fn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
+  fold_list(xs: xs, empty: false, cons: fn(acc, item) {
+    match acc {
+      true => true
+      false => predicate(item)
+    }
+  })
+}
+
+fn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
+  fold_list(xs: xs, empty: [], cons: fn(acc, item) {
+    if predicate(item) { list_snoc_item(xs: acc, item: item) } else { acc }
+  })
+}
+
+
+
+fn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
+  match left {
+    Empty => right
+    Cons { head: first, tail: rest } => Cons { head: first, tail: concat(left: rest, right: right) }
+  }
 }
 
 fn collection_first_shape() -> AlgebraFieldTemplate {
@@ -321,7 +359,7 @@ type StepPositionScan {
 }
 
 fn template_param_position(t: AlgebraFieldTemplate, admits: fn(AlgebraTypeTemplate) -> Bool) -> Int? {
-  let scan = fold(t.param_types, init: StepPositionScan { next: 0, found: none }, f: fn(acc, p) {
+  let scan = fold(xs: t.param_types, init: StepPositionScan { next: 0, found: none }, f: fn(acc, p) {
     match acc.found {
       Present { value: _ } => acc
       Absent =>
@@ -359,7 +397,7 @@ fn template_receiver_position(t: AlgebraFieldTemplate) -> Int? {
 }
 
 fn template_accumulator_position(t: AlgebraFieldTemplate) -> Int? {
-  let step_return = fold(t.param_types, init: none, f: fn(acc, p) {
+  let step_return = fold(xs: t.param_types, init: none, f: fn(acc, p) {
     match acc {
       Present { value: _ } => acc
       Absent =>
@@ -610,8 +648,8 @@ fn carrier_spelling_row_present(m: CarrierRowMembership) -> Bool {
 
 fn kernel_algebra_profile_value() -> FinitelySupportedFunction<String, AlgebraProfile> {
   let carrier_seed: FinitelySupportedFunction<String, AlgebraProfile> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.method_surface) {
         map_insert(inner, spelling.text, carrier.profile)
       } else {
@@ -621,8 +659,8 @@ fn kernel_algebra_profile_value() -> FinitelySupportedFunction<String, AlgebraPr
 
 fn carrier_container_algebra_rows() -> FinitelySupportedFunction<String, String> {
   let carrier_seed: FinitelySupportedFunction<String, String> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.container_algebra_row) {
         map_insert(inner, spelling.text, carrier.name)
       } else {
@@ -632,8 +670,8 @@ fn carrier_container_algebra_rows() -> FinitelySupportedFunction<String, String>
 
 fn carrier_container_alias_rows() -> FinitelySupportedFunction<String, String> {
   let carrier_seed: FinitelySupportedFunction<String, String> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.container_alias_row) {
         map_insert(inner, spelling.text, carrier.name)
       } else {
@@ -643,8 +681,8 @@ fn carrier_container_alias_rows() -> FinitelySupportedFunction<String, String> {
 
 fn carrier_container_roster_map() -> FinitelySupportedFunction<String, Bool> {
   let carrier_seed: FinitelySupportedFunction<String, Bool> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.container_roster_name) {
         map_insert(inner, spelling.text, true)
       } else {
@@ -654,10 +692,10 @@ fn carrier_container_roster_map() -> FinitelySupportedFunction<String, Bool> {
 
 fn carrier_container_arity_rows() -> FinitelySupportedFunction<String, Int> {
   let carrier_seed: FinitelySupportedFunction<String, Int> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.container_arity_row) {
-        map_insert(inner, spelling.text, algebra_type_param_names(profile: carrier.profile) |> fold(init: 0, f: (n, _) => n + 1))
+        map_insert(inner, spelling.text, fold(xs: algebra_type_param_names(profile: carrier.profile), init: 0, f: (n, _) => n + 1))
       } else {
         inner
       }))
@@ -698,9 +736,9 @@ fn algebra_profile_admits_numeral(profile: AlgebraProfile) -> Bool {
 }
 
 fn kernel_carrier_admits_numeral(name: String) -> Bool {
-  algebra_carriers() |> any(carrier =>
+  any(xs: algebra_carriers(), predicate: carrier =>
     algebra_profile_admits_numeral(profile: carrier.profile)
-      && (carrier.spellings |> any(spelling =>
+      && (any(xs: carrier.spellings, predicate: spelling =>
         spelling.text == name && carrier_spelling_row_present(m: spelling.method_surface))))
 }
 
@@ -713,8 +751,8 @@ fn algebra_profile_equality_extensional(profile: AlgebraProfile) -> Bool {
 
 fn carrier_container_equality_rows() -> FinitelySupportedFunction<String, Bool> {
   let carrier_seed: FinitelySupportedFunction<String, Bool> = empty_map()
-  algebra_carriers() |> fold(init: carrier_seed, f: (acc, carrier) =>
-    carrier.spellings |> fold(init: acc, f: (inner, spelling) =>
+  fold(xs: algebra_carriers(), init: carrier_seed, f: (acc, carrier) =>
+    fold(xs: carrier.spellings, init: acc, f: (inner, spelling) =>
       if carrier_spelling_row_present(m: spelling.container_algebra_row) {
         map_insert(inner, spelling.text, algebra_profile_equality_extensional(profile: carrier.profile))
       } else {
@@ -784,12 +822,12 @@ fn finite_power_set_templates() -> FreeMonoid<AlgebraFieldTemplate> {
     { name: "diff", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "member", param_types: [ReceiverSelf, ReceiverElement], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "contains", param_types: [ReceiverSelf, ReceiverElement], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: none, callback_element_position: none },
-    collection_filter_shape(),
-    collection_map_shape(),
+    filter_roster_signature,
+    map_roster_signature,
     collection_flat_map_shape(),
-    collection_fold_shape(),
-    collection_any_shape(),
-    collection_all_shape(),
+    fold_roster_signature,
+    any_roster_signature,
+    all_roster_signature,
     { name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "std.nat.Nat" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
     { name: "length", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "std.nat.Nat" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
   ]
@@ -803,7 +841,7 @@ fn pointwise_power_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
 
 fn free_monoid_scalar_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   [
-    { name: "concat", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
+    concat_roster_signature,
     { name: "empty", param_types: [], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "length", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "std.nat.Nat" }, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "std.nat.Nat" }, size_effect: none, cost_shape: none, callback_element_position: none },
@@ -827,13 +865,13 @@ fn free_monoid_scalar_templates() -> FreeMonoid<AlgebraFieldTemplate> {
 
 fn free_monoid_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
   [
-    collection_map_shape(),
-    collection_filter_shape(),
+    map_roster_signature,
+    filter_roster_signature,
     collection_flat_map_shape(),
-    collection_fold_shape(),
-    collection_any_shape(),
-    collection_all_shape(),
-    collection_count_shape(),
+    fold_roster_signature,
+    any_roster_signature,
+    all_roster_signature,
+    count_roster_signature,
     collection_first_shape(),
     { name: "last", param_types: [ReceiverSelf], return_type: OptionalOf { inner: ReceiverElement }, size_effect: Present { value: ProjectionEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
     { name: "get", param_types: [ReceiverSelf, NamedTemplate { name: "Int" }], return_type: OptionalOf { inner: ReceiverElement }, size_effect: Present { value: ProjectionEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
@@ -845,7 +883,7 @@ fn free_monoid_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
     { name: "enumerate", param_types: [ReceiverSelf], return_type: ContainerOf { source: SameAsReceiver, element: TupleOf { first: NamedTemplate { name: "Int" }, second: ReceiverElement } }, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeIterateBody }, callback_element_position: none },
     { name: "reverse", param_types: [ReceiverSelf], return_type: ReceiverSelf, size_effect: Present { value: IdentityEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
     collection_join_shape(),
-    collection_concat_shape(),
+    concat_roster_signature,
     { name: "list_push", param_types: [ReceiverSelf, ReceiverElement], return_type: ReceiverSelf, size_effect: none, cost_shape: none, callback_element_position: none },
     { name: "length", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "std.nat.Nat" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
     { name: "is_empty", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Bool" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none }
@@ -879,8 +917,10 @@ fn finitely_supported_function_templates() -> FreeMonoid<AlgebraFieldTemplate> {
 }
 
 fn algebra_method_template_name(name: String) -> Bool {
-  all_algebra_profiles()
-    |> any(profile => algebra_templates_for_profile(profile: profile) |> any(t => t.name == name))
+  any(
+    xs: all_algebra_profiles(),
+    predicate: profile => any(xs: algebra_templates_for_profile(profile: profile), predicate: t => t.name == name)
+  )
 }
 
 fn algebra_templates_for_profile(profile: AlgebraProfile) -> FreeMonoid<AlgebraFieldTemplate> {
@@ -933,7 +973,7 @@ fn all_algebra_field_templates() -> FreeMonoid<AlgebraFieldTemplate> {
 }
 
 fn all_algebra_template_names() -> FreeMonoid<String> {
-  all_algebra_field_templates() |> map(template => template.name)
+  map(xs: all_algebra_field_templates(), f: template => template.name)
 }
 
 fn trim(s: String) -> String {
@@ -1180,6 +1220,10 @@ fn non_empty<T>(xs: FreeMonoid<T>) -> Bool {
     true => false
     false => true
   }
+}
+
+fn count<T>(xs: FreeMonoid<T>) -> Int {
+  fold_list(xs: xs, empty: 0, cons: fn(acc, item) { acc + 1 })
 }
 
 fn length<T>(xs: FreeMonoid<T>) -> Int {
