@@ -10456,124 +10456,47 @@ fn format_error_nodes(
         .join("\n")
 }
 
-/// The environment variable a process's launcher sets to install an output policy:
-/// `gunbc.output_policy` `installed_output_policy_variable`.
-pub const INSTALLED_OUTPUT_POLICY_VARIABLE: &str = "GUNBC_OUTPUT_POLICY";
-
-/// Decode an installed output policy: `gunbc.output_policy` `installed_output_policy_value`,
-/// one `channel:Decision` pair per channel, comma-separated.
-///
-/// The decisions were evaluated in .dag by whoever launched this process from what its
-/// consumer reads (`channel_decision_for_reader`); this only transports them. Every channel
-/// must be named exactly once with a decision this seed decodes. Anything else refuses,
-/// because a channel left at its `Full` fallback would read as a policy that chose `Full`.
-pub fn decode_installed_output_policy(
-    value: &str,
-) -> Result<[v1_interpreter::OutputDecision; 6], String> {
-    use v1_interpreter::{OutputDecision, OUTPUT_CHANNEL_WORDS};
-    let mut decided: [Option<OutputDecision>; 6] = [None; 6];
-    for pair in value.split(',') {
-        let Some((word, decision)) = pair.split_once(':') else {
-            return Err(format!(
-                "the installed output policy entry `{pair}` is not a `channel:Decision` pair"
-            ));
-        };
-        let Some((channel, _)) = OUTPUT_CHANNEL_WORDS.iter().find(|(_, w)| *w == word) else {
-            return Err(format!(
-                "the installed output policy names channel `{word}`, which gunbc.output_policy does not declare"
-            ));
-        };
-        let slot = &mut decided[*channel as usize];
-        if slot.is_some() {
-            return Err(format!(
-                "the installed output policy names channel `{word}` more than once"
-            ));
-        }
-        *slot = Some(decode_output_decision(word, Some(decision))?);
-    }
-    let mut decisions = [OutputDecision::Full; 6];
-    for (channel, word) in OUTPUT_CHANNEL_WORDS {
-        match decided[channel as usize] {
-            Some(d) => decisions[channel as usize] = d,
-            None => {
-                return Err(format!(
-                    "the installed output policy does not name channel `{word}`"
-                ))
-            }
-        }
-    }
-    Ok(decisions)
-}
-
 /// Install the output policy this process's launcher declared in
-/// [`INSTALLED_OUTPUT_POLICY_VARIABLE`], before any channel is written.
+/// `gunbc.output_policy` `installed_output_policy_variable`, before any channel is written.
 ///
-/// Absent: nothing is installed and every channel stays at its `Full` fallback, which is what
-/// an operator's shell gets today. Present but undecodable: refused with the reason, so the
-/// caller stops before writing output the launcher's consumer did not ask for.
+/// Absent: nothing is installed and every channel answers the authority's
+/// `output_decision_fallback`, which is what an operator's shell gets today. Present but refused
+/// by the authority: refused with the authority's reason, so the caller stops before writing
+/// output the launcher's consumer did not ask for. The grammar -- the pair separator, the channel
+/// words, the decision words and the exactly-once rule -- is `gunbc.output_policy`'s
+/// `installed_output_policy_refusal`; what is left here is the environment read, which is host
+/// physics and has no `.dag` counterpart.
 pub fn install_output_policy_from_environment() -> Result<(), String> {
-    let Some(value) = std::env::var_os(INSTALLED_OUTPUT_POLICY_VARIABLE) else {
+    let variable = crate::gunbc_output_policy::installed_output_policy_variable();
+    let Some(value) = std::env::var_os(&variable) else {
         return Ok(());
     };
     let Some(value) = value.to_str() else {
-        return Err(format!(
-            "{INSTALLED_OUTPUT_POLICY_VARIABLE} is not valid UTF-8"
-        ));
+        return Err(format!("{variable} is not valid UTF-8"));
     };
-    let decisions = decode_installed_output_policy(value)
-        .map_err(|why| format!("{INSTALLED_OUTPUT_POLICY_VARIABLE} refused: {why}"))?;
-    v1_interpreter::set_output_policy(decisions);
+    if let Some(refusal) =
+        crate::gunbc_output_policy::installed_output_policy_refusal(value.to_string())
+    {
+        return Err(format!("{variable} refused: {refusal}"));
+    }
+    v1_interpreter::set_output_policy(value.to_string());
     Ok(())
 }
 
-/// The global flag a launcher passes to require that this process installed an output policy:
-/// `gunbc --require-output-policy <verb>`.
+/// Judge `gunbc.output_policy` `require_output_policy_flag`: required and not installed refuses,
+/// with the authority's reason.
 ///
-/// It exists for its POLARITY. A launcher that cannot run a shell can stop only on a command that
-/// fails, and a binary built before the installer ignores `GUNBC_OUTPUT_POLICY` and proceeds, so no
+/// The flag exists for its POLARITY. A launcher that cannot run a shell can stop only on a command
+/// that fails, and a binary built before the installer ignores the variable and proceeds, so no
 /// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
 /// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
-/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is false.
-pub const REQUIRE_OUTPUT_POLICY_FLAG: &str = "require-output-policy";
-
-/// Judge [`REQUIRE_OUTPUT_POLICY_FLAG`]: required and not installed refuses, with the reason.
+/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is
+/// false.
 pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
     if required && !installed {
-        Err(format!(
-            "--{REQUIRE_OUTPUT_POLICY_FLAG} refused: no output policy is installed; {INSTALLED_OUTPUT_POLICY_VARIABLE} is unset"
-        ))
+        Err(crate::gunbc_output_policy::require_output_policy_refusal())
     } else {
         Ok(())
-    }
-}
-
-/// Decode one channel's evaluated `gunbc.output_policy.OutputDecision` variant.
-///
-/// REFUSES an unrecognised or absent variant instead of answering `Full`. The
-/// distinction the previous arm erased: a module that cannot be resolved is an
-/// environment fact the caller already treats as best-effort, but a variant this
-/// seed does not recognise is DRIFT between the .dag authority and its
-/// realization — the authority grew an arm the seed cannot honour. Answering
-/// `Full` there is the worst available reply, because `Full` is the pre-funnel
-/// behaviour: a new decision would decode as "unchanged", emit no diagnostic, and
-/// read as landed while doing nothing. Found while adding the rollup grain the
-/// batch-grain projection needs (gunbc.design_argument::fail_closed — a failure arm must refuse,
-/// never widen).
-fn decode_output_decision(
-    channel: &str,
-    observed_variant: Option<&str>,
-) -> Result<v1_interpreter::OutputDecision, String> {
-    use v1_interpreter::OutputDecision;
-    match observed_variant {
-        Some("Suppressed") => Ok(OutputDecision::Suppressed),
-        Some("Condensed") => Ok(OutputDecision::Condensed),
-        Some("Full") => Ok(OutputDecision::Full),
-        Some(other) => Err(format!(
-            "output policy drift: gunbc.output_policy resolved channel `{channel}` to OutputDecision variant `{other}`, which this seed does not decode. The .dag authority and its seed realization disagree; refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed)."
-        )),
-        None => Err(format!(
-            "output policy drift: gunbc.output_policy resolved channel `{channel}` to a value that is not an OutputDecision variant. Refusing rather than substituting Full."
-        )),
     }
 }
 
@@ -20894,58 +20817,12 @@ mod annotation_erased_scan_projection {
 
 #[cfg(test)]
 mod output_policy_decode_tests {
-    use super::{
-        decode_installed_output_policy, decode_output_decision, output_policy_requirement,
-    };
-    use crate::v1_interpreter;
-    use crate::v1_interpreter::OutputDecision;
+    use super::output_policy_requirement;
 
-    // matches! rather than assert_eq! deliberately: OutputDecision carries no Debug,
-    // and deriving one on an interpreter carrier so a test can print it would be the
-    // test dictating the shape of the thing it observes.
-    #[test]
-    fn known_variants_decode_to_their_decision() {
-        assert!(matches!(
-            decode_output_decision("claim_result", Some("Suppressed")),
-            Ok(OutputDecision::Suppressed)
-        ));
-        assert!(matches!(
-            decode_output_decision("claim_result", Some("Condensed")),
-            Ok(OutputDecision::Condensed)
-        ));
-        assert!(matches!(
-            decode_output_decision("claim_result", Some("Full")),
-            Ok(OutputDecision::Full)
-        ));
-    }
-
-    // The discriminating control: before this repair an unrecognised variant answered
-    // Full, which is the pre-funnel behaviour — so an arm added to the .dag authority
-    // would have decoded as "unchanged" with no diagnostic. The refusal must name the
-    // channel and the variant, because those are the two facts needed to locate the
-    // drift between authority and seed.
-    #[test]
-    fn an_unrecognised_variant_refuses_instead_of_answering_full() {
-        let err = match decode_output_decision("claim_result", Some("RolledUp")) {
-            Ok(_) => panic!("an unknown OutputDecision variant must refuse, not decode"),
-            Err(e) => e,
-        };
-        assert!(
-            err.contains("claim_result"),
-            "refusal names the channel: {err}"
-        );
-        assert!(err.contains("RolledUp"), "refusal names the variant: {err}");
-    }
-
-    #[test]
-    fn an_absent_variant_refuses_instead_of_answering_full() {
-        let err = match decode_output_decision("progress", None) {
-            Ok(_) => panic!("a non-variant policy field must refuse, not decode"),
-            Err(e) => e,
-        };
-        assert!(err.contains("progress"), "refusal names the channel: {err}");
-    }
-
+    // The flag-polarity control, kept in Rust because it is the entry binary's own contract:
+    // required-and-uninstalled refuses, and the refusal names the flag and the variable the
+    // launcher set. Both spellings now come from `gunbc.output_policy`, so this also fails if a
+    // row there stops naming them.
     #[test]
     fn a_required_output_policy_refuses_only_when_none_is_installed() {
         match output_policy_requirement(true, false) {
@@ -20965,23 +20842,48 @@ mod output_policy_decode_tests {
     const REMOTE_ANSWER_POLICY: &str = "diagnostic:Full,advisory_diagnostic:Suppressed,claim_result:Full,progress:Suppressed,shell_trace:Suppressed,instrumentation:Suppressed";
 
     #[test]
-    fn the_remote_answer_policy_decodes_to_its_reader_channels() {
-        use v1_interpreter::{OutputChannel, OutputDecision};
-        let decisions = match decode_installed_output_policy(REMOTE_ANSWER_POLICY) {
-            Ok(d) => d,
-            Err(e) => panic!("the remote answer policy must decode: {e}"),
+    fn the_launcher_policy_is_the_authoritys_own_value_and_decodes_to_its_reader_channels() {
+        use crate::gunbc_output_policy::{
+            installed_output_decision, installed_output_policy_value, output_channels,
+            AdvisoryDiagnostic, ClaimResult, Diagnostic, Instrumentation, OutputChannel,
+            OutputDecision, Progress, ShellTrace,
         };
-        let at = |c: OutputChannel| decisions[c as usize];
-        assert!(at(OutputChannel::Diagnostic) == OutputDecision::Full);
-        assert!(at(OutputChannel::ClaimResult) == OutputDecision::Full);
-        assert!(at(OutputChannel::AdvisoryDiagnostic) == OutputDecision::Suppressed);
-        assert!(at(OutputChannel::Progress) == OutputDecision::Suppressed);
-        assert!(at(OutputChannel::ShellTrace) == OutputDecision::Suppressed);
-        assert!(at(OutputChannel::Instrumentation) == OutputDecision::Suppressed);
+        use std::rc::Rc;
+        // The restricted-compile launcher's exact value is the authority's own rendering of the
+        // two channels it grants a read. If the authority changes a word, this goes red at the
+        // same time the launcher's assignment does -- they are the same row.
+        let value = installed_output_policy_value(Rc::new(im::vector![Diagnostic, ClaimResult]));
+        assert_eq!(value, REMOTE_ANSWER_POLICY);
+        let at = |c: OutputChannel| installed_output_decision(value.clone(), c);
+        assert!(matches!(at(Diagnostic), Some(OutputDecision::Full)));
+        assert!(matches!(at(ClaimResult), Some(OutputDecision::Full)));
+        assert!(matches!(
+            at(AdvisoryDiagnostic),
+            Some(OutputDecision::Suppressed)
+        ));
+        assert!(matches!(at(Progress), Some(OutputDecision::Suppressed)));
+        assert!(matches!(at(ShellTrace), Some(OutputDecision::Suppressed)));
+        assert!(matches!(
+            at(Instrumentation),
+            Some(OutputDecision::Suppressed)
+        ));
+        // A whole policy decodes for every channel the authority declares: no channel is left at
+        // a fallback because the seed forgot to grow with the roster.
+        for channel in output_channels().iter() {
+            assert!(
+                installed_output_decision(value.clone(), channel.clone()).is_some(),
+                "the launcher's policy names every declared channel"
+            );
+        }
     }
 
+    // The fail-closed control the hand decode used to carry, kept at the same distance from the
+    // seed's behaviour: each broken policy must REFUSE, and the refusal must name the fact that
+    // locates it. Answering `Full` to any of these is the pre-funnel behaviour and reads as
+    // landed (gunbc.design_argument::fail_closed).
     #[test]
     fn an_installed_policy_that_omits_repeats_or_invents_a_channel_refuses() {
+        use crate::gunbc_output_policy::installed_output_policy_refusal;
         let omitted = REMOTE_ANSWER_POLICY.replace(",instrumentation:Suppressed", "");
         let repeated = format!("{REMOTE_ANSWER_POLICY},progress:Full");
         let invented = format!("{REMOTE_ANSWER_POLICY},stdout:Full");
@@ -20994,9 +20896,9 @@ mod output_policy_decode_tests {
             ("undecided", undecided.as_str(), "Quiet"),
             ("unpaired", unpaired.as_str(), "progress"),
         ] {
-            match decode_installed_output_policy(value) {
-                Ok(_) => panic!("{case}: `{value}` must refuse"),
-                Err(e) => assert!(
+            match installed_output_policy_refusal(value.to_string()) {
+                None => panic!("{case}: `{value}` must refuse"),
+                Some(e) => assert!(
                     e.contains(names),
                     "{case}: the refusal names `{names}`: {e}"
                 ),

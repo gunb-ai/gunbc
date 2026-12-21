@@ -255,13 +255,29 @@ fn main() {
 // `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.
 const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
+/// The clap argument id for `gunbc.output_policy` `require_output_policy_flag`. The id is this
+/// binary's own plumbing; every user-visible spelling of the flag comes from the authority, which
+/// spells it with its leading `--` because the restricted-compile launcher passes it verbatim on a
+/// command line.
+const REQUIRE_OUTPUT_POLICY_ARG_ID: &str = "require-output-policy-flag";
+
 fn cli_command() -> clap::Command {
+    let require_flag = v1_compiler::gunbc_output_policy::require_output_policy_flag();
+    let require_long: &'static str = Box::leak(
+        require_flag
+            .trim_start_matches('-')
+            .to_string()
+            .into_boxed_str(),
+    );
+    let policy_variable = v1_compiler::gunbc_output_policy::installed_output_policy_variable();
     <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
         .version(GUNBC_BUILD_IDENTITY)
         .arg(
-            clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
-                .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
-                .help("Refuse unless an output policy was installed from GUNBC_OUTPUT_POLICY")
+            clap::Arg::new(REQUIRE_OUTPUT_POLICY_ARG_ID)
+                .long(require_long)
+                .help(format!(
+                    "Refuse unless an output policy was installed from {policy_variable}"
+                ))
                 .global(true)
                 .action(clap::ArgAction::SetTrue),
         )
@@ -271,7 +287,7 @@ fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     let mut command = cli_command();
     let mut matches = command.clone().get_matches();
     if let Err(why) = v1_compiler::cli_run::output_policy_requirement(
-        matches.get_flag(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG),
+        matches.get_flag(REQUIRE_OUTPUT_POLICY_ARG_ID),
         v1_compiler::v1_interpreter::output_policy_installed(),
     ) {
         eprintln!("error: {why}");
@@ -1108,8 +1124,8 @@ fn render_diagnostics(result: &PipelineResult) {
     // a blocking diagnostic always is. The counts below still cover the whole population, so a
     // suppressed advisory is counted, never silent.
     let advisories_written = v1_compiler::v1_interpreter::output_decision(
-        v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
-    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
+        v1_compiler::gunbc_output_policy::OutputChannel::AdvisoryDiagnostic,
+    ) != v1_compiler::gunbc_output_policy::OutputDecision::Suppressed;
     for d in result.diagnostics.iter() {
         if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
             render_one_diagnostic(d, &index_map, "");
