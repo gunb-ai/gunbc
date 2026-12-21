@@ -2258,7 +2258,7 @@ fn w_lease_adopt_dir(claim: String) -> String {
 fn w_lease_adopt_setup(claim: String) -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.* \"$1\"/sudo-stub \"$1\"/sudo.log && [ ! -e \"$2\" ]", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
+    arguments: ["-c", "mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.* \"$1\"/sudo-stub \"$1\"/sudo.log \"$1\"/sudo-list.log && [ ! -e \"$2\" ]", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
   ))
 }
 
@@ -2304,13 +2304,13 @@ fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
   concat(concat(ln_rule, "~"), mk_rule)
 }
 
-fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
+fn w_lease_adopt_stub_script(log: String, listlog: String, pol_in: String) -> String {
   let pol = pol_in
   let stub_loop = "; j=\"$*\"; auth=0; listed=0; mrule=\"\"; POL=\""
   let body = "\"; IFS=\"~\"; for rule in $POL; do rc=\"$\{rule%% *}\"; if [ \"$rc\" = \"$c\" ]; then listed=1; rp=\"$\{rule#* }\"; if [ \"$rp\" = \"$rule\" ]; then rp=\"\"; fi; while [ \"$\{rp# }\" != \"$rp\" ]; do rp=\"$\{rp# }\"; done; hit=0; if [ -z \"$rp\" ]; then hit=1; else case \"$rp\" in ^*) if [[ \"$j\" =~ $rp ]]; then hit=1; fi ;; *) case \"$j\" in $rp) hit=1 ;; esac ;; esac; fi; if [ \"$hit\" = \"1\" ]; then auth=1; mrule=\"$rule\"; break; fi; fi; done; IFS=\" \"; "
-  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ] || [ \"$1\" = \"-ll\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"0\" ]; then echo \"LIST-REFUSED $c $*\" >> ")
-  let list_arm_mid = concat(concat(list_arm, log), "; exit 1; fi; printf 'Sudoers entry: stub\\n    RunAsUsers: root\\n    Options: !authenticate\\n    Commands:\\n\\t%s\\n    Matched: %s\\n' \"$mrule\" \"$c $j\"; echo \"LIST-OK $c $*\" >> ")
-  let list_arm_line = concat(concat(list_arm_mid, log), "; exit 0; fi")
+  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ] || [ \"$1\" = \"-ll\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), listlog), "; exit 1; fi; if [ \"$auth\" = \"0\" ]; then echo \"LIST-REFUSED $c $*\" >> ")
+  let list_arm_mid = concat(concat(list_arm, listlog), "; exit 1; fi; printf 'Sudoers entry: stub\\n    RunAsUsers: root\\n    Options: !authenticate\\n    Commands:\\n\\t%s\\n    Matched: %s\\n' \"$mrule\" \"$c $j\"; echo \"LIST-OK $c $*\" >> ")
+  let list_arm_line = concat(concat(list_arm_mid, listlog), "; exit 0; fi")
   let run_arm = concat(concat(concat(concat(concat(concat("c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> "), log), "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
   let run_arm_mid = concat(concat(run_arm, log), "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
   let run_arm_sed = concat(concat(run_arm_mid, log), "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
@@ -2318,7 +2318,7 @@ fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
   join([
     "#!/bin/bash",
     "set -f",
-    concat("echo \"$*\" >> ", log),
+    concat(concat(concat("case \"$1$2\" in -n-V*) : ;; -n-l*) echo \"$*\" >> ", listlog), "; *) echo \"$*\" >> ", log), "; esac"),
     concat(concat("if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ", log), "; exit 9; fi"),
     "shift",
     "if [ \"$1\" = \"-V\" ]; then echo \"Sudo version 1.9.16p2\"; exit 0; fi",
@@ -2332,7 +2332,8 @@ fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
 fn w_lease_adopt_sudo_stub(claim: String, pol: String) -> Bool {
   let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
   let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
-  let script = w_lease_adopt_stub_script(log: log, pol_in: pol)
+  let listlog = concat(w_lease_adopt_dir(claim: claim), "/sudo-list.log")
+  let script = w_lease_adopt_stub_script(log: log, listlog: listlog, pol_in: pol)
   let wrote = Filesystem.Write(path: stub, content: script)
   wrote.success && w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
@@ -2346,6 +2347,10 @@ fn w_lease_adopt_stub_path(claim: String) -> String {
 
 fn w_lease_adopt_stub_log(claim: String) -> String {
   concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
+}
+
+fn w_lease_adopt_stub_list_log(claim: String) -> String {
+  concat(w_lease_adopt_dir(claim: claim), "/sudo-list.log")
 }
 
 fn w_lease_adopt_row_src(token: String) -> String {
@@ -2431,6 +2436,15 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_log(claim: "elevated-publish")],
     ))
+    let recorded_list = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_list_log(claim: "elevated-publish")],
+    ))
+    let ask_mkdir = concat("LIST-OK /usr/bin/mkdir -- ", stage_dir)
+    let ask_dir = concat(concat(concat(concat(concat("LIST-OK /usr/bin/install -d -m 0700 -o ", user), " -g "), group), " -- "), stage_dir)
+    let ask_final = concat(concat(concat(concat(concat(concat("LIST-OK /usr/bin/install -m 0644 -o ", user), " -g "), group), " -- "), row_src), concat(" ", stage))
+    let ask_ln = concat(concat(concat("LIST-OK /usr/bin/ln -T -- ", stage), " "), lock as String)
+    let ask_rm = concat("LIST-OK /usr/bin/rm -rf -- ", stage_dir)
     let e0 = concat("-n mkdir -- ", stage_dir)
     let e0b = concat(e0, "\n-n install -d -m 0700 -o ")
     let e1 = concat(e0b, user)
@@ -2470,6 +2484,11 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
     let ino_after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
     (match published { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       recorded == expected &&
+      string_contains(s: recorded_list, pattern: ask_mkdir) &&
+      string_contains(s: recorded_list, pattern: ask_dir) &&
+      string_contains(s: recorded_list, pattern: ask_final) &&
+      string_contains(s: recorded_list, pattern: ask_ln) &&
+      string_contains(s: recorded_list, pattern: ask_rm) &&
       mode == "644" &&
       (match reacquire { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       (match again { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
@@ -2572,7 +2591,8 @@ test fn witness_lease_adoption_real_row_stage_failure_never_starts_the_elevated_
       LeaseBound {} => false
     }) &&
       w_lease_adopt_path_absent(path: lock as String) &&
-      w_lease_adopt_path_absent(path: w_lease_adopt_stub_log(claim: "rowstage-fail"))
+      w_lease_adopt_path_absent(path: w_lease_adopt_stub_log(claim: "rowstage-fail")) &&
+      w_lease_adopt_path_absent(path: w_lease_adopt_stub_list_log(claim: "rowstage-fail"))
   }
 }
 
@@ -2612,11 +2632,16 @@ test fn witness_lease_adoption_real_stage_dir_mkdir_failure_publishes_nothing() 
         arguments: [w_lease_adopt_stub_log(claim: "installdir-fail")],
       ))
       let expected = concat("-n mkdir -- ", stage_dir)
+      let recorded_list = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_list_log(claim: "installdir-fail")],
+      ))
       (match refused {
         BindRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
         LeaseBound {} => false
       }) &&
         recorded == expected &&
+        string_contains(s: recorded_list, pattern: concat("LIST-OK /usr/bin/mkdir -- ", stage_dir)) &&
         w_lease_adopt_path_absent(path: lock as String) &&
         w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8442"))
     }
@@ -3344,7 +3369,7 @@ fn w_lease_adopt_mkdir_probe() -> SudoNopasswdGrantListProbeShape {
 }
 
 fn w_lease_adopt_stub_stdout(claim: String) -> String {
-  w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "cat -- \"$1\"", "sh", w_lease_adopt_stub_log(claim: claim)]))
+  w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "cat -- \"$1\"", "sh", w_lease_adopt_stub_list_log(claim: claim)]))
 }
 
 test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> Bool {
@@ -3506,8 +3531,8 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
 
 fn w_class_render_admits(path: String, pattern_word: String) -> Bool {
   let out = w_exec_text(w_argv(
-    program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "[[ \"$1\" =~ $2 ]] && printf Y || printf N", "sh", path, pattern_word],
+    program: w_uncataloged(name: "bash"),
+    arguments: ["-c", "[[ \"$1\" =~ $2 ]] && printf Y || printf N", "bash", path, pattern_word],
   ))
   string_contains(s: out, pattern: "Y")
 }
