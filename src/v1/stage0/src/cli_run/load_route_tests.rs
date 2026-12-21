@@ -474,11 +474,13 @@ struct TempTree(PathBuf);
 
 impl TempTree {
     fn create(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-load-{tag}-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = workspace_root()
+            .join("target")
+            .join(format!(
+                "gunbc-load-{tag}-{}-{}",
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
         std::fs::create_dir_all(&dir).expect("temp tree");
         Self(dir)
     }
