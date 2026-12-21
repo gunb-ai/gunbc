@@ -90,6 +90,7 @@ fn relax_all(states: List<NodeState>, bounds: List<DifferenceBound>) -> RelaxPas
 type SolveAccum {
   states: List<NodeState>
   emptied: DifferenceBound?
+  settled: Bool
 }
 
 fn solve_difference_system(datum: NonEmptyStr, nodes: List<NonEmptyStr>, bounds: List<DifferenceBound>) -> DifferenceSystemSolution {
@@ -103,17 +104,16 @@ fn solve_difference_system(datum: NonEmptyStr, nodes: List<NonEmptyStr>, bounds:
         DifferenceSystemRefused { cause: DifferenceDatumUndeclared { datum: datum } }
       } else {
         let start = map(nodes, n => if n == datum { NodeState { node: n, known: true, low: 0, high: 0 } } else { NodeState { node: n, known: false, low: 0, high: 0 } })
-        let settled = fold(nodes, init: SolveAccum { states: start, emptied: none }, f: (a, _) =>
-          match a.emptied {
-            Present { value: _ } => a
-            Absent => let p = relax_all(states: a.states, bounds: bounds)
-              SolveAccum { states: p.states, emptied: p.emptied }
+        let settled = fold(nodes, init: SolveAccum { states: start, emptied: none, settled: false }, f: (a, _) =>
+          if a.settled || a.emptied != none { a } else {
+            let p = relax_all(states: a.states, bounds: bounds)
+            SolveAccum { states: p.states, emptied: p.emptied, settled: p.changed == none && p.emptied == none }
           })
         match settled.emptied {
           Present { value: b } => DifferenceSystemRefused { cause: DifferenceBoundsContradict { bound: b } }
           Absent =>
-            let check = relax_all(states: settled.states, bounds: bounds)
-            match check.changed {
+            let check = if settled.settled { none } else { relax_all(states: settled.states, bounds: bounds).changed }
+            match check {
               Present { value: b } => DifferenceSystemRefused { cause: DifferenceBoundsContradict { bound: b } }
               Absent => match first(filter(settled.states, s => !s.known)) {
                 Present { value: s } => DifferenceSystemRefused { cause: DifferenceNodeUnreached { node: s.node } }
