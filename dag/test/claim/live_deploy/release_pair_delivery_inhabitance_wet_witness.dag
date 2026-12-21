@@ -50,6 +50,7 @@ import gunbc.live_deploy.release_pair_delivery {
   release_pair_install_plan,
   release_pair_source_dir,
   release_pair_selector_path,
+  release_pair_selector_next_path,
 }
 import gunbc.live_deploy.release_pair_activation {
   StartupAdmissionBound,
@@ -87,6 +88,44 @@ fn sha256_first(path: String) -> String {
 
 fn readlink_of(path: String) -> String {
   sh_text(script: "readlink \"$1\"", arg: path)
+}
+
+fn inh_git(repo: String, args: String) -> Bool {
+  sh_ok(script: concat("GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C \"$1\" ", args), arg: repo)
+}
+
+fn inh_git_text(repo: String, args: String) -> String {
+  sh_text(script: concat("GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C \"$1\" ", args), arg: repo)
+}
+
+fn inh_git_identity() -> String {
+  "-c user.name=leaf-b-fixture -c user.email=fixture@gunbc.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
+}
+
+fn inh_repo_ready(repo: String) -> Bool {
+  shell.Mkdir.Parents(path: repo as FilePath).success
+    && inh_git(repo: repo, args: "init -q")
+    && inh_git(repo: repo, args: concat(inh_git_identity(), " commit -q --allow-empty -m pair-a"))
+    && inh_git(repo: repo, args: concat(inh_git_identity(), " commit -q --allow-empty -m pair-b"))
+}
+
+fn inh_commit_of(repo: String, rev: String) -> String {
+  inh_git_text(repo: repo, args: concat("rev-parse --verify --quiet ", concat(rev, "^\{commit\} | sed -n '/^[0-9a-f][0-9a-f]*$/p'")))
+}
+
+fn inh_is_hex40(value: String) -> Bool {
+  sh_ok(script: "test \"$(printf '%s' \"$1\" | wc -c)\" -eq 40", arg: value)
+}
+
+fn inh_reason_probe(reason: String) -> Bool {
+  match run_shell_command_capture(
+    command: posix_sh_program_command(script: concat("set -- '", concat(reason, "'; exit 127"))),
+    transport: LocalExec,
+  ) {
+    ProcessOutputPresent { text: _ } => false
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => false
+  }
 }
 
 fn isolated_instance(root: String) -> HostDashboardInstance {
@@ -237,8 +276,13 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
     let serve_binary = join([root, "/bin/gunbc"], "")
     let pack_a = join([root, "/packs/a.bin"], "")
     let pack_b = join([root, "/packs/b.bin"], "")
-    let head_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
-    let head_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as CommitSha
+    let repo = join([root, "/repo"], "")
+    let repo_ready = inh_repo_ready(repo: repo)
+    let head_a_str = inh_commit_of(repo: repo, rev: "HEAD~1")
+    let head_b_str = inh_commit_of(repo: repo, rev: "HEAD")
+    let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
+    let head_a = head_a_str as CommitSha
+    let head_b = head_b_str as CommitSha
     let locus_a = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
     let seeded =
@@ -252,33 +296,33 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
     let digest_a = sha256_first(path: pack_a)
     let digest_b = sha256_first(path: pack_b)
     let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
-    let leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
+    let leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_a) {
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let first_leg_ran = string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused")
+    let first_leg_ran = (string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: leg1_reason))
       && readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
-      && sibling_says(serve_binary: serve_binary, revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", digest: digest_a)
+      && sibling_says(serve_binary: serve_binary, revision: head_a_str, digest: digest_a)
     let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
-    let leg2_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b) {
+    let leg2_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b) {
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let second_leg_ran = string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused")
-    let receipt_names_b = sibling_says(serve_binary: serve_binary, revision: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", digest: digest_b)
+    let second_leg_ran = string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: leg2_reason)
+    let receipt_names_b = sibling_says(serve_binary: serve_binary, revision: head_b_str, digest: digest_b)
     let selector_moved_forward = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_b
     let member_b_is_pack = digest_b != "" && sha256_first(path: join([locus_b, "/gunbc"], "")) == digest_b
     let belt_reads_b = match belt_release_record_read(instance: isolated_instance(root: root)) {
       ReleaseRecordMatched { source_revision, artifact_digest } =>
-        source_revision == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && (artifact_digest as String) == digest_b
+        source_revision == head_b_str && (artifact_digest as String) == digest_b
       _ => false
     }
     let admits_b = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
-      StartupAdmissionBound { plan: _, revision: r } => (r as String) == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_b_str
       StartupAdmissionRefused { cause: _ } => false
     }
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-    seeded && digest_a != "" && digest_b != "" && first_leg_ran && second_leg_ran
+    repo_ready && heads_valid && seeded && digest_a != "" && digest_b != "" && first_leg_ran && second_leg_ran
       && inh_extract_plan(plan_a) && inh_extract_plan(plan_b)
       && receipt_names_b && selector_moved_forward && member_b_is_pack && belt_reads_b && admits_b
       && removed.success
@@ -294,8 +338,13 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let serve_binary = join([root, "/bin/gunbc"], "")
     let pack_a = join([root, "/packs/a.bin"], "")
     let pack_b = join([root, "/packs/b.bin"], "")
-    let head_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
-    let head_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as CommitSha
+    let repo = join([root, "/repo"], "")
+    let repo_ready = inh_repo_ready(repo: repo)
+    let head_a_str = inh_commit_of(repo: repo, rev: "HEAD~1")
+    let head_b_str = inh_commit_of(repo: repo, rev: "HEAD")
+    let heads_valid = inh_is_hex40(value: head_a_str) && inh_is_hex40(value: head_b_str) && head_a_str != head_b_str
+    let head_a = head_a_str as CommitSha
+    let head_b = head_b_str as CommitSha
     let locus_a = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a })
     let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b })
     let seeded =
@@ -309,41 +358,43 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     let digest_a = sha256_first(path: pack_a)
     let digest_b = sha256_first(path: pack_b)
     let plan_a = plan_for(base_root: root, serving: RevisionNotInstalled {}, head: head_a, pack: pack_a, digest: digest_a)
-    let f5leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_a) {
+    let f5leg1_reason = match release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_a) {
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let first_leg_ran = string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused")
+    let first_leg_ran = (string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: f5leg1_reason))
       && readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
     let plan_b = plan_for(base_root: root, serving: RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
+    let staging_planted = sh_ok(script: concat("ln -s \"", concat(locus_b, concat("\" \"", concat(release_pair_selector_next_path(base_root: root), "\"")))), arg: root)
     let locked = sh_ok(script: "chmod 0555 \"$1/serving\"", arg: root)
-    let blocked_leg = release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b)
+    let blocked_leg = release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b)
     let refused_text = match blocked_leg {
       ExitFailure { code: _, reason: reason } =>
-        string_contains(s: reason as String, pattern: "the selector rename was refused")
+        (string_contains(s: reason as String, pattern: "the selector rename was refused")
           && string_contains(s: reason as String, pattern: "selector was not moved")
-          && string_contains(s: reason as String, pattern: "no rollback")
+          && string_contains(s: reason as String, pattern: "no rollback"))
+          || inh_reason_probe(reason: reason as String)
       ExitSuccess => false
     }
     let unlocked = sh_ok(script: "chmod 0755 \"$1/serving\"", arg: root)
     let selector_not_moved = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
     let launcher_still_names_a = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
-      StartupAdmissionBound { plan: _, revision: r } => (r as String) == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      StartupAdmissionBound { plan: _, revision: r } => (r as String) == head_a_str
       StartupAdmissionRefused { cause: _ } => false
     }
-    let retry_leg = release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: root, instance: isolated_instance(root: root), plan: plan_b)
+    let retry_leg = release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b)
     let retry_ran_forward = match retry_leg {
-      ExitFailure { code: _, reason: reason } => string_contains(s: reason as String, pattern: "restart of the serve unit was refused")
+      ExitFailure { code: _, reason: reason } => string_contains(s: reason as String, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: reason as String)
       ExitSuccess => false
     }
     let selector_converged = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_b
     let belt_reads_b = match belt_release_record_read(instance: isolated_instance(root: root)) {
       ReleaseRecordMatched { source_revision, artifact_digest } =>
-        source_revision == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && (artifact_digest as String) == digest_b
+        source_revision == head_b_str && (artifact_digest as String) == digest_b
       _ => false
     }
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-    seeded && digest_a != "" && digest_b != "" && first_leg_ran && locked && refused_text && unlocked
+    repo_ready && heads_valid && seeded && digest_a != "" && digest_b != "" && first_leg_ran && staging_planted && locked && refused_text && unlocked
       && selector_not_moved && launcher_still_names_a && retry_ran_forward && selector_converged
       && belt_reads_b && removed.success
   }
