@@ -4,20 +4,22 @@ import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
 import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.measure { Measure, measure_count }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
-import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonArray, JsonObject, json_kv, json_string, json_int, json_array, json_object }
+import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
+import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat, member_string, chain_envelope_read, EnvelopeReadAt, EnvelopeUnreadable }
 import product.capacity.pool {
-  Pool, PoolOutcome, PoolAdvanced, PoolRefused, PoolRefusal, LedgerRefusal,
+  Pool, PoolLease, NoReplenishment, LapseAtPeriodEnd, pool_with, PoolOutcome, PoolAdvanced, PoolRefused, PoolRefusal, LedgerRefusal,
   LeaseCrossesLapse, PoolInstantBeforeAnchor, LeaseAlreadyLapsed, LeaseUnknownToPool, EmptyTerm,
   PoolReading, PoolRead, PoolReadingRefused,
   pool_acquire, pool_replay_acquire, pool_settle, pool_release, lapse_pass, observe_upstream_remaining, pool_reading_at, pool_refusal_wire, pool_reanchor,
 }
-import extdeps.accounting.encumbrance { EncumbranceRefusal, ExceedsAppropriation, UnknownEncumbrance, DuplicateReference, ExpenditureExceedsEncumbrance, AlreadyTerminal }
+import extdeps.accounting.encumbrance { Encumbrance, Held, Expended, Released, EncumbranceRefusal, ExceedsAppropriation, UnknownEncumbrance, DuplicateReference, ExpenditureExceedsEncumbrance, AlreadyTerminal }
 import product.capacity.event_chain {
   PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt,
   AppendDecision, AppendAdmitted, AppendStale, EventDecode, EventDecoded, EventUndecodable,
 }
 import std.durable_compare_and_set { cas_generation }
+import std.resource_release_law { FencedResource, QuiescenceRequired }
 import product.capacity.lease { LeasePolicy, LeaseGrant, lease_grant, lease_fence_of }
 
 data pool_event_schema: String = "capacity-pool-event/v1"
@@ -152,7 +154,11 @@ type FoldAcc<Q, S> {
 }
 
 fn pool_fold<Q, S>(root: Pool<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
-  let acc = fold(oldest_first, init: FoldAcc { pool: root, generation: 0, refused: none }, f: (st, env) =>
+  pool_fold_from(start: root, generation: 0, oldest_first: oldest_first)
+}
+
+fn pool_fold_from<Q, S>(start: Pool<Q, S>, generation: Nat, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+  let acc = fold(oldest_first, init: FoldAcc { pool: start, generation: generation, refused: none }, f: (st, env) =>
     match st.refused {
       Present { value: _ } => st
       Absent =>
@@ -222,6 +228,228 @@ fn grant_from_admission<Q, S>(request: SeatRequest<Q, S>, admission: AppendDecis
         Absent => none
         Present { value: cg } =>
           Present { value: lease_grant(reference: request.reference, fence: lease_fence_of(admitting_event: h, generation: cg), granted_at: request.at, policy: policy) }
+      }
+  }
+}
+
+data pool_checkpoint_schema: String = "capacity-pool-checkpoint/v1"
+
+data pool_checkpoint_kind: String = "checkpoint"
+
+type PoolCheckpointLeaseState
+  = CheckpointHeld { maximum_liability: Nat }
+  | CheckpointExpended { actual: Nat, settled_at: String }
+
+type PoolCheckpointLease {
+  reference: NonEmptyStr
+  acquired_at: EpochSecs
+  expires_at: EpochSecs
+  state: PoolCheckpointLeaseState
+}
+
+type PoolCheckpoint {
+  compacts: EventId
+  generation: Nat
+  leases: List<PoolCheckpointLease>
+}
+
+fn pool_lease_survives_checkpoint<Q, S>(pool: Pool<Q, S>, lease: PoolLease<Q, S>, at: EpochSecs) -> Bool {
+  match lease.encumbrance.state {
+    Released { reason: _, released_at: _ } => false
+    Expended { actual: _, settled_at: _ } => true
+    Held { maximum_liability: _ } =>
+      if at < lease.expires_at { true } else {
+        match pool.release_law {
+          FencedResource => false
+          QuiescenceRequired => true
+        }
+      }
+  }
+}
+
+fn pool_checkpoint_lease_of<Q, S>(lease: PoolLease<Q, S>) -> PoolCheckpointLease? {
+  match lease.encumbrance.state {
+    Released { reason: _, released_at: _ } => none
+    Held { maximum_liability: m } => Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: measure_count(m) } } }
+    Expended { actual: a, settled_at: t } => Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointExpended { actual: measure_count(a), settled_at: t as String } } }
+  }
+}
+
+type PoolCheckpointProposal
+  = PoolCheckpointProposed { checkpoint: PoolCheckpoint }
+  | PoolCheckpointInadmissible { reason: String }
+
+fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat, at: EpochSecs) -> PoolCheckpointProposal {
+  match pool.replenishment {
+    LapseAtPeriodEnd { period: _ } => PoolCheckpointInadmissible { reason: "the pool lapses at a period end, and a checkpoint carries leases only, so a re-anchored period would not survive it" }
+    NoReplenishment =>
+      PoolCheckpointProposed {
+        checkpoint: PoolCheckpoint {
+          compacts: compacts,
+          generation: generation,
+          leases: pool.leases |> filter(l => pool_lease_survives_checkpoint(pool: pool, lease: l, at: at)) |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { Present { value: c } => [c]  Absent => [] }),
+        },
+      }
+  }
+}
+
+fn pool_lease_of_checkpoint<Q, S>(lease: PoolCheckpointLease) -> PoolLease<Q, S> {
+  PoolLease {
+    encumbrance: Encumbrance {
+      reference: lease.reference,
+      state: match lease.state {
+        CheckpointHeld { maximum_liability: m } => Held { maximum_liability: Measure { count: m } }
+        CheckpointExpended { actual: a, settled_at: t } => Expended { actual: Measure { count: a }, settled_at: t }
+      },
+    },
+    acquired_at: lease.acquired_at,
+    expires_at: lease.expires_at,
+  }
+}
+
+fn pool_fold_over<Q, S>(root: Pool<Q, S>, base: ChainEnvelope<PoolCheckpoint>?, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+  match base {
+    Absent => pool_fold(root: root, oldest_first: oldest_first)
+    Present { value: b } =>
+      match root.replenishment {
+        LapseAtPeriodEnd { period: _ } => PoolFoldRefused { at_event: b.id, wire: "a checkpoint carries leases only, and this pool lapses at a period end, so the checkpoint cannot stand for its history" }
+        NoReplenishment =>
+          pool_fold_from(
+            start: pool_with(pool: root, leases: map(b.event.payload.leases, l => pool_lease_of_checkpoint(lease: l))),
+            generation: b.event.payload.generation,
+            oldest_first: oldest_first,
+          )
+      }
+  }
+}
+
+fn pool_checkpoint_lease_json(lease: PoolCheckpointLease) -> JsonValue {
+  json_object(members: concat([
+    json_kv(key: "reference", value: json_string(s: lease.reference as String)),
+    json_kv(key: "acquired_at", value: json_int(n: lease.acquired_at)),
+    json_kv(key: "expires_at", value: json_int(n: lease.expires_at)),
+  ], match lease.state {
+    CheckpointHeld { maximum_liability: m } => [
+      json_kv(key: "state", value: json_string(s: "held")),
+      json_kv(key: "maximum_liability", value: json_int(n: m)),
+    ]
+    CheckpointExpended { actual: a, settled_at: t } => [
+      json_kv(key: "state", value: json_string(s: "expended")),
+      json_kv(key: "actual", value: json_int(n: a)),
+      json_kv(key: "settled_at", value: json_string(s: t)),
+    ]
+  }))
+}
+
+fn pool_checkpoint_wire_text(event: ChainEvent<PoolCheckpoint>) -> String {
+  chain_event_wire_text(schema: pool_checkpoint_schema, e: event, kind: pool_checkpoint_kind, members: [
+    json_kv(key: "compacts", value: json_string(s: event.payload.compacts as String)),
+    json_kv(key: "generation", value: json_int(n: event.payload.generation)),
+    json_kv(key: "leases", value: json_array(elements: map(event.payload.leases, l => pool_checkpoint_lease_json(lease: l)))),
+  ])
+}
+
+fn pool_checkpoint_lease_decode(doc: JsonValue) -> PoolCheckpointLease? {
+  match member_nonempty(doc: doc, key: "reference") {
+    Absent => none
+    Present { value: r } =>
+      match member_nat(doc: doc, key: "acquired_at") {
+        Absent => none
+        Present { value: acquired } =>
+          match member_nat(doc: doc, key: "expires_at") {
+            Absent => none
+            Present { value: expires } =>
+              match member_string(doc: doc, key: "state") {
+                Absent => none
+                Present { value: word } =>
+                  if word == "held" {
+                    match member_nat(doc: doc, key: "maximum_liability") {
+                      Absent => none
+                      Present { value: m } => Present { value: PoolCheckpointLease { reference: r, acquired_at: acquired, expires_at: expires, state: CheckpointHeld { maximum_liability: m } } }
+                    }
+                  } else if word == "expended" {
+                    match member_nat(doc: doc, key: "actual") {
+                      Absent => none
+                      Present { value: a } =>
+                        match member_string(doc: doc, key: "settled_at") {
+                          Absent => none
+                          Present { value: t } => Present { value: PoolCheckpointLease { reference: r, acquired_at: acquired, expires_at: expires, state: CheckpointExpended { actual: a, settled_at: t } } }
+                        }
+                    }
+                  } else {
+                    none
+                  }
+              }
+          }
+      }
+  }
+}
+
+type PoolCheckpointLeasesDecode
+  = CheckpointLeasesDecoded { leases: List<PoolCheckpointLease> }
+  | CheckpointLeasesUndecodable { reason: String }
+
+fn pool_checkpoint_leases_decode(doc: JsonValue) -> PoolCheckpointLeasesDecode {
+  match json_object_unique_member(v: doc, key: "leases") {
+    JsonMemberFound { value: JsonArray { elements: xs } } => {
+      let decoded = flat_map(xs, x => match pool_checkpoint_lease_decode(doc: x) { Present { value: l } => [l]  Absent => [] })
+      if count(decoded) != count(xs) {
+        CheckpointLeasesUndecodable { reason: "a checkpoint lease did not decode" }
+      } else if count(distinct_references(leases: decoded)) != count(decoded) {
+        CheckpointLeasesUndecodable { reason: "a checkpoint names one reference twice" }
+      } else {
+        CheckpointLeasesDecoded { leases: decoded }
+      }
+    }
+    JsonMemberFound { value: _ } => CheckpointLeasesUndecodable { reason: "leases is not an array" }
+    JsonMemberAbsent => CheckpointLeasesUndecodable { reason: "leases missing" }
+    JsonMemberDuplicated { count: _ } => CheckpointLeasesUndecodable { reason: "leases repeated" }
+    JsonMemberNotAnObject => CheckpointLeasesUndecodable { reason: "the checkpoint is not an object" }
+  }
+}
+
+fn distinct_references(leases: List<PoolCheckpointLease>) -> List<String> {
+  fold(leases, init: [] as List<String>, f: (acc, l) => if any(acc, r => r == (l.reference as String)) { acc } else { concat(acc, [l.reference as String]) })
+}
+
+type PoolChainObject
+  = PoolChainEvent { event: ChainEvent<PoolEvent> }
+  | PoolChainCheckpoint { checkpoint: ChainEvent<PoolCheckpoint> }
+  | PoolChainUndecodable { reason: String }
+
+fn pool_chain_object_decode(text: String) -> PoolChainObject {
+  match chain_envelope_read(text: text) {
+    EnvelopeUnreadable { reason: why } => PoolChainUndecodable { reason: why }
+    EnvelopeReadAt { schema: s, doc: doc, event: env } =>
+      if s == pool_event_schema {
+        match pool_event_kind_decode(doc: doc, word: env.payload) {
+          Absent => PoolChainUndecodable { reason: join(["kind ", env.payload, " did not decode"], "") }
+          Present { value: payload } => PoolChainEvent { event: ChainEvent { partition: env.partition, parent: env.parent, recorded_at: env.recorded_at, actor: env.actor, payload: payload } }
+        }
+      } else if s == pool_checkpoint_schema {
+        if env.payload != pool_checkpoint_kind {
+          PoolChainUndecodable { reason: join(["a checkpoint's kind is ", env.payload, ", not ", pool_checkpoint_kind], "") }
+        } else {
+          match env.parent {
+            Present { value: p } => PoolChainUndecodable { reason: join(["a checkpoint names the parent ", p as String, ", and a checkpoint starts its chain"], "") }
+            Absent =>
+              match member_nonempty(doc: doc, key: "compacts") {
+                Absent => PoolChainUndecodable { reason: "a checkpoint names no compacted head" }
+                Present { value: compacted } =>
+                  match member_nat(doc: doc, key: "generation") {
+                    Absent => PoolChainUndecodable { reason: "a checkpoint's generation is missing or not a non-negative integer" }
+                    Present { value: g } =>
+                      match pool_checkpoint_leases_decode(doc: doc) {
+                        CheckpointLeasesUndecodable { reason: why } => PoolChainUndecodable { reason: why }
+                        CheckpointLeasesDecoded { leases: ls } =>
+                          PoolChainCheckpoint { checkpoint: ChainEvent { partition: env.partition, parent: none, recorded_at: env.recorded_at, actor: env.actor, payload: PoolCheckpoint { compacts: (compacted as String) as EventId, generation: g, leases: ls } } }
+                      }
+                  }
+              }
+          }
+        }
+      } else {
+        PoolChainUndecodable { reason: join(["schema ", s, " is neither ", pool_event_schema, " nor ", pool_checkpoint_schema], "") }
       }
   }
 }
