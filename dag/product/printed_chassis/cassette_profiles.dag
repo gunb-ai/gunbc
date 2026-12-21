@@ -1,8 +1,9 @@
 module product.printed_chassis.cassette_profiles
-import std.measure {micrometer_count}
 import std.types {List}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutline,BoardOutlineKnown,BoardOutlinePending,RetainPlatformPowerAssembly,IndependentPowerCassette,transplant_obligations,retained_platform_subsystems}
-import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MountingReferencePending,jade_image_mount_reading}
+import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,jade_image_mount_reading,BoardMountingReference,MeasuredMountReading,MeasuredMountPoint,MeasuredOutlineEdge,PublishedExtent,KeyholePadRoundEnd,FasteningUndetermined,FrontLeftBoundingBoxXRightDepthRear}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolved,CollinsSurveyRefused,edge_letter,edge_place,edge_position_axis,hole_silkscreen}
+import std.orthogonal_geometry {Axis2X,Axis2Y}
 import extdeps.external_authority {CitedToAuthority}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
 import extdeps.ocp.mt_jade.subject {mt_jade_subject_authority_anchor}
@@ -45,14 +46,27 @@ data mt_jade_profile:CassetteProfile = CassetteProfile {
  power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
 }
 fn collins_outline() -> BoardOutline {
- let r=collins_datasheet_mechanicals
- if micrometer_count(m:r.first_board_dimension)>micrometer_count(m:r.chassis_width) && micrometer_count(m:r.second_board_dimension)<micrometer_count(m:r.chassis_width) {
- BoardOutlineKnown {width:r.second_board_dimension,depth:r.first_board_dimension,standing:r.standing}
- } else {BoardOutlinePending}
+ match collins_board_survey_solution() {
+ CollinsSurveyRefused {cause:_}=>BoardOutlinePending
+ CollinsSurveySolved {edges:_,holes:_,outline:_,envelope:e}=>BoardOutlineKnown {width:e.width,depth:e.depth,standing:collins_board_survey_standing()}
+ }
+}
+fn collins_mounting() -> BoardMountingReference {
+ match collins_board_survey_solution() {
+ CollinsSurveyRefused {cause:_}=>MountingReferencePending {read_obligation:"The Mt. Collins board survey refuses: its readings contradict one another, leave a feature unplaced, or put a hole outside the outline. Re-measure the named reading and correct product.printed_chassis.mt_collins_board_survey."}
+ CollinsSurveySolved {edges:es,holes:hs,outline:_,envelope:e}=>MeasuredLocationReference {reading:MeasuredMountReading {
+ datum:FrontLeftBoundingBoxXRightDepthRear {},
+ edges:map(es,x=>MeasuredOutlineEdge {letter:edge_letter(e:x.edge),place:edge_place(e:x.edge),axis:match edge_position_axis(e:x.edge) {Axis2X=>"x" Axis2Y=>"y"},low_nm:x.position.low_nm,high_nm:x.position.high_nm}),
+ points:map(hs,h=>MeasuredMountPoint {label:hole_silkscreen(h:h.hole),kind:KeyholePadRoundEnd,from_left_low_nm:h.from_left.low_nm,from_left_high_nm:h.from_left.high_nm,from_front_low_nm:h.from_front.low_nm,from_front_high_nm:h.from_front.high_nm}),
+ envelope_width:e.width,envelope_depth:e.depth,
+ published:[PublishedExtent {source:extdeps.portwell.aptsa_627211_b4.extdeps_external_authority_anchor,width:collins_datasheet_mechanicals.second_board_dimension,depth:collins_datasheet_mechanicals.first_board_dimension}],
+ fastening:FasteningUndetermined,standing:collins_board_survey_standing()
+ }}
+ }
 }
 data mt_collins_profile:CassetteProfile = CassetteProfile {
- id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant; exact chassis/board revision pending",outline:collins_outline(),
- mounting:MountingReferencePending {read_obligation:"Full-board revision-matched drawing required. Guide Figures 11/12 are cropped or occluded; do not copy Jade's map. Recheck Portwell metric/inch disagreement and inferred axis assignment."},
+ id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant (mtcollins1, measured out of its 1U chassis)",outline:collins_outline(),
+ mounting:collins_mounting(),
  power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
 }
 data cassette_profiles:List<CassetteProfile> = [altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_collins_profile,mt_jade_profile]

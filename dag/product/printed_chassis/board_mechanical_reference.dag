@@ -27,9 +27,23 @@ type ImageMountReading {
  source:ExternalAuthority,source_read:SpecificationCitationReadReceipt,
  standing:BoardLocationStanding,coverage:ImageMountCoverage,accuracy:ImageMountAccuracy
 }
+type MeasuredMountKind = KeyholePadRoundEnd
+type MeasuredMountFastening = FasteningUndetermined
+type MeasuredMountPoint {
+ label:NonEmptyStr,kind:MeasuredMountKind,
+ from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
+}
+type MeasuredOutlineEdge {letter:NonEmptyStr,place:NonEmptyStr,axis:NonEmptyStr,low_nm:Int,high_nm:Int}
+type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer}
+type MeasuredMountReading {
+ datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
+ envelope_width:Micrometer,envelope_depth:Micrometer,
+ published:List<PublishedExtent>,fastening:MeasuredMountFastening,standing:CitedFigureStanding
+}
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
  | ImageLocationReference {reading:ImageMountReading}
+ | MeasuredLocationReference {reading:MeasuredMountReading}
  | MountingReferencePending {read_obligation:NonEmptyStr}
 
 fn standard_location_reference(roster:BoardStandardLocationRoster?) -> BoardMountingReference {
@@ -138,6 +152,25 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"standing",value:json_string(s:location_standing_label(standing:r.standing))),
  json_kv(key:"standard_coordinates",value:json_array(elements:map(filter(standard_mounting_grid_locations(grid:roster.grid),m=>m.id==r.location),m=>json_object(members:[json_kv(key:"along_rear_edge_um",value:json_int(n:micrometer_count(m:m.along_rear_edge))),json_kv(key:"depth_from_rear_edge_um",value:json_int(n:micrometer_count(m:m.depth_from_rear_edge)))]))))
  ]))))])
+ MeasuredLocationReference {reading:r}=>json_object(members:[
+ json_kv(key:"kind",value:json_string(s:"measured-survey")),
+ json_kv(key:"evidence",value:cited_figure_json(standing:r.standing)),
+ json_kv(key:"datum",value:json_string(s:match r.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left corner of the measured outline's bounding box; X right from the left edge, depth rearward from the front edge."})),
+ json_kv(key:"fastening",value:json_string(s:match r.fastening {FasteningUndetermined=>"undetermined: keyhole slot geometry and the stud or screw form are unmeasured"})),
+ json_kv(key:"envelope_um",value:json_array(elements:[json_int(n:micrometer_count(m:r.envelope_width)),json_int(n:micrometer_count(m:r.envelope_depth))])),
+ json_kv(key:"edges",value:json_array(elements:map(r.edges,e=>json_object(members:[json_kv(key:"edge",value:json_string(s:e.letter)),json_kv(key:"place",value:json_string(s:e.place)),json_kv(key:"axis",value:json_string(s:e.axis)),json_kv(key:"low_nm",value:json_int(n:e.low_nm)),json_kv(key:"high_nm",value:json_int(n:e.high_nm))])))),
+ json_kv(key:"points",value:json_array(elements:map(r.points,p=>json_object(members:[
+ json_kv(key:"label",value:json_string(s:p.label)),
+ json_kv(key:"feature",value:json_string(s:match p.kind {KeyholePadRoundEnd=>"keyhole pad, centre of the round end"})),
+ json_kv(key:"from_left_nm",value:json_array(elements:[json_int(n:p.from_left_low_nm),json_int(n:p.from_left_high_nm)])),
+ json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:p.from_front_low_nm),json_int(n:p.from_front_high_nm)]))
+ ])))),
+ json_kv(key:"published_extents",value:json_array(elements:map(r.published,x=>json_object(members:[
+ json_kv(key:"source",value:json_string(s:uri_wire(uri:x.source.uri) as String)),
+ json_kv(key:"width_minus_envelope_um",value:json_int(n:(micrometer_count(m:x.width) as Int)-(micrometer_count(m:r.envelope_width) as Int))),
+ json_kv(key:"depth_minus_envelope_um",value:json_int(n:(micrometer_count(m:x.depth) as Int)-(micrometer_count(m:r.envelope_depth) as Int)))
+ ]))))
+ ])
  ImageLocationReference {reading:r}=>json_object(members:[
  json_kv(key:"kind",value:json_string(s:"image-derived-candidates")),
  json_kv(key:"source",value:json_string(s:uri_wire(uri:r.source.uri) as String)),

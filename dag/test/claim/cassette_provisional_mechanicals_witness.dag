@@ -8,17 +8,19 @@ import product.printed_chassis.tray {tray_join_size}
 import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
 import product.printed_chassis.board_mechanical_reference {jade_image_mount_reading,jade_raster_calibration,CandidateMountPixel,image_from_left_um,image_from_front_um,placement_admitted,mounting_reference_json,MountingReferencePending,ImageLocationReference,StandardLocationReference}
 import product.printed_chassis.platform_projects_review {platform_projects_review}
-import extdeps.portwell.aptsa_627211_b4 {collins_datasheet_mechanicals}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolved,CollinsSurveyRefused}
 import extdeps.external_authority {CitedToAuthority,TranscribedUncited}
 import extdeps.boards.types {HoleCorrespondenceInferred,HolePositionEstimatedFromImage,HolePhysicallyConfirmedPresent,standoff_placement,StandoffAdmitted,StandoffProhibited}
 import extdeps.languages.json.emit {serialize_json,JsonValue,JsonArray,JsonObject,JsonNull,JsonBool,JsonNumber,JsonString}
 import extdeps.languages.json.parse {json_field,json_field_string,json_field_bool,FieldRead,FieldAbsent,FieldMalformed}
 
-test fn collins_outline_joins_upstream_dimensions_and_evidence() -> Bool {
- let r=collins_datasheet_mechanicals
+test fn collins_outline_is_the_measured_envelope_with_observed_evidence() -> Bool {
  match mt_collins_profile.outline {
  BoardOutlinePending=>false
- BoardOutlineKnown {width:w,depth:d,standing:s}=>w==r.second_board_dimension && d==r.first_board_dimension && s==r.standing && micrometer_count(m:w)<micrometer_count(m:r.chassis_width) && micrometer_count(m:d)>micrometer_count(m:r.chassis_width)
+ BoardOutlineKnown {width:w,depth:d,standing:s}=>match collins_board_survey_solution() {
+ CollinsSurveyRefused {cause:_}=>false
+ CollinsSurveySolved {edges:_,holes:_,outline:_,envelope:e}=>w==e.width && d==e.depth && s==collins_board_survey_standing()
+ }
  }
 }
 test fn unverified_image_position_refuses_while_known_correspondence_admits() -> Bool {
@@ -38,8 +40,8 @@ test fn renamed_profile_retains_its_mounting_reference() -> Bool {
 fn kind_is(v:JsonValue,wanted:String) -> Bool {
  match json_field_string(obj:v,key:"kind") {FieldRead {value:s}=>s==wanted FieldAbsent=>false FieldMalformed {cause:_}=>false}
 }
-test fn reference_emitter_distinguishes_altra_jade_and_unresolved_profiles() -> Bool {
- kind_is(v:mounting_reference_json(reference:altra_profile.mounting),wanted:"standard-location-correspondence") && kind_is(v:mounting_reference_json(reference:mt_jade_profile.mounting),wanted:"image-derived-candidates") && kind_is(v:mounting_reference_json(reference:mt_collins_profile.mounting),wanted:"pending") && kind_is(v:mounting_reference_json(reference:gh200_p4261_profile.mounting),wanted:"pending")
+test fn reference_emitter_distinguishes_altra_jade_collins_and_unresolved_profiles() -> Bool {
+ kind_is(v:mounting_reference_json(reference:altra_profile.mounting),wanted:"standard-location-correspondence") && kind_is(v:mounting_reference_json(reference:mt_jade_profile.mounting),wanted:"image-derived-candidates") && kind_is(v:mounting_reference_json(reference:mt_collins_profile.mounting),wanted:"measured-survey") && kind_is(v:mounting_reference_json(reference:gh200_p4261_profile.mounting),wanted:"pending")
 }
 fn has_reference(v:JsonValue) -> Bool {
  match json_field(obj:v,key:"mounting_reference") {FieldRead {value:m}=>match json_field_string(obj:m,key:"kind") {FieldRead {value:_}=>true FieldAbsent=>false FieldMalformed {cause:_}=>false} FieldAbsent=>false FieldMalformed {cause:_}=>false}

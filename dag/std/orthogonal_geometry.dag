@@ -465,6 +465,18 @@ fn orthogonal_loop2(vertices: List<Point2>) -> OrthogonalConstruction<Orthogonal
 fn loop2_vertices(l: OrthogonalLoop2) -> List<Point2> { l.vertices }
 fn loop2_frame(l: OrthogonalLoop2) -> CoordinateFrameIdentity { l.frame }
 
+fn ray_crosses_edge(e: LoopEdge, p: Point2) -> Bool {
+  let x = point2_x(p: e.start)
+  let y_lo = std.realization_width.int_min(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  let y_hi = std.realization_width.int_max(a: point2_y(p: e.start), b: point2_y(p: e.end))
+  x == point2_x(p: e.end) && x > point2_x(p: p) && point2_y(p: p) >= y_lo && point2_y(p: p) < y_hi
+}
+
+fn loop2_contains_point(l: OrthogonalLoop2, p: Point2) -> Bool {
+  coordinate_frame_identity_eq(a: l.frame, b: p.frame)
+    && count(filter(loop_edges(vertices: l.vertices), e => ray_crosses_edge(e: e, p: p))) % 2 == 1
+}
+
 type AxisAlignedSurface3 sole_constructor {
   plane: Plane3
   extent: AxisAlignedRectangle2
