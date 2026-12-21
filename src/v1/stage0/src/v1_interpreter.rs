@@ -29085,29 +29085,15 @@ fn fixture_leaf(name: &str, span: Rc<crate::v1_std_core::SourceSpan>) -> Rc<Node
 mod map_shell_outputs_optional_stream_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{
         make_field_init_node, make_field_node, make_text_part_node, no_span, Cardinality,
         InferredNode,
     };
 
     use super::bounded_shell_host_drain::CapturedStreamEvidence;
-    use super::{
-        map_shell_outputs, str_value, ExecutionMode, InterpContext, ShellLegExec, ShellResult,
-        Value,
-    };
-
-    fn map_shell_outputs_test_context() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
+    use super::{map_shell_outputs, str_value, ShellLegExec, ShellResult, Value};
 
     fn shell_result_fixture(exit_code: i32, stdout_text: &str, stderr_text: &str) -> ShellResult {
         ShellResult {
@@ -29130,8 +29116,8 @@ mod map_shell_outputs_optional_stream_tests {
         }
     }
 
-    fn map_optional_stream_field(exit_code: i32, from_key: &str) -> Value {
-        let ctx = map_shell_outputs_test_context();
+    fn assert_optional_stream_field(exit_code: i32, from_key: &str, expected: Option<&str>) {
+        let ctx = super::witness_carrier::test_ctx();
         let span = no_span();
         let str_type = super::fixture_leaf("String", span.clone());
         let mut field = make_field_node(
@@ -29175,40 +29161,30 @@ mod map_shell_outputs_optional_stream_tests {
             &ctx,
         )
         .expect("map_shell_outputs");
-        match mapped {
-            Value::Record { ref fields, .. } => fields
-                .iter()
-                .find(|(sym, _)| ctx.sym(from_key) == *sym)
-                .map(|(_, v)| v.clone())
-                .unwrap_or(Value::Null),
-            other => panic!("expected record, got {other:?}"),
-        }
+        let Value::Record { fields, .. } = mapped else {
+            panic!("expected record, got {mapped:?}");
+        };
+        let field = ctx.field(&fields, from_key).expect("declared stream field");
+        let expected = match expected {
+            None => super::optional_absent(&ctx),
+            Some(text) => super::optional_present(str_value(text), &ctx),
+        };
+        assert_eq!(field, &expected);
     }
 
     #[test]
-    fn optional_stdout_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stdout"),
-            Value::Null,
-            "optional stdout must stay absent when the shell failed"
-        );
+    fn optional_stdout_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stdout", None);
     }
 
     #[test]
-    fn optional_stderr_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stderr"),
-            Value::Null,
-            "optional stderr must stay absent when the shell failed"
-        );
+    fn optional_stderr_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stderr", None);
     }
 
     #[test]
     fn optional_stdout_surfaces_text_on_success() {
-        assert_eq!(
-            map_optional_stream_field(0, "stdout"),
-            str_value("captured-stdout".to_string())
-        );
+        assert_optional_stream_field(0, "stdout", Some("captured-stdout"));
     }
 }
 
