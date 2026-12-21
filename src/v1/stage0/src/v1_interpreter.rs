@@ -48,6 +48,10 @@ use im::OrdSet;
 use im::Vector as RrbVector;
 
 use crate::cli_run::value_to_wire_json;
+pub use crate::std_execution_mode::{
+    execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
+    ExecutionMode,
+};
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
 use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
@@ -7024,27 +7028,6 @@ fn note_effect_observation(ctx: &InterpContext) {
 #[derive(Default, Clone)]
 pub struct MutationCounters {
     pub map_insert_calls: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum ExecutionMode {
-    Hermetic,
-    Wet,
-    Record,
-}
-
-impl ExecutionMode {
-    pub fn is_hermetic(self) -> bool {
-        matches!(self, ExecutionMode::Hermetic)
-    }
-
-    pub fn is_record(self) -> bool {
-        matches!(self, ExecutionMode::Record)
-    }
-
-    pub fn is_wet_dispatch(self) -> bool {
-        matches!(self, ExecutionMode::Wet | ExecutionMode::Record)
-    }
 }
 
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
@@ -17520,7 +17503,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             Ok(Value::Str(ref s)) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         }
-    } else if ctx.execution_mode.is_hermetic() {
+    } else if execution_mode_is_hermetic(ctx.execution_mode) {
         None
     } else {
         wet_env_var(var_name)
@@ -17694,7 +17677,7 @@ fn eval_service_call(
     // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
     // hashed or serialized and before any request is built, so neither the token sent nor a
     // credential returned can reach the fixture store.
-    if ctx.execution_mode.is_record()
+    if execution_mode_is_record(ctx.execution_mode)
         && service_op_is_credential_bearing(service_node, op_node, ctx)
     {
         return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
@@ -17705,7 +17688,7 @@ fn eval_service_call(
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
 
-    if ctx.execution_mode.is_hermetic() {
+    if execution_mode_is_hermetic(ctx.execution_mode) {
         // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
         // Filesystem.Read or Filesystem.List of a path proven under the checkout root stays a
         // REAL read in hermetic mode — input access, not a host effect. Everything else is
@@ -17849,7 +17832,7 @@ fn eval_service_call(
         expected,
     )?;
 
-    if ctx.execution_mode.is_record() {
+    if execution_mode_is_record(ctx.execution_mode) {
         let store = ctx
             .fixture_store
             .as_ref()
@@ -24504,7 +24487,7 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
-        return Err(if ctx.execution_mode.is_hermetic() {
+        return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
             InterpError::TypeError {
                 msg:
                     "hermetic mode: filesystem_read requires Filesystem.Read in the import \
