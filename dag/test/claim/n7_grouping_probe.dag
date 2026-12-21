@@ -1,0 +1,39 @@
+module test.claim.n7_grouping_probe
+
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.workflow.roster_import_sweep {
+  DryRunParsed,
+  DryRunRefused,
+  DryRunUnreadable,
+  roster_dry_run_verdict_of_text,
+  roster_refusal_text
+}
+import std.algebra { length, string_contains }
+import std.integer { int_to_decimal_string }
+
+data n7gp_bad_text: String = "module c.dry_bad\n\nfn k(s: String) -> Int {\n  string_length(s: s)\n  char_at(s: s, index: 0)\n}\n"
+
+fn n7gp_verdict_text(text: String) -> String {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => "grammar-refused"
+    Accepted { value: grammar, diagnostics: _ } =>
+      match roster_dry_run_verdict_of_text(path: "control/dry_bad.dag", text: text, prepared: grammar, lex: dag_prepared_lex()) {
+        DryRunParsed { path: _, heads: heads } => "parsed:" + int_to_decimal_string(value: length(xs: heads))
+        DryRunUnreadable { path: _ } => "unreadable"
+        DryRunRefused { path: _, reason: reason } => roster_refusal_text(reason: reason)
+      }
+  }
+}
+
+test fn n7gp_bad_text_tokenize_refused_holds() -> Bool {
+  string_contains(s: n7gp_verdict_text(text: n7gp_bad_text), pattern: "tokenize-refused")
+}
+
+test fn n7gp_bad_text_parse_refused_holds() -> Bool {
+  string_contains(s: n7gp_verdict_text(text: n7gp_bad_text), pattern: "parse-refused")
+}
+
+test fn n7gp_bad_text_normalize_refused_holds() -> Bool {
+  string_contains(s: n7gp_verdict_text(text: n7gp_bad_text), pattern: "normalize-refused")
+}
