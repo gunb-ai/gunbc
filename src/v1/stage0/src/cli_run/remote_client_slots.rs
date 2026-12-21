@@ -552,13 +552,95 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
     }
 }
 
-/// Outcome of attempting to serve a request on a remote-build serving host first.
+/// Outcome of sending a `gunbc test` request to a remote-build serving host.
+///
+/// There is no third arm that runs the request here: when the remote client cannot be asked at
+/// all, the answer is a typed refusal with its receipt (operator ruling 2026-12-20: `gunbc test`
+/// never falls back to local execution; `--wet` and `--record` are the local routes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteDispatchOutcome {
-    /// Remote served the request (or refused a malformed caller pattern): exit with `status`.
+    /// The remote client ran and decided the terminal: its receipt and reason are printed and the
+    /// process exits with `status`. A walk that found no host free is one of these -- the client's
+    /// own typed not-sent answer, carrying its own receipt.
     Completed { status: i32 },
-    /// Remote is down or unavailable from this environment: fall back to local execution.
-    Unavailable { reason: String },
+    /// The remote client could not be asked: nothing was sent and nothing ran here.
+    Refused { cause: RemoteClientUnavailable },
+}
+
+/// Why the remote client could not be asked. Each arm is located at the step that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteClientUnavailable {
+    IdentityUnconfigured,
+    IdentityFileAbsent { path: String },
+    SeedIdentityUnbound,
+    ClientSlotRefused { detail: String },
+    ReceiptPathRefused { detail: String },
+    ClientSourceUnresolved { detail: String },
+    ClientLoadRefused { detail: String },
+    ClientRunRefused { detail: String },
+    ClientNotProcessExit { type_name: String },
+}
+
+impl RemoteClientUnavailable {
+    /// The cause's wire word, written to the refusal receipt.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::IdentityUnconfigured => "identity-unconfigured",
+            Self::IdentityFileAbsent { .. } => "identity-file-absent",
+            Self::SeedIdentityUnbound => "seed-identity-unbound",
+            Self::ClientSlotRefused { .. } => "client-slot-refused",
+            Self::ReceiptPathRefused { .. } => "receipt-path-refused",
+            Self::ClientSourceUnresolved { .. } => "client-source-unresolved",
+            Self::ClientLoadRefused { .. } => "client-load-refused",
+            Self::ClientRunRefused { .. } => "client-run-refused",
+            Self::ClientNotProcessExit { .. } => "client-not-process-exit",
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        match self {
+            Self::IdentityUnconfigured => {
+                "no remote-build SSH identity path is configured".to_string()
+            }
+            Self::IdentityFileAbsent { path } => {
+                format!("the remote-build SSH identity file {path} is not present")
+            }
+            Self::SeedIdentityUnbound => "no seed build identity is bound".to_string(),
+            Self::ClientSlotRefused { detail }
+            | Self::ReceiptPathRefused { detail }
+            | Self::ClientSourceUnresolved { detail }
+            | Self::ClientLoadRefused { detail }
+            | Self::ClientRunRefused { detail } => detail.clone(),
+            Self::ClientNotProcessExit { type_name } => {
+                format!("the remote client returned {type_name}, not ProcessExit")
+            }
+        }
+    }
+}
+
+/// The refusal receipt's one line: the same `served`/`refused_at` keys the remote client writes,
+/// so a reader of `.gunbc-remote-receipts/` reads one shape whichever side refused.
+pub fn remote_client_unavailable_receipt(cause: &RemoteClientUnavailable) -> String {
+    let escape = |text: &str| {
+        text.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+    };
+    format!(
+        "{{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":\"{}\",\"detail\":\"{}\"}}\n",
+        cause.word(),
+        escape(&cause.detail())
+    )
+}
+
+/// Write the refusal receipt beside the remote client's own receipts and return its path.
+pub fn write_remote_client_unavailable_receipt(
+    cause: &RemoteClientUnavailable,
+) -> Result<PathBuf, String> {
+    let path = bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT)?;
+    std::fs::write(&path, remote_client_unavailable_receipt(cause))
+        .map_err(|e| format!("cannot write the refusal receipt {}: {e}", path.display()))?;
+    Ok(path)
 }
 
 /// Resolve the remote-build SSH identity file path from `env`, matching
@@ -581,59 +663,56 @@ pub(crate) fn remote_identity_file_from_env(
     }
 }
 
-/// Attempt to run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving
-/// host in-process. When remote is unavailable (missing SSH identity key, unstageable binary
-/// slice, or no remote serving host reachable/available), returns `RemoteDispatchOutcome::Unavailable`
-/// so the caller falls back to local execution.
-pub fn try_remote_dag_operation(operation: &str, target: &str) -> RemoteDispatchOutcome {
+/// Run `operation` (`"test"`) for `target` on a remote-build serving host in-process, through the
+/// remote client's own entry, with `host` as its pin (empty: the client walks the roster). The pin
+/// is read by the client (`gunbc.compute.remote_build` `remote_build_host_pin`), never here.
+pub fn try_remote_dag_operation(
+    operation: &str,
+    target: &str,
+    host: &str,
+) -> RemoteDispatchOutcome {
+    let refused = |cause| RemoteDispatchOutcome::Refused { cause };
     let env = |name: &str| std::env::var(name).ok();
     let Some(identity_path) = remote_identity_file_from_env(&env) else {
-        return RemoteDispatchOutcome::Unavailable {
-            reason: "no remote-build SSH identity path is configured".to_string(),
-        };
+        return refused(RemoteClientUnavailable::IdentityUnconfigured);
     };
     if !identity_path.is_file() {
-        return RemoteDispatchOutcome::Unavailable {
-            reason: format!(
-                "remote-build SSH identity file {} is not present",
-                identity_path.display()
-            ),
-        };
+        return refused(RemoteClientUnavailable::IdentityFileAbsent {
+            path: identity_path.display().to_string(),
+        });
     }
     let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
-        return RemoteDispatchOutcome::Unavailable {
-            reason: "no seed build identity bound".to_string(),
-        };
+        return refused(RemoteClientUnavailable::SeedIdentityUnbound);
     };
     let _remote_client_slots = match admit_remote_client("gunbc test (remote)") {
         Ok(slots) => slots,
-        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+        Err(detail) => return refused(RemoteClientUnavailable::ClientSlotRefused { detail }),
     };
     let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
         Ok(path) => path.to_string_lossy().into_owned(),
-        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+        Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
     };
     let source_roots = ["dag".to_string(), "src/v2".to_string()];
     let Ok(entry_path) =
         super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
     else {
-        return RemoteDispatchOutcome::Unavailable {
-            reason: format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"),
-        };
+        return refused(RemoteClientUnavailable::ClientSourceUnresolved {
+            detail: format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"),
+        });
     };
     let qualified_declaration =
         format!("{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}");
     let store = match super::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
         Err(cause) => {
-            return RemoteDispatchOutcome::Unavailable {
-                reason: cause.to_string(),
-            }
+            return refused(RemoteClientUnavailable::ClientSourceUnresolved {
+                detail: cause.to_string(),
+            })
         }
     };
     let (repo, slice) = match super::running_binary_source_slice(seed_identity, &source_roots) {
         Ok(found) => found,
-        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+        Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
     };
     let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
         &repo,
@@ -646,16 +725,16 @@ pub fn try_remote_dag_operation(operation: &str, target: &str) -> RemoteDispatch
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
-            return RemoteDispatchOutcome::Unavailable {
-                reason: cause.to_string(),
-            }
+            return refused(RemoteClientUnavailable::ClientLoadRefused {
+                detail: cause.to_string(),
+            })
         }
     };
     let operands = vec![
         ("operation".to_string(), operation.to_string()),
         ("target".to_string(), target.to_string()),
         ("identity_file".to_string(), String::new()),
-        ("host".to_string(), String::new()),
+        ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),
         ("wait_bound".to_string(), String::new()),
         ("receipt_path".to_string(), receipt_path.clone()),
@@ -665,63 +744,91 @@ pub fn try_remote_dag_operation(operation: &str, target: &str) -> RemoteDispatch
         Err(err) => {
             std::mem::forget(ctx);
             std::mem::forget(graph);
-            return RemoteDispatchOutcome::Unavailable {
-                reason: format!("{err:?}"),
-            };
+            return refused(RemoteClientUnavailable::ClientRunRefused {
+                detail: format!("{err:?}"),
+            });
         }
     };
     std::mem::forget(ctx);
     std::mem::forget(graph);
     let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+    if !receipt.is_empty() {
+        print!("{receipt}");
+        if !receipt.ends_with('\n') {
+            println!();
+        }
+    }
     match terminal {
-        super::ExitClass::Success => {
-            if !receipt.is_empty() {
-                print!("{receipt}");
-                if !receipt.ends_with('\n') {
-                    println!();
-                }
-            }
-            RemoteDispatchOutcome::Completed { status: 0 }
-        }
+        super::ExitClass::Success => RemoteDispatchOutcome::Completed { status: 0 },
         super::ExitClass::Failure { code, reason } => {
-            let status = if code == 0 { 1 } else { code };
-            let reason_text = reason.unwrap_or_default();
-            let pattern_refused = reason_text.contains("the pattern is refused")
-                || reason_text.contains("entry must be a .dag file")
-                || receipt.contains("\"refused_at\":\"arguments\"");
-            let unserved = receipt.contains("\"served\":false")
-                || receipt.contains("\"served\": false")
-                || reason_text.contains("nothing was sent:")
-                || reason_text.contains("the walk stopped:");
-            if status == 2 && unserved && !pattern_refused {
-                return RemoteDispatchOutcome::Unavailable {
-                    reason: if reason_text.is_empty() {
-                        "remote serving host did not serve the request".to_string()
-                    } else {
-                        reason_text
-                    },
-                };
+            if let Some(text) = reason.filter(|text| !text.is_empty()) {
+                eprintln!("{text}");
             }
-            if !receipt.is_empty() {
-                print!("{receipt}");
-                if !receipt.ends_with('\n') {
-                    println!();
-                }
+            RemoteDispatchOutcome::Completed {
+                status: if code == 0 { 1 } else { code },
             }
-            if !reason_text.is_empty() {
-                eprintln!("{reason_text}");
-            }
-            RemoteDispatchOutcome::Completed { status }
         }
-        super::ExitClass::NotProcessExit { type_name } => RemoteDispatchOutcome::Unavailable {
-            reason: format!("remote client returned {type_name}, not ProcessExit"),
-        },
+        super::ExitClass::NotProcessExit { type_name } => {
+            refused(RemoteClientUnavailable::ClientNotProcessExit { type_name })
+        }
     }
 }
 
 #[cfg(test)]
 mod bootstrap_operation_launcher_tests {
-    use super::{bootstrap_invocation_receipt_path, remote_identity_file_from_env};
+    use super::{
+        bootstrap_invocation_receipt_path, remote_client_unavailable_receipt,
+        remote_identity_file_from_env, RemoteClientUnavailable,
+    };
+
+    #[test]
+    fn the_refusal_receipt_is_one_json_line_in_the_remote_clients_shape() {
+        let line = remote_client_unavailable_receipt(&RemoteClientUnavailable::ClientSlotRefused {
+            detail: "a \"quoted\" slot\nsecond line".to_string(),
+        });
+        assert_eq!(line.matches('\n').count(), 1, "{line}");
+        assert!(line.starts_with("{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":\"client-slot-refused\""), "{line}");
+        assert!(
+            line.contains("a \\\"quoted\\\" slot\\nsecond line"),
+            "{line}"
+        );
+        let words = [
+            RemoteClientUnavailable::IdentityUnconfigured.word(),
+            RemoteClientUnavailable::IdentityFileAbsent {
+                path: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::SeedIdentityUnbound.word(),
+            RemoteClientUnavailable::ClientSlotRefused {
+                detail: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::ReceiptPathRefused {
+                detail: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::ClientSourceUnresolved {
+                detail: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::ClientLoadRefused {
+                detail: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::ClientRunRefused {
+                detail: String::new(),
+            }
+            .word(),
+            RemoteClientUnavailable::ClientNotProcessExit {
+                type_name: String::new(),
+            }
+            .word(),
+        ];
+        let mut unique = words.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), words.len());
+    }
 
     #[test]
     fn concurrent_threads_receive_distinct_paths_and_each_path_carries_process_identity() {

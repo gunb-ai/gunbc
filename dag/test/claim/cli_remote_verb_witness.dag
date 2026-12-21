@@ -2,7 +2,11 @@ module test.claim.cli_remote_verb_witness
 
 import std.types { Bool, Int, List, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.optional { Present, Absent }
 import std.algebra { string_contains }
+import gunbc.cli_dispatch_surface {
+  CliOptionRow, CliAtMostOne, CliTextValue, cli_remote_build_host_option_field, cli_remote_build_host_pin_doc,
+}
 import gunbc.cli_dispatch_surface {
   gunbc_cli_subcommands, modeled_subcommand_bound_fields, cli_claim_label_forms, CliOperandRow,
   admitted_bootstrap_operation_declaration, GunbcRemoteBuildOperation,
@@ -69,4 +73,29 @@ test fn the_test_target_help_teaches_the_claim_label_forms() -> Bool {
     && string_contains(s: local, pattern: "`//test/claim/<module>:<test_fn>`")
     && string_contains(s: local, pattern: "`//test/claim/<dir>/...`")
     && string_contains(s: local, pattern: "`//dag/test/claim:<file>` is refused")
+}
+
+fn test_option_rows(field: String) -> List<CliOptionRow> {
+  gunbc_cli_subcommands() |> filter(sub => sub.verb == "test") |> flat_map(sub => sub.options) |> filter(o => o.field == field)
+}
+
+test fn the_test_verb_pins_a_remote_host_through_the_remote_clients_own_host_parameter() -> Bool {
+  let field = cli_remote_build_host_option_field()
+  let rows = test_option_rows(field: field)
+  let pinned = gunbc_remote_build_operation_binding().public_options |> filter(o => o.parameter == "host")
+  count(rows) == 1
+    && all(rows, r => r.long == "host" && r.doc == cli_remote_build_host_pin_doc()
+      && (match r.arity { CliAtMostOne => true  _ => false })
+      && (match r.value { CliTextValue { text_default } => match text_default { Absent => true  Present { value: _ } => false }  _ => false }))
+    && count(pinned) == 1
+    && all(pinned, o => o.option_field == field)
+    && string_contains(s: join(cli_remote_build_host_pin_doc(), " "), pattern: "remote_build_host_pin")
+}
+
+test fn the_test_verb_teaches_a_typed_refusal_and_no_local_fallback() -> Bool {
+  let local = join(test_option_rows(field: "local") |> flat_map(o => o.doc), " ")
+  count(test_option_rows(field: "local")) == 1
+    && !string_contains(s: local, pattern: "fall back")
+    && string_contains(s: local, pattern: "refuses, typed, with its receipt")
+    && string_contains(s: local, pattern: "nothing runs here instead")
 }
