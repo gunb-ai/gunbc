@@ -40,6 +40,8 @@ import gunbc.live_deploy.deployment_execution_lease_paths {
   deployment_execution_lease_path_name_infix,
   deployment_execution_lease_lock_suffix,
   deployment_execution_lease_stage_infix,
+  deployment_execution_lease_token_head_chars_s,
+  deployment_execution_lease_token_tail_chars_s,
 }
 
 fn deployment_execution_lease_path(
@@ -328,11 +330,22 @@ fn deployment_execution_lease_value_walk(cs: List<Char>) -> Bool {
 }
 
 fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
-  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
+  deployment_execution_lease_char_in(cp: cp, set: deployment_execution_lease_token_tail_chars_s()) || cp == 47
 }
 
 fn deployment_execution_lease_token_head_char(cp: Int) -> Bool {
-  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+  deployment_execution_lease_char_in(cp: cp, set: deployment_execution_lease_token_head_chars_s())
+}
+
+fn deployment_execution_lease_char_in(cp: Int, set: String) -> Bool {
+  deployment_execution_lease_char_walk(cs: chars(text: set), cp: cp)
+}
+
+fn deployment_execution_lease_char_walk(cs: List<Char>, cp: Int) -> Bool {
+  match cs {
+    Empty => false
+    Cons { head: h, tail: t } => h == cp || deployment_execution_lease_char_walk(cs: t, cp: cp)
+  }
 }
 
 fn deployment_execution_lease_token_first_char_ok(segment: String) -> Bool {
@@ -352,48 +365,53 @@ fn deployment_execution_lease_token_grammar_ok(element: String) -> Bool {
   if length(xs: name_parts) != 2 {
     true
   } else {
-    (match name_parts {
+    match name_parts {
       Empty => false
-      Cons { head: _, tail: rest } =>
-        match rest {
-          Empty => false
-          Cons { head: token, tail: more } =>
-            if !deployment_execution_lease_token_first_char_ok(segment: token) {
-              false
-            } else {
-              match more {
-                Empty => true
-                Cons { head: _, tail: _ } => false
+      Cons { head: pre, tail: rest } =>
+        if pre != "" {
+          true
+        } else {
+          match rest {
+            Empty => false
+            Cons { head: tail_only, tail: no_more } =>
+              if length(xs: no_more) != 0 {
+                false
+              } else {
+                deployment_execution_lease_family_tail_ok(rest_value: tail_only)
               }
-            }
+          }
         }
-    })
-    &&
-    (if !string_contains(s: element, pattern: deployment_execution_lease_stage_infix as String) {
-      true
-    } else {
-      let stage_parts = split(s: element, delimiter: deployment_execution_lease_stage_infix as String)
-      if length(xs: stage_parts) != 2 {
-        false
-      } else {
-        match stage_parts {
-          Empty => false
-          Cons { head: _, tail: rest } =>
-            match rest {
-              Empty => false
-              Cons { head: token2, tail: more2 } =>
-                if !deployment_execution_lease_token_first_char_ok(segment: token2) {
-                  false
-                } else {
-                  match more2 {
-                    Empty => true
-                    Cons { head: _, tail: _ } => false
-                  }
-                }
-            }
-        }
-      }
-    })
+    }
+  }
+}
+
+fn deployment_execution_lease_family_tail_ok(rest_value: String) -> Bool {
+  let lock_suffix = deployment_execution_lease_lock_suffix as String
+  let lock_stage_delim = concat(
+    deployment_execution_lease_lock_suffix as String,
+    deployment_execution_lease_stage_infix as String,
+  )
+  if ends_with(s: rest_value, suffix: lock_suffix) && rest_value != lock_suffix {
+    deployment_execution_lease_token_first_char_ok(segment: rest_value)
+  } else if !string_contains(s: rest_value, pattern: lock_stage_delim) {
+    false
+  } else {
+    let stage_splits = split(s: rest_value, delimiter: lock_stage_delim)
+    match stage_splits {
+      Empty => false
+      Cons { head: first, tail: after_first } =>
+        deployment_execution_lease_token_first_char_ok(segment: first)
+          && deployment_execution_lease_any_head_ok(cs: after_first)
+    }
+  }
+}
+
+fn deployment_execution_lease_any_head_ok(cs: List<String>) -> Bool {
+  match cs {
+    Empty => false
+    Cons { head: h, tail: t } =>
+      deployment_execution_lease_token_first_char_ok(segment: h)
+        || deployment_execution_lease_any_head_ok(cs: t)
   }
 }
 

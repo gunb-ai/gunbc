@@ -182,6 +182,9 @@ import gunbc.fleet.fleet_posix_accounts {
   fleet_lease_mkdir_grant_probe_list_argv,
   fleet_lease_probe_lock_operand,
   fleet_lease_probe_stage_dir_operand,
+  fleet_lease_stage_dir_regex,
+  fleet_sudoers_regex_token,
+  fleet_lease_mkdir_args_prefix,
 }
 import extdeps.sudo.nopasswd_execute_probe { SudoNopasswdGrantListProbeShape }
 import extdeps.sudo.nopasswd_execute_probe_check_op { sudo_nopasswd_grant_list_argv, sudo_nopasswd_grant_list_query_argv }
@@ -2777,8 +2780,8 @@ test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool 
         acc
       },
   )
-  ln_line == "/usr/bin/ln ^-T -- /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock\\.stage\\.[A-Za-z0-9][A-Za-z0-9._-]*/row /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock$" &&
-    mkdir_line == "/usr/bin/mkdir ^-- /opt/gunbc/\\.gunbc-deployment-execution\\.[A-Za-z0-9][A-Za-z0-9._-]*\\.lock\\.stage\\.[A-Za-z0-9][A-Za-z0-9._-]*$" &&
+  ln_line == "/usr/bin/ln ^-T -- /opt/gunbc/\\.gunbc-deployment-execution\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*\\.lock\\.stage\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*/row /opt/gunbc/\\.gunbc-deployment-execution\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*\\.lock$" &&
+    mkdir_line == "/usr/bin/mkdir ^-- /opt/gunbc/\\.gunbc-deployment-execution\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*\\.lock\\.stage\\.[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-]*$" &&
     string_contains(s: ln_line, pattern: "^-T") &&
     string_contains(s: mkdir_line, pattern: "^--") &&
     string_contains(s: ln_line, pattern: fleet_ci_deployment_tree_root as String) &&
@@ -3499,6 +3502,64 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
     Absent => false
   }
   canonical_ok && dotdot && foreign_prefix && stage_escape
+}
+
+fn w_class_render_admits(path: String, pattern_word: String) -> Bool {
+  let out = w_exec_text(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "[[ \"$1\" =~ $2 ]] && printf Y || printf N", "sh", path, pattern_word],
+  ))
+  string_contains(s: out, pattern: "Y")
+}
+
+fn w_class_guard_admits(stage_dir: String, stage_file: String, lock_path: String) -> Bool {
+  match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir,
+    stage_file: stage_file,
+    row_src: w_lease_adopt_row_src(token: "class-agree"),
+    lock_path: lock_path,
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn w_class_name_agrees(base: NonEmptyStr, mkdir_word: String, name: String) -> Bool {
+  let lock = concat(
+    concat(base as String, deployment_execution_lease_path_name_infix as String),
+    concat(name, deployment_execution_lease_lock_suffix as String),
+  )
+  let stage_dir = concat(lock, concat(deployment_execution_lease_stage_infix as String, "grant-shape-probe"))
+  w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
+    == w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
+}
+
+fn w_class_stage_token_agrees(base: NonEmptyStr, mkdir_word: String, token: String) -> Bool {
+  let lock = concat(
+    concat(base as String, deployment_execution_lease_path_name_infix as String),
+    concat("grant-shape-probe", deployment_execution_lease_lock_suffix as String),
+  )
+  let stage_dir = concat(lock, concat(deployment_execution_lease_stage_infix as String, token))
+  w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
+    == w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
+}
+
+test fn witness_operand_guard_and_sudoers_render_accept_and_refuse_identically() -> Bool {
+  let base = fleet_ci_deployment_tree_root
+  let mkdir_word = fleet_sudoers_regex_token(
+    concat(fleet_lease_mkdir_args_prefix as String, fleet_lease_stage_dir_regex(base_root: base)),
+  )
+  w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "grant-shape-probe")
+    && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "-x")
+    && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "")
+    && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "emb.stage.ing")
+    && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: ".hidden")
+    && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "x.lock.stage.y")
+    && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: "grant-shape-probe")
+    && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: "-x")
+    && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: "")
+    && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: "a.stage.b")
+    && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: ".z")
 }
 
 fn w_whole_listing_decision(stdout: String) -> SudoDecision {
