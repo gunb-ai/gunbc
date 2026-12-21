@@ -106,3 +106,23 @@ test fn a_read_back_of_another_environment_or_a_refused_read_does_not_provision(
   diverged(o: arrival_environment_readback_fold(protection: host_021171_arrival_environment_protection, env: fx_env(name: "another-arrival", settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
     && !provisioned(o: arrival_environment_readback_fold(protection: host_021171_arrival_environment_protection, env: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } }, policies: fx_policies(names: ["main"])))
 }
+
+test fn a_team_reviewer_beside_the_ruled_user_diverges() -> Bool {
+  let with_team = RestAnswered { answer: EnvironmentWire {
+    id: 7,
+    name: fx_name(),
+    protection_rules: Present { value: [
+      EnvironmentProtectionRuleWire {
+        type: "required_reviewers",
+        reviewers: Present { value: [
+          EnvironmentReviewerEntryWire { type: "User", reviewer: EnvironmentReviewerAccountWire { id: fx_ruled_reviewer_id } },
+          EnvironmentReviewerEntryWire { type: "Team", reviewer: EnvironmentReviewerAccountWire { id: 9001 } },
+        ] },
+      },
+      EnvironmentProtectionRuleWire { type: "branch_policy", reviewers: Absent },
+    ] },
+    deployment_branch_policy: fx_custom_only,
+  } }
+  diverged(o: arrival_environment_readback_fold(protection: host_021171_arrival_environment_protection, env: with_team, policies: fx_policies(names: ["main"])))
+}
+

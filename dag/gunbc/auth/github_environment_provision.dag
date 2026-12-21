@@ -119,6 +119,24 @@ fn rule_reviewer_ids(rule: EnvironmentProtectionRuleWire) -> List<Int> {
   }
 }
 
+fn rule_unmodeled_reviewer_types(rule: EnvironmentProtectionRuleWire) -> List<String> {
+  if rule.type != environment_protection_rule_required_reviewers {
+    []
+  } else {
+    match rule.reviewers {
+      Absent => []
+      Present { value: entries } => map(filter(entries, e => e.type != environment_reviewer_type_user), e => e.type)
+    }
+  }
+}
+
+fn observed_unmodeled_reviewer_types(env: EnvironmentWire) -> List<String> {
+  match env.protection_rules {
+    Absent => []
+    Present { value: rules } => flat_map(rules, r => rule_unmodeled_reviewer_types(rule: r))
+  }
+}
+
 fn observed_reviewer_ids(env: EnvironmentWire) -> List<Int> {
   match env.protection_rules {
     Absent => []
@@ -146,6 +164,8 @@ fn arrival_environment_divergence(
           Present { value: "deployment_branch_policy is not { protected_branches: false, custom_branch_policies: true }" as NonEmptyStr }
         } else if count(policies) != 1 || !arrival_policy_present(protection: protection, policies: policies) {
           Present { value: concat("the custom branch policies are not exactly the one modeled rule: ", join(map(policies, p => p.name), ",")) as NonEmptyStr }
+        } else if count(observed_unmodeled_reviewer_types(env: env)) > 0 {
+          Present { value: concat("the required reviewers include a reviewer type the protection does not model: ", join(observed_unmodeled_reviewer_types(env: env), ",")) as NonEmptyStr }
         } else if !same_id_set(a: observed_reviewer_ids(env: env), b: wanted_ids) {
           Present { value: concat("the required reviewers are not the ruled set; observed ", join(map(observed_reviewer_ids(env: env), i => int_to_decimal_string(value: i)), ",")) as NonEmptyStr }
         } else {
