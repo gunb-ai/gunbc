@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_workflow_progress
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import extdeps.posix.signal { linux_standard_signal_render }
 import extdeps.filesystem.filesystem_io {
@@ -203,6 +204,7 @@ import gunbc.roadmap.roadmap_workflow_command {
   WorkflowModeledStateStanding, WorkflowModeledStateObserved, WorkflowModeledStateAbsent, WorkflowModeledStateUnreadable,
 }
 
+
 type AttemptWorktreeObservation
   = AttemptWorktreePresent { path: String }
   | AttemptWorktreeAbsent { path: String }
@@ -219,7 +221,7 @@ fn attempt_worktree_observation_of(path: String, marker: FilesystemFileObservati
 }
 
 type WorkflowAttemptEvidence {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   branch: String
   modeled_state: WorkflowModeledStateStanding
@@ -247,7 +249,7 @@ type WorkflowAttemptEvidence {
 }
 
 type WorkflowAttemptProgress {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   branch: String
   admission_receipt: String
@@ -1254,7 +1256,7 @@ fn workflow_fact_state_from_segment_state(
 }
 
 fn workflow_attempt_id(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> String {
   join([node_id, ":", attempt_key], "")

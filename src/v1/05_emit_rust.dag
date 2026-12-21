@@ -13370,30 +13370,30 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
     }
     }
     }
-    PlainMethodSemantics =>
-      if rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) != none {
-        match rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) {
-          Present { value: field_call } => field_call
-          Absent => ""
+    PlainMethodSemantics => {
+      let plain_field_call = rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      match plain_field_call {
+        Present { value: field_call } => field_call
+        Absent => if method == "get" && is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
+          emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        } else {
+        let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+        match rust_simple_method_spec(method) {
+          Present { value: spec } =>
+            let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
+            let raw = apply_named_template(template: spec.template, bindings: bindings)
+            if spec.wraps_result {
+              rust_shared_wrap_ctor(inner_expr: raw)
+            } else { raw }
+          Absent =>
+            let arg_strs = args |> map(a => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
+            let args_str = arg_strs |> join(separator: ", ")
+            concat(recv_str, ".", emit_ident(name: method, target: Rust), "(", args_str, ")")
         }
-      } else if method == "get" && is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
-        emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-      } else {
-      let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      match rust_simple_method_spec(method) {
-        Present { value: spec } =>
-          let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-          let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-          let raw = apply_named_template(template: spec.template, bindings: bindings)
-          if spec.wraps_result {
-            rust_shared_wrap_ctor(inner_expr: raw)
-          } else { raw }
-        Absent =>
-          let arg_strs = args |> map(a => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
-          let args_str = arg_strs |> join(separator: ", ")
-          concat(recv_str, ".", emit_ident(name: method, target: Rust), "(", args_str, ")")
+        }
       }
-      }
+    }
   } }
   else { "compile_error!(\"method call missing reconcile semantics\")" }
 }

@@ -6,7 +6,8 @@ import std.algebra { empty_map, map_contains_key, map_insert }
 import std.list { first_where }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_utc_epoch_seconds }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_model { LeafPath, RoadmapNodeId }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { LeafPath }
 import gunbc.roadmap.roadmap_decomposition {
   Expansion, ExpansionRejected, Expanded, Occurrence, OccurrenceEdge, WorkDecomposition, piece_member_days,
 }
@@ -29,7 +30,7 @@ import gunbc.roadmap.roadmap_placement { look_or }
 fn from_now_unit_note() -> String { "working days (Mon-Fri, no holiday calendar), counted from the read date" }
 
 type ItemLog {
-  node: RoadmapNodeId
+  identity: MintedIdentity
   lines: List<String>
 }
 
@@ -98,8 +99,8 @@ fn holds_over_logs(logs: List<ItemLog>) -> HoldReading {
     Present { value: log } => match holds_over_logs(logs: logs.skip(n: 1)) {
       HoldReadRefused { item: item, cause: cause } => HoldReadRefused { item: item, cause: cause }
       HoldsRead { holds: rest, pathless: pathless, absorbed: absorbed, closed: closed } =>
-        match roadmap_leaf_in_flight_set(node: log.node, lines: log.lines) {
-          InFlightRefused { cause: cause } => HoldReadRefused { item: log.node as String, cause: cause }
+        match roadmap_leaf_in_flight_set(identity: log.identity, lines: log.lines) {
+          InFlightRefused { cause: cause } => HoldReadRefused { item: log.identity as String, cause: cause }
           InFlightLeaves { leaves: leaves, closed: closed_by, pathless_claims: pathless_claims, absorbed_claims: absorbed_claims } =>
             HoldsRead {
               holds: concat(leaves, rest),
@@ -330,10 +331,10 @@ fn in_flight_refusal_text(cause: LeafInFlightRefusal) -> String {
       join(["line ", to_string(line), ": an unreadable claim grain (", field, ")"], "")
     InFlightLineUnreadable { line: line, reason: reason } =>
       join(["line ", to_string(line), ": ", reason], "")
-    InFlightEventOfAnotherItem { line: line, event_node: event_node, asked: asked } => join([
-      "line ", to_string(line), ": an event of ", (event_node as String), ", not of ", (asked as String)], "")
-    InFlightLeafOfAnotherItem { line: line, leaf_item: leaf_item, asked: asked } => join([
-      "line ", to_string(line), ": a leaf of ", (leaf_item as String), ", not of ", (asked as String)], "")
+    InFlightEventOfAnotherItem { line: line, event_identity: event_identity, asked: asked } => join([
+      "line ", to_string(line), ": an event of ", (event_identity as String), ", not of ", (asked as String)], "")
+    InFlightLeafOfAnotherItem { line: line, leaf_identity: leaf_identity, asked: asked } => join([
+      "line ", to_string(line), ": a leaf of ", (leaf_identity as String), ", not of ", (asked as String)], "")
     InFlightHistoryUnordered {} => "the log is not a single causal chain",
   }
 }

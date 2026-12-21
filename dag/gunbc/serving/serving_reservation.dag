@@ -7,7 +7,8 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.measure { ByteSize, byte_size, measure_add, HardwareThreadCount, hardware_thread_count }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
-import gunbc.serving.serving_host_memory { ServingEngineMemory, ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, srv3_strata_engine_memory, srv4_serving_engine_memory, ken_strata_engine_memory }
+import gunbc.serving.serving_host_memory { ServingEngineMemory, ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ken_strata_engine_memory }
+import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, srv3_layout, srv4_layout }
 import extdeps.systemd.systemctl { UnitFileState, UnitEnabled, UnitDisabled }
 
 type CpuRange {
@@ -59,24 +60,28 @@ type ServingHostReservation {
   replicas: List<ReplicaReservation>
 }
 
+fn layout_replica_reservations(layout: ServingLayoutResult) -> List<ReplicaReservation> {
+  match layout {
+    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      map(rs, c => ReplicaReservation {
+        cpu: Absent,
+        memory: ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive for this replica group" as NonEmptyStr },
+      })
+    ServingLayoutRefused { refusal: _ } => [ReplicaReservation {
+      cpu: Absent,
+      memory: ServingMemoryUnread { reason: "the host's serving layout is refused, so no replica's memory_max can be reserved" as NonEmptyStr },
+    }]
+  }
+}
+
 data serving_host_reservations: List<ServingHostReservation> = [
   ServingHostReservation {
     host: operator_host_srv3,
-    replicas: [
-      ReplicaReservation {
-        cpu: Absent,
-        memory: srv3_strata_engine_memory.memory_max,
-      },
-    ],
+    replicas: layout_replica_reservations(layout: srv3_layout),
   },
   ServingHostReservation {
     host: operator_host_srv4,
-    replicas: [
-      ReplicaReservation {
-        cpu: Absent,
-        memory: srv4_serving_engine_memory.memory_max,
-      },
-    ],
+    replicas: layout_replica_reservations(layout: srv4_layout),
   },
 
   ServingHostReservation {
