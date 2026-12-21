@@ -22698,6 +22698,43 @@ fn attach_transport_outcome(
     }
 }
 
+/// THE TRANSPORT'S OWN INLINED-BODY CONVENTION, HELD AT THE TRANSPORT, AT ONE DEPTH.
+///
+/// An authored REST `body:` property may spell its payload as an inlined JSON document in text,
+/// and the served route expects to send that document rather than a quoted string. That is a
+/// convention of THIS reader, so it is applied HERE, after the shared encoder has already produced
+/// a string for the text. `value_to_wire_json` used to test every `Value::Str` for a leading `[`
+/// or `{` and hand back the parsed document, which made text stop being text for every consumer of
+/// that route — including the typed decoders that call it to feed `serde_json::from_value` into a
+/// generated record, where a declared `String` field then failed with `invalid type: map`.
+///
+/// The convention is applied to the body's OWN text and nowhere else: a body that encodes as an
+/// object or an array keeps its string leaves as strings. The old fork reached every nested string
+/// on its way through, which is the same defect one level down; no authored body in the corpus
+/// needs it (`body:` is declared `String` at every interpreted transport — e.g.
+/// `host_request_rest` at dag/gunbc/durable_handoff_rest.dag:144 — and every authored body value is
+/// a string literal, `"{}"`, `"[]"`, `"{\"Id\": \"1\"}"`, a completion document, source text or
+/// prose — never a record with nested fields). The nesting guard is the one the fork used, so a
+/// body too deep for serde_json to read back still refuses with the same message.
+fn interpreted_transport_body_json(
+    body_val: &Value,
+    ctx: &InterpContext,
+) -> Result<serde_json::Value, String> {
+    let encoded = crate::cli_run::value_to_wire_json(body_val, ctx)?;
+    match &encoded {
+        serde_json::Value::String(text) => {
+            if text.starts_with('[') || text.starts_with('{') {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) {
+                    let _inlined = claim_json_nesting(json_container_depth(&parsed), "")?;
+                    return Ok(parsed);
+                }
+            }
+            Ok(encoded)
+        }
+        _ => Ok(encoded),
+    }
+}
+
 fn dispatch_rest(
     service_node: &Rc<Node>,
     op_node: &Rc<Node>,
@@ -22823,7 +22860,7 @@ fn dispatch_rest(
             Some(body_node) => {
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
                 Some(
-                    value_to_wire_json(&body_val, ctx)
+                    interpreted_transport_body_json(&body_val, ctx)
                         .map_err(|msg| InterpError::TypeError { msg })?,
                 )
             }
