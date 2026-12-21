@@ -6827,6 +6827,20 @@ pub fn shared_type_declaration_is_marked_shared(
     }
 }
 
+pub fn shared_declarer_serves_shared(
+    declarer: String,
+    leaf: String,
+    representation_keys: Rc<BTreeSet<String>>,
+    identity_shared_pop: Rc<BTreeSet<String>>,
+    leaf_with_containers: Rc<BTreeSet<String>>,
+) -> bool {
+    if v1_rt::set_contains(&representation_keys, declarer.clone()) {
+        v1_rt::set_contains(&identity_shared_pop, declarer.clone())
+    } else {
+        v1_rt::set_contains(&leaf_with_containers, leaf)
+    }
+}
+
 pub fn shared_leaf_route_divergent(
     type_summaries: Rc<TypeSummaryIndex>,
     leaf: String,
@@ -6980,6 +6994,61 @@ pub fn build_shared_types(
                     type_summaries.clone(),
                     leaf.clone(),
                 );
+                let ids = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
+                    type_decl_items.clone(),
+                    leaf.clone(),
+                );
+                let declarers =
+                    ids.iter()
+                        .cloned()
+                        .fold(keys.clone(), |acc2: Rc<Vec<String>>, id: String| {
+                            if {
+                                let mut __found = false;
+                                for k in acc2.iter().cloned() {
+                                    if (k.clone() == id.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
+                                acc2.clone()
+                            } else {
+                                v1_rt::concat(acc2.clone(), Rc::new(vec![id.clone()]))
+                            }
+                        });
+                let any_served_shared = {
+                    let mut __found = false;
+                    for d in declarers.iter().cloned() {
+                        if shared_declarer_serves_shared(
+                            d.clone(),
+                            leaf.clone(),
+                            representation_keys.clone(),
+                            identity_with_containers.clone(),
+                            leaf_with_containers.clone(),
+                        ) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
+                let any_served_bare = {
+                    let mut __found = false;
+                    for d in declarers.iter().cloned() {
+                        if !shared_declarer_serves_shared(
+                            d.clone(),
+                            leaf.clone(),
+                            representation_keys.clone(),
+                            identity_with_containers.clone(),
+                            leaf_with_containers.clone(),
+                        ) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
                 let route_divergent = (v1_rt::set_contains(&leaf_with_containers, leaf.clone())
                     && shared_leaf_route_divergent(
                         type_summaries.clone(),
@@ -6991,7 +7060,9 @@ pub fn build_shared_types(
                         sharing.needs_sharing.clone(),
                         representation_keys.clone(),
                     ));
-                if route_divergent.clone() {
+                if ((any_served_shared.clone() && any_served_bare.clone())
+                    || route_divergent.clone())
+                {
                     v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
                 } else {
                     acc.clone()
