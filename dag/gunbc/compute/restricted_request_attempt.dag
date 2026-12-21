@@ -27,7 +27,9 @@ import gunbc.compute.host_capacity {
   compute_reserve, ComputeSeatTermRequest, TermUntil,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   compute_release_on, ComputeRelease, ComputeReleaseRefused,
+  compute_capacity_checkpoint_on,
 }
+import gunbc.fabric.fabric_event_log { PoolCheckpointWrite, PoolCheckpointRefused }
 import gunbc.compute.restricted_compile_units { restricted_compile_transfer_seconds }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
 import extdeps.systemd { Result }
@@ -158,7 +160,7 @@ fn restricted_request_ledger_of(subject: ComputeCapacitySubject) -> RestrictedRe
     ComputeCapacityStoreReady { store: store } =>
       match compute_seat_charge_scans(store: store, partition: subject.partition) {
         ChargeScansUnreadable { detail: detail } => RequestLedgerUnreadable { detail: detail }
-        ChargeScansRead { scans: scans, generation: _ } =>
+        ChargeScansRead { scans: scans, generation: _, compacted: _ } =>
           match now_epoch_seconds() {
             Absent => RequestLedgerUnreadable { detail: "the host clock could not be read as epoch seconds, so which open charges are still inside their term is not established" }
             Present { value: now } => RequestLedgerRead { scans: scans, seats: host_capacity_pool_slots_for_home(home: subject.home, pool: ComputeBuildPool), now: now }
@@ -250,6 +252,13 @@ fn restricted_request_attempt_release_on(subject: ComputeCapacitySubject, attemp
     ComputeCapacityStoreUnready { area: area, detail: detail } => ComputeReleaseRefused { detail: join(["the capacity store area ", area, " is not standing: ", detail], "") }
     ComputeCapacityStoreReady { store: store } =>
       compute_release_on(store: store, partition: subject.partition, appropriation: kibibyte(count: 0), release_law: subject.release_law, writers: subject.writers, reference: restricted_request_attempt_reference(attempt: attempt), reason: reason)
+  }
+}
+
+fn restricted_request_ledger_checkpoint(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld) -> PoolCheckpointWrite {
+  match host_capacity_subject(instance: instance, pool: ComputeBuildPool) {
+    ComputeSubjectHostUnresolved { host: h } => PoolCheckpointRefused { step: "subject", reason: join(["host ", h as String, " has no capacity home"], "") }
+    ComputeSubjectResolved { subject: subject, appropriation: _ } => compute_capacity_checkpoint_on(subject: subject, actor: restricted_request_attempt_reference(attempt: attempt))
   }
 }
 

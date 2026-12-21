@@ -121,6 +121,7 @@ import gunbc.runner.runner_slot_retirement {
   srv3_width_cut_2026_12_17_interruption_authorization,
   srv4_width_cut_2026_12_17_interruption_authorization,
   interruption_authorization_requires_drain,
+  host_width_drain_first,
   SlotRetirementEvidenceAbsent,
   RemovalAdmissionCloseRequired,
   RetireeJobReading,
@@ -1186,17 +1187,20 @@ test fn a_host_with_no_width_row_and_no_fabric_cell_holds_no_interruption_author
   }
 }
 
-test fn srv3_permission_is_its_two_width_cut_rows_and_nothing_more() -> Bool {
+test fn srv3_permission_is_its_two_width_cut_rows_above_the_committed_width_and_nothing_more() -> Bool {
   let kept = length(xs: srv3_width_cut_2026_11_18_interruption_authorization.scope) == 8
     && interruption_authorization_covers(auth: srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
     && !interruption_authorization_covers(auth: srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-13.service")
+    && length(xs: srv3_width_cut_2026_12_17_interruption_authorization.scope) == 4
   match interruption_authorization_for_host(host: operator_host_srv3) {
     HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     HostInterruptionAuthorizationPresent { authorization: a } =>
       kept
-        && length(xs: a.scope) == 12
-        && interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-10.service")
+        && length(xs: a.scope) == 8
+        && interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-14.service")
         && interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-21.service")
+        && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-10.service")
+        && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-13.service")
         && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-09.service")
         && !interruption_authorization_covers(auth: a, unit: "actions-runner@srv3-01.service")
         && string_contains(s: a.operator_reason as String, pattern: "msg_69d4410c")
@@ -1238,21 +1242,24 @@ test fn the_mask_grant_covers_every_declared_retiree() -> Bool {
     && grant_covers_declared_retirees(host: operator_host_srv3)
 }
 
-test fn srv3s_slots_ten_to_thirteen_are_retirees_at_width_nine_and_its_grant_covers_them() -> Bool {
+test fn srv3s_slots_ten_to_thirteen_return_at_width_thirteen_and_slot_fourteen_up_stay_retirees_its_grant_covers() -> Bool {
   let owed = known_obligation_of(host: operator_host_srv3)
-  let named = ["actions-runner@srv3-10.service", "actions-runner@srv3-11.service", "actions-runner@srv3-12.service", "actions-runner@srv3-13.service"]
-  (match gunbc_runner_committed_width(host: operator_host_srv3) { RunnerWidthDerived { slots: w } => w == 9  RunnerWidthUnresolved { cause: _ } => false })
-    && all(named, u => any(owed, o => (o as String) == u))
-    && all(named, u => any(host_maskable_units(host: operator_host_srv3), g => (g as String) == u))
+  let returned = ["actions-runner@srv3-10.service", "actions-runner@srv3-11.service", "actions-runner@srv3-12.service", "actions-runner@srv3-13.service"]
+  (match gunbc_runner_committed_width(host: operator_host_srv3) { RunnerWidthDerived { slots: w } => w == 13  RunnerWidthUnresolved { cause: _ } => false })
+    && !any(owed, o => any(returned, u => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv3-14.service")
+    && any(host_maskable_units(host: operator_host_srv3), g => (g as String) == "actions-runner@srv3-14.service")
+    && grant_covers_declared_retirees(host: operator_host_srv3)
     && !any(host_maskable_units(host: operator_host_srv3), g => (g as String) == "actions-runner@srv3-09.service")
 }
 
-test fn srv4s_slots_twelve_to_fifteen_are_retirees_at_width_eleven_and_its_grant_covers_them() -> Bool {
+test fn srv4s_slots_twelve_to_fifteen_return_at_width_fifteen_and_slot_sixteen_up_stay_retirees_its_grant_covers() -> Bool {
   let owed = known_obligation_of(host: operator_host_srv4)
-  let named = ["actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
-  (match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: w } => w == 11  RunnerWidthUnresolved { cause: _ } => false })
-    && all(named, u => any(owed, o => (o as String) == u))
-    && all(named, u => any(host_maskable_units(host: operator_host_srv4), g => (g as String) == u))
+  let returned = ["actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
+  (match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: w } => w == 15  RunnerWidthUnresolved { cause: _ } => false })
+    && !any(owed, o => any(returned, u => (o as String) == u))
+    && any(owed, o => (o as String) == "actions-runner@srv4-16.service")
+    && any(host_maskable_units(host: operator_host_srv4), g => (g as String) == "actions-runner@srv4-16.service")
     && grant_covers_declared_retirees(host: operator_host_srv4)
     && !any(host_maskable_units(host: operator_host_srv4), g => (g as String) == "actions-runner@srv4-11.service")
 }
@@ -1290,18 +1297,31 @@ fn srv3_job(unit: String, stats: List<String>, masked: Bool) -> RetireeJobReadin
   RetireeJobReading { unit: unit as NonEmptyStr, job: slot_job_activity_of_stats(stats: stats), admission_closed: masked }
 }
 
+fn srv3_evidence_under(auth: InterruptionAuthorization, observations: List<RunnerRetirementObservation>, jobs: List<RetireeJobReading>) -> SlotRetirementEvidence {
+  transition_retirement_admission_over_observed(
+    host: operator_host_srv3,
+    auth: auth,
+    required: auth.scope,
+    observations: observations,
+    jobs: jobs,
+  )
+}
+
 fn srv3_evidence(observations: List<RunnerRetirementObservation>, jobs: List<RetireeJobReading>) -> SlotRetirementEvidence {
-  match interruption_authorization_for_host(host: operator_host_srv3) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: c } => SlotRetirementEvidenceAbsent { cause: c }
-    HostInterruptionAuthorizationPresent { authorization: auth } =>
-      transition_retirement_admission_over_observed(
-        host: operator_host_srv3,
-        auth: auth,
-        required: known_obligation_of(host: operator_host_srv3),
-        observations: observations,
-        jobs: jobs,
-      )
-  }
+  srv3_evidence_under(auth: srv3_width_cut_2026_12_17_interruption_authorization, observations: observations, jobs: jobs)
+}
+
+test fn a_width_grant_reaches_no_slot_the_width_commits_while_its_rows_stay_on_record() -> Bool {
+  let srv3_live = host_maskable_units(host: operator_host_srv3)
+  let srv4_live = host_maskable_units(host: operator_host_srv4)
+  all(srv3_width_cut_2026_12_17_interruption_authorization.scope, u => !any(srv3_live, g => (g as String) == (u as String)))
+    && all(srv3_width_cut_2026_12_17_interruption_authorization.scope, u => !any(host_width_drain_first(host: operator_host_srv3), g => (g as String) == (u as String)))
+    && interruption_authorization_requires_drain(auth: srv3_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv3-13.service")
+    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-12.service")
+    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-15.service")
+    && any(srv4_live, g => (g as String) == "actions-runner@srv4-16.service")
+    && length(xs: host_width_drain_first(host: operator_host_srv4)) == 0
+    && interruption_authorization_requires_drain(auth: srv4_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv4-12.service")
 }
 
 fn srv3_both_live(masked_twelve: Bool) -> List<RunnerRetirementObservation> {
@@ -1442,12 +1462,8 @@ test fn a_plan_that_saw_an_idle_retiree_refuses_an_apply_that_sees_a_job() -> Bo
 }
 
 test fn a_drain_first_retiree_with_no_bound_readback_is_not_masked() -> Bool {
-  match interruption_authorization_for_host(host: operator_host_srv3) {
-    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
-    HostInterruptionAuthorizationPresent { authorization: auth } =>
-      unbound_drain_first_is_withheld(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], jobs: [] }, unit: "actions-runner@srv3-13.service"))
-        && realization_actuates(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], jobs: [] }, unit: "actions-runner@srv3-14.service"))
-  }
+  unbound_drain_first_is_withheld(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: srv3_width_cut_2026_12_17_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-13.service"))
+    && realization_actuates(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: srv3_width_cut_2026_11_18_interruption_authorization, standings: [], jobs: [] }, unit: "actions-runner@srv3-14.service"))
 }
 
 fn unbound_drain_first_is_withheld(r: SlotRemovalRealization) -> Bool {
@@ -1465,7 +1481,8 @@ test fn the_eleven_eighteen_interruption_grant_still_masks_a_retiree_running_a_j
   length(xs: srv3_width_cut_2026_11_18_interruption_authorization.drain_first) == 0
     && !interruption_authorization_requires_drain(auth: srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
     && realization_actuates(r: slot_removal_realization(
-      evidence: srv3_evidence(
+      evidence: srv3_evidence_under(
+        auth: srv3_width_cut_2026_11_18_interruption_authorization,
         observations: concat(srv3_both_live(masked_twelve: false), [srv3_live_slot_observation(unit: "actions-runner@srv3-14.service", masked: false)]),
         jobs: [srv3_job(unit: "actions-runner@srv3-14.service", stats: srv3_worker_stats, masked: false)],
       ),

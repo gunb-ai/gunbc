@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
+use v1_compiler::cli_run::make_eval_context;
 use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-use v1_compiler::v1_interpreter::{run, Value};
+use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode, Value};
 use v1_compiler::v1_std_core::{diagnostic_to_message, diagnostic_to_span, source_text_at};
 
 fn compile(
@@ -20,7 +21,8 @@ fn evaluate(path: &str, source: &str) -> Value {
         .graph
         .clone()
         .unwrap_or_else(|| panic!("explicit fixture must resolve: {:?}", resolved.diagnostics));
-    run(&graph, resolved.source_indices.clone(), "f")
+    let ctx = make_eval_context(&graph, resolved.source_indices.clone(), ExecutionMode::Wet);
+    evaluate_entry(&ctx, "f", &[])
         .unwrap_or_else(|e| panic!("explicit fixture must execute: {e:?}"))
 }
 

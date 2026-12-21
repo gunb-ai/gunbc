@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_verification_receipt
 
+import gunbc.planning.piece { MintedIdentity }
 import std.algebra { trim }
 
 import std.types { String, NonEmptyStr, Int, List, CommitSha, Bool, FilePath }
@@ -37,7 +38,7 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+
 import gunbc.roadmap.roadmap_execution_contract {
   ValidationOperation,
   ModeledValidationCommand,
@@ -85,7 +86,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
 
 type VerificationSubject {
-  node_identity: RoadmapNodeIdentity
+  node_identity: MintedIdentity
   criteria_digest: Fnv1a64Structural
   attempt_key: String
   branch: NonEmptyStr
@@ -197,7 +198,7 @@ fn verification_subject_decode_v1(doc: JsonValue) -> VerificationSubject? {
                         VerificationReceiptMemberRead { value: head_sha } =>
                           Present {
                             value: VerificationSubject {
-                              node_identity: node_identity as NonEmptyStr as RoadmapNodeIdentity,
+                              node_identity: node_identity as NonEmptyStr as MintedIdentity,
                               criteria_digest: criteria_digest,
                               attempt_key: attempt_key,
                               branch: branch as NonEmptyStr,
@@ -1329,7 +1330,7 @@ fn verification_subject_decode(doc: JsonValue) -> VerificationSubject? {
                                 Present { value: change_window_identity } =>
                                   Present {
                                     value: VerificationSubject {
-                                      node_identity: node_identity as NonEmptyStr as RoadmapNodeIdentity,
+                                      node_identity: node_identity as NonEmptyStr as MintedIdentity,
                                       criteria_digest: criteria_digest,
                                       attempt_key: attempt_key,
                                       branch: branch as NonEmptyStr,

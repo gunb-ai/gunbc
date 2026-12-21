@@ -1,6 +1,7 @@
 module gunbc.parse_verdict_schema
 
 import std.types { Bool, Int, String, List, NonEmptyStr }
+import std.algebra { collection_concat_shape }
 import std.optional { Absent, Optional, Present }
 import v2.std.read_set {
   ReadSetMember, ReadSetFile,
@@ -20,7 +21,7 @@ data parse_verdict_request_family: String = "parse-verdict"
 data parse_verdict_receipt_accepted: String = "Accepted"
 
 fn parse_verdict_stored_accepted_line(module_path: String, source_digest: String, compiler: String) -> String {
-  join([parse_verdict_request_family, "\t", module_path, "\t", source_digest, "\t", compiler, "\t", parse_verdict_receipt_accepted], "")
+  concat(parse_verdict_request_family, "\t", module_path, "\t", source_digest, "\t", compiler, "\t", parse_verdict_receipt_accepted)
 }
 
 data parse_verdict_receipts_empty_detail: String = "ParseVerdictReceiptsEmpty: compiler-stamped walk produced no Accepted receipts"
