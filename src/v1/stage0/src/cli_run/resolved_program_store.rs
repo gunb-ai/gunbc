@@ -485,8 +485,6 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
-/// The identity a located path's directory answers containment under, resolved through the one
-/// helper the predicate uses.
 pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
     let at = anchored(workspace_root, path);
     super::demand_acquire::located_directory_identity(&at)
