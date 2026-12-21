@@ -1,0 +1,384 @@
+module test.claim.fabric.fabric_pool_checkpoint_wet_witness
+
+import extdeps.shell
+import std.types { Bool, NonEmptyStr, String, List, EpochSecs, Map }
+import std.nat { Nat }
+import std.measure { Measure, Count, One }
+import std.algebra { map_lookup, empty_map }
+import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired }
+import extdeps.accounting.encumbrance { Encumbrance, Held, Expended, Released }
+import product.capacity.event_chain { PartitionId, EventId, ChainEvent, ChainEnvelope, HeadAbsent, HeadAt, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
+import product.capacity.pool { Pool, PoolLease, NoReplenishment, pool_of, pool_with, pool_reading_at, PoolRead, PoolReadingRefused }
+import product.capacity.pool_events {
+  PoolEvent, PoolAcquired, PoolReleased, SeatRequest, pool_fold, PoolFold, PoolFolded, PoolFoldRefused, PoolCheckpointProposal,
+  PoolCheckpoint, PoolCheckpointLease, CheckpointHeld, CheckpointExpended, pool_checkpoint_of, PoolCheckpointProposed, PoolCheckpointInadmissible,
+  pool_checkpoint_wire_text, pool_chain_object_decode, PoolChainEvent, PoolChainCheckpoint, PoolChainUndecodable, pool_fold_over,
+}
+import product.capacity.lease { LeasePolicy }
+import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
+import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
+import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture_instance }
+import gunbc.fabric.fabric_event_log {
+  fabric_seat_acquire, SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
+  fabric_seat_release, SeatRelease, SeatReleased, SeatNotHeld, SeatReleaseContended, SeatReleaseRefused,
+  fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused,
+  fabric_seat_acquisition_of, SeatAcquisitionObserved, SeatAcquisitionNoTerm, SeatAcquisitionAmbiguous, SeatAcquisitionUnobserved, SeatAcquisitionStoreRefused,
+  event_log_read_partition, PartitionReadOk, PartitionReadRefused, EventLogEventUndecodable, EventLogStoreFault,
+  event_log_read_pool_partition, PoolPartitionReadOk, PoolPartitionReadRefused,
+  fabric_pool_checkpoint, pool_checkpoint_attempt, PoolCheckpointWrite, PoolCheckpointNotDue, PoolCheckpointWritten, PoolCheckpointContended, PoolCheckpointRefused,
+}
+import gunbc.compute.host_capacity {
+  compute_seat_charge_scans, ChargeScansRead, ChargeScansUnreadable, SeatChargeScan, ScanOpen, ScanReturned, ScanReturnedUnacquired,
+  seat_charge_of_scan, SeatChargeUnproven, SeatChargeNeverAcquired, SeatChargeStillHeld, SeatChargeReturned,
+}
+
+fn checkpoint_partition() -> PartitionId { "witness-checkpoint" as PartitionId }
+
+fn fresh_instance() -> HostDashboardInstance {
+  fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_checkpoint.XXXXXX").path as String)
+}
+
+data checkpoint_seats: Nat = 8
+
+fn checkpoint_pool(law: ReleaseLaw) -> Pool<Count, One> {
+  pool_of(identity: "witness-checkpoint" as NonEmptyStr, ceiling: Measure { count: checkpoint_seats }, replenishment: NoReplenishment, release_law: law)
+}
+
+fn held_lease(reference: String, acquired_at: EpochSecs, expires_at: EpochSecs) -> PoolLease<Count, One> {
+  PoolLease { encumbrance: Encumbrance { reference: reference as NonEmptyStr, state: Held { maximum_liability: Measure { count: 1 } } }, acquired_at: acquired_at, expires_at: expires_at }
+}
+
+fn released_lease(reference: String) -> PoolLease<Count, One> {
+  PoolLease { encumbrance: Encumbrance { reference: reference as NonEmptyStr, state: Released { reason: "done" as NonEmptyStr, released_at: "1050" } }, acquired_at: 1000, expires_at: 1300 }
+}
+
+fn expended_lease(reference: String) -> PoolLease<Count, One> {
+  PoolLease { encumbrance: Encumbrance { reference: reference as NonEmptyStr, state: Expended { actual: Measure { count: 1 }, settled_at: "1060" } }, acquired_at: 1000, expires_at: 1300 }
+}
+
+fn mixed_pool(law: ReleaseLaw) -> Pool<Count, One> {
+  pool_with(pool: checkpoint_pool(law: law), leases: [
+    held_lease(reference: "open", acquired_at: 1000, expires_at: 1300),
+    released_lease(reference: "released"),
+    held_lease(reference: "lapsed", acquired_at: 1000, expires_at: 1050),
+    expended_lease(reference: "settled"),
+  ])
+}
+
+fn kept_references(proposal: PoolCheckpointProposal) -> List<String> {
+  match proposal {
+    PoolCheckpointProposed { checkpoint: c } => map(c.leases, l => l.reference as String)
+    PoolCheckpointInadmissible { reason: _ } => ["inadmissible"]
+  }
+}
+
+fn retired_references(proposal: PoolCheckpointProposal) -> List<String> {
+  match proposal {
+    PoolCheckpointProposed { checkpoint: c } => map(c.retired, r => r as String)
+    PoolCheckpointInadmissible { reason: _ } => ["inadmissible"]
+  }
+}
+
+test fn an_open_seat_survives_the_checkpoint_and_a_released_seat_is_retired_not_kept() -> Bool {
+  let proposal = pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4)
+  kept_references(proposal: proposal) == ["open", "lapsed", "settled"] && retired_references(proposal: proposal) == ["released"]
+}
+
+test fn every_unreleased_hold_survives_under_either_release_law() -> Bool {
+  kept_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: QuiescenceRequired), compacts: "h" as EventId, generation: 4)) == ["open", "lapsed", "settled"]
+    && retired_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: QuiescenceRequired), compacts: "h" as EventId, generation: 4)) == ["released"]
+}
+
+fn checkpoint_event(c: PoolCheckpoint) -> ChainEvent<PoolCheckpoint> {
+  ChainEvent { partition: checkpoint_partition(), parent: none, recorded_at: 1100, actor: "witness" as NonEmptyStr, payload: c }
+}
+
+test fn a_checkpoint_reads_back_from_its_wire_as_the_checkpoint_written() -> Bool {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
+    PoolCheckpointInadmissible { reason: _ } => false
+    PoolCheckpointProposed { checkpoint: c } =>
+      match pool_chain_object_decode(text: pool_checkpoint_wire_text(event: checkpoint_event(c: c))) {
+        PoolChainCheckpoint { checkpoint: back } =>
+          back.payload == c && (back.partition as String) == "witness-checkpoint" && (match back.parent { Absent => true  Present { value: _ } => false })
+        PoolChainEvent { event: _ } => false
+        PoolChainUndecodable { reason: _ } => false
+      }
+  }
+}
+
+fn envelope(id: String, parent: String, at: EpochSecs, payload: PoolEvent) -> ChainEnvelope<PoolEvent> {
+  ChainEnvelope {
+    id: id as EventId,
+    event: ChainEvent { partition: checkpoint_partition(), parent: if parent == "" { none } else { Present { value: parent as EventId } }, recorded_at: at, actor: "witness" as NonEmptyStr, payload: payload },
+  }
+}
+
+fn acquired(reference: String) -> PoolEvent {
+  PoolAcquired { reference: reference as NonEmptyStr, amount: 1, term_seconds: 300 }
+}
+
+fn released(reference: String) -> PoolEvent {
+  PoolReleased { reference: reference as NonEmptyStr, reason: "done" as NonEmptyStr }
+}
+
+fn headroom_and_generation(folded: PoolFold<Count, One>, at: EpochSecs) -> String {
+  match folded {
+    PoolFoldRefused { at_event: e, wire: w } => join(["refused ", e as String, " ", w], "")
+    PoolFolded { pool: p, generation: g } =>
+      match pool_reading_at(pool: p, at: at) {
+        PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } => join([to_string(value: h.count), "@", to_string(value: g)], "")
+        PoolReadingRefused { at: _, anchor: _ } => "reading-refused"
+      }
+  }
+}
+
+test fn a_fold_from_a_checkpoint_reads_what_the_fold_over_its_history_reads() -> Bool {
+  let history = [
+    envelope(id: "e1", parent: "", at: 1000, payload: acquired(reference: "a")),
+    envelope(id: "e2", parent: "e1", at: 1001, payload: acquired(reference: "b")),
+    envelope(id: "e3", parent: "e2", at: 1002, payload: released(reference: "a")),
+    envelope(id: "e4", parent: "e3", at: 1003, payload: acquired(reference: "c")),
+  ]
+  let later = [
+    envelope(id: "e6", parent: "e5", at: 1004, payload: released(reference: "b")),
+    envelope(id: "e7", parent: "e6", at: 1005, payload: acquired(reference: "d")),
+  ]
+  match pool_fold(root: checkpoint_pool(law: FencedResource), oldest_first: history) {
+    PoolFoldRefused { at_event: _, wire: _ } => false
+    PoolFolded { pool: p, generation: g } =>
+      match pool_checkpoint_of(pool: p, compacts: "e4" as EventId, generation: g) {
+        PoolCheckpointInadmissible { reason: _ } => false
+        PoolCheckpointProposed { checkpoint: c } => {
+          let base = Present { value: ChainEnvelope { id: "e5" as EventId, event: checkpoint_event(c: c) } }
+          let whole = headroom_and_generation(folded: pool_fold(root: checkpoint_pool(law: FencedResource), oldest_first: concat(history, later)), at: 1006)
+          let over = headroom_and_generation(folded: pool_fold_over(root: checkpoint_pool(law: FencedResource), base: base, oldest_first: later), at: 1006)
+          whole == "6@6" && over == whole
+        }
+      }
+  }
+}
+
+test fn a_release_of_a_seat_the_checkpoint_dropped_refuses_in_the_fold() -> Bool {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
+    PoolCheckpointInadmissible { reason: _ } => false
+    PoolCheckpointProposed { checkpoint: c } =>
+      match pool_fold_over(root: checkpoint_pool(law: FencedResource), base: Present { value: ChainEnvelope { id: "k" as EventId, event: checkpoint_event(c: c) } }, oldest_first: [envelope(id: "e9", parent: "k", at: 1101, payload: released(reference: "released"))]) {
+        PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "e9"
+        PoolFolded { pool: _, generation: _ } => false
+      }
+  }
+}
+
+test fn a_reacquire_of_a_retired_reference_refuses_in_the_fold() -> Bool {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
+    PoolCheckpointInadmissible { reason: _ } => false
+    PoolCheckpointProposed { checkpoint: c } =>
+      match pool_fold_over(root: checkpoint_pool(law: FencedResource), base: Present { value: ChainEnvelope { id: "k" as EventId, event: checkpoint_event(c: c) } }, oldest_first: [envelope(id: "e9", parent: "k", at: 1101, payload: acquired(reference: "released"))]) {
+        PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "e9"
+        PoolFolded { pool: _, generation: _ } => false
+      }
+  }
+}
+
+fn request(reference: String, at: EpochSecs, term_seconds: Nat) -> SeatRequest<Count, One> {
+  SeatRequest { reference: reference as NonEmptyStr, amount: Measure { count: 1 }, at: at, term_seconds: term_seconds }
+}
+
+fn policy() -> LeasePolicy {
+  LeasePolicy { maximum_duration_seconds: 600, release_law: FencedResource }
+}
+
+fn acquire_word(store: FabricStorageBinding, reference: String, at: EpochSecs, term_seconds: Nat) -> String {
+  match fabric_seat_acquire(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), actor: reference as NonEmptyStr, request: request(reference: reference, at: at, term_seconds: term_seconds), policy: policy(), attempts: 1, budget: 64) {
+    SeatGranted { grant: _, generation: g, attempts_used: _ } => join(["granted@", to_string(value: g)], "")
+    SeatFull { wire: w, attempts_used: _ } => concat("full:", w)
+    SeatContended { attempts: _, lost: _ } => "contended"
+    SeatAcquireRefused { step: s, reason: r, attempts_used: _ } => join(["refused:", s, ":", r], "")
+    SeatStoreRefused { cause: _, attempts_used: _ } => "store-refused"
+  }
+}
+
+fn release_word(store: FabricStorageBinding, reference: String, at: EpochSecs) -> String {
+  match fabric_seat_release(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), reference: reference as NonEmptyStr, reason: "done" as NonEmptyStr, at: at, attempts: 1, budget: 64) {
+    SeatReleased { reference: _, id: _ } => "released"
+    SeatNotHeld { reference: _, wire: _ } => "not-held"
+    SeatReleaseContended { attempts: _, lost: _ } => "contended"
+    SeatReleaseRefused { step: s, reason: r } => join(["refused:", s, ":", r], "")
+  }
+}
+
+fn acquisition_word(store: FabricStorageBinding, reference: String) -> String {
+  match fabric_seat_acquisition_of(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), reference: reference as NonEmptyStr, budget: 64) {
+    SeatAcquisitionObserved { reference: _, acquired_at: at, generation: _ } => join(["observed@", to_string(value: at)], "")
+    SeatAcquisitionNoTerm { reference: _ } => "no-term"
+    SeatAcquisitionAmbiguous { reference: _, terms: _ } => "ambiguous"
+    SeatAcquisitionUnobserved { step: s, reason: _ } => join(["unobserved:", s], "")
+    SeatAcquisitionStoreRefused { cause: _ } => "store-refused"
+  }
+}
+
+fn checkpoint_word(store: FabricStorageBinding, at: EpochSecs, due_after: Nat) -> String {
+  match fabric_pool_checkpoint(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), actor: "checkpointer" as NonEmptyStr, at: at, due_after: due_after, attempts: 3, budget: 64) {
+    PoolCheckpointNotDue { events: n, due_after: _ } => join(["not-due:", to_string(value: n)], "")
+    PoolCheckpointWritten { id: _, compacted: n, kept: k } => join(["written:", to_string(value: n), ":", to_string(value: k)], "")
+    PoolCheckpointContended { attempts: _ } => "contended"
+    PoolCheckpointRefused { step: s, reason: r } => join(["refused:", s, ":", r], "")
+  }
+}
+
+fn open_references(store: FabricStorageBinding, now: EpochSecs) -> String {
+  match compute_seat_charge_scans(store: store, partition: checkpoint_partition()) {
+    ChargeScansUnreadable { detail: d } => join(["unreadable:", d], "")
+    ChargeScansRead { scans: scans, generation: g, compacted: c } => {
+      let open = map_keys(m: scans) |> filter(k => match map_lookup(m: scans, key: k) {
+        Present { value: s } => match s { ScanOpen { acquired_at: _, expires_at: until } => now < until  _ => false }
+        Absent => false
+      })
+      join([join(open, ","), "@", to_string(value: g), match c { Present { value: _ } => ":compacted"  Absent => ":whole" }], "")
+    }
+  }
+}
+
+fn opens_exactly(store: FabricStorageBinding, now: EpochSecs, expected: List<String>) -> Bool {
+  match compute_seat_charge_scans(store: store, partition: checkpoint_partition()) {
+    ChargeScansUnreadable { detail: _ } => false
+    ChargeScansRead { scans: scans, generation: _, compacted: _ } => {
+      let open = map_keys(m: scans) |> filter(k => match map_lookup(m: scans, key: k) {
+        Present { value: s } => match s { ScanOpen { acquired_at: _, expires_at: until } => now < until  _ => false }
+        Absent => false
+      })
+      count(open) == count(expected) && all(expected, e => any(open, o => o == e))
+    }
+  }
+}
+
+fn pool_read_shape(store: FabricStorageBinding) -> String {
+  match event_log_read_pool_partition(store: store, partition: checkpoint_partition(), budget: 64) {
+    PoolPartitionReadRefused { cause: _ } => "refused"
+    PoolPartitionReadOk { head: _, base: base, walk: walk } =>
+      join([match base { Present { value: b } => join(["base@", to_string(value: b.event.payload.generation)], "")  Absent => "no-base" }, ":", match walk {
+        ChainWalked { oldest_first: xs } => to_string(value: length(xs))
+        ChainIncomplete { missing: _, newest_first_so_far: _ } => "incomplete"
+        ChainBudgetExhausted { at: _ } => "exhausted"
+      }], "")
+  }
+}
+
+test fn a_checkpoint_compacts_the_chain_and_keeps_every_open_seat_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let setup = [
+      acquire_word(store: store, reference: "a", at: 1000, term_seconds: 300),
+      acquire_word(store: store, reference: "b", at: 1001, term_seconds: 300),
+      acquire_word(store: store, reference: "lapsing", at: 1002, term_seconds: 40),
+      release_word(store: store, reference: "b", at: 1003),
+    ]
+    let before = open_references(store: store, now: 1100)
+    let written = checkpoint_word(store: store, at: 1100, due_after: 2)
+    let shape = pool_read_shape(store: store)
+    let after = open_references(store: store, now: 1100)
+    setup == ["granted@1", "granted@2", "granted@3", "released"]
+      && before == "a@4:whole"
+      && written == "written:4:2"
+      && shape == "base@4:0"
+      && after == "a@4:compacted"
+  })
+}
+
+test fn a_released_seat_does_not_come_back_through_a_checkpoint_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let setup = [
+      acquire_word(store: store, reference: "a", at: 1000, term_seconds: 300),
+      acquire_word(store: store, reference: "b", at: 1001, term_seconds: 300),
+      release_word(store: store, reference: "b", at: 1002),
+      checkpoint_word(store: store, at: 1003, due_after: 2),
+    ]
+    let again = release_word(store: store, reference: "b", at: 1004)
+    let reused = acquire_word(store: store, reference: "b", at: 1004, term_seconds: 300)
+    let retired_acquisition = acquisition_word(store: store, reference: "b")
+    let open_acquisition = acquisition_word(store: store, reference: "a")
+    let still = release_word(store: store, reference: "a", at: 1005)
+    let reacquired = acquire_word(store: store, reference: "c", at: 1006, term_seconds: 300)
+    let standing = match fabric_seat_observe(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), at: 1007, budget: 64) {
+      SeatRoomObserved { headroom: h, generation: g } => join([to_string(value: h.count), "@", to_string(value: g)], "")
+      SeatFullObserved { generation: _ } => "full"
+      SeatStandingUnobserved { step: s, reason: r } => join(["unobserved:", s, ":", r], "")
+      SeatStandingStoreRefused { cause: _ } => "store-refused"
+    }
+    setup == ["granted@1", "granted@2", "released", "written:3:1"]
+      && again == "not-held"
+      && reused == "full:ledger-refused"
+      && retired_acquisition == "unobserved:checkpoint"
+      && open_acquisition == "observed@1000"
+      && still == "released"
+      && reacquired == "granted@5"
+      && standing == "7@5"
+      && open_references(store: store, now: 1007) == "c@5:compacted"
+  })
+}
+
+test fn a_checkpoint_that_loses_the_head_writes_nothing_and_its_retry_keeps_the_racer_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let setup = [
+      acquire_word(store: store, reference: "a", at: 1000, term_seconds: 300),
+      acquire_word(store: store, reference: "b", at: 1001, term_seconds: 300),
+    ]
+    let stale = event_log_read_pool_partition(store: store, partition: checkpoint_partition(), budget: 64)
+    let racer = acquire_word(store: store, reference: "racer", at: 1002, term_seconds: 300)
+    let lost = match pool_checkpoint_attempt(read: stale, store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), actor: "checkpointer" as NonEmptyStr, at: 1003, due_after: 2) {
+      Absent => "lost"
+      Present { value: _ } => "decided"
+    }
+    let shape_after_loss = pool_read_shape(store: store)
+    let retried = checkpoint_word(store: store, at: 1003, due_after: 2)
+    setup == ["granted@1", "granted@2"] && racer == "granted@3"
+      && lost == "lost"
+      && shape_after_loss == "no-base:3"
+      && retried == "written:3:3"
+      && opens_exactly(store: store, now: 1004, expected: ["a", "b", "racer"])
+  })
+}
+
+test fn a_checkpoint_is_not_written_before_it_is_due_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let setup = acquire_word(store: store, reference: "a", at: 1000, term_seconds: 300)
+    let first = checkpoint_word(store: store, at: 1001, due_after: 2)
+    let second = acquire_word(store: store, reference: "b", at: 1002, term_seconds: 300)
+    let due = checkpoint_word(store: store, at: 1003, due_after: 2)
+    let right_after = checkpoint_word(store: store, at: 1004, due_after: 2)
+    setup == "granted@1" && first == "not-due:1" && second == "granted@2"
+      && due == "written:2:2" && right_after == "not-due:0" && pool_read_shape(store: store) == "base@2:0"
+  })
+}
+
+test fn a_reader_without_checkpoints_refuses_a_checkpointed_partition_typed_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let setup = [
+      acquire_word(store: store, reference: "a", at: 1000, term_seconds: 300),
+      acquire_word(store: store, reference: "b", at: 1001, term_seconds: 300),
+      checkpoint_word(store: store, at: 1002, due_after: 2),
+    ]
+    let plain = match event_log_read_partition(store: store, partition: checkpoint_partition(), budget: 64) {
+      PartitionReadRefused { cause: EventLogEventUndecodable { id: _, reason: why } } => why
+      PartitionReadRefused { cause: _ } => "other-refusal"
+      PartitionReadOk { head: _, walk: _ } => "misread"
+    }
+    setup == ["granted@1", "granted@2", "written:2:2"]
+      && plain == "schema capacity-pool-checkpoint/v1 is not capacity-pool-event/v1"
+  })
+}
+
+test fn a_reference_the_checkpoint_compacted_is_unproven_not_never_acquired() -> Bool {
+  let scans: Map<String, SeatChargeScan> = empty_map()
+  (match seat_charge_of_scan(reading: ChargeScansRead { scans: scans, generation: 7, compacted: Present { value: "k" as EventId } }, reference: "gone" as NonEmptyStr) {
+    SeatChargeUnproven { detail: _ } => true
+    _ => false
+  }) && (match seat_charge_of_scan(reading: ChargeScansRead { scans: scans, generation: 7, compacted: none }, reference: "gone" as NonEmptyStr) {
+    SeatChargeNeverAcquired { reference: _ } => true
+    _ => false
+  })
+}
