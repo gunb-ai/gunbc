@@ -1,0 +1,21 @@
+module test.claim.compute.remote_work_isolation_bar_witness
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import product.fabric.isolation {
+  unsatisfied_isolation_guarantees, isolation_profile_satisfies, isolation_guarantee_label,
+  dedicated_kernel_sandbox_profile, shared_kernel_sandbox_profile,
+}
+import gunbc.compute.remote_build { remote_work_isolation_bar, remote_build_shared_os_isolation, remote_build_isolation_word }
+
+test fn the_doors_admitted_profile_is_below_the_remote_work_bar_by_a_dedicated_kernel() -> Bool {
+  let missing = unsatisfied_isolation_guarantees(required: remote_work_isolation_bar, provided: remote_build_shared_os_isolation)
+  map(missing, g => isolation_guarantee_label(g: g)) == ["dedicated-kernel"]
+    && isolation_profile_satisfies(required: remote_work_isolation_bar, provided: dedicated_kernel_sandbox_profile())
+    && !isolation_profile_satisfies(required: remote_work_isolation_bar, provided: shared_kernel_sandbox_profile())
+}
+
+test fn the_wire_has_no_word_for_the_bar_so_the_client_refuses_before_sending() -> Bool {
+  (match remote_build_isolation_word(profile: remote_work_isolation_bar) { Absent => true  Present { value: _ } => false })
+    && (match remote_build_isolation_word(profile: remote_build_shared_os_isolation) { Present { value: w } => (w as String) == "shared-os"  Absent => false })
+}
