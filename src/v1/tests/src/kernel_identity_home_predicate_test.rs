@@ -62,8 +62,6 @@ fn kernel_spelled_lookalikes_are_not_kernel_homes() {
         "fx.shadow".into(),
         "Bool".into()
     ));
-    // The collapsed integer home: one-standard-library deleted v2.std.integer's declaration of Int,
-    // so the (module, decl) that used to be the kernel Int home now answers as a lookalike does.
     assert!(!kernel_spelling_holds_home(
         "v2.std.integer".into(),
         "Int".into()
