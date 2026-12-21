@@ -35,7 +35,6 @@
 // src/extdeps_uri_path.rs
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
-// src/gunbc_cli_dispatch_generated.rs
 // src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
