@@ -638,7 +638,7 @@ fn pool_checkpoint_attempt<Q, S>(read: PoolPartitionRead, store: FabricStorageBi
                 match pool_fold_over(root: root, base: base, oldest_first: xs) {
                   PoolFoldRefused { at_event: e, wire: w } => Present { value: PoolCheckpointRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
                   PoolFolded { pool: p, generation: g } =>
-                    match pool_checkpoint_of(pool: p, compacts: h, generation: g, at: at) {
+                    match pool_checkpoint_of(pool: p, compacts: h, generation: g) {
                       PoolCheckpointInadmissible { reason: why } => Present { value: PoolCheckpointRefused { step: "checkpoint", reason: why } }
                       PoolCheckpointProposed { checkpoint: c } =>
                         match event_log_checkpoint_append(store: store, partition: partition, checkpoint: ChainEvent { partition: partition, parent: none, recorded_at: at, actor: actor, payload: c }) {

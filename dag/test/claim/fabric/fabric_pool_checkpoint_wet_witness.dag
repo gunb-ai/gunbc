@@ -71,12 +71,21 @@ fn kept_references(proposal: PoolCheckpointProposal) -> List<String> {
   }
 }
 
-test fn an_open_seat_survives_the_checkpoint_and_a_released_seat_does_not() -> Bool {
-  kept_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4, at: 1100)) == ["open", "settled"]
+fn retired_references(proposal: PoolCheckpointProposal) -> List<String> {
+  match proposal {
+    PoolCheckpointProposed { checkpoint: c } => map(c.retired, r => r as String)
+    PoolCheckpointInadmissible { reason: _ } => ["inadmissible"]
+  }
 }
 
-test fn a_quiescence_pool_keeps_a_lapsed_hold_because_it_still_charges() -> Bool {
-  kept_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: QuiescenceRequired), compacts: "h" as EventId, generation: 4, at: 1100)) == ["open", "lapsed", "settled"]
+test fn an_open_seat_survives_the_checkpoint_and_a_released_seat_is_retired_not_kept() -> Bool {
+  let proposal = pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4)
+  kept_references(proposal: proposal) == ["open", "lapsed", "settled"] && retired_references(proposal: proposal) == ["released"]
+}
+
+test fn every_unreleased_hold_survives_under_either_release_law() -> Bool {
+  kept_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: QuiescenceRequired), compacts: "h" as EventId, generation: 4)) == ["open", "lapsed", "settled"]
+    && retired_references(proposal: pool_checkpoint_of(pool: mixed_pool(law: QuiescenceRequired), compacts: "h" as EventId, generation: 4)) == ["released"]
 }
 
 fn checkpoint_event(c: PoolCheckpoint) -> ChainEvent<PoolCheckpoint> {
@@ -84,7 +93,7 @@ fn checkpoint_event(c: PoolCheckpoint) -> ChainEvent<PoolCheckpoint> {
 }
 
 test fn a_checkpoint_reads_back_from_its_wire_as_the_checkpoint_written() -> Bool {
-  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4, at: 1100) {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
     PoolCheckpointInadmissible { reason: _ } => false
     PoolCheckpointProposed { checkpoint: c } =>
       match pool_chain_object_decode(text: pool_checkpoint_wire_text(event: checkpoint_event(c: c))) {
@@ -136,7 +145,7 @@ test fn a_fold_from_a_checkpoint_reads_what_the_fold_over_its_history_reads() ->
   match pool_fold(root: checkpoint_pool(law: FencedResource), oldest_first: history) {
     PoolFoldRefused { at_event: _, wire: _ } => false
     PoolFolded { pool: p, generation: g } =>
-      match pool_checkpoint_of(pool: p, compacts: "e4" as EventId, generation: g, at: 1003) {
+      match pool_checkpoint_of(pool: p, compacts: "e4" as EventId, generation: g) {
         PoolCheckpointInadmissible { reason: _ } => false
         PoolCheckpointProposed { checkpoint: c } => {
           let base = Present { value: ChainEnvelope { id: "e5" as EventId, event: checkpoint_event(c: c) } }
@@ -149,10 +158,21 @@ test fn a_fold_from_a_checkpoint_reads_what_the_fold_over_its_history_reads() ->
 }
 
 test fn a_release_of_a_seat_the_checkpoint_dropped_refuses_in_the_fold() -> Bool {
-  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4, at: 1100) {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
     PoolCheckpointInadmissible { reason: _ } => false
     PoolCheckpointProposed { checkpoint: c } =>
       match pool_fold_over(root: checkpoint_pool(law: FencedResource), base: Present { value: ChainEnvelope { id: "k" as EventId, event: checkpoint_event(c: c) } }, oldest_first: [envelope(id: "e9", parent: "k", at: 1101, payload: released(reference: "released"))]) {
+        PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "e9"
+        PoolFolded { pool: _, generation: _ } => false
+      }
+  }
+}
+
+test fn a_reacquire_of_a_retired_reference_refuses_in_the_fold() -> Bool {
+  match pool_checkpoint_of(pool: mixed_pool(law: FencedResource), compacts: "h" as EventId, generation: 4) {
+    PoolCheckpointInadmissible { reason: _ } => false
+    PoolCheckpointProposed { checkpoint: c } =>
+      match pool_fold_over(root: checkpoint_pool(law: FencedResource), base: Present { value: ChainEnvelope { id: "k" as EventId, event: checkpoint_event(c: c) } }, oldest_first: [envelope(id: "e9", parent: "k", at: 1101, payload: acquired(reference: "released"))]) {
         PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "e9"
         PoolFolded { pool: _, generation: _ } => false
       }
@@ -170,7 +190,7 @@ fn policy() -> LeasePolicy {
 fn acquire_word(store: FabricStorageBinding, reference: String, at: EpochSecs, term_seconds: Nat) -> String {
   match fabric_seat_acquire(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), actor: reference as NonEmptyStr, request: request(reference: reference, at: at, term_seconds: term_seconds), policy: policy(), attempts: 1, budget: 64) {
     SeatGranted { grant: _, generation: g, attempts_used: _ } => join(["granted@", to_string(value: g)], "")
-    SeatFull { wire: _, attempts_used: _ } => "full"
+    SeatFull { wire: w, attempts_used: _ } => concat("full:", w)
     SeatContended { attempts: _, lost: _ } => "contended"
     SeatAcquireRefused { step: s, reason: r, attempts_used: _ } => join(["refused:", s, ":", r], "")
     SeatStoreRefused { cause: _, attempts_used: _ } => "store-refused"
@@ -248,7 +268,7 @@ test fn a_checkpoint_compacts_the_chain_and_keeps_every_open_seat_by_real_execut
     let after = open_references(store: store, now: 1100)
     setup == ["granted@1", "granted@2", "granted@3", "released"]
       && before == "a@4:whole"
-      && written == "written:4:1"
+      && written == "written:4:2"
       && shape == "base@4:0"
       && after == "a@4:compacted"
   })
@@ -264,6 +284,7 @@ test fn a_released_seat_does_not_come_back_through_a_checkpoint_by_real_executio
       checkpoint_word(store: store, at: 1003, due_after: 2),
     ]
     let again = release_word(store: store, reference: "b", at: 1004)
+    let reused = acquire_word(store: store, reference: "b", at: 1004, term_seconds: 300)
     let still = release_word(store: store, reference: "a", at: 1005)
     let reacquired = acquire_word(store: store, reference: "c", at: 1006, term_seconds: 300)
     let standing = match fabric_seat_observe(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), at: 1007, budget: 64) {
@@ -274,6 +295,7 @@ test fn a_released_seat_does_not_come_back_through_a_checkpoint_by_real_executio
     }
     setup == ["granted@1", "granted@2", "released", "written:3:1"]
       && again == "not-held"
+      && reused == "full:ledger-refused"
       && still == "released"
       && reacquired == "granted@5"
       && standing == "7@5"

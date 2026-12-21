@@ -1,10 +1,11 @@
 module product.capacity.pool_events
 
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
+import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs, Map }
+import std.algebra { empty_map, map_insert, map_lookup }
 import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.measure { Measure, measure_count }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonArray, JsonObject, json_kv, json_string, json_int, json_array, json_object }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonArray, JsonObject, JsonString, json_kv, json_string, json_int, json_array, json_object }
 import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat, member_string, chain_envelope_read, EnvelopeReadAt, EnvelopeUnreadable }
 import product.capacity.pool {
@@ -19,7 +20,6 @@ import product.capacity.event_chain {
   AppendDecision, AppendAdmitted, AppendStale, EventDecode, EventDecoded, EventUndecodable,
 }
 import std.durable_compare_and_set { cas_generation }
-import std.resource_release_law { FencedResource, QuiescenceRequired }
 import product.capacity.lease { LeasePolicy, LeaseGrant, lease_grant, lease_fence_of }
 
 data pool_event_schema: String = "capacity-pool-event/v1"
@@ -251,19 +251,14 @@ type PoolCheckpoint {
   compacts: EventId
   generation: Nat
   leases: List<PoolCheckpointLease>
+  retired: List<NonEmptyStr>
 }
 
-fn pool_lease_survives_checkpoint<Q, S>(pool: Pool<Q, S>, lease: PoolLease<Q, S>, at: EpochSecs) -> Bool {
+fn pool_lease_is_retired<Q, S>(lease: PoolLease<Q, S>) -> Bool {
   match lease.encumbrance.state {
-    Released { reason: _, released_at: _ } => false
-    Expended { actual: _, settled_at: _ } => true
-    Held { maximum_liability: _ } =>
-      if at < lease.expires_at { true } else {
-        match pool.release_law {
-          FencedResource => false
-          QuiescenceRequired => true
-        }
-      }
+    Released { reason: _, released_at: _ } => true
+    Held { maximum_liability: _ } => false
+    Expended { actual: _, settled_at: _ } => false
   }
 }
 
@@ -279,7 +274,7 @@ type PoolCheckpointProposal
   = PoolCheckpointProposed { checkpoint: PoolCheckpoint }
   | PoolCheckpointInadmissible { reason: String }
 
-fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat, at: EpochSecs) -> PoolCheckpointProposal {
+fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat) -> PoolCheckpointProposal {
   match pool.replenishment {
     LapseAtPeriodEnd { period: _ } => PoolCheckpointInadmissible { reason: "the pool lapses at a period end, and a checkpoint carries leases only, so a re-anchored period would not survive it" }
     NoReplenishment =>
@@ -287,7 +282,8 @@ fn pool_checkpoint_of<Q, S>(pool: Pool<Q, S>, compacts: EventId, generation: Nat
         checkpoint: PoolCheckpoint {
           compacts: compacts,
           generation: generation,
-          leases: pool.leases |> filter(l => pool_lease_survives_checkpoint(pool: pool, lease: l, at: at)) |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { Present { value: c } => [c]  Absent => [] }),
+          leases: pool.leases |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { Present { value: c } => [c]  Absent => [] }),
+          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => l.encumbrance.reference),
         },
       }
   }
@@ -307,6 +303,14 @@ fn pool_lease_of_checkpoint<Q, S>(lease: PoolCheckpointLease) -> PoolLease<Q, S>
   }
 }
 
+fn pool_retired_lease<Q, S>(reference: NonEmptyStr, at: EpochSecs) -> PoolLease<Q, S> {
+  PoolLease {
+    encumbrance: Encumbrance { reference: reference, state: Released { reason: pool_checkpoint_kind as NonEmptyStr, released_at: to_string(at) } },
+    acquired_at: at,
+    expires_at: at,
+  }
+}
+
 fn pool_fold_over<Q, S>(root: Pool<Q, S>, base: ChainEnvelope<PoolCheckpoint>?, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   match base {
     Absent => pool_fold(root: root, oldest_first: oldest_first)
@@ -315,7 +319,10 @@ fn pool_fold_over<Q, S>(root: Pool<Q, S>, base: ChainEnvelope<PoolCheckpoint>?, 
         LapseAtPeriodEnd { period: _ } => PoolFoldRefused { at_event: b.id, wire: "a checkpoint carries leases only, and this pool lapses at a period end, so the checkpoint cannot stand for its history" }
         NoReplenishment =>
           pool_fold_from(
-            start: pool_with(pool: root, leases: map(b.event.payload.leases, l => pool_lease_of_checkpoint(lease: l))),
+            start: pool_with(pool: root, leases: concat(
+              map(b.event.payload.leases, l => pool_lease_of_checkpoint(lease: l)),
+              map(b.event.payload.retired, r => pool_retired_lease(reference: r, at: b.event.recorded_at)),
+            )),
             generation: b.event.payload.generation,
             oldest_first: oldest_first,
           )
@@ -346,6 +353,7 @@ fn pool_checkpoint_wire_text(event: ChainEvent<PoolCheckpoint>) -> String {
     json_kv(key: "compacts", value: json_string(s: event.payload.compacts as String)),
     json_kv(key: "generation", value: json_int(n: event.payload.generation)),
     json_kv(key: "leases", value: json_array(elements: map(event.payload.leases, l => pool_checkpoint_lease_json(lease: l)))),
+    json_kv(key: "retired", value: json_array(elements: map(event.payload.retired, r => json_string(s: r as String)))),
   ])
 }
 
@@ -386,30 +394,62 @@ fn pool_checkpoint_lease_decode(doc: JsonValue) -> PoolCheckpointLease? {
 }
 
 type PoolCheckpointLeasesDecode
-  = CheckpointLeasesDecoded { leases: List<PoolCheckpointLease> }
+  = CheckpointLeasesDecoded { leases: List<PoolCheckpointLease>, retired: List<NonEmptyStr> }
   | CheckpointLeasesUndecodable { reason: String }
 
-fn pool_checkpoint_leases_decode(doc: JsonValue) -> PoolCheckpointLeasesDecode {
-  match json_object_unique_member(v: doc, key: "leases") {
-    JsonMemberFound { value: JsonArray { elements: xs } } => {
-      let decoded = flat_map(xs, x => match pool_checkpoint_lease_decode(doc: x) { Present { value: l } => [l]  Absent => [] })
-      if count(decoded) != count(xs) {
-        CheckpointLeasesUndecodable { reason: "a checkpoint lease did not decode" }
-      } else if count(distinct_references(leases: decoded)) != count(decoded) {
-        CheckpointLeasesUndecodable { reason: "a checkpoint names one reference twice" }
-      } else {
-        CheckpointLeasesDecoded { leases: decoded }
-      }
-    }
-    JsonMemberFound { value: _ } => CheckpointLeasesUndecodable { reason: "leases is not an array" }
-    JsonMemberAbsent => CheckpointLeasesUndecodable { reason: "leases missing" }
-    JsonMemberDuplicated { count: _ } => CheckpointLeasesUndecodable { reason: "leases repeated" }
-    JsonMemberNotAnObject => CheckpointLeasesUndecodable { reason: "the checkpoint is not an object" }
+fn checkpoint_member_array(doc: JsonValue, key: String) -> List<JsonValue>? {
+  match json_object_unique_member(v: doc, key: key) {
+    JsonMemberFound { value: JsonArray { elements: xs } } => Present { value: xs }
+    JsonMemberFound { value: _ } => none
+    JsonMemberAbsent => none
+    JsonMemberDuplicated { count: _ } => none
+    JsonMemberNotAnObject => none
   }
 }
 
-fn distinct_references(leases: List<PoolCheckpointLease>) -> List<String> {
-  fold(leases, init: [] as List<String>, f: (acc, l) => if any(acc, r => r == (l.reference as String)) { acc } else { concat(acc, [l.reference as String]) })
+fn checkpoint_retired_reference(x: JsonValue) -> List<NonEmptyStr> {
+  match x {
+    JsonString { value: v } => if v == "" { [] } else { [v as NonEmptyStr] }
+    _ => []
+  }
+}
+
+type ReferenceSeen {
+  seen: Map<String, Bool>
+  repeated: Bool
+}
+
+fn references_are_distinct(references: List<String>) -> Bool {
+  !(fold(references, init: ReferenceSeen { seen: empty_map(), repeated: false }, f: (acc, r) =>
+    if acc.repeated { acc } else {
+      match map_lookup(m: acc.seen, key: r) {
+        Present { value: _ } => ReferenceSeen { seen: acc.seen, repeated: true }
+        Absent => ReferenceSeen { seen: map_insert(m: acc.seen, key: r, value: true), repeated: false }
+      }
+    }).repeated)
+}
+
+fn pool_checkpoint_leases_decode(doc: JsonValue) -> PoolCheckpointLeasesDecode {
+  match checkpoint_member_array(doc: doc, key: "leases") {
+    Absent => CheckpointLeasesUndecodable { reason: "leases is missing, repeated or not an array" }
+    Present { value: xs } =>
+      match checkpoint_member_array(doc: doc, key: "retired") {
+        Absent => CheckpointLeasesUndecodable { reason: "retired is missing, repeated or not an array" }
+        Present { value: rs } => {
+          let decoded = flat_map(xs, x => match pool_checkpoint_lease_decode(doc: x) { Present { value: l } => [l]  Absent => [] })
+          let retired = flat_map(rs, r => checkpoint_retired_reference(x: r))
+          if count(decoded) != count(xs) {
+            CheckpointLeasesUndecodable { reason: "a checkpoint lease did not decode" }
+          } else if count(retired) != count(rs) {
+            CheckpointLeasesUndecodable { reason: "a retired reference is not a non-empty string" }
+          } else if !references_are_distinct(references: concat(map(decoded, l => l.reference as String), map(retired, r => r as String))) {
+            CheckpointLeasesUndecodable { reason: "a checkpoint names one reference twice" }
+          } else {
+            CheckpointLeasesDecoded { leases: decoded, retired: retired }
+          }
+        }
+      }
+  }
 }
 
 type PoolChainObject
@@ -441,8 +481,8 @@ fn pool_chain_object_decode(text: String) -> PoolChainObject {
                     Present { value: g } =>
                       match pool_checkpoint_leases_decode(doc: doc) {
                         CheckpointLeasesUndecodable { reason: why } => PoolChainUndecodable { reason: why }
-                        CheckpointLeasesDecoded { leases: ls } =>
-                          PoolChainCheckpoint { checkpoint: ChainEvent { partition: env.partition, parent: none, recorded_at: env.recorded_at, actor: env.actor, payload: PoolCheckpoint { compacts: (compacted as String) as EventId, generation: g, leases: ls } } }
+                        CheckpointLeasesDecoded { leases: ls, retired: rs } =>
+                          PoolChainCheckpoint { checkpoint: ChainEvent { partition: env.partition, parent: none, recorded_at: env.recorded_at, actor: env.actor, payload: PoolCheckpoint { compacts: (compacted as String) as EventId, generation: g, leases: ls, retired: rs } } }
                       }
                   }
               }
