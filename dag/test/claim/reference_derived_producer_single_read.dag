@@ -211,6 +211,12 @@ test fn the_real_route_projects_the_same_edges_as_the_supplied_door() -> Bool {
 }
 
 data srd_broken_module: String = "test.fixture.reference_derived_single_read.srd_broken"
+data srd_broken_path: String = "dag/test/fixture/reference_derived_single_read/srd_broken.dag"
+data srd_broken_text: String = "module test.fixture.reference_derived_single_read.srd_broken\n\n))))\n"
+data srd_valid_path: String = "dag/test/fixture/reference_derived_single_read/srd_valid.dag"
+data srd_valid_module: String = "test.fixture.reference_derived_single_read.srd_valid"
+data srd_valid_text: String = "module test.fixture.reference_derived_single_read.srd_valid\n\ndata valid_marker: Bool = true\n"
+data srd_no_header_text: String = "fn orphan() -> Bool {\n  true\n}\n"
 
 fn srd_population_with_second_read() -> List<v2.lens.module_graph.LocatedModuleRoot> {
   let items = srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path])
@@ -251,12 +257,43 @@ test fn the_guarded_fold_accepts_one_read_per_module() -> Bool {
 }
 
 test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() -> Bool {
-  let step = v2.lens.module_graph.closure_step_for_module_observed(
+  let step = v2.lens.module_graph.closure_step_for_module_text(
+    path: srd_broken_path,
     module_name: srd_broken_module,
-    importer_names: Empty,
+    text: srd_broken_text,
+    is_importer: false,
     pool_roots: srd_pool_roots
   )
   std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
     && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
     && std.algebra.fold_list(xs: step.facts, empty: true, cons: fn(acc, fact) { false })
+}
+
+test fn a_valid_module_text_is_admitted_with_fact_and_observation() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_text(
+    path: srd_valid_path,
+    module_name: srd_valid_module,
+    text: srd_valid_text,
+    is_importer: false,
+    pool_roots: srd_pool_roots
+  )
+  std.algebra.is_empty(xs: step.unresolved)
+    && std.algebra.is_empty(xs: step.unreadable)
+    && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 1
+    && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 1
+    && std.algebra.fold_list(xs: step.located, empty: 0, cons: fn(acc, root) { acc + 1 }) == 1
+}
+
+test fn a_text_without_module_header_is_unresolved() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_text(
+    path: srd_broken_path,
+    module_name: srd_broken_module,
+    text: srd_no_header_text,
+    is_importer: false,
+    pool_roots: srd_pool_roots
+  )
+  std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
+    && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 0
+    && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 0
 }

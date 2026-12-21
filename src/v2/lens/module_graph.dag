@@ -1469,6 +1469,66 @@ fn closure_step_for_module_observed(
       let path = v2.cli.repository_layout.repository_path_of_module_file(file: f)
       match dag_prepared_grammar() {
         Rejected { diagnostics: _ } =>
+      ClosureStep {
+        reached: no_module_names,
+        unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+        unreadable: no_module_names,
+        facts: no_declaration_facts,
+        observations: no_observed_reads,
+        located: no_located_roots
+      }
+        Accepted { value: _, diagnostics: _ } =>
+          match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
+            Rejected { diagnostics: _ } =>
+      ClosureStep {
+        reached: no_module_names,
+        unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+        unreadable: no_module_names,
+        facts: no_declaration_facts,
+        observations: no_observed_reads,
+        located: no_located_roots
+      }
+            Accepted { value: read_once, diagnostics: _ } =>
+              closure_step_for_module_text(
+                path: path,
+                module_name: module_name,
+                text: read_once.witness.source.carried,
+                is_importer: contains(xs: importer_names, item: module_name, eq: string_eq),
+                pool_roots: pool_roots
+              )
+          }
+      }
+    }
+  }
+}
+
+fn closure_step_for_module_text(
+  path: String,
+  module_name: String,
+  text: String,
+  is_importer: Bool,
+  pool_roots: List<String>
+) -> ClosureStep {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } =>
+      ClosureStep {
+        reached: no_module_names,
+        unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+        unreadable: no_module_names,
+        facts: no_declaration_facts,
+        observations: no_observed_reads,
+        located: no_located_roots
+      }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_header.module_header_admits_cited(
+        read: v2.compiler.module_header.module_header_read(
+          reader: v2.compiler.module_header.module_header_reader(lex: dag_prepared_lex(), grammar: prepared),
+          file: path,
+          content: text
+        ),
+        cited: module_name
+      ) {
+        v2.compiler.module_header.HeaderLineAbsent =>
           ClosureStep {
             reached: no_module_names,
             unresolved: list_snoc_item(xs: no_module_names, item: module_name),
@@ -1477,127 +1537,95 @@ fn closure_step_for_module_observed(
             observations: no_observed_reads,
             located: no_located_roots
           }
-        Accepted { value: prepared, diagnostics: _ } =>
-          match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
+        v2.compiler.module_header.HeaderLineMalformed { cause: _ } =>
+          ClosureStep {
+            reached: no_module_names,
+            unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+            unreadable: no_module_names,
+            facts: no_declaration_facts,
+            observations: no_observed_reads,
+            located: no_located_roots
+          }
+        v2.compiler.module_header.HeaderDisagreesWithCitedModule { cited: _, declared: _ } =>
+          ClosureStep {
+            reached: no_module_names,
+            unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+            unreadable: no_module_names,
+            facts: no_declaration_facts,
+            observations: no_observed_reads,
+            located: no_located_roots
+          }
+        v2.compiler.module_header.HeaderAdmitsCitedModule { declared: declared } =>
+          match source_root_of_declared_path(path: path, pool_roots: pool_roots) {
             Rejected { diagnostics: _ } =>
               ClosureStep {
                 reached: no_module_names,
-                unresolved: list_snoc_item(xs: no_module_names, item: module_name),
-                unreadable: no_module_names,
-                facts: no_declaration_facts,
+                unresolved: no_module_names,
+                unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                facts: list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path }),
                 observations: no_observed_reads,
                 located: no_located_roots
               }
-            Accepted { value: read_once, diagnostics: _ } =>
-              match v2.compiler.module_header.module_header_admits_cited(
-                read: v2.compiler.module_header.module_header_read(
-                  reader: v2.compiler.module_header.module_header_reader(lex: dag_prepared_lex(), grammar: prepared),
-                  file: path,
-                  content: read_once.witness.source.carried
-                ),
-                cited: module_name
-              ) {
-                v2.compiler.module_header.HeaderLineAbsent =>
-                  ClosureStep {
-                    reached: no_module_names,
-                    unresolved: list_snoc_item(xs: no_module_names, item: module_name),
-                    unreadable: no_module_names,
-                    facts: no_declaration_facts,
-                    observations: no_observed_reads,
-                    located: no_located_roots
-                  }
-                v2.compiler.module_header.HeaderLineMalformed { cause: _ } =>
-                  ClosureStep {
-                    reached: no_module_names,
-                    unresolved: list_snoc_item(xs: no_module_names, item: module_name),
-                    unreadable: no_module_names,
-                    facts: no_declaration_facts,
-                    observations: no_observed_reads,
-                    located: no_located_roots
-                  }
-                v2.compiler.module_header.HeaderDisagreesWithCitedModule { cited: _, declared: _ } =>
-                  ClosureStep {
-                    reached: no_module_names,
-                    unresolved: list_snoc_item(xs: no_module_names, item: module_name),
-                    unreadable: no_module_names,
-                    facts: no_declaration_facts,
-                    observations: no_observed_reads,
-                    located: no_located_roots
-                  }
-                v2.compiler.module_header.HeaderAdmitsCitedModule { declared: declared } =>
-                  match source_root_of_declared_path(path: path, pool_roots: pool_roots) {
-                    Rejected { diagnostics: _ } =>
-                      ClosureStep {
-                        reached: no_module_names,
-                        unresolved: no_module_names,
-                        unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-                        facts: list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path }),
-                        observations: no_observed_reads,
-                        located: no_located_roots
-                      }
-                    Accepted { value: tree, diagnostics: _ } => {
-                      let facts = list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path })
-                      let observation = ObservedSourceRead {
-                        source_ref: SourceRef {
-                          path: path,
-                          source_root: tree,
-                          content_hash: v2.compiler.source_authority_read.dag_source_content_hash_for_text(text: read_once.witness.source.carried)
-                        },
-                        witness: v2.compiler.source_authority_read.dag_source_witness_from_observed_text(
-                          path: path,
-                          source_root: tree,
-                          text: read_once.witness.source.carried
-                        )
-                      }
-                      if contains(xs: importer_names, item: module_name, eq: string_eq) {
-                        match observations_located_trees(observations: [observation]) {
-                          Accepted { value: located_trees, diagnostics: _ } =>
-                            ClosureStep {
-                              reached: located_import_demands_from_located(located: located_trees),
-                              unresolved: no_module_names,
-                              unreadable: no_module_names,
-                              facts: facts,
-                              observations: list_snoc_item(xs: no_observed_reads, item: observation),
-                              located: located_module_roots_from_trees(trees: located_trees)
-                            }
-                          Rejected { diagnostics: _ } =>
-                            ClosureStep {
-                              reached: no_module_names,
-                              unresolved: no_module_names,
-                              unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-                              facts: facts,
-                              observations: no_observed_reads,
-                              located: no_located_roots
-                            }
-                        }
-                      } else {
-                        match observations_located_trees(observations: [observation]) {
-                          Accepted { value: located_trees, diagnostics: _ } =>
-                            ClosureStep {
-                              reached: no_module_names,
-                              unresolved: no_module_names,
-                              unreadable: no_module_names,
-                              facts: facts,
-                              observations: list_snoc_item(xs: no_observed_reads, item: observation),
-                              located: located_module_roots_from_trees(trees: located_trees)
-                            }
-                          Rejected { diagnostics: _ } =>
-                            ClosureStep {
-                              reached: no_module_names,
-                              unresolved: no_module_names,
-                              unreadable: list_snoc_item(xs: no_module_names, item: module_name),
-                              facts: facts,
-                              observations: list_snoc_item(xs: no_observed_reads, item: observation),
-                              located: no_located_roots
-                            }
-                        }
-                      }
-                    }
-                  }
+            Accepted { value: tree, diagnostics: _ } => {
+              let facts = list_snoc_item(xs: no_declaration_facts, item: ModuleDeclarationFact { module: declared, path: path })
+              let observation = ObservedSourceRead {
+                source_ref: SourceRef {
+                  path: path,
+                  source_root: tree,
+                  content_hash: v2.compiler.source_authority_read.dag_source_content_hash_for_text(text: text)
+                },
+                witness: v2.compiler.source_authority_read.dag_source_witness_from_observed_text(
+                  path: path,
+                  source_root: tree,
+                  text: text
+                )
               }
+              if is_importer {
+                match observations_located_trees(observations: [observation]) {
+                  Accepted { value: located_trees, diagnostics: _ } =>
+                    ClosureStep {
+                      reached: located_import_demands_from_located(located: located_trees),
+                      unresolved: no_module_names,
+                      unreadable: no_module_names,
+                      facts: facts,
+                      observations: list_snoc_item(xs: no_observed_reads, item: observation),
+                      located: located_module_roots_from_trees(trees: located_trees)
+                    }
+                  Rejected { diagnostics: _ } =>
+                    ClosureStep {
+                      reached: no_module_names,
+                      unresolved: no_module_names,
+                      unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                      facts: facts,
+                      observations: no_observed_reads,
+                      located: no_located_roots
+                    }
+                }
+              } else {
+                match observations_located_trees(observations: [observation]) {
+                  Accepted { value: located_trees, diagnostics: _ } =>
+                    ClosureStep {
+                      reached: no_module_names,
+                      unresolved: no_module_names,
+                      unreadable: no_module_names,
+                      facts: facts,
+                      observations: list_snoc_item(xs: no_observed_reads, item: observation),
+                      located: located_module_roots_from_trees(trees: located_trees)
+                    }
+                  Rejected { diagnostics: _ } =>
+                    ClosureStep {
+                      reached: no_module_names,
+                      unresolved: no_module_names,
+                      unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                      facts: facts,
+                      observations: list_snoc_item(xs: no_observed_reads, item: observation),
+                      located: no_located_roots
+                    }
+                }
+              }
+            }
           }
       }
-    }
   }
 }
 
