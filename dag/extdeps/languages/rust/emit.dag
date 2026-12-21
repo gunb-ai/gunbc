@@ -582,10 +582,196 @@ fn native_emitter_literal_for_arm(arm_identity: NonEmptyStr, primitive: Primitiv
     })
 }
 
+fn native_emitter_literal_rows_for_primitive_in(
+  all_rows: List<NativeEmitterLiteral>,
+  primitive: PrimitiveIdentity
+) -> List<NativeEmitterLiteral> {
+  all_rows |> filter(literal => host_seam_primitive_eq(left: literal.primitive, right: primitive))
+}
+
+fn native_emitter_literal_rows_for_primitive(primitive: PrimitiveIdentity) -> List<NativeEmitterLiteral> {
+  native_emitter_literal_rows_for_primitive_in(all_rows: native_emitter_literals, primitive: primitive)
+}
+
+fn native_emitter_literal_rows_claiming_arm_in(
+  all_rows: List<NativeEmitterLiteral>,
+  arm_identity: NonEmptyStr
+) -> List<NativeEmitterLiteral> {
+  all_rows |> filter(literal => literal.arm_identity == arm_identity)
+}
+
+fn native_emitter_literal_rows_claiming_arm(arm_identity: NonEmptyStr) -> List<NativeEmitterLiteral> {
+  native_emitter_literal_rows_claiming_arm_in(all_rows: native_emitter_literals, arm_identity: arm_identity)
+}
+
+type NativeEmitterLiteralBoundary
+  = LiteralRowsSelected { literal: NativeEmitterLiteral }
+  | LiteralRowsForeign { declaration: DeclarationRef, primitive: PrimitiveIdentity }
+  | LiteralRowsDuplicated { declaration: DeclarationRef, primitive: PrimitiveIdentity, row_count: Int }
+  | LiteralArmClaimedByTwoRows { declaration: DeclarationRef, primitive: PrimitiveIdentity, arm_identity: NonEmptyStr, claim_count: Int }
+
+type NativeEmitterRouteOutput
+  = RouteRendersLiteral { definition: String }
+  | RouteRefusesLiteralBackedBody { refusal: String }
+  | RouteAuthorsBody
+
+
+
+fn native_emitter_route_output(
+  declaration: DeclarationRef,
+  decision: NativeEmitterDefinitionDecision
+) -> NativeEmitterRouteOutput {
+  match decision {
+    DefinitionRendered { definition: rendered } => RouteRendersLiteral { definition: rendered }
+    NoEmitterLiteral { declaration: _ } => RouteAuthorsBody
+    InadmissibleBodyKind {
+      declaration: refused,
+      primitive: refused_primitive,
+      kind: refused_kind
+    } =>
+      RouteRefusesLiteralBackedBody {
+        refusal: rust_host_seam_call_refusal(
+          scope_module: refused.module_path,
+          reason: native_emitter_definition_refusal_message(
+            declaration: refused,
+            primitive: refused_primitive,
+            kind: refused_kind
+          )
+        )
+      }
+    InadmissibleLiteralRows {
+      declaration: refused,
+      primitive: refused_primitive,
+      refusal: rows_refusal
+    } =>
+      RouteRefusesLiteralBackedBody {
+        refusal: rust_host_seam_call_refusal(
+          scope_module: refused.module_path,
+          reason: rows_refusal
+        )
+      }
+  }
+}
+
+
+
+fn native_emitter_route_literal_text(output: NativeEmitterRouteOutput) -> String {
+  match output {
+    RouteRendersLiteral { definition: rendered } => rendered
+    RouteAuthorsBody => ""
+    RouteRefusesLiteralBackedBody { refusal: _ } => ""
+  }
+}
+
+
+
+fn native_emitter_route_refusal(output: NativeEmitterRouteOutput) -> String {
+  match output {
+    RouteRendersLiteral { definition: _ } => ""
+    RouteAuthorsBody => ""
+    RouteRefusesLiteralBackedBody { refusal: refused } => refused
+  }
+}
+
+
+
+fn native_emitter_literal_rows_refusal_message(
+  declaration: DeclarationRef,
+  primitive: PrimitiveIdentity,
+  observation: String
+) -> String {
+  concat(concat(concat(concat("literal-backed host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' is rostered with the emitter literal for primitive '", primitive_identity_runtime_name(identity: primitive)),
+    concat(concat("', but ", observation),
+      concat(". One primitive names one literal row, one arm identity is claimed by one row, and the row dispatch selects ",
+        "must be the row the emitter renders, so the emitter refuses to author its definition. This is a refusal, ",
+        "not a realization.")))
+}
+
+fn native_emitter_literal_boundary_with_rows(
+  declaration: DeclarationRef,
+  primitive: PrimitiveIdentity,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterLiteralBoundary {
+  let named_rows = native_emitter_literal_rows_for_primitive_in(all_rows: literal_rows, primitive: primitive)
+  if (named_rows |> count) == 0 {
+    LiteralRowsForeign { declaration: declaration, primitive: primitive }
+  } else if (named_rows |> count) > 1 {
+    LiteralRowsDuplicated {
+      declaration: declaration,
+      primitive: primitive,
+      row_count: named_rows |> count
+    }
+  } else {
+    match named_rows |> first {
+      Absent => LiteralRowsForeign { declaration: declaration, primitive: primitive }
+      Present { value: authored_row } =>
+        if (native_emitter_literal_rows_claiming_arm_in(
+          all_rows: literal_rows,
+          arm_identity: authored_row.arm_identity
+        )
+          |> count) > 1 {
+          LiteralArmClaimedByTwoRows {
+            declaration: declaration,
+            primitive: primitive,
+            arm_identity: authored_row.arm_identity,
+            claim_count: native_emitter_literal_rows_claiming_arm_in(
+              all_rows: literal_rows,
+              arm_identity: authored_row.arm_identity
+            )
+              |> count
+          }
+        } else {
+          LiteralRowsSelected { literal: authored_row }
+        }
+    }
+  }
+}
+
+fn native_emitter_literal_boundary(
+  declaration: DeclarationRef,
+  primitive: PrimitiveIdentity
+) -> NativeEmitterLiteralBoundary {
+  native_emitter_literal_boundary_with_rows(
+    declaration: declaration,
+    primitive: primitive,
+    literal_rows: native_emitter_literals
+  )
+}
+
+fn native_emitter_literal_selection_with_rows(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterLiteralBoundary {
+  match rust_host_seam_bridge_decision(declaration: declaration, projection_rows: projection_rows) {
+    SeamRealized { bridge: realized } => native_emitter_literal_boundary_with_rows(
+      declaration: declaration,
+      primitive: realized.primitive,
+      literal_rows: literal_rows
+    )
+    NotAHostSeam { declaration: unrostered } => LiteralRowsForeign { declaration: unrostered, primitive: primitive_identity_slug(name: "none") }
+    AmbiguousHostSeam { declaration: ambiguous, row_count: _, host_row_count: _ } =>
+      LiteralRowsForeign { declaration: ambiguous, primitive: primitive_identity_slug(name: "ambiguous") }
+    HostSeamRealizationAbsent { declaration: unbridged, primitive: absent_primitive } =>
+      LiteralRowsForeign { declaration: unbridged, primitive: absent_primitive }
+  }
+}
+
+fn native_emitter_literal_selection(declaration: DeclarationRef) -> NativeEmitterLiteralBoundary {
+  native_emitter_literal_selection_with_rows(
+    declaration: declaration,
+    projection_rows: primitive_projection_roster(),
+    literal_rows: native_emitter_literals
+  )
+}
+
 fn native_emitter_literal_for_declaration(declaration: DeclarationRef) -> NativeEmitterLiteral? {
-  match rust_seam_bridge_for_declaration(declaration: declaration) {
-    Present { value: seam } => native_emitter_literal_by_primitive(primitive: seam.primitive)
-    Absent => none
+  match native_emitter_literal_selection(declaration: declaration) {
+    LiteralRowsSelected { literal: literal } => Present { value: literal }
+    LiteralRowsForeign { declaration: _, primitive: _ } => none
+    LiteralRowsDuplicated { declaration: _, primitive: _, row_count: _ } => none
+    LiteralArmClaimedByTwoRows { declaration: _, primitive: _, arm_identity: _, claim_count: _ } => none
   }
 }
 
@@ -601,6 +787,7 @@ type NativeEmitterDefinitionDecision
   = DefinitionRendered { definition: String }
   | NoEmitterLiteral { declaration: DeclarationRef }
   | InadmissibleBodyKind { declaration: DeclarationRef, primitive: PrimitiveIdentity, kind: NativeEmitterBodyKind }
+  | InadmissibleLiteralRows { declaration: DeclarationRef, primitive: PrimitiveIdentity, refusal: String }
 
 fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
   match kind {
@@ -610,10 +797,18 @@ fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
   }
 }
 
-fn native_emitter_definition_decision(declaration: DeclarationRef, kind: NativeEmitterBodyKind) -> NativeEmitterDefinitionDecision {
-  match native_emitter_literal_for_declaration(declaration: declaration) {
-    Absent => NoEmitterLiteral { declaration: declaration }
-    Present { value: literal } =>
+fn native_emitter_definition_decision_with_rows(
+  declaration: DeclarationRef,
+  kind: NativeEmitterBodyKind,
+  projection_rows: List<PrimitiveProjection>,
+  literal_rows: List<NativeEmitterLiteral>
+) -> NativeEmitterDefinitionDecision {
+  match native_emitter_literal_selection_with_rows(
+    declaration: declaration,
+    projection_rows: projection_rows,
+    literal_rows: literal_rows
+  ) {
+    LiteralRowsSelected { literal: literal } =>
       if native_emitter_definition_body_allowed(kind: kind) {
         DefinitionRendered { definition: render_native_emitter_definition(name: declaration.decl_name, literal: literal) }
       } else {
@@ -623,7 +818,42 @@ fn native_emitter_definition_decision(declaration: DeclarationRef, kind: NativeE
           kind: kind
         }
       }
+    LiteralRowsForeign { declaration: unrostered, primitive: _ } =>
+      NoEmitterLiteral { declaration: unrostered }
+    LiteralRowsDuplicated { declaration: refused, primitive: refused_primitive, row_count: _ } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: refused_primitive,
+        refusal: native_emitter_literal_rows_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive,
+          observation: "more than one row in native_emitter_literals names that primitive"
+        )
+      }
+    LiteralArmClaimedByTwoRows { declaration: refused, primitive: refused_primitive, arm_identity: claimed_arm, claim_count: _ } =>
+      InadmissibleLiteralRows {
+        declaration: refused,
+        primitive: refused_primitive,
+        refusal: native_emitter_literal_rows_refusal_message(
+          declaration: refused,
+          primitive: refused_primitive,
+          observation: concat("its arm identity ", concat(claimed_arm as String,
+            " is claimed by another row too"))
+        )
+      }
   }
+}
+
+fn native_emitter_definition_decision(
+  declaration: DeclarationRef,
+  kind: NativeEmitterBodyKind
+) -> NativeEmitterDefinitionDecision {
+  native_emitter_definition_decision_with_rows(
+    declaration: declaration,
+    kind: kind,
+    projection_rows: primitive_projection_roster(),
+    literal_rows: native_emitter_literals
+  )
 }
 
 fn native_emitter_definition_refusal_message(declaration: DeclarationRef, primitive: PrimitiveIdentity, kind: NativeEmitterBodyKind) -> String {
