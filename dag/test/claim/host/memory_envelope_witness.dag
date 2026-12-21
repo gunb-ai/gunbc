@@ -1,25 +1,39 @@
 module test.claim.host.memory_envelope_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.measure { byte_size }
-import gunbc.host.host_budget_source { BudgetSourceCgroupMemoryMax }
-import gunbc.host.memory_cgroup_binding {
+import gunbc.host.memory_policy {
   CgroupBindDecision,
   BindNotRequested,
   BindUnnecessaryLimitAlreadyBinds,
   BindApplicable,
   BindRefused,
   CgroupTreeNotWritable,
+  MemoryEnvelopeRequirement,
+  EnvelopeNotRequested,
+  EnvelopeSlotRequired,
+  EnvelopeRequirementUnreadable,
+  memory_envelope_slot_requirement_value,
+  memory_envelope_requirement_from_text,
+  MemoryEnvelopeGrain,
+  EnvelopeLeaf,
+  EnvelopeExisting,
+  EnvelopeSlot,
+  memory_envelope_grain_label,
+  MemoryEnvelopeRefusalCause,
+  EnvelopeGrainUnknown,
+  EnvelopeAbsent,
+  MemoryEnvelopeDecision,
+  EnvelopeNotRequired,
+  EnvelopeBounded,
+  EnvelopeRefused,
 }
+import std.types { Bool, Int, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.measure { byte_size }
+import gunbc.host.host_budget_source { BudgetSourceCgroupMemoryMax }
 import gunbc.host.memory_envelope {
-  MemoryEnvelopeRequirement, EnvelopeNotRequested, EnvelopeSlotRequired, EnvelopeRequirementUnreadable,
-  memory_envelope_slot_requirement_value, memory_envelope_requirement_from_text,
-  MemoryEnvelopeGrain, EnvelopeLeaf, EnvelopeExisting, EnvelopeSlot, memory_envelope_grain_label,
-  MemoryEnvelopeRefusalCause, EnvelopeGrainUnknown, EnvelopeAbsent,
-  MemoryEnvelopeDecision, EnvelopeNotRequired, EnvelopeBounded, EnvelopeRefused,
   memory_envelope_decision,
-  memory_envelope_verdict, memory_envelope_verdict_violates,
+  memory_envelope_verdict,
+  memory_envelope_verdict_violates,
 }
 
 fn decided_bounded_at(d: MemoryEnvelopeDecision, grain: MemoryEnvelopeGrain) -> Bool {

@@ -1,6 +1,12 @@
 module gunbc.whole_corpus_compile_admission
 
-import gunbc.host.memory_policy { compile_budget_sufficient, foreign_demand_projection }
+import std.optional { Present, Absent }
+import gunbc.host.memory_policy {
+  decide_compile, foreign_demand_projection, DemandProjection, Read, Unreadable, NotDeclared,
+  Admitted, RefusedBudgetBelowDeclaredDemand, RefusedBudgetUnreadable,
+  RefusedNoBudgetForRoot, RefusedDemandsForAnotherRepository,
+  ProjectionMissing, ProjectionNotRead, RootNotMeasured,
+}
 import std.types { String, NonEmptyStr, Bool, List }
 import gunbc.repository_census_observation { RepositoryIdentity, SourceRootIdentity }
 import std.measure { ByteSize, byte_size, byte_size_count }
@@ -144,24 +150,6 @@ type WholeCorpusCompileAdmission
       projected_repositories: List<RepositoryIdentity>,
     }
 
-fn whole_corpus_compile_admission_at_budget(
-  bytes: ByteSize,
-  source: HostBudgetSource,
-  peak: ByteSize
-) -> WholeCorpusCompileAdmission {
-  if !compile_budget_sufficient(
-    available: bytes, required: peak, less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b)
-  ) {
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand {
-      budget: bytes,
-      required: peak,
-      source: host_budget_source_label(s: source),
-    }
-  } else {
-    WholeCorpusCompileAdmitted { budget: bytes, required: peak }
-  }
-}
-
 fn whole_corpus_compile_no_budget(
   root: WholeCorpusCompileRootIdentity,
   cause: WholeCorpusCompileUnmeasuredCause
@@ -180,22 +168,11 @@ fn whole_corpus_compile_demand_repositories(demands: List<WholeCorpusCompileDema
   })
 }
 
-fn whole_corpus_compile_budget_against_peak(
-  budget: HostBudgetResolution,
-  peak: ByteSize
-) -> WholeCorpusCompileAdmission {
-  match budget {
-    HostBudgetUnreadable { reason: r } => WholeCorpusCompileRefusedBudgetUnreadable { reason: r }
-    HostBudgetDeclaredUnverified { requested_bytes: _, reason: r } => WholeCorpusCompileRefusedBudgetUnreadable { reason: r }
-    HostBudgetExternallyBounded { run_id: id } =>
-      WholeCorpusCompileRefusedBudgetUnreadable {
-        reason: user_work_scope_standing_wire(s: ExternallyBoundedExecutor { run_id: id }) as NonEmptyStr
-      }
-    HostBudgetResolved {
-      effective_bytes: b,
-      requested_bytes: _,
-      observation: HostBudgetObserved { source: s, bytes: _ }
-    } => whole_corpus_compile_admission_at_budget(bytes: b, source: s, peak: peak)
+fn compile_projection(read: WholeCorpusCompileDemandsRead) -> DemandProjection<List<WholeCorpusCompileDemand>> {
+  match read {
+    DemandsProjectionNotDeclared => NotDeclared
+    DemandsProjectionUnreadable { location: l, reason: why } => Unreadable { location: l as String, reason: why as String }
+    DemandsProjectionRead { location: l, demands: ds } => Read { location: l as String, rows: ds }
   }
 }
 
@@ -204,27 +181,44 @@ fn whole_corpus_compile_admission(
   root: WholeCorpusCompileRootIdentity,
   read: WholeCorpusCompileDemandsRead
 ) -> WholeCorpusCompileAdmission {
-  match read {
-    DemandsProjectionNotDeclared => whole_corpus_compile_no_budget(root: root, cause: NoDemandsProjectionDeclared)
-    DemandsProjectionUnreadable { location: l, reason: why } =>
-      whole_corpus_compile_no_budget(root: root, cause: DemandsProjectionNotRead { location: l, reason: why })
-    DemandsProjectionRead { location: l, demands: ds } => {
-      let repositories = whole_corpus_compile_demand_repositories(demands: ds)
-      let ours = count(filter(repositories, r => (r as String) == (root.repository as String)))
-      if foreign_demand_projection(has_rows: count(repositories) > 0, contains_repository: ours > 0) {
-        WholeCorpusCompileRefusedDemandsForAnotherRepository {
-          root: root,
-          location: l,
-          projected_repositories: repositories,
-        }
-      } else {
-        match whole_corpus_compile_demand_for_root(root: root, demands: ds) {
-          NoBudgetForRoot { root: _ } => whole_corpus_compile_no_budget(root: root, cause: NoRowForRoot { location: l })
-          BudgetDeclaredForRoot { root: _, budget: p } =>
-            whole_corpus_compile_budget_against_peak(budget: budget, peak: p)
-        }
-      }
-    }
+  let available = match budget {
+    HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } => Present { value: b }
+    HostBudgetUnreadable { reason: _ } => Absent
+    HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => Absent
+    HostBudgetExternallyBounded { run_id: _ } => Absent
+  }
+  let label = match budget {
+    HostBudgetUnreadable { reason: r } => r as String
+    HostBudgetDeclaredUnverified { requested_bytes: _, reason: r } => r as String
+    HostBudgetExternallyBounded { run_id: id } => user_work_scope_standing_wire(s: ExternallyBoundedExecutor { run_id: id })
+    HostBudgetResolved { effective_bytes: _, requested_bytes: _, observation: HostBudgetObserved { source: s, bytes: _ } } =>
+      host_budget_source_label(s: s) as String
+  }
+  match decide_compile(
+    root: root, projection: compile_projection(read: read), budget: available, source: label,
+    foreign: (ds, k) => {
+      let repos = whole_corpus_compile_demand_repositories(demands: ds)
+      let ours = count(filter(repos, r => (r as String) == (k.repository as String)))
+      foreign_demand_projection(has_rows: count(repos) > 0, contains_repository: ours > 0)
+    },
+    repositories: ds => whole_corpus_compile_demand_repositories(demands: ds),
+    peak: (ds, k) => match whole_corpus_compile_demand_for_root(root: k, demands: ds) {
+      NoBudgetForRoot { root: _ } => Absent
+      BudgetDeclaredForRoot { root: _, budget: b } => Present { value: b }
+    },
+    less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b)
+  ) {
+    Admitted { budget_bytes: b, required_bytes: p } => WholeCorpusCompileAdmitted { budget: b, required: p }
+    RefusedBudgetBelowDeclaredDemand { budget_bytes: b, required_bytes: p, source: s } =>
+      WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: b, required: p, source: s as NonEmptyStr }
+    RefusedBudgetUnreadable { source: s } => WholeCorpusCompileRefusedBudgetUnreadable { reason: s as NonEmptyStr }
+    RefusedDemandsForAnotherRepository { root: k, location: l, projected_repositories: rs } =>
+      WholeCorpusCompileRefusedDemandsForAnotherRepository { root: k, location: l as NonEmptyStr, projected_repositories: rs }
+    RefusedNoBudgetForRoot { root: k, cause: c } => whole_corpus_compile_no_budget(root: k, cause: match c {
+      ProjectionMissing => NoDemandsProjectionDeclared
+      ProjectionNotRead { location: l, reason: r } => DemandsProjectionNotRead { location: l as NonEmptyStr, reason: r as NonEmptyStr }
+      RootNotMeasured { location: l } => NoRowForRoot { location: l as NonEmptyStr }
+    })
   }
 }
 
