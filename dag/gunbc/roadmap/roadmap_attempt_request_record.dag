@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_attempt_request_record
 
+import gunbc.planning.piece { MintedIdentity }
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptRequestBindingFile, attempt_state_create_new_at, attempt_state_observe_at }
 import std.types { String, Bool, List, NonEmptyStr }
@@ -14,7 +15,7 @@ import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
 
@@ -90,8 +91,8 @@ type AttemptRequestBindingCommit
   = RequestBindingCommitted { binding: AttemptRequestBinding }
   | RequestBindingCommitRefused { step: String, detail: String }
 
-fn attempt_request_binding_create_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
-  let created = attempt_state_create_new_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptRequestBindingFile, content: attempt_request_binding_json(binding: binding))
+fn attempt_request_binding_create_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
+  let created = attempt_state_create_new_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptRequestBindingFile, content: attempt_request_binding_json(binding: binding))
   match created {
     FilesystemCreated { path: _ } => RequestBindingCommitted { binding: binding }
     FilesystemCreateRefused { path: _, kind: _, error } => RequestBindingCommitRefused { step: "attempt-request-binding-persist", detail: error }
@@ -126,8 +127,8 @@ fn attempt_request_binding_read_from_observation(observation: FilesystemFileObse
   }
 }
 
-fn attempt_request_binding_read_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptRequestBindingRead {
+fn attempt_request_binding_read_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> AttemptRequestBindingRead {
   attempt_request_binding_read_from_observation(
-    observation: attempt_state_observe_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptRequestBindingFile),
+    observation: attempt_state_observe_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptRequestBindingFile),
   )
 }

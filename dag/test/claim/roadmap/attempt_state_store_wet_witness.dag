@@ -1,5 +1,6 @@
 module test.claim.roadmap.attempt_state_store_wet_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, FilesystemWritten, FilesystemWriteRefused, FilesystemReadOutcome, FilesystemWriteOutcome }
@@ -58,7 +59,7 @@ fn write_refused(o: FilesystemWriteOutcome) -> Bool {
 }
 
 fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
+  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as MintedIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
   instance
 }
 
@@ -70,7 +71,7 @@ test fn a_written_member_reads_back_through_the_store() -> Bool {
 
 test fn bytes_an_earlier_layout_wrote_read_through_the_store() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "oldbytes"))
-  let dir = attempt_state_directory_text(instance: i, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryRoot)
+  let dir = attempt_state_directory_text(instance: i, node_id: "n1" as NonEmptyStr as MintedIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot)
   let planted = Filesystem.Write(path: join([dir, "/launch-identity.json"], ""), content: "old-bytes").success
   planted && read_is(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity), expected: "old-bytes")
 }
