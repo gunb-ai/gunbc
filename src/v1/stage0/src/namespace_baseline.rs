@@ -793,10 +793,16 @@ fn evaluate_owned_item_in(
     }
     let dag_root = root.join(DAG_SOURCE_ROOT);
     let entry_display = entry.display().to_string();
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[dag_root.display().to_string()],
-        &entry_display,
+    let roots = [dag_root.display().to_string()];
+    let resolved = super::demand_acquire::DemandAcquisition::for_entry(
+        &roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
     )
+    .and_then(|session| {
+        session
+            .resolve_path(&entry_display, &[item])
+            .map_err(|e| e.message().to_owned())
+    })
     .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
         revision: revision.to_string(),
         cause,

@@ -78,13 +78,16 @@ fn repo_relative(path: &Path, ws: &Path) -> String {
 
 fn resolve_hygiene_ctx(source_roots: &[String]) -> Result<InterpContext, String> {
     let entry = hygiene_entry_file();
-    let (graph, indices) = super::resolve_required_lane_graph(source_roots, &entry)
-        .map_err(|e| format!("test_module_hygiene resolve: {e}"))?;
-    Ok(super::make_eval_context(
-        &graph,
-        indices,
+    let (_graph, ctx, _subject) = super::load_entry_for_functions(
+        &super::EntrySession::per_entry(source_roots),
+        super::ProgramEntry::Path(&entry),
+        &["expand_explicit_pairs_or_refuse"],
         ExecutionMode::Hermetic,
-    ))
+        None,
+        None,
+    )
+    .map_err(|e| format!("test_module_hygiene resolve: {e}"))?;
+    Ok(ctx)
 }
 
 pub(crate) fn enumerate_entry_test_fns(entry_path: &str) -> Result<Vec<String>, String> {

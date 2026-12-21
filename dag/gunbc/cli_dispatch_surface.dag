@@ -619,72 +619,6 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
       emission: CarriedByGeneratedDispatch
     },
     CliSubcommandRow {
-      verb: "remote",
-      variant: "Remote",
-      doc: [
-        "Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:",
-        "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.",
-        "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A",
-        "host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else",
-        "the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test",
-        "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered."
-      ],
-      operands: [
-        CliOperandRow {
-          field: "operation",
-          placeholder: "OPERATION",
-          value: CliRemoteBuildRequestOperand {},
-          arity: CliExactlyOneOperand {},
-          doc: ["compile | test | cargo"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOperandRow {
-          field: "target",
-          placeholder: "TARGET",
-          value: CliRemoteBuildRequestOperand {},
-          arity: CliExactlyOneOperand {},
-          doc: concat(["compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:"], cli_claim_label_forms_doc()),
-          emission: CarriedByGeneratedDispatch
-        }
-      ],
-      options: [
-        CliOptionRow {
-          field: "identity_file",
-          long: "identity-file",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "host",
-          long: "host",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["Pin the request to one dispatch-roster host. Empty: walk the roster"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "isolation",
-          long: "isolation",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["shared-os | dedicated-kernel. Empty: shared-os"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "wait_bound",
-          long: "wait-bound",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window"],
-          emission: CarriedByGeneratedDispatch
-        }
-      ],
-      realization: CliInvokesBootstrapDagOperation { binding: gunbc_remote_build_operation_binding() },
-      emission: CarriedByGeneratedDispatch
-    },
-    CliSubcommandRow {
       verb: "scm",
       variant: "Scm",
       doc: [
@@ -818,8 +752,8 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           arity: CliRequired {},
           doc: [
             "Run here instead of on a remote-build serving host. Without it, //test/claim",
-            "targets run as `gunbc remote test` does, and a remote refusal is the answer:",
-            "there is no local fallback. Also local: --wet, --record, a run under",
+            "targets run remotely by default and fall back to local execution when remote",
+            "is down or unavailable. Also local: --wet, --record, a run under",
             "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
             "or GUNBC_TEST_ROUTE=local.",
           ],

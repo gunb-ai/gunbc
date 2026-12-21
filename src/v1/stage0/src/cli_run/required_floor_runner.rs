@@ -174,14 +174,21 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
 
 #[cfg(test)]
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
+    let roots = default_source_roots();
     let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
-        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    Ok(make_eval_context(
-        &graph,
-        indices,
+    let (_graph, ctx, _subject) = load_entry_for_functions(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(entry),
+        &[
+            "floor_observe_diff_comparison_readout_for_ci",
+            "floor_observe_diff_baseline_readout_for_ci",
+        ],
         v1_interpreter::ExecutionMode::Wet,
-    ))
+        None,
+        None,
+    )
+    .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
+    Ok(ctx)
 }
 
 #[cfg(test)]

@@ -726,7 +726,7 @@ pub(crate) fn write_probe_crate(
 /// source's `compile_sources` produced. The workspace directory is per entry and the binary is
 /// named `probe_package_name(entry)`, so entries sharing one target directory never share a binary
 /// path.
-fn write_probe_crate_files(
+pub(crate) fn write_probe_crate_files(
     files: &std::rc::Rc<im::Vector<std::rc::Rc<crate::v1_std_core::TextFile>>>,
     edges: &std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
     rust_crates: &std::rc::Rc<
