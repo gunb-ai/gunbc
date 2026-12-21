@@ -15144,6 +15144,13 @@ thread_local! {
     static KEY_RETENTION_INSTANTIATION_RECORDS: std::cell::RefCell<
         std::collections::HashMap<usize, Vec<Vec<usize>>>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
+    // The instantiation components whose keys actually reached the memo map through
+    // `eval_call_memo_put` (a cap-refused or effect-withheld store is NOT recorded here).
+    // Together with KEY_RETENTION_INSTANTIATION_RECORDS this lets a witness distinguish
+    // "the route constructed distinct keys" from "those keys were also stored".
+    static KEY_RETENTION_MEMO_PUT_KEYS: std::cell::RefCell<
+        std::collections::HashMap<usize, Vec<Vec<usize>>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
     static KEY_RETENTION_FRAMES: std::cell::RefCell<Vec<(usize, Rc<HashMap<String, Rc<Node>>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static KEY_RETENTION_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -15158,6 +15165,15 @@ pub(crate) fn key_retention_probe_reset() {
     KEY_RETENTION_DEPTH.with(|depth| depth.set(0));
     KEY_RETENTION_PEAK.with(|peak| peak.set(0));
     KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| records.borrow_mut().clear());
+    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| records.borrow_mut().clear());
+}
+
+/// The instantiation components whose keys were actually STORED in the eval-frame memo
+/// for one callee's node (witness seam; the demand-share root evicts the map on close).
+pub(crate) fn key_retention_memo_put_keys(fn_ptr: usize) -> Vec<Vec<usize>> {
+    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
+        records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
+    })
 }
 
 /// The instantiation components the memo-key route recorded for one callee's node, in recording
@@ -17604,7 +17620,15 @@ fn eval_call_memo_put(
     }
     m.keepalive_fns.push(fn_node.clone());
     let stored_args: Vec<(Option<String>, Value)> = args.to_vec();
+    let stored_key = (key.fn_ptr, key.instantiation.clone());
     m.map.entry(key).or_default().push((stored_args, value));
+    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
+        records
+            .borrow_mut()
+            .entry(stored_key.0)
+            .or_default()
+            .push(stored_key.1);
+    });
 }
 
 /// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
@@ -18797,6 +18821,20 @@ mod key_retention_call_entry_tests {
             .into_iter()
             .filter(|ids| !ids.is_empty())
             .collect();
+        // Storage coverage: the map is keyed BY THAT KEY, so distinct recorded keys are
+        // distinct memo ids; separately, every recorded instantiation must also have been
+        // STORED (a key that reached the map through eval_call_memo_put), so this control
+        // covers construction AND storage, not only the key derivation.
+        let stored: std::collections::HashSet<Vec<usize>> = super::key_retention_memo_put_keys(callee_ptr)
+            .into_iter()
+            .filter(|ids| !ids.is_empty())
+            .collect();
+        for ids in &vecs {
+            assert!(
+                stored.contains(ids),
+                "the instantiation {ids:?} was recorded at key construction but never stored under the eval-frame memo (got stored {stored:?})"
+            );
+        }
         assert!(
             vecs.len() >= 2,
             "ONE call expression executed under two caller instantiations must record the production instantiation component (EvalRecomputeKey::instantiation) for THAT callee twice, distinctly; deleting the component empties it and raw (unresolved) forwarding entries collapse the two activations onto one vector (got {vecs:?})"
