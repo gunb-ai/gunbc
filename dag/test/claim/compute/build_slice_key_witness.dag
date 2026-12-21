@@ -1,10 +1,12 @@
 module test.claim.compute.build_slice_key_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.algebra { zip_map, string_contains }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import std.content_hash { Sha256Digest }
 import extdeps.git.object_store { git_null_sha1_object_id }
-import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build }
+import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build, work_declared_source, work_claim_run_source }
+import gunbc.compute.work_provider_local { compute_subject_in_declared_source }
 import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
 import test.claim.compute.work_request_witness { key_with, tc_default }
 
@@ -36,7 +38,7 @@ fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> List<Di
 }
 
 fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> SubjectManifests {
-  compute_subject_manifests(paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
+  compute_subject_manifests(composition: work_declared_source, paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
 }
 
 fn subject_of(manifest: Sha256Digest) -> WorkSubject {
@@ -75,4 +77,51 @@ test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it(
     && build_key(m: v2_only) == build_key(m: base) && tree_key(m: v2_only) != tree_key(m: base)
     && build_key(m: seed_source) != build_key(m: base) && tree_key(m: seed_source) != tree_key(m: base)
     && build_key(m: cargo_config) != build_key(m: base) && tree_key(m: cargo_config) != tree_key(m: base)
+}
+
+data claim_run_paths: List<String> = [
+  ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "artifacts/bmc/run/capture.txt", "dag/gunbc/a.dag", "rust-toolchain.toml", "src/v1/stage0/src/lib.rs", "src/v2/std/b.dag",
+]
+
+fn claim_run_digests(artifact: String) -> List<Digest> {
+  [hex(c: "1"), hex(c: "2"), hex(c: "3"), hex(c: artifact), hex(c: "4"), hex(c: "5"), hex(c: "6"), hex(c: "7")]
+}
+
+fn claim_run_manifests(artifact: String) -> SubjectManifests {
+  compute_subject_manifests(composition: work_claim_run_source, paths: claim_run_paths, digests: claim_run_digests(artifact: artifact))
+}
+
+fn declared_projection_manifests(artifact: String) -> SubjectManifests {
+  let kept = filter(claim_run_paths, p => compute_subject_in_declared_source(path: p))
+  let kept_digests = zip_map(a: claim_run_paths, b: claim_run_digests(artifact: artifact), f: (p, d) => if compute_subject_in_declared_source(path: p) { [d] } else { [] as List<Digest> }) |> flat_map(x => x)
+  compute_subject_manifests(composition: work_declared_source, paths: kept, digests: kept_digests)
+}
+
+fn claim_run_files(m: SubjectManifests) -> Int {
+  match m {
+    SubjectManifestsRefused { detail: _ } => 0
+    SubjectManifestsIdentified { manifest: _, build_manifest: _, files } => files
+  }
+}
+
+test fn a_claim_run_key_moves_when_a_committed_file_under_artifacts_changes() -> Bool {
+  let base = claim_run_manifests(artifact: "8")
+  let changed = claim_run_manifests(artifact: "9")
+  claim_run_files(m: base) == 8 && claim_run_files(m: changed) == 8
+    && tree_key(m: changed) != tree_key(m: base)
+    && build_key(m: changed) == build_key(m: base)
+}
+
+test fn claim_run_RED_the_declared_source_projection_is_blind_to_an_artifacts_change() -> Bool {
+  let base = declared_projection_manifests(artifact: "8")
+  let changed = declared_projection_manifests(artifact: "9")
+  claim_run_files(m: base) == 7 && tree_key(m: changed) == tree_key(m: base)
+    && tree_key(m: claim_run_manifests(artifact: "8")) != tree_key(m: base)
+}
+
+test fn claim_run_RED_the_declared_source_composition_refuses_a_path_under_artifacts() -> Bool {
+  match compute_subject_manifests(composition: work_declared_source, paths: claim_run_paths, digests: claim_run_digests(artifact: "8")) {
+    SubjectManifestsRefused { detail } => string_contains(s: detail, pattern: "artifacts/bmc/run/capture.txt")
+    SubjectManifestsIdentified { manifest: _, build_manifest: _, files: _ } => false
+  }
 }
