@@ -97,6 +97,12 @@ mod materialization_shadow;
 mod native_lane_runner;
 mod native_product_cache;
 pub mod reach_base_standings;
+mod remote_client_slots;
+pub(crate) use remote_client_slots::bootstrap_declaration_entry;
+pub use remote_client_slots::{
+    execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
+    try_remote_dag_operation, BootstrapSourceOrigin, DagVerbSpec, RemoteDispatchOutcome,
+};
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
@@ -106,6 +112,7 @@ mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
+#[cfg(test)]
 pub mod scope_rank_view;
 mod serve_budget_refusal;
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
@@ -114,9 +121,9 @@ pub use native_lane_runner::{
     emitted_build_not_clean_cause, run_native_claim_program, run_native_serve_program,
     run_required_v2_native, run_self_host, run_self_host_frontier, run_v2_native_cli,
     run_v2_native_cli_emit, run_v2_native_frontier, NativeClaimProgramAttempt,
-    NativeClaimProgramRun, NativeFrontierRun, NativeMemberTermination, NativeRouteOutcome,
-    NativeServeContention, NativeServeLaunches, NativeServePhases, NativeServeProgramRun,
-    PreparationCause, PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
+    NativeClaimProgramRun, NativeFrontierRun, NativeRouteOutcome, NativeServeContention,
+    NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
+    PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
 pub(crate) use required_floor_runner::*;
 mod entry_resolve;
@@ -124,14 +131,10 @@ pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
 pub(crate) use entry_resolve::*;
 
-pub fn required_lane_judged_module_identities_for_ci() -> Vec<String> {
-    entry_resolve::required_lane_judged_module_identities()
-}
-
 pub use entry_resolve::{
     process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,
     resolve_entry_with_index_typed, resolve_seeded_compile_closure, resolve_stage_totals,
-    whole_tree_resolved_ctx, EntryResolveRefusal,
+    EntryResolveRefusal,
 };
 mod p1_cohort;
 pub(crate) use census_heads::*;
@@ -139,7 +142,9 @@ pub(crate) use p1_cohort::*;
 mod declared_refs;
 pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
 pub(crate) use declared_refs::*;
+#[cfg(test)]
 mod complexity_gates;
+#[cfg(test)]
 pub(crate) use complexity_gates::*;
 mod emit_host;
 pub use emit_host::compile_dag_multi_module_fixture;
@@ -188,7 +193,6 @@ mod required_regen_host;
 // The `gunbc test <label>` seam. Wired by `#[path] mod` rather than as a `pub mod` in lib.rs so
 // the emitted crate's exported surface is unchanged; the obligation is enrolled in
 // `gunbc.target_invocation_seed_growth`.
-pub mod cgroup_memory;
 pub mod user_work_scope;
 // The build slice the executable is compiled from and its identity, ONE spelling: build.rs includes
 // this same file to stamp the identity, and `gunbc test` re-derives it over its checkout. Enrolled in
@@ -198,8 +202,6 @@ pub mod build_slice_identity;
 #[path = "target_invocation_host.rs"]
 pub mod target_invocation_host;
 
-#[path = "generated_artifact_boundary_host.rs"]
-pub(crate) mod generated_artifact_boundary_host;
 #[path = "partition_crate_boundary_host.rs"]
 mod partition_crate_boundary_host;
 
@@ -447,6 +449,7 @@ pub fn moduleless_dag_entry_paths(entry_files: &[(String, String)]) -> Vec<Strin
         .collect()
 }
 
+#[cfg(test)]
 /// The member names an `import path { A, B }` line names explicitly.
 ///
 /// An import edge is the AUTHORITY for a name it names: the author has already said
@@ -2830,14 +2833,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn exclusive_cost_partition_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_EXCLUSIVE_COST_PARTITION_SCAFFOLD_MARKER,
-            "cli_run_exclusive_cost_partition_probe"
-        );
-    }
-
-    #[test]
     fn compile_clean_diagnostic_histogram_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER,
@@ -2937,7 +2932,7 @@ mod cli_run_arg_channel_tests {
         CliArgAdmission,
     };
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use crate::v1_interpreter::{run_in_context_with_args, ExecutionMode, InterpContext, Value};
+    use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
     fn spec(items: &[&str]) -> Vec<String> {
@@ -3208,8 +3203,7 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got =
-            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
+        let got = evaluate_entry(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -3824,12 +3818,9 @@ mod fixture_demand_closure_tests {
 }
 
 /// The rendered `(expected, got)` pair of a census group, projected from the host fold.
-/// The pair-bearing population is closed by construction:
-/// `compile_clean_diagnostic_rendered_pair` is a TOTAL match over `CompilerDiagnostic` (the
-/// same shape and home as `compile_clean_diagnostic_histogram_key` / the fold already consults),
-/// so a class outside its pair arms yields `None` (the model's `Absent`) — never a pair-shaped
-/// stand-in for "the pair was equal": an equal pair is `Uniform` with `expected == got`
-/// (gunbc.design_argument::fail_closed, fail-open). `Uniform` is the group's single rendered pair; `Varied` counts the
+/// The same exhaustive match supplies the class, subject and optional type pair.
+/// Equal rendered types still yield a pair. A class with no type pair yields None.
+/// `Uniform` is the group's single rendered pair; `Varied` counts the
 /// distinct pairs the group folded (`distinct_pair_count > 1`; a count below two never reaches
 /// this arm — the fold only opens `Varied` once a second distinct pair exists, so it is
 /// unreachable by construction rather than refused). The pair TEXT is the producer
@@ -3843,7 +3834,7 @@ pub enum RenderedPair {
 
 /// One aggregated row of the synthetic-source diagnostic census: a `(class, name, severity)`
 /// key and how many times the compile produced it. `diagnostic_class` and `subject_name` are
-/// exactly the two halves of [`compile_clean_diagnostic_histogram_key`], whose total match over
+/// exactly the first two outputs of [`compile_clean_diagnostic_histogram_key`], whose total match over
 /// `CompilerDiagnostic` is the single authority for naming a variant (gunbc.design_argument::single_authority — this is a projection,
 /// never a second diagnostic vocabulary).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4005,9 +3996,9 @@ fn compile_diagnostic_census_rows(
     // group is never mixed: pairless and pair-carrying observations cannot share a key.
     let mut order: Vec<(String, String, bool)> = Vec::new();
     let mut counts: HashMap<(String, String, bool), i64> = HashMap::new();
-    let mut pairs: HashMap<(String, String, bool), Vec<(String, String)>> = HashMap::new();
+    let mut pairs: HashMap<(String, String, bool), Vec<(&str, &str)>> = HashMap::new();
     for d in diagnostics.iter() {
-        let (class, name) = compile_clean_diagnostic_histogram_key(d);
+        let (class, name, pair) = compile_clean_diagnostic_histogram_key(d);
         let blocking = compile_clean_diagnostic_is_hard(d);
         let key = (class, name, blocking);
         let entry = counts.entry(key.clone()).or_insert(0);
@@ -4015,7 +4006,7 @@ fn compile_diagnostic_census_rows(
             order.push(key.clone());
         }
         *entry += 1;
-        if let Some(pair) = compile_clean_diagnostic_rendered_pair(d) {
+        if let Some(pair) = pair {
             let seen = pairs.entry(key).or_default();
             if !seen.contains(&pair) {
                 seen.push(pair);
@@ -4029,8 +4020,8 @@ fn compile_diagnostic_census_rows(
                 None => None,
                 Some(seen) => match seen.as_slice() {
                     [only] => Some(RenderedPair::Uniform {
-                        expected: only.0.clone(),
-                        got: only.1.clone(),
+                        expected: only.0.to_owned(),
+                        got: only.1.to_owned(),
                     }),
                     many => Some(RenderedPair::Varied {
                         distinct_pair_count: many.len() as i64,
@@ -4138,24 +4129,8 @@ thread_local! {
         const { std::cell::Cell::new(0) };
 }
 
-/// Accumulate CPU spent filling a shared memoized artifact. Called ONLY from a memo MISS path
-/// and only under the floor guard — outside it there is no memo, so nothing to attribute.
-///
-/// THE CELL MOVED TO `v1_interpreter` AND THIS DELEGATES: the evaluation deadline must net the
-/// same quantity WHILE a claim runs, and the interpreter cannot read a cell owned here, so one
-/// counter serves both readers instead of two drifting apart (one accounting rule, two homes —
-/// the defect this line of work closes).
-///
-/// `pub(crate)` because `coproduct_reflection`'s decl_facts memo fills a shared artifact on the
-/// same rule and must reach this one accumulator rather than opening a second.
-pub(crate) fn record_shared_artifact_fill_cpu(nanos: u128) {
-    v1_interpreter::record_shared_artifact_fill_cpu_nanos(nanos);
-}
-
-/// Accumulate WALL time spent filling a shared memoized artifact, under the same rule and from
-/// the same miss paths as `record_shared_artifact_fill_cpu`. The two are recorded together at
-/// every call site so a fill can never be counted on one clock and not the other — which is the
-/// state that produced the defect this pair exists to close.
+#[cfg(test)]
+/// Inject a measured wall interval for the shared artifact accounting controls.
 pub(crate) fn record_shared_artifact_fill_wall(nanos: u128) {
     SHARED_ARTIFACT_FILL_WALL_NANOS.with(|c| c.set(c.get().saturating_add(nanos)));
 }
@@ -4183,14 +4158,6 @@ const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_d
 #[cfg(test)]
 const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
 const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
-/// The roster of witness MODULE NAMESPACES the required fold cannot execute, read from the same
-/// `ci_layer_roots` authority as `witness_layer_roots`. Fail-closed by construction: the exemption
-/// it grants is keyed on MEMBERSHIP IN THIS ROSTER, never on the absence of a match in
-/// `witness_layer_roots` -- "not declared executing" and "declared non-executing" are different
-/// claims, and only the second carries the gunbc.design_argument::guarantee_ladder (no untracked stall) stall and its trigger
-/// (`non_executing_witness_module_prefixes_restoration`). An unreadable or empty roster exempts nothing.
-const NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME: &str =
-    "non_executing_witness_module_prefixes";
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
 /// The v2 entry roster the emission phase compiles — one `.dag` row, so re-deciding
 /// which entry the gate compiles is an authoring change, never a Rust edit.
@@ -4314,25 +4281,6 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
     string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
 }
 
-/// Project the `non_executing_witness_module_prefixes` `List<String>` literal out of the ci_layer_roots
-/// authority.
-pub(crate) fn non_executing_witness_module_prefixes_from_source(content: &str) -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(
-        content,
-        NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME,
-    )
-}
-
-/// The declared non-executing witness module namespaces, read once.
-pub fn non_executing_witness_module_prefixes() -> Vec<String> {
-    static ROOTS: OnceLock<Vec<String>> = OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            non_executing_witness_module_prefixes_from_source(ci_layer_roots_authority_content())
-        })
-        .clone()
-}
-
 /// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
 /// pattern plus its consumer classification (a `WitnessConsumerCadence` variant name).
 /// `reason` / `dissolve_on` are `.dag`-side facts the host does not consume.
@@ -4397,6 +4345,7 @@ impl RegenSourceRoots {
         [self.entry, self.imported]
     }
 
+    #[cfg(test)]
     pub fn repo_relative_paths(self) -> Vec<String> {
         self.all()
             .iter()
@@ -4475,6 +4424,7 @@ pub(crate) fn repo_rel(path: &Path) -> String {
     module_index_path_key(path)
 }
 
+#[cfg(test)]
 pub(crate) fn strip_line_comment(line: &str) -> String {
     let bytes = line.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -4509,6 +4459,7 @@ pub(crate) fn strip_line_comment(line: &str) -> String {
     String::from_utf8(out).expect("strip_line_comment output is valid UTF-8")
 }
 
+#[cfg(test)]
 pub(crate) fn brace_delta(line: &str) -> i32 {
     let c = strip_line_comment(line);
     c.matches('{').count() as i32 - c.matches('}').count() as i32
@@ -4687,6 +4638,7 @@ fn try_index_source_root_into_module_index(
     Ok(())
 }
 
+#[cfg(test)]
 /// Reference-derived dependency closure (namespace Rule-1 interim). A qualified reference
 /// `container.member` is a dependency edge exactly as an `import` line was: with dag/ imports
 /// stripped, the import-edge closure alone silently drops every module reached only by
@@ -4822,6 +4774,7 @@ fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Opt
         .find(|name| holds(name))
 }
 
+#[cfg(test)]
 /// Module-path -> source-file index over a set of `.dag` source roots.
 ///
 /// Named for what it computes, not its first caller: previously
@@ -5085,10 +5038,7 @@ pub struct ModuleGraphFactsLive {
     // (gunbc.plans.read_set_convergence C4/C6: zero callers); the tier's live consumer is
     // the reference-only schedule-edge fold (`reference_only_direct_import_paths`).
     //
-    // Separate from `adjacency` because the two consumers need different tiers, and mixing them
-    // is a measured regression: `adjacency` also feeds LOADER closures
-    // (`import_closure_live_paths_with_facts`, and `resolve_transitively` inside
-    // `precompute_whole_tree_published_mock_keys`), which Strict-resolve whatever they reach.
+    // Loader closures use import edges and strictly resolve everything they reach.
     // Unioning reference edges into it grew the mock-corpus precompute closure until it pulled
     // `dag/` modules importing `v2.*` into a dag-only pool where those imports cannot resolve
     // (82 keys to a hard failure). Selection wants maximum precision; the loader wants a safe
@@ -5165,14 +5115,6 @@ thread_local! {
 }
 
 impl ModuleGraphFactsLive {
-    /// Repo-relative paths of every declared module in the facts scan — the existence
-    /// set for refuse-vs-answer decisions (a module can be absent from `adjacency`
-    /// legitimately by importing nothing; absence from `nodes` means the facts do not
-    /// cover it and a selection question about it must refuse, never narrow).
-    pub fn declared_repo_paths(&self) -> HashSet<String> {
-        self.declared_paths.clone()
-    }
-
     /// Does the facts pool declare this workspace-relative path as a module? The
     /// refuse-vs-answer membership test at entry grain — one hash lookup against
     /// the set precomputed at facts build.
@@ -5213,6 +5155,7 @@ impl ModuleGraphFactsLive {
     }
 }
 
+#[cfg(test)]
 /// The closure-node definition SHARED by the falsifier/floor calibration emission and the
 /// space-lens memory predictor (THIS function is the single authority — the predictor binds to
 /// it, never re-derives; predictor design in flight on PR #6442, landed parent-lane authority
@@ -5373,6 +5316,7 @@ impl CompileDisposition {
         }
     }
 
+    #[cfg(test)]
     pub fn is_completed(&self) -> bool {
         matches!(self, CompileDisposition::Completed { .. })
     }
@@ -6337,6 +6281,7 @@ pub fn run_required_v2_emission(source_roots: &[String]) -> Result<Vec<CompileRu
         .collect())
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 fn load_declared_import_closure_sources(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -6359,6 +6304,7 @@ fn load_declared_import_closure_sources(
     Ok(sources)
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// Pool-scoped variant: builds the module index from `pool_roots` but compiles only
 /// the entry's declared import-edge closure. Use a tmp-root overlay (primary-precedence
 /// root[0]) when simulating a stripped entry so pool membership can affect resolution
@@ -6415,24 +6361,6 @@ struct BareCandidates {
     self_declared: BTreeSet<String>,
 }
 
-/// The gate's reading of one file. A file the parser refuses, or whose binders the walk cannot
-/// account for, has no readable reference set, so the gate REFUSES for it rather than judging a
-/// guessed one; the required parse sweep (`run_dag_parse_sweep`) holds every pool file to parse.
-fn parsed_bare_candidates(
-    sf: &Rc<v1_compiler_compile::SourceFile>,
-    index: &MultiEntryIndex,
-) -> Result<BareCandidates, String> {
-    let file_rel = workspace_relative_repo_path(&sf.path);
-    parsed_file_references_of(index, sf)
-        .map(|refs| bare_candidates_from_references(&refs))
-        .map_err(|cause| {
-            format!(
-            "bare_reference_closure: '{file_rel}' has no readable reference set (cause={cause}); \
-             its bare references cannot be judged (fail-closed)"
-            )
-        })
-}
-
 /// One demanded file's reference reading, parsed once per index (see
 /// `MultiEntryIndex::parsed_references`).
 fn parsed_file_references_of(
@@ -6475,6 +6403,7 @@ fn parsed_file_references_of(
     reading
 }
 
+#[cfg(test)]
 /// The full-parse control for one index: `Ok((files, parses))` when every full parse of a file's
 /// reference reading landed in a distinct `parsed_references` row (at most one parse per file),
 /// and a located refusal otherwise.
@@ -6525,6 +6454,7 @@ fn bare_candidates_from_source(
         .map(|refs| bare_candidates_from_references(&refs))
 }
 
+#[cfg(test)]
 fn bare_candidates_from_references(refs: &entry_resolve::ParsedFileReferences) -> BareCandidates {
     let dotted_chains = refs
         .chains
@@ -7861,99 +7791,8 @@ pub enum BudgetKind {
     Wall,
 }
 
-/// WHETHER THE NUMBER IS A MEASUREMENT OR A LOWER BOUND — the axis `BudgetKind` does not carry.
-///
-/// `BudgetKind` says which clock was consulted. It does not say whether the witness FINISHED,
-/// and those are different facts with different arithmetic:
-///
-/// - `Interrupted` — an armed deadline fired and the witness was aborted. `elapsed_ms` is
-///   right-censored: the true cost is at least that and is otherwise unknown. A row that would
-///   have taken two seconds and one that would have taken forty report the same number, because
-///   the number is the ceiling plus poll granularity rather than a property of the row.
-/// - `CompletedOverBudget` — the witness ran to completion and passed, and the completion-side
-///   backstop then reclassified it. `elapsed_ms` is exact.
-///
-/// Keeping the two apart is what makes a cost distribution computable at all: a spread taken
-/// across a censoring boundary is an artifact of where the ceiling sits, not a fact about the
-/// witnesses. It is also the condition named in `claim_executor.rs`'s cost-basis seeding guard,
-/// which refuses to seed a basis from a deadline-killed row "until ClaimOutcome can
-/// distinguish killed from completed".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BudgetCompletion {
-    Interrupted,
-    CompletedOverBudget,
-}
-
-// WHY THIS IS NO LONGER A FIELD ON ONE ARM — the trade, re-decided on evidence rather than on
-// the earlier argument's outcome.
-//
-// The discriminator used to sit INSIDE a single `ClaimOutcome::TimedOut`, and that is exactly
-// what made the erasure writable: a `TimedOut { .. }` wildcard absorbs it. The prior note kept
-// it there and declared the hazard "paid for by review", with a falsifiable next-rung trigger:
-// THE NEXT CONSUMING SITE ADDED THAT DROPS THE AXIS. The trigger fired, and by more than one
-// site — five live projections were found dropping it, four in this seed and one in the `.dag`
-// AUTHORITY (`v2.workflow.floor_terminal_ledger` `claim_disposition`, wildcarding
-// `ClaimSafetyOutcome` and answering `BudgetRefusedBeforeVerdict`). THE MODEL HAD THE
-// DISTINCTION; EVERY PROJECTION OVER IT DROPPED IT. That is one habit of projecting a modelled
-// axis away, not five copies of one slip, and review is demonstrably not the mechanism that
-// stops it — the four seed sites were authored by the person who wrote the converters, on the
-// day he was most primed to look for them, one of them a fabricated receipt protected by its
-// own justifying comment.
-//
-// THE PRIOR DECISION IS NOT OVERRULED, because it was about a different axis. It argued against
-// splitting on RAISE MECHANISM — in-eval poll versus completion-side backstop — which no
-// consumer should act on, and unifying that is what closed an earlier absorption. The split
-// here is on PASSED-VERSUS-INTERRUPTED, which that same note calls a real distinction because
-// IT DETERMINES THE REMEDY: an interrupted row produced no verdict and its elapsed figure is a
-// LOWER BOUND; a completed one passed, was reclassified on cost, and its figure is an UPPER
-// BOUND WITHIN ONE MILLISECOND -- the cost is known, and the rendered integer is its CEILING.
-// The two are still opposite readings and the distinction still determines the remedy: an
-// interrupted row's true cost is somewhere ABOVE its figure and unbounded, a completed row's is
-// somewhere BELOW its figure and within a millisecond of it. What a completed figure is NOT is
-// exact, and it must not say so: `crossing_figure_ms` rounds up so that a reported cost can
-// never tie the budget it is refused against, and an adjective asserting a precision the
-// arithmetic does not have is the same defect the rounding was landed to repair.
-// Rendering one as the other is what produced a ledger describing a single row three
-// inconsistent ways (`BUDGET-REFUSED`, `outcome=timed_out`, and "cost exactly 57193ms").
-//
-// The field names carry the reading, so the bound cannot be spelled as a cost: the interrupted
-// arm has `elapsed_at_least_ms`, the completed arm `elapsed_ms`.
-//
-// `BudgetCompletion` IS DELIBERATELY NOT DELETED. It is the axis as data, and it is consumed
-// where a value has to travel — `BudgetRefusal`, the wire verdict's `completion`, and the
-// `budget_event` projection below. Deleting it here would force a second spelling of the same
-// two states beside it; a dissolution that spawns a duplicate has dissolved nothing (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority).
-// What the split removes is the WRITABLE ERASURE, not the type.
-
-/// Both budget arms projected into one value, for a consumer that legitimately treats them
-/// alike and still has to render or transport the axis.
-///
-/// This is a PROJECTION, not a way back to the old shape: obtaining it is an explicit call, and
-/// the two arms remain separate cases in every `match` over `ClaimOutcome`, so a labelling
-/// consumer still cannot give one name to both by writing a wildcard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BudgetEvent {
-    pub elapsed_ms: u64,
-    pub budget_ms: u64,
-    pub kind: BudgetKind,
-    pub completion: BudgetCompletion,
-}
-
-// `BudgetCompletion::elapsed_reading` USED TO LIVE HERE AND IS DELETED, because it was the
-// mechanism that made the defect cheap to write. It answered "at least" / "exactly", which is a
-// QUALIFIER handed to a caller who then supplies the sentence — and every caller supplied the
-// same sentence, `cost {reading} {n}ms against {budget}ms`. That template puts a right-censored
-// BOUND in the field position a reader scans for a COST, with the qualification arriving after
-// the number has already been read, and the two dispositions then differ by ONE WORD in the
-// middle of a sentence while carrying opposite epistemic status. Measured cost of that shape:
-// three readers built wrong models on it independently in one night, and one of them
-// TRANSCRIBED the sentence's own "the figure is the interrupt point, not this row's cost" while
-// drawing an inference those words forbid. A caveat competes with a number in the cost field;
-// it does not win. So the repair is not a louder caveat but a different FIELD, and it has to be
-// unavailable rather than merely discouraged: a shared qualifier can only ever be dropped into
-// somebody's cost template.
-
 impl ClaimOutcome {
+    #[cfg(test)]
     /// THE ONE RENDERING OF A BUDGET FIGURE, and the reason it is a whole phrase rather than a
     /// qualifier is the whole point of it.
     ///
@@ -8001,9 +7840,6 @@ impl ClaimOutcome {
                 budget_ms,
                 elapsed_ms
             )),
-            // Every other outcome carries no budget figure at all. The wildcard is the same one
-            // `budget_event` above uses and for the same reason: this is a projection OUT of the
-            // two budget arms, and a new non-budget arm has nothing to render here.
             _ => None,
         }
     }
@@ -8179,57 +8015,6 @@ mod budget_figure_rendering_tests {
     fn outcomes_without_a_budget_render_no_figure() {
         assert!(ClaimOutcome::Pass.budget_figure_phrase().is_none());
         assert!(ClaimOutcome::Fail.budget_figure_phrase().is_none());
-    }
-}
-
-impl ClaimOutcome {
-    /// The budget arms projected; `None` for every other outcome.
-    pub fn budget_event(&self) -> Option<BudgetEvent> {
-        match self {
-            ClaimOutcome::BudgetInterrupted {
-                elapsed_at_least_ms,
-                budget_ms,
-                kind,
-            } => Some(BudgetEvent {
-                elapsed_ms: *elapsed_at_least_ms,
-                budget_ms: *budget_ms,
-                kind: *kind,
-                completion: BudgetCompletion::Interrupted,
-            }),
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            } => Some(BudgetEvent {
-                elapsed_ms: *elapsed_ms,
-                budget_ms: *budget_ms,
-                kind: *kind,
-                completion: BudgetCompletion::CompletedOverBudget,
-            }),
-            _ => None,
-        }
-    }
-
-    /// The budget arm for a given `completion`, so a producer holding the axis as data does not
-    /// have to re-derive which variant carries it.
-    pub fn budget_outcome(
-        elapsed_ms: u64,
-        budget_ms: u64,
-        kind: BudgetKind,
-        completion: BudgetCompletion,
-    ) -> ClaimOutcome {
-        match completion {
-            BudgetCompletion::Interrupted => ClaimOutcome::BudgetInterrupted {
-                elapsed_at_least_ms: elapsed_ms,
-                budget_ms,
-                kind,
-            },
-            BudgetCompletion::CompletedOverBudget => ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            },
-        }
     }
 }
 
@@ -8810,7 +8595,6 @@ pub(crate) fn reset_process_shared_index_for_test() {
     PROCESS_RESOLVE_INDEX.with(|s| {
         *s.borrow_mut() = Default::default();
     });
-    PROCESS_RESOLVE_STORE.with(|s| s.borrow_mut().clear());
 }
 
 /// Per-file parse memo for `resolved_graph_from_sources_with_index`.
@@ -8959,6 +8743,7 @@ pub fn build_multi_entry_index(source_roots: &[String]) -> MultiEntryIndex {
     )
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 /// Primary-precedence `MultiEntryIndex` — the index shape behind
 /// `--dependency-pool-index primary-precedence` (root[0] wins, later roots
 /// fill only absent modules). It exists so every cold loader runs the SAME
@@ -9151,6 +8936,7 @@ pub(crate) fn record_multi_entry_index_site(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn multi_entry_index_builds() -> Vec<MultiEntryIndexBuild> {
     MULTI_ENTRY_INDEX_BUILDS
         .lock()
@@ -9158,6 +8944,7 @@ pub(crate) fn multi_entry_index_builds() -> Vec<MultiEntryIndexBuild> {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 /// ONE NAME-SET INDEX PER MODULE-NAME SET. Two `NameSetIndex` constructions over one set are one
 /// demand built twice. `ScratchCachesOverExistingSet` is recorded (countable) and is not a second
 /// index of that set. Refuses with the sites of every set indexed more than once; distinct sets
@@ -9266,36 +9053,6 @@ fn note_interface_hash(
     );
 }
 
-const MEASUREMENT_UNREADABLE_CAUSE: &str = "no /proc/self/status";
-
-fn measurement_human_bytes(bytes: u64) -> String {
-    // Mirror of ci_gibibyte_tenths: (bytes * 10) / gibibyte_scale_factor_bytes (2^30).
-    let tenths = (bytes.saturating_mul(10)) / 1_073_741_824;
-    format!("{}.{} GiB", tenths / 10, tenths % 10)
-}
-
-/// Mirror of `gunbc.observation_seed_render.seed_peak_rss_line` —
-/// `ci_measurement_rss_line ∘ ci_render_line`. Identity-first label, human GiB.
-/// When `rss_bytes` is `None`, `unreadable_cause` names the MeasuredUnavailable cause
-/// (seed default: `no /proc/self/status`).
-pub fn render_peak_rss_line_mirror(label: &str, rss_bytes: Option<u64>, emoji: bool) -> String {
-    render_peak_rss_line_mirror_with_cause(label, rss_bytes, MEASUREMENT_UNREADABLE_CAUSE, emoji)
-}
-
-pub fn render_peak_rss_line_mirror_with_cause(
-    label: &str,
-    rss_bytes: Option<u64>,
-    unreadable_cause: &str,
-    emoji: bool,
-) -> String {
-    let glyph = if emoji { "🕐" } else { "◷" };
-    let rss = match rss_bytes {
-        Some(b) => measurement_human_bytes(b),
-        None => format!("unreadable ({unreadable_cause})"),
-    };
-    format!("{glyph} {label} — {rss}")
-}
-
 const TYPECHECK_MINUTE_SWITCH_SECONDS: u64 = 90;
 
 fn typecheck_emoji() -> bool {
@@ -9330,18 +9087,6 @@ pub fn render_typecheck_concluded_line_mirror(
 /// Victim selection is arbitrary (first `HashMap` key), not LRU or load-aware:
 /// correctness is preserved by content-key recompute on miss; only cost/frequency
 /// is affected if a hot entry is dropped.
-/// Conservative per-entry estimate for deriving a typed-cache cap from the host
-/// memory envelope (v1-run-stability M0/M1 receipts: ~2–11 MiB/module; 3 MiB is
-/// the interim declared fraction denominator until measured space lands).
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_bytes_per_entry_estimate`.
-/// Written as a canonical decimal literal (3 * 1024 * 1024) so the mirror lens can join it to
-/// its authority row; see `test.claim.seed_mirror_constant_lens_witness`.
-const TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE: u64 = 3145728;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_floor`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR: usize = 100;
-/// SEED MIRROR of `gunbc.typed_module_cache_capacity` `typed_module_cache_entries_ceiling`.
-const TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL: usize = 4000;
-
 fn enforce_typed_cache_entry_cap(index: &MultiEntryIndex) -> Result<(), String> {
     let cap = typed_module_cache_cap(index)?;
     let mut cache = index.typed_module_cache.borrow_mut();
@@ -9691,33 +9436,6 @@ impl ResolveStageNanos {
         self.load_layout_ancestor_probes += other.load_layout_ancestor_probes;
     }
 
-    /// Sum of the attributed stages; the caller's lump minus this is the
-    /// unattributed residue (early cache-hit returns, diagnostic formatting).
-    pub fn attributed_total(&self) -> u128 {
-        self.load
-            + self.parse
-            + self.resolve
-            + self.normalize
-            + self.typecheck_compute
-            + self.parent_envs
-            + self.reconcile_assembly
-            + self.ownership
-            + self.assembly_schedule
-            + self.assembly_probe
-            + self.assembly_graph
-            + self.assembly_symbol_index
-            + self.assembly_variant_base
-            + self.assembly_root_symbol_index
-            + self.assembly_root_variant_base
-            + self.assembly_environment
-            + self.assembly_diagnostics
-            + self.assembly_registry
-            + self.assembly_services
-            + self.assembly_rewire_type_env
-            + self.assembly_rewire_func_env
-            + self.assembly_emit_info
-    }
-
     /// Exclusive rows nested inside one reconcile span. Callers must subtract a
     /// pre-span snapshot: the thread-local slot can already contain assembly work
     /// performed while loading the entry (notably whole-tree census preparation).
@@ -9815,764 +9533,6 @@ fn nanos_net_of_pool_parse<T>(f: impl FnOnce() -> T) -> (T, u128) {
         .pool_parse
         .saturating_sub(before);
     (out, elapsed.saturating_sub(pool))
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_exclusive_cost_partition_probe`):
-// ROADMAP lane §2 *Minimal work — caching by realization* (gunbc.roadmap.roadmap_authority /
-// ROADMAP.md) — host-side stage attribution for the per-entry resolve, and the accounting
-// law over it. Same lane as the `ResolveStageNanos` rows it partitions; this scaffold
-// does not add a second measurement authority, it makes the existing rows' denominator
-// honest.
-// Scaffold members: `ResolveSpanAccount`, `RESOLVE_SPAN_ACCOUNT`,
-// `RESOLVE_SPAN_BY_ENTRY`, `RESOLVE_STAGE_BY_ENTRY`, `resolve_span_account`,
-// `resolve_span_rows_by_entry`, `resolve_stage_rows_by_entry`, `resolve_span_enter`,
-// `resolve_span_exit`, the `resolve_entry_with_parse_cache` timing wrapper (fold back into
-// `_inner`), `CostPartitionRow`, `InclusiveCostRow`, `CostAccountingVerdict`,
-// `CostAccountingRefusal`, `ExclusiveCostPartition`, `exclusive_cost_partition`,
-// `exclusive_cost_partition_from`, `render_exclusive_cost_partition_json`, `json_num`, the
-// `exclusive_cost_partition_law` test module, `out_of_span_rows`, and the three
-// `[cost-partition]` emissions (`claim_batch`, `claim_executor`, `measure_whole_tree_resolve`)
-// — ~700 LOC incl. tests. The probe is no longer print-only in `claim_batch`: a Refused
-// verdict decides the batch exit (`NoSpans` -> 2, any other refusal -> 1), through the
-// third parameter of `claim_batch`'s `batch_exit_code` (an already-admitted declaration; no
-// new one), its call site in `main`, and the `a_refused_partition_joins_the_batch_exit` test.
-// At deletion the parameter, call-site argument and test go with the probe, and removing the
-// probe while they stand fails to compile.
-// Receipt: `rg -c cli_run_exclusive_cost_partition_probe src/v1/stage0/src/cli_run.rs`
-// returns 4 while the scaffold stands (this block, the const, and its declaration test)
-// and must return 0 at deletion — the deletion is what the receipt checks, not a fixed
-// hit count. (Stated as measured: the two older markers in this file carry a `== 1` claim
-// that is false today at 5 and 4 hits respectively, so this one reports its real count
-// rather than inheriting the convention's error.) Not a compiler_frontier `.dag` row
-// (seed-Rust, counted here not in the module census).
-pub(crate) const CLI_RUN_EXCLUSIVE_COST_PARTITION_SCAFFOLD_MARKER: &str =
-    "cli_run_exclusive_cost_partition_probe";
-
-/// The SPAN account for `resolve_entry_with_parse_cache` — the one window that, by
-/// construction, contains every `ResolveStageNanos` row above.
-///
-/// Why this exists (entry-graph-union slice 1 / lane ci-cost): the stage rows are
-/// accumulated over EVERY resolve this thread runs — witness entries and machinery
-/// entries alike (`resolve_entry_with_index` →
-/// here, for the discovery producer, `floor_diff_observe`, the module-graph facts) —
-/// while the receipts that printed them quoted a parent measuring only ONE of those
-/// universes (`claim_batch`'s `[resolve-summary]` counts witness-entry resolves;
-/// `claim_executor`'s `total_resolve_nanos` sums per-entry discovery spans). Children
-/// drawn from a strictly larger universe than the parent are not a partition of it, so
-/// `load=48468ms` against a `45308ms` parent is not a paradox and not a double-count —
-/// it is two different denominators printed on one line. No share can be quoted off
-/// that pairing, which is why `exclusive_cost_partition` reports against THIS span
-/// total and keeps the receipts' own wall figures as separate observations.
-///
-/// Same dissolution trigger as `ResolveStageNanos`: a `.dag` `PerformanceReceipt`
-/// per-stage carrier consumed by a floor witness replaces this host-side account.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ResolveSpanAccount {
-    /// Summed duration of TOP-LEVEL resolve spans (nested calls are not added again).
-    pub span_nanos: u128,
-    /// Number of top-level resolve spans.
-    pub spans: u64,
-    /// Times a nested (depth > 1) resolve span was observed. Nonzero INVALIDATES the
-    /// per-entry stage attribution: `resolve_stage_slot_reset` runs at span entry, so an
-    /// inner call folds the outer's partial rows away mid-flight and the reconcile
-    /// residue is then subtracted against a slot that no longer holds them. The
-    /// partition refuses rather than reporting rows it cannot stand behind.
-    pub nested_spans: u64,
-    /// Live depth; not a receipt row.
-    depth: u32,
-}
-
-thread_local! {
-    static RESOLVE_SPAN_ACCOUNT: std::cell::Cell<ResolveSpanAccount> =
-        const { std::cell::Cell::new(ResolveSpanAccount {
-            span_nanos: 0,
-            spans: 0,
-            nested_spans: 0,
-            depth: 0,
-        }) };
-    /// Per-entry span attribution: entry path → (top-level spans, summed nanos). Answers
-    /// "which resolves is the stage total actually drawn from" — the question the
-    /// universe mismatch above makes load-bearing.
-    static RESOLVE_SPAN_BY_ENTRY: std::cell::RefCell<HashMap<String, (u64, u128)>> =
-        std::cell::RefCell::new(HashMap::new());
-    /// Per-entry stage rows, so a witness entry's split can be read apart from the
-    /// machinery entries that share the thread's stage totals.
-    static RESOLVE_STAGE_BY_ENTRY: std::cell::RefCell<HashMap<String, ResolveStageNanos>> =
-        std::cell::RefCell::new(HashMap::new());
-}
-
-/// One row of the exclusive partition. `nanos` is denominated in the declared additive
-/// basis, never elapsed wall.
-#[derive(Debug, Clone)]
-pub struct CostPartitionRow {
-    pub name: &'static str,
-    pub nanos: u128,
-}
-
-/// A counter that is deliberately INCLUSIVE of another — carried so the receipt can print
-/// it without it ever entering the exclusive sum.
-#[derive(Debug, Clone)]
-pub struct InclusiveCostRow {
-    pub name: &'static str,
-    pub nanos: u128,
-    /// The row this one is contained in — an exclusive row, or another inclusive row when
-    /// the sub-attribution nests (`edge_index_ref_half` ⊂ `load_pool_reference_closure` ⊂
-    /// `load`). Either way it is already counted at the exclusive level, so it never enters
-    /// the sum.
-    pub contained_in: &'static str,
-}
-
-/// Verdict of the accounting law. `Reconciled` is the ONLY state that licenses quoting a
-/// component share.
-#[derive(Debug, Clone)]
-pub enum CostAccountingVerdict {
-    Reconciled {
-        residual_nanos: u128,
-        tolerance_nanos: u128,
-    },
-    /// Typed, located, countable — never a silently clamped remainder.
-    Refused { cause: CostAccountingRefusal },
-}
-
-#[derive(Debug, Clone)]
-pub enum CostAccountingRefusal {
-    /// Exclusive rows summed past the span total: a non-negative remainder does not exist,
-    /// so the rows are not a partition of it.
-    OverAttributed {
-        sum_exclusive_nanos: u128,
-        parent_span_nanos: u128,
-    },
-    /// A nested resolve span corrupts the per-entry slot attribution (see
-    /// `ResolveSpanAccount::nested_spans`).
-    NestedSpanAttribution { nested_spans: u64 },
-    /// No resolve span ran on this thread — there is nothing to partition.
-    NoSpans,
-    /// A stage's span-captured total exceeds the thread's total for it, so the two slot
-    /// accounts disagree and the out-of-span remainder does not exist.
-    InSpanExceedsThread {
-        stage: &'static str,
-        in_span_nanos: u128,
-        thread_nanos: u128,
-    },
-}
-
-/// An exclusive, non-overlapping accounting of the measured parent work.
-#[derive(Debug, Clone)]
-pub struct ExclusiveCostPartition {
-    /// The named additive basis. NOT elapsed wall: resolve spans run concurrently across
-    /// floor workers, so elapsed wall is not additive over them and no additive partition
-    /// of it exists to manufacture. This basis sums each top-level resolve span's own
-    /// duration, which is thread-sequential and therefore additive by construction.
-    pub basis: &'static str,
-    pub parent_span_nanos: u128,
-    pub spans: u64,
-    pub nested_spans: u64,
-    pub exclusive: Vec<CostPartitionRow>,
-    /// Stage time recorded outside every top-level resolve span (e.g. the whole-corpus
-    /// parse the edge index build forces before the first span opens). It is not part of
-    /// the parent, so it is never a row of the partition, but it is reported here, typed.
-    pub out_of_span: Vec<CostPartitionRow>,
-    pub inclusive: Vec<InclusiveCostRow>,
-    /// Parent minus the exclusive rows: the work inside a resolve span that no row claims.
-    pub remainder_nanos: u128,
-    pub verdict: CostAccountingVerdict,
-    /// Volume fed to `load_reference_scan`, so it can be priced per byte.
-    pub load_reference_scan_bytes: u128,
-    pub load_reference_scan_calls: u128,
-    pub edge_index_builds: u128,
-    pub edge_index_source_files: u128,
-    pub edge_index_closure_expand_calls: u128,
-    pub edge_index_tree_census_misses: u128,
-    pub pool_parse_builds: u128,
-    pub pool_parse_modules: u128,
-    pub load_fixpoint_rounds: u128,
-    pub load_layout_ancestor_closure: u128,
-    pub load_layout_ancestor_probes: u128,
-    /// Per-entry span attribution (entry, spans, span nanos, that entry's stage rows),
-    /// descending by span nanos. Lets a witness entry's split be read apart from the
-    /// machinery entries that share the thread's stage totals.
-    pub span_rows_by_entry: Vec<(String, u64, u128, ResolveStageNanos)>,
-}
-
-impl ExclusiveCostPartition {
-    pub fn sum_exclusive_nanos(&self) -> u128 {
-        self.exclusive.iter().map(|r| r.nanos).sum()
-    }
-
-    /// A component's share of the parent — `None` until the accounting reconciles.
-    /// gunbc.design_argument::fail_closed: a share quoted off a non-partition is a fabricated plausible output.
-    pub fn share_of_parent(&self, name: &str) -> Option<f64> {
-        match self.verdict {
-            CostAccountingVerdict::Reconciled { .. } if self.parent_span_nanos > 0 => self
-                .exclusive
-                .iter()
-                .find(|r| r.name == name)
-                .map(|r| r.nanos as f64 / self.parent_span_nanos as f64),
-            _ => None,
-        }
-    }
-}
-
-/// Build the exclusive partition from this thread's accounts.
-///
-/// The law — `parent == Σ exclusive + remainder` — holds BY CONSTRUCTION rather than by
-/// check: `remainder` is DERIVED as `parent − Σ exclusive`, so the identity is exact and
-/// the declared tolerance is 0ns (there is no rounding step to absorb; every row is an
-/// integer nanosecond count in one basis). What makes that non-vacuous is that the
-/// derivation can FAIL, and then it refuses instead of clamping: a negative remainder
-/// means the rows are not a partition, and `saturating_sub` to zero — the shape the
-/// existing `other=` receipt uses — would hide exactly that. Nested spans refuse for the
-/// separate reason that they corrupt the slot the rows come from.
-pub fn exclusive_cost_partition() -> ExclusiveCostPartition {
-    let account = resolve_span_account();
-    // THE ROWS ARE DRAWN FROM THE SAME UNIVERSE AS THE PARENT: the per-entry rows each
-    // span captured at its own exit. `resolve_stage_totals()` also holds every stage add
-    // made OUTSIDE a top-level span (the whole-corpus `pool_parse` is forced by the edge
-    // index build before the first span opens, so every in-span `pool_parse` is 0), and a
-    // child drawn from a larger universe than its parent is not a partition of it: the
-    // exclusive rows then summed past the span total by exactly the out-of-span parse.
-    let mut in_span = ResolveStageNanos::default();
-    for entry_rows in resolve_stage_rows_by_entry().values() {
-        in_span.accumulate(entry_rows);
-    }
-    let totals = resolve_stage_totals();
-    let basis = "summed_top_level_resolve_span_nanos";
-    let args = |st: &ResolveStageNanos| {
-        exclusive_cost_partition_from(
-            st,
-            basis,
-            account.span_nanos,
-            account.spans,
-            account.nested_spans,
-            resolve_span_rows_by_entry(),
-        )
-    };
-    let partition = args(&in_span);
-    // The out-of-span cost does not vanish by narrowing the universe: it is carried as its
-    // own typed rows beside the partition (totals minus the span-captured rows), never a
-    // child of the parent span and never summed into `sum_exclusive`.
-    let whole = args(&totals);
-    // A reversed universe is a refusal naming the stage, never a clamp to "no out-of-span
-    // cost": it outranks a reconciled verdict and leaves an already-refused one in place.
-    let (out_of_span, verdict) = match out_of_span_rows(&whole.exclusive, &partition.exclusive) {
-        Ok(rows) => (rows, partition.verdict),
-        Err(cause) => (
-            Vec::new(),
-            match partition.verdict {
-                CostAccountingVerdict::Reconciled { .. } => {
-                    CostAccountingVerdict::Refused { cause }
-                }
-                refused => refused,
-            },
-        ),
-    };
-    // Counts and volumes (builds, modules, scan bytes) are events of the whole thread, not
-    // span-bound durations, so they and the inclusive observations keep the totals.
-    ExclusiveCostPartition {
-        exclusive: partition.exclusive,
-        remainder_nanos: partition.remainder_nanos,
-        verdict,
-        out_of_span,
-        ..whole
-    }
-}
-
-/// Stage time the thread recorded that no top-level span captured: thread totals minus the
-/// span-captured rows, per stage. The span-captured rows are a subset of the thread totals by
-/// construction, so a stage whose in-span total exceeds the thread total is two slot accounts
-/// disagreeing and refuses naming that stage.
-fn out_of_span_rows(
-    thread: &[CostPartitionRow],
-    in_span: &[CostPartitionRow],
-) -> Result<Vec<CostPartitionRow>, CostAccountingRefusal> {
-    let mut rows = Vec::new();
-    for (all, inside) in thread.iter().zip(in_span.iter()) {
-        match all.nanos.checked_sub(inside.nanos) {
-            Some(0) => {}
-            Some(outside) => rows.push(CostPartitionRow {
-                name: all.name,
-                nanos: outside,
-            }),
-            None => {
-                return Err(CostAccountingRefusal::InSpanExceedsThread {
-                    stage: all.name,
-                    in_span_nanos: inside.nanos,
-                    thread_nanos: all.nanos,
-                })
-            }
-        }
-    }
-    Ok(rows)
-}
-
-/// Same law over a caller-supplied parent/children pair drawn from ONE universe.
-///
-/// `claim_executor`'s discovery corpus resolves on worker threads, so the thread-local
-/// account above would see only the pump thread. Its per-entry receipts carry both halves
-/// from the same spans (`total_resolve_nanos` and `total_stage_nanos` are summed entry by
-/// entry), which is the pairing this entry point exists to accept.
-pub fn exclusive_cost_partition_from(
-    st: &ResolveStageNanos,
-    basis: &'static str,
-    parent_span_nanos: u128,
-    spans: u64,
-    nested_spans: u64,
-    span_rows_by_entry: Vec<(String, u64, u128, ResolveStageNanos)>,
-) -> ExclusiveCostPartition {
-    let account = ResolveSpanAccount {
-        span_nanos: parent_span_nanos,
-        spans,
-        nested_spans,
-        depth: 0,
-    };
-
-    // Exclusive by construction: within one resolve span these windows are sequential and
-    // disjoint. Reconcile's interior is split into its per-module rows plus the residue
-    // the reconcile window itself derives. The three rewire passes are exclusive peers;
-    // `assembly_rewire` is only a separately printed inclusive observation.
-    let exclusive = vec![
-        CostPartitionRow {
-            name: "load",
-            nanos: st.load,
-        },
-        CostPartitionRow {
-            name: "parse",
-            nanos: st.parse,
-        },
-        CostPartitionRow {
-            name: "resolve_modules",
-            nanos: st.resolve,
-        },
-        CostPartitionRow {
-            name: "normalize",
-            nanos: st.normalize,
-        },
-        CostPartitionRow {
-            name: "typecheck_compute",
-            nanos: st.typecheck_compute,
-        },
-        CostPartitionRow {
-            name: "parent_envs",
-            nanos: st.parent_envs,
-        },
-        CostPartitionRow {
-            name: "assembly_schedule",
-            nanos: st.assembly_schedule,
-        },
-        CostPartitionRow {
-            name: "assembly_probe",
-            nanos: st.assembly_probe,
-        },
-        CostPartitionRow {
-            name: "assembly_graph",
-            nanos: st.assembly_graph,
-        },
-        CostPartitionRow {
-            name: "assembly_symbol_index",
-            nanos: st.assembly_symbol_index,
-        },
-        // The shared whole-corpus parse is an EXCLUSIVE PEER, not a child of any row.
-        //
-        // It was an inclusive row `contained_in: "load"` when this landed, and review
-        // 55349 was right that the claim is false: reconcile can force the parse
-        // through `assembly_root_symbol_index`, which is a top-level exclusive peer
-        // of `load`, not a descendant of it. There is no single true parent, because
-        // WHICH row forces the parse depends on the path — which is the whole defect
-        // restated one level up, and naming any one of them would have been the same
-        // lie in a smaller font.
-        //
-        // Once every window that can contain it is recorded net of it (`load`,
-        // `assembly_root_symbol_index`, and the inclusive rows beneath `load`), the
-        // parse is carved out of all of them and is a disjoint window inside the
-        // parent span — which is exactly what an exclusive row is. This also keeps
-        // `sum_exclusive` invariant across the repair: before it, the parse was
-        // inside whichever row forced it; after it, the parse is its own row and is
-        // counted exactly once, rather than silently migrating into
-        // `remainder_nanos` as the inclusive form would have done.
-        CostPartitionRow {
-            name: "pool_parse",
-            nanos: st.pool_parse,
-        },
-        CostPartitionRow {
-            name: "assembly_variant_base",
-            nanos: st.assembly_variant_base,
-        },
-        CostPartitionRow {
-            name: "assembly_root_symbol_index",
-            nanos: st.assembly_root_symbol_index,
-        },
-        CostPartitionRow {
-            name: "assembly_root_variant_base",
-            nanos: st.assembly_root_variant_base,
-        },
-        CostPartitionRow {
-            name: "assembly_environment",
-            nanos: st.assembly_environment,
-        },
-        CostPartitionRow {
-            name: "assembly_diagnostics",
-            nanos: st.assembly_diagnostics,
-        },
-        CostPartitionRow {
-            name: "assembly_registry",
-            nanos: st.assembly_registry,
-        },
-        CostPartitionRow {
-            name: "assembly_services",
-            nanos: st.assembly_services,
-        },
-        CostPartitionRow {
-            name: "assembly_rewire_type_env",
-            nanos: st.assembly_rewire_type_env,
-        },
-        CostPartitionRow {
-            name: "assembly_rewire_func_env",
-            nanos: st.assembly_rewire_func_env,
-        },
-        CostPartitionRow {
-            name: "assembly_emit_info",
-            nanos: st.assembly_emit_info,
-        },
-        CostPartitionRow {
-            name: "reconcile_assembly",
-            nanos: st.reconcile_assembly,
-        },
-        CostPartitionRow {
-            name: "ownership",
-            nanos: st.ownership,
-        },
-    ];
-    let inclusive = vec![
-        // Inside `load` — the split that decides whether a per-source content-hash memo
-        // suffices. `load_reference_scan` is the only part that is a pure function of
-        // source content; `load_import_closure` carries file I/O and pool bookkeeping.
-        // What `load` does NOT account for beyond these two is the sort/dedup tail.
-        InclusiveCostRow {
-            name: "load_reference_scan",
-            nanos: st.load_reference_scan,
-            contained_in: "load",
-        },
-        InclusiveCostRow {
-            name: "load_import_closure",
-            nanos: st.load_import_closure,
-            contained_in: "load",
-        },
-        InclusiveCostRow {
-            name: "load_pool_reference_closure",
-            nanos: st.load_pool_reference_closure,
-            contained_in: "load",
-        },
-        InclusiveCostRow {
-            name: "load_layout_ancestor_closure",
-            nanos: st.load_layout_ancestor_closure,
-            contained_in: "load",
-        },
-        InclusiveCostRow {
-            name: "edge_index_ref_half",
-            nanos: st.edge_index_ref_half,
-            contained_in: "load_pool_reference_closure",
-        },
-        InclusiveCostRow {
-            name: "edge_index_closure_expand",
-            nanos: st.edge_index_closure_expand,
-            contained_in: "edge_index_ref_half",
-        },
-        InclusiveCostRow {
-            name: "edge_index_tree_census_miss_nanos",
-            nanos: st.edge_index_tree_census_miss_nanos,
-            contained_in: "assembly_root_symbol_index",
-        },
-        InclusiveCostRow {
-            name: "edge_index_publish",
-            nanos: st.edge_index_publish,
-            contained_in: "load_pool_reference_closure",
-        },
-    ];
-
-    let sum_exclusive: u128 = exclusive.iter().map(|r| r.nanos).sum();
-    let (remainder_nanos, verdict) = if account.spans == 0 {
-        (
-            0,
-            CostAccountingVerdict::Refused {
-                cause: CostAccountingRefusal::NoSpans,
-            },
-        )
-    } else if account.nested_spans > 0 {
-        (
-            0,
-            CostAccountingVerdict::Refused {
-                cause: CostAccountingRefusal::NestedSpanAttribution {
-                    nested_spans: account.nested_spans,
-                },
-            },
-        )
-    } else if sum_exclusive > account.span_nanos {
-        (
-            0,
-            CostAccountingVerdict::Refused {
-                cause: CostAccountingRefusal::OverAttributed {
-                    sum_exclusive_nanos: sum_exclusive,
-                    parent_span_nanos: account.span_nanos,
-                },
-            },
-        )
-    } else {
-        let remainder = account.span_nanos - sum_exclusive;
-        (
-            remainder,
-            CostAccountingVerdict::Reconciled {
-                residual_nanos: 0,
-                tolerance_nanos: 0,
-            },
-        )
-    };
-
-    ExclusiveCostPartition {
-        basis,
-        parent_span_nanos: account.span_nanos,
-        spans: account.spans,
-        nested_spans: account.nested_spans,
-        exclusive,
-        out_of_span: Vec::new(),
-        inclusive,
-        remainder_nanos,
-        verdict,
-        load_reference_scan_bytes: st.load_reference_scan_bytes,
-        load_reference_scan_calls: st.load_reference_scan_calls,
-        edge_index_builds: st.edge_index_builds,
-        edge_index_source_files: st.edge_index_source_files,
-        edge_index_closure_expand_calls: st.edge_index_closure_expand_calls,
-        edge_index_tree_census_misses: st.edge_index_tree_census_misses,
-        pool_parse_builds: st.pool_parse_builds,
-        pool_parse_modules: st.pool_parse_modules,
-        load_fixpoint_rounds: st.load_fixpoint_rounds,
-        load_layout_ancestor_closure: st.load_layout_ancestor_closure,
-        load_layout_ancestor_probes: st.load_layout_ancestor_probes,
-        span_rows_by_entry,
-    }
-}
-
-fn json_num(n: u128) -> String {
-    n.to_string()
-}
-
-/// Machine-readable projection of the partition. One line, `[cost-partition] {json}`.
-pub fn render_exclusive_cost_partition_json(
-    p: &ExclusiveCostPartition,
-    observations: &[(&str, u128)],
-) -> String {
-    let esc = crate::v1_compiler_emit_core_support::escape_json_string;
-    let mut out = String::from("{\"basis\":\"");
-    out.push_str(&esc(p.basis.to_string()));
-    out.push_str("\",\"basis_note\":\"");
-    out.push_str(&esc(
-        "additive: each top-level resolve span's own duration, thread-sequential. \
-         Elapsed wall is NOT additive over concurrent spans and is carried under \
-         `observations`, never partitioned."
-            .to_string(),
-    ));
-    out.push_str("\",\"parent_span_nanos\":");
-    out.push_str(&json_num(p.parent_span_nanos));
-    out.push_str(",\"spans\":");
-    out.push_str(&p.spans.to_string());
-    out.push_str(",\"nested_spans\":");
-    out.push_str(&p.nested_spans.to_string());
-
-    out.push_str(",\"exclusive\":{");
-    for (i, row) in p.exclusive.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push('"');
-        out.push_str(&esc(row.name.to_string()));
-        out.push_str("\":");
-        out.push_str(&json_num(row.nanos));
-    }
-    out.push('}');
-
-    out.push_str(",\"out_of_span\":{");
-    for (i, row) in p.out_of_span.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push('"');
-        out.push_str(&esc(row.name.to_string()));
-        out.push_str("\":");
-        out.push_str(&json_num(row.nanos));
-    }
-    out.push('}');
-
-    out.push_str(",\"sum_exclusive_nanos\":");
-    out.push_str(&json_num(p.sum_exclusive_nanos()));
-    out.push_str(",\"remainder_nanos\":");
-    out.push_str(&json_num(p.remainder_nanos));
-
-    out.push_str(",\"inclusive\":{");
-    for (i, row) in p.inclusive.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push('"');
-        out.push_str(&esc(row.name.to_string()));
-        out.push_str("\":{\"nanos\":");
-        out.push_str(&json_num(row.nanos));
-        out.push_str(",\"contained_in\":\"");
-        out.push_str(&esc(row.contained_in.to_string()));
-        out.push_str("\"}");
-    }
-    out.push('}');
-
-    // Scan volume, so `load_reference_scan` can be priced per BYTE rather than per module.
-    // The closure-size spread (504 modules down to a median of 2-5) makes a per-module
-    // weighting a different claim from a per-byte one, and only the per-byte one matches
-    // how the scan actually costs.
-    // Edge-index construction receipt. `builds` is the load-bearing number: it separates
-    // "construction is fundamentally slow" (optimize the measured stage) from "construction
-    // is merely repeated" (materialize once and share). It is a COUNT rather than nanos
-    // because a memo HIT still adds its own small elapsed time to its parent window,
-    // so a zero-nanos assertion is unavailable and "small" is not a claim this partition's
-    // accounting style permits. `closure_expand_calls` is the multiplicity the per-call
-    // BFS cost is paid at — the quantity that decides whether the suspect is a cost SHAPE.
-    out.push_str(",\"edge_index_construction\":{\"builds\":");
-    out.push_str(&json_num(p.edge_index_builds));
-    out.push_str(",\"source_files\":");
-    out.push_str(&json_num(p.edge_index_source_files));
-    out.push_str(",\"closure_expand_calls\":");
-    out.push_str(&json_num(p.edge_index_closure_expand_calls));
-    out.push_str(",\"tree_census_misses\":");
-    out.push_str(&json_num(p.edge_index_tree_census_misses));
-    out.push_str("}");
-
-    // The shared whole-corpus parse, reported beside its own volume so the row can be
-    // priced per module rather than per forcing consumer.
-    out.push_str(",\"pool_parse\":{\"builds\":");
-    out.push_str(&json_num(p.pool_parse_builds));
-    out.push_str(",\"modules\":");
-    out.push_str(&json_num(p.pool_parse_modules));
-    out.push_str("}");
-
-    out.push_str(",\"load_reference_scan_volume\":{\"bytes\":");
-    out.push_str(&json_num(p.load_reference_scan_bytes));
-    out.push_str(",\"calls\":");
-    out.push_str(&json_num(p.load_reference_scan_calls));
-    out.push_str(",\"fixpoint_rounds\":");
-    out.push_str(&json_num(p.load_fixpoint_rounds));
-    out.push_str(",\"layout_ancestor_closure\":");
-    out.push_str(&json_num(p.load_layout_ancestor_closure));
-    out.push_str(",\"layout_ancestor_probes\":");
-    out.push_str(&json_num(p.load_layout_ancestor_probes));
-    out.push('}');
-
-    out.push_str(
-        ",\"accounting_law\":\"parent_span_nanos == sum_exclusive_nanos + remainder_nanos\"",
-    );
-    out.push_str(",\"verdict\":");
-    match &p.verdict {
-        CostAccountingVerdict::Reconciled {
-            residual_nanos,
-            tolerance_nanos,
-        } => {
-            out.push_str("{\"state\":\"Reconciled\",\"residual_nanos\":");
-            out.push_str(&json_num(*residual_nanos));
-            out.push_str(",\"tolerance_nanos\":");
-            out.push_str(&json_num(*tolerance_nanos));
-            out.push('}');
-        }
-        CostAccountingVerdict::Refused { cause } => {
-            out.push_str("{\"state\":\"Refused\",\"cause\":");
-            match cause {
-                CostAccountingRefusal::OverAttributed {
-                    sum_exclusive_nanos,
-                    parent_span_nanos,
-                } => {
-                    out.push_str("{\"kind\":\"OverAttributed\",\"sum_exclusive_nanos\":");
-                    out.push_str(&json_num(*sum_exclusive_nanos));
-                    out.push_str(",\"parent_span_nanos\":");
-                    out.push_str(&json_num(*parent_span_nanos));
-                    out.push_str(",\"excess_nanos\":");
-                    out.push_str(&json_num(
-                        sum_exclusive_nanos.saturating_sub(*parent_span_nanos),
-                    ));
-                    out.push('}');
-                }
-                CostAccountingRefusal::NestedSpanAttribution { nested_spans } => {
-                    out.push_str("{\"kind\":\"NestedSpanAttribution\",\"nested_spans\":");
-                    out.push_str(&nested_spans.to_string());
-                    out.push('}');
-                }
-                CostAccountingRefusal::NoSpans => {
-                    out.push_str("{\"kind\":\"NoSpans\"}");
-                }
-                CostAccountingRefusal::InSpanExceedsThread {
-                    stage,
-                    in_span_nanos,
-                    thread_nanos,
-                } => {
-                    out.push_str("{\"kind\":\"InSpanExceedsThread\",\"stage\":");
-                    out.push('"');
-                    out.push_str(&esc(stage.to_string()));
-                    out.push('"');
-                    out.push_str(",\"in_span_nanos\":");
-                    out.push_str(&json_num(*in_span_nanos));
-                    out.push_str(",\"thread_nanos\":");
-                    out.push_str(&json_num(*thread_nanos));
-                    out.push('}');
-                }
-            }
-            out.push_str(",\"shares_quotable\":false}");
-        }
-    }
-
-    out.push_str(",\"span_nanos_by_entry\":[");
-    for (i, (entry, spans, nanos, st)) in p.span_rows_by_entry.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str("{\"entry\":\"");
-        out.push_str(&esc(entry.clone()));
-        out.push_str("\",\"spans\":");
-        out.push_str(&spans.to_string());
-        out.push_str(",\"nanos\":");
-        out.push_str(&json_num(*nanos));
-        out.push_str(",\"exclusive\":{\"load\":");
-        out.push_str(&json_num(st.load));
-        out.push_str(",\"parse\":");
-        out.push_str(&json_num(st.parse));
-        out.push_str(",\"resolve_modules\":");
-        out.push_str(&json_num(st.resolve));
-        out.push_str(",\"normalize\":");
-        out.push_str(&json_num(st.normalize));
-        out.push_str(",\"typecheck_compute\":");
-        out.push_str(&json_num(st.typecheck_compute));
-        out.push_str(",\"parent_envs\":");
-        out.push_str(&json_num(st.parent_envs));
-        out.push_str(",\"reconcile_assembly\":");
-        out.push_str(&json_num(st.reconcile_assembly));
-        out.push_str(",\"ownership\":");
-        out.push_str(&json_num(st.ownership));
-        out.push_str("}}");
-    }
-    out.push(']');
-
-    out.push_str(",\"observations\":{");
-    for (i, (name, nanos)) in observations.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push('"');
-        out.push_str(&esc((*name).to_string()));
-        out.push_str("\":");
-        out.push_str(&json_num(*nanos));
-    }
-    out.push_str("},\"observations_note\":\"");
-    out.push_str(&esc(
-        "Elapsed-wall figures from the surrounding receipts. They measure a DIFFERENT \
-         universe than `parent_span_nanos` (witness-entry resolves only, or process wall \
-         across concurrent workers) and are reported, never partitioned."
-            .to_string(),
-    ));
-    out.push_str("\"}");
-    out
 }
 
 /// Whether an assembled closure graph joins the in-process share tier
@@ -11974,6 +10934,7 @@ fn decode_output_decision(
 /// `render_heartbeat_line_mirror`).
 const WITNESS_CLAIM_COLUMN_WIDTH: usize = 60;
 
+#[cfg(test)]
 fn witness_claim_package_path(subject: &str) -> String {
     if subject.contains('/') {
         if subject.ends_with(".dag") {
@@ -11986,6 +10947,7 @@ fn witness_claim_package_path(subject: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn witness_bazel_target_label(subject: &str, function: &str) -> String {
     format!("//{}:{}", witness_claim_package_path(subject), function)
 }
@@ -12044,6 +11006,7 @@ impl CiWitnessVerdict {
         }
     }
 
+    #[cfg(test)]
     /// The projection the console needs, at the ONE site that knows both facts. `enrolled` is
     /// roster membership in `v2.workflow.floor_expected_red`; it dominates the outcome arm only
     /// for NON-passing outcomes, because an enrolled row that PASSES is the roster's own
@@ -12114,45 +11077,35 @@ impl CiWitnessVerdict {
     }
 }
 
+#[cfg(test)]
 pub fn render_witness_claim_result_text_mirror(
     subject: &str,
     function: &str,
     wall_nanos: u128,
     verdict: CiWitnessVerdict,
 ) -> String {
-    let label = witness_bazel_target_label(subject, function);
-    let padded = if label.len() >= WITNESS_CLAIM_COLUMN_WIDTH {
-        label
-    } else {
-        format!(
-            "{}{}",
-            label,
-            " ".repeat(WITNESS_CLAIM_COLUMN_WIDTH - label.len())
-        )
-    };
-    let token = verdict.token();
-    // Mirror of `ci_witness_cause_field`: trailing and key-tagged, so a reader pairs identity
-    // with cause by KEY and never by column offset. Empty for every arm that has no cause,
-    // which keeps every existing line byte-identical.
-    let cause = match verdict {
-        CiWitnessVerdict::RuntimeError(cause) => format!(" cause={}", cause.token()),
-        CiWitnessVerdict::Passed
-        | CiWitnessVerdict::Failed
-        | CiWitnessVerdict::NotBool
-        | CiWitnessVerdict::BudgetRefused
-        | CiWitnessVerdict::HostToolUnresolved
-        | CiWitnessVerdict::KnownRed
-        | CiWitnessVerdict::PassedOverBudget
-        | CiWitnessVerdict::RouteGap
-        | CiWitnessVerdict::Panicked
-        | CiWitnessVerdict::NotAttempted => String::new(),
-    };
-    format!(
-        "{padded}{token} in {}{cause}",
+    use std::fmt::Write;
+    let mut line = witness_bazel_target_label(subject, function);
+    // The wire column counts bytes, including for non-ASCII labels.
+    line.extend(std::iter::repeat_n(
+        ' ',
+        WITNESS_CLAIM_COLUMN_WIDTH.saturating_sub(line.len()),
+    ));
+    write!(
+        line,
+        "{} in {}",
+        verdict.token(),
         crate::v1_rt::obs_human_elapsed(wall_nanos)
     )
+    .expect("writing to a String");
+    if let CiWitnessVerdict::RuntimeError(cause) = verdict {
+        line.push_str(" cause=");
+        line.push_str(cause.token());
+    }
+    line
 }
 
+#[cfg(test)]
 /// Mirror of `gunbc.observation_ci_render` `ci_witness_runtime_error_detail_text`: the line that
 /// LOCATES a runtime-error row. The ERROR row keeps its bytes and its `cause=` key; this line
 /// repeats the target label and carries `raised_in=` (innermost declaration being evaluated),
@@ -12634,175 +11587,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
     })
 }
 
-fn dag_source_roots(source_roots: &[String]) -> Vec<String> {
-    let mut dag: Vec<String> = source_roots
-        .iter()
-        .filter(|r| {
-            let p = Path::new(r.as_str());
-            p.ends_with("dag") || p.file_name().is_some_and(|n| n == "dag")
-        })
-        .cloned()
-        .collect();
-    for root in source_roots {
-        let child = Path::new(root).join("dag");
-        if child.is_dir() {
-            dag.push(child.to_string_lossy().into_owned());
-        }
-    }
-    dag.sort();
-    dag.dedup();
-    dag
-}
-
-/// Structural mirror of `v1_interpreter::type_annotation_names` for the pre-resolve
-/// window: the interpreter's copy needs an `InterpContext`, and declarer selection
-/// happens before any graph exists. Same walk, same exactness — a type annotation
-/// names the target, or one of its children/params does.
-fn type_annotation_names_in(
-    si: Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    ty: &Rc<Node>,
-    target: &str,
-) -> bool {
-    if ty.name == target || authored_name_at(si.clone(), ty.clone()) == target {
-        return true;
-    }
-    ty.children
-        .iter()
-        .any(|c| type_annotation_names_in(si.clone(), c, target))
-        || ty
-            .params
-            .iter()
-            .any(|c| type_annotation_names_in(si.clone(), c, target))
-}
-
-pub fn precompute_whole_tree_published_mock_keys(
-    source_roots: &[String],
-) -> Result<std::collections::HashSet<String>, String> {
-    let dag_roots = dag_source_roots(source_roots);
-    if dag_roots.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2a = std::time::Instant::now();
-    let index = try_build_module_index(&dag_roots)?;
-    eprintln!(
-        "[floor-phase] phase=module-index state=completed wall_ms={} modules={}",
-        t2a.elapsed().as_millis(),
-        index.len()
-    );
-    let t2b = std::time::Instant::now();
-    // Only modules that DECLARE a `PublishedMockCase` corpus can contribute keys —
-    // `resolve_published_mock_keys` reads them by exact type annotation. Strict-
-    // resolving the whole 600+ module tree to find the ~13 declarers is gunbc.design_argument::minimize_redundancy
-    // irrelevant work, and that transient whole-tree `ResolvedGraph` is the floor's
-    // dominant RSS (measured ~1.46 GiB to produce ~58 strings). Select the
-    // declarers and resolve only their transitive import closures.
-    //
-    // The `.contains` scan is a CANDIDATE prefilter and nothing more: the DECISION
-    // is the structural one below. A previous revision let the substring decide, on
-    // the reasoning that a false positive "only widens the closure slightly — it
-    // cannot fabricate a key." That is true about keys and false about builds. A
-    // `.dag` file under `dag/` that merely MENTIONS the string — a documentary bind
-    // row naming the type, a note quoting it — was selected as a declarer, and if it
-    // imports `src/v2` its closure cannot resolve under these dag-only roots, so the
-    // whole precompute returned Err and the floor exited before running a witness.
-    // Measured on gunbc#8092: one `HandAuthoredDocBind` row naming
-    // `std.hermetic_replay` `PublishedMockCase` as a document subject red the floor.
-    // A substring is not a declaration observation, so the exact check that already
-    // existed downstream now runs BEFORE the closure is taken.
-    let mut declarers: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
-    for sf in index.values() {
-        if !sf.content.contains("PublishedMockCase") {
-            continue;
-        }
-        // Observation failure refuses; it never reports absence (gunbc.design_argument::fail_closed — a
-        // candidate we could not parse is not a candidate we know is clean).
-        let Some(parsed) = crate::module_path_index::parsed_dag_file::parse_dag_file(
-            std::path::Path::new(&sf.path),
-        ) else {
-            return Err(format!(
-                "whole-tree published mock corpus: candidate {} matched the PublishedMockCase \
-                 scan but could not be parsed, so its declarer status is unobserved",
-                sf.path
-            ));
-        };
-        let si = parsed.source_indices;
-        let declares = parsed
-            .items
-            .iter()
-            .any(|item| match item.type_annotation.clone() {
-                Some(ty) => type_annotation_names_in(si.clone(), &ty, "PublishedMockCase"),
-                None => false,
-            });
-        if declares {
-            declarers.push(sf.clone());
-        }
-    }
-    eprintln!(
-        "[floor-phase] phase=declarer-discovery state=completed wall_ms={} declarers={}",
-        t2b.elapsed().as_millis(),
-        declarers.len()
-    );
-    if declarers.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2c = std::time::Instant::now();
-    let facts = build_module_graph_facts_live(&dag_roots);
-    eprintln!(
-        "[floor-phase] phase=whole-tree-graph-facts state=completed wall_ms={}",
-        t2c.elapsed().as_millis()
-    );
-    let t2d = std::time::Instant::now();
-    let all_sources = resolve_transitively(declarers, &index, &facts)?;
-    eprintln!(
-        "[floor-phase] phase=declarer-closure state=completed wall_ms={} sources={}",
-        t2d.elapsed().as_millis(),
-        all_sources.len()
-    );
-    if all_sources.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    let t2e = std::time::Instant::now();
-    let source_count = all_sources.len();
-    let (graph, source_indices) = resolved_graph_from_sources(all_sources)?;
-    eprintln!(
-        "[floor-phase] phase=closure-strict-resolve state=completed wall_ms={} sources={}",
-        t2e.elapsed().as_millis(),
-        source_count
-    );
-    let ctx = v1_interpreter::InterpContext::with_runtime_options(
-        &graph,
-        source_indices,
-        v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    );
-    v1_interpreter::resolve_published_mock_keys(&ctx)
-        .map_err(|e| format!("whole-tree published mock corpus precompute: {e}"))
-}
-
-/// Build an interpreter context over the WHOLE source-root corpus (every `.dag`
-/// module under `source_roots`), resolved in one pass under the Strict gate — the
-/// same whole-tree resolve `precompute_whole_tree_published_mock_keys` performs,
-/// but retaining the context so a `.dag` reflection accessor (e.g.
-/// `fn_arrow_decl_facts_live`) walks `ctx.modules == the whole tree` rather than a
-/// single entry's import closure. This is the #5364 widening substrate: coverage
-/// goes from per-entry resolve-closure to whole-tree-in-one-pass. The marshaling
-/// runs in THIS context's interner, so reflected `Node` values are self-consistent
-/// (no cross-context Symbol mismatch).
-/// `exclude_substrings` drop modules whose source path contains any listed
-/// substring BEFORE the resolve. This is required, not optional: the corpus
-/// contains intentionally-malformed scanner fixture inputs (e.g.
-/// `src/v2/test/fixture/layering_scan/**/plant.dag` declaring imports of modules
-/// that do not exist) which are test DATA referenced by string path, not live
-/// code — a Strict whole-tree resolve over them fails on the deliberate
-/// `unresolved import`. Excluding them is a coverage decision, so the count of
-/// dropped modules is returned for the caller to log (gunbc.design_argument::how_to_work — no silent cap).
-pub struct WholeTreeCtx {
-    pub ctx: v1_interpreter::InterpContext,
-    pub modules_resolved: usize,
-    pub modules_excluded: usize,
-}
-
 pub struct WholeTreeStrictSources {
     pub sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     pub modules_resolved: usize,
@@ -13076,6 +11860,7 @@ enum ExpectedRedArm {
     HostEffectRefused,
 }
 
+#[cfg(test)]
 /// The seam between the hand-Rust interpreter carrier and the `.dag`-modeled roster-join
 /// carrier for the same closed ground. Total in both directions by construction — adding an
 /// arm to either side fails to compile here rather than falling through to a default.
@@ -13095,6 +11880,7 @@ pub fn effect_refusal_ground_verdict(
     }
 }
 
+#[cfg(test)]
 fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
     match outcome {
         ClaimOutcome::Pass => ExpectedRedArm::NowPassing,
@@ -13374,13 +12160,7 @@ mod budget_completion_tests {
     /// The two clocks are asserted to be INDEPENDENTLY carried: a receipt that stored one
     /// value under both names would pass a weaker test while reintroducing the conflation.
     fn performance_receipt_carries_the_enforced_cpu_clock_beside_wall() {
-        let receipt = v1_interpreter::performance_receipt_from_witness(
-            "subj".to_string(),
-            "claim",
-            9_000_000,
-            4_000_000,
-            77,
-        );
+        let receipt = v1_interpreter::performance_receipt_from_witness(9_000_000, 4_000_000, 77);
         assert_eq!(
             receipt.wall_nanos, 9_000_000,
             "wall is the measurement basis"
@@ -13823,16 +12603,6 @@ pub enum ExitClass {
     NotProcessExit { type_name: String },
 }
 
-fn bootstrap_invocation_receipt_path(receipt_root: &str) -> Result<std::path::PathBuf, String> {
-    static INVOCATION_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    std::fs::create_dir_all(receipt_root).map_err(|error| {
-        format!("could not create bootstrap receipt root `{receipt_root}`: {error}")
-    })?;
-    let sequence = INVOCATION_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Ok(std::path::Path::new(receipt_root)
-        .join(format!("receipt-{}-{sequence}", std::process::id())))
-}
-
 /// THE SEED'S BUILD IDENTITY IS BOUND BY THE BINARY, NOT READ BY THIS LIBRARY. A compile-time read
 /// of `GUNBC_BUILD_IDENTITY` here made the library's compilation depend on the commit, so every
 /// commit recompiled it. The retained-host main binds the value once, before dispatch; a bootstrap
@@ -14009,7 +12779,7 @@ fn enter_loaded_program(
         fixture_store,
     );
     match loaded.route {
-        LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
+        LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
             started.elapsed(),
             source_roots,
@@ -14056,6 +12826,25 @@ impl<'a> EntrySession<'a> {
         }
     }
 
+    fn program_scope(
+        &self,
+        root: &Path,
+        workspace: &Path,
+        entry: &str,
+        functions: &[String],
+    ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        resolved_program_store::program_scope(
+            crate::closure_identity::carried_compiler_identity(),
+            root,
+            workspace,
+            self.source_roots,
+            &self.admission_identity(),
+            entry,
+            functions,
+        )
+        .map_err(LoadEntryRefusal::Store)
+    }
+
     fn acquisition(&self) -> Result<&DemandAcquisition, EntryResolveRefusal> {
         if let Some(acquisition) = self.held {
             return Ok(acquisition);
@@ -14091,8 +12880,13 @@ impl ProgramEntry<'_> {
 }
 
 pub(crate) enum LoadRoute {
-    Stored { lookup: std::time::Duration },
-    Resolved { resolve: std::time::Duration },
+    Stored {
+        lookup: std::time::Duration,
+        key: String,
+    },
+    Resolved {
+        resolve: std::time::Duration,
+    },
 }
 
 pub(crate) struct LoadedProgram {
@@ -14141,18 +12935,10 @@ pub(crate) fn load_program(
     // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
     // load each other's programs.
     let store_slot = match resolved_program_store_root {
-        Some(root) => match resolved_program_store::program_scope(
-            crate::closure_identity::carried_compiler_identity(),
+        Some(root) => Some((
             root,
-            &workspace_root,
-            session.source_roots,
-            &session.admission_identity(),
-            entry.spelling(),
-            functions,
-        ) {
-            Ok(scope) => Some((root, scope)),
-            Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
-        },
+            session.program_scope(root, &workspace_root, entry.spelling(), functions)?,
+        )),
         None => None,
     };
     if let Some((root, scope)) = store_slot.as_ref() {
@@ -14171,14 +12957,7 @@ pub(crate) fn load_program(
                     facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
-                let mut held = demand_acquire::AcquiredReads::default();
-                for fact in facts {
-                    if fact.kind == "dir" || fact.kind == "file" {
-                        held.observed
-                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
-                    }
-                    held.facts.insert((fact.kind, fact.path));
-                }
+                let held = resolved_program_store::acquired_reads(facts);
                 demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
@@ -14189,6 +12968,7 @@ pub(crate) fn load_program(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 });
             }
@@ -14230,7 +13010,7 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        graph: resolved.graph,
+        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
     let resolve = resolve_started.elapsed();
@@ -14382,6 +13162,7 @@ fn load_entry_from_binary_slice(
                     subject: record.subject,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
+                        key,
                     },
                 };
                 let subject = loaded.subject.clone();
@@ -14479,7 +13260,7 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        graph: resolved.graph,
+        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
     let resolve = resolve_started.elapsed();
@@ -14554,6 +13335,7 @@ mod exported_entry_path_tests {
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
 /// kept apart because their callers map them to different statuses: an absent declaration and a
 /// failed evaluation are failed runs, a refused argument is no observation at all.
+#[derive(Debug)]
 pub enum NamedFunctionRefusal {
     /// The loaded closure declares no function with this designation.
     FunctionAbsent,
@@ -14689,15 +13471,6 @@ fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: 
     }
 }
 
-/// Repository-owned command bindings name their declaration. The retained seed projects its
-/// repository path with the same layout lookup used for demand acquisition.
-pub(crate) fn bootstrap_declaration_entry(module: &str) -> String {
-    source_layout_lookup::module_storage_relative(module).unwrap_or_else(|cause| {
-        eprintln!("REFUSED: no repository source path for bootstrap module `{module}`: {cause}");
-        std::process::exit(2);
-    })
-}
-
 /// THE ONE body for `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2). It is a
 /// thin delegation to the single shared derivation `native_product_cache::derive_producer_identity_for_subject`
 /// (the whole-source-subject observation + the one `compiler_identity_from_causes` fold). It takes only
@@ -14709,259 +13482,6 @@ pub fn compiler_identity_for_subject(
     toolchain: &str,
 ) -> Result<String, String> {
     native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
-}
-
-/// Generic, temporary launcher for a successor-authored bootstrap operation whose import closure
-/// cannot enter the frozen v1 seed. All operation-specific facts arrive from the modeled CLI row;
-/// this declaration knows only source/declaration identity, named String bindings, an internal
-/// receipt channel, and the BootstrapSuccessorOperation execution class enforced by the model.
-/// It reuses the retained resolver/evaluator in-process and never shells out to another gunbc.
-pub fn run_bootstrap_dag_operation(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    run_bootstrap_dag_operation_from(
-        BootstrapSourceOrigin::CallerWorktree,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    )
-}
-
-/// The same launcher for a row whose `source_origin` is `RunningBinarySources`: the operation's
-/// program is resolved from the running binary's source slice and keyed by it
-/// ([`load_entry_from_binary_slice`]), while the caller's worktree stays the working directory the
-/// operation acts on. A separate entry point rather than a new parameter, so a dispatch emitted before
-/// the origin existed still names a launcher that builds.
-pub fn run_bootstrap_dag_operation_from_running_binary(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    run_bootstrap_dag_operation_from(
-        BootstrapSourceOrigin::RunningBinary,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    )
-}
-
-/// Where a bootstrap operation's program is resolved from: the realization of
-/// gunbc.cli_dispatch_surface `CliBootstrapSourceOrigin`, selected by the emitted dispatch.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum BootstrapSourceOrigin {
-    CallerWorktree,
-    RunningBinary,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_bootstrap_dag_operation_from(
-    origin: BootstrapSourceOrigin,
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    mut public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    let Some(seed_identity) = SEED_BUILD_IDENTITY.get().copied() else {
-        eprintln!(
-            "REFUSED: no seed build identity was bound before dispatch, so a bootstrap receipt could not name the seed that ran it"
-        );
-        std::process::exit(2);
-    };
-    if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
-        eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
-        std::process::exit(2);
-    }
-    let receipt_path = match bootstrap_invocation_receipt_path(receipt_root) {
-        Ok(path) => path,
-        Err(error) => {
-            eprintln!("REFUSED: {error}");
-            std::process::exit(1);
-        }
-    };
-    let receipt_path = receipt_path.to_string_lossy().into_owned();
-    public_operands.push((receipt_parameter.to_string(), receipt_path.clone()));
-    // THE RUN ROUTE, NOT A SECOND DRIVER. This operation used to resolve the WHOLE TREE
-    // (`resolve_entry_graph`) and typecheck every declaration in it before evaluating one
-    // function; `gunbc run` resolves the entry's demand-acquired closure scoped to the requested
-    // function. Same entry, same function, same arguments, same binary (srv1, main a58ba3e3):
-    // `gunbc converge` had not finished planning after 45 min, `gunbc run --function
-    // fleet_converge_operator_cli_entry` finished in 13.2 min. A verb is a row bound to the one
-    // execution route; what is this operation's own is only the receipt channel below.
-    let qualified_declaration = format!("{declaration_module}.{declaration_name}");
-    // The bootstrap operations -- the remote client among them -- run on the same route as
-    // `gunbc run`, so they reuse a stored program from the store beside their binary the same way.
-    let store = match resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
-            std::process::exit(cause.exit_status());
-        }
-    };
-    let loaded = match origin {
-        BootstrapSourceOrigin::CallerWorktree => load_entry_for_functions(
-            &EntrySession::per_entry(source_roots),
-            ProgramEntry::Path(entry_path),
-            std::slice::from_ref(&qualified_declaration),
-            v1_interpreter::ExecutionMode::Wet,
-            store.as_deref(),
-            None,
-        ),
-        BootstrapSourceOrigin::RunningBinary => {
-            let (repo, slice) = match running_binary_source_slice(seed_identity, source_roots) {
-                Ok(found) => found,
-                Err(cause) => {
-                    eprintln!(
-                        "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
-                         binary's sources and could not read them: {cause}. Nothing was resolved or \
-                         sent"
-                    );
-                    std::process::exit(2);
-                }
-            };
-            load_entry_from_binary_slice(
-                &repo,
-                &slice,
-                source_roots,
-                entry_path,
-                std::slice::from_ref(&qualified_declaration),
-                v1_interpreter::ExecutionMode::Wet,
-                store.as_deref(),
-            )
-        }
-    };
-    let ctx = match loaded {
-        Ok((_graph, ctx, _subject)) => ctx,
-        Err(cause) => {
-            let what = match cause {
-                LoadEntryRefusal::Resolve(_) => "resolve failed",
-                LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => "refused",
-            };
-            eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
-            std::process::exit(cause.exit_status());
-        }
-    };
-    let terminal = match run_named_function(&ctx, &qualified_declaration, &public_operands) {
-        Ok(value) => classify_exit(&value, &ctx),
-        Err(NamedFunctionRefusal::FunctionAbsent) => {
-            eprintln!(
-                "REFUSED: bound bootstrap declaration `{qualified_declaration}` \
-                 is absent from `{entry_path}`"
-            );
-            std::process::exit(1);
-        }
-        Err(NamedFunctionRefusal::ArgumentRefused(cause)) => {
-            eprintln!(
-                "REFUSED: bootstrap operation `{qualified_declaration}` refused its modeled \
-                 bindings: {cause}"
-            );
-            std::process::exit(2);
-        }
-        Err(NamedFunctionRefusal::EvaluationFailed(error)) => {
-            eprintln!(
-                "REFUSED: bootstrap operation `{qualified_declaration}` evaluation failed: {error:?}"
-            );
-            std::process::exit(1);
-        }
-    };
-    let receipt = match std::fs::read_to_string(&receipt_path) {
-        Ok(receipt) => receipt,
-        Err(error) => {
-            eprintln!("REFUSED: bootstrap operation receipt `{receipt_path}` unreadable: {error}");
-            std::process::exit(1);
-        }
-    };
-    print!("{receipt}");
-    if !receipt.ends_with('\n') {
-        println!();
-    }
-    match terminal {
-        ExitClass::Success => {
-            eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
-                 declaration={declaration_module}.{declaration_name} \
-                 class=BootstrapSuccessorOperation terminal=ExitSuccess"
-            );
-            std::process::exit(0);
-        }
-        ExitClass::Failure { code, reason } => {
-            let status = if code == 0 { 1 } else { code };
-            eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
-                 declaration={declaration_module}.{declaration_name} \
-                 class=BootstrapSuccessorOperation terminal=ExitFailure({status}){}",
-                reason
-                    .map(|text| format!(" reason={text}"))
-                    .unwrap_or_default()
-            );
-            std::process::exit(status);
-        }
-        ExitClass::NotProcessExit { type_name } => {
-            eprintln!(
-                "REFUSED: bootstrap declaration `{declaration_module}.{declaration_name}` \
-                 returned `{type_name}`, not ProcessExit"
-            );
-            std::process::exit(2);
-        }
-    }
-}
-
-#[cfg(test)]
-mod bootstrap_operation_launcher_tests {
-    use super::bootstrap_invocation_receipt_path;
-
-    /// Threads exercise the per-process sequence; the explicit PID assertions are the
-    /// discriminator for the separate process-invocation boundary. Removing either component
-    /// makes this control red instead of leaving the other component to mask the collision.
-    #[test]
-    fn concurrent_threads_receive_distinct_paths_and_each_path_carries_process_identity() {
-        let root =
-            std::env::temp_dir().join(format!("gunbc-bootstrap-path-test-{}", std::process::id()));
-        let root_text = root.to_string_lossy().into_owned();
-        let left = std::thread::spawn({
-            let root_text = root_text.clone();
-            move || bootstrap_invocation_receipt_path(&root_text).unwrap()
-        });
-        let right = std::thread::spawn({
-            let root_text = root_text.clone();
-            move || bootstrap_invocation_receipt_path(&root_text).unwrap()
-        });
-        let left = left.join().unwrap();
-        let right = right.join().unwrap();
-        let process_component = format!("receipt-{}-", std::process::id());
-        assert!(left
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with(&process_component)));
-        assert!(right
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with(&process_component)));
-        assert_ne!(left, right);
-        assert_ne!(
-            left.with_extension("artifact"),
-            right.with_extension("artifact")
-        );
-        let _ = std::fs::remove_dir_all(root);
-    }
 }
 
 pub fn classify_exit(
@@ -15549,6 +14069,7 @@ pub enum ClosureBareDisposition {
     NoOnChainCandidate,
 }
 
+#[cfg(test)]
 pub fn closure_bare_disposition(
     referencing_module: &str,
     candidates: Rc<im::Vector<Rc<crate::v1_compiler_infer_env::GlobalBareCandidate>>>,
@@ -15950,11 +14471,10 @@ fn commit_roster_witness_claim_keys_from_source(content: &str) -> Vec<String> {
     keys
 }
 
+#[cfg(test)]
 /// The contradictory-intersection wall's pure decision: which frozen (entry, qualified-name)
 /// rows also name an identity enrolled in an executing witness roster. Pure and side-effect-free
-/// so it is testable without a corpus checkout or a git repository — the file-reading half
-/// (`frozen_path_deferral_qualified_identities_from_source`) and the git-head half
-/// (`current_git_head_or_unresolved`) are kept out of it deliberately.
+/// so the intersection can be tested without a checkout.
 fn executing_roster_freeze_intersection(
     frozen_qualified: &[(String, String)],
     executing_roster: &HashSet<String>,
@@ -15969,6 +14489,7 @@ fn executing_roster_freeze_intersection(
     colliding
 }
 
+#[cfg(test)]
 fn expected_red_freeze_intersection(
     frozen_qualified: &[(String, String)],
     expected_red_roster: &HashSet<String>,
@@ -15976,6 +14497,7 @@ fn expected_red_freeze_intersection(
     executing_roster_freeze_intersection(frozen_qualified, expected_red_roster)
 }
 
+#[cfg(test)]
 fn route_gap_freeze_intersection(
     frozen_qualified: &[(String, String)],
     route_gap_roster: &HashSet<String>,
@@ -15983,16 +14505,7 @@ fn route_gap_freeze_intersection(
     executing_roster_freeze_intersection(frozen_qualified, route_gap_roster)
 }
 
-fn current_git_head_or_unresolved() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "HEAD-unresolved".to_string())
-}
-
+#[cfg(test)]
 fn format_expected_red_freeze_intersection_refusal(
     colliding: &[(String, String)],
     head: &str,
@@ -16020,6 +14533,7 @@ fn format_expected_red_freeze_intersection_refusal(
     )
 }
 
+#[cfg(test)]
 fn format_route_gap_freeze_intersection_refusal(
     colliding: &[(String, String)],
     head: &str,
@@ -16047,6 +14561,7 @@ fn format_route_gap_freeze_intersection_refusal(
     )
 }
 
+#[cfg(test)]
 fn quoted_after_field(text: &str, field: &str) -> Option<String> {
     let at = text.find(field)? + field.len();
     let open = text[at..].find('"')? + at + 1;
@@ -16054,6 +14569,7 @@ fn quoted_after_field(text: &str, field: &str) -> Option<String> {
     Some(text[open..close].to_string())
 }
 
+#[cfg(test)]
 fn bracket_list_after_field(text: &str, field: &str) -> Option<String> {
     let at = text.find(field)? + field.len();
     let open = text[at..].find('[')? + at;
@@ -16061,6 +14577,7 @@ fn bracket_list_after_field(text: &str, field: &str) -> Option<String> {
     Some(text[open + 1..close].to_string())
 }
 
+#[cfg(test)]
 fn quoted_literals(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let bytes: Vec<char> = text.chars().collect();
@@ -16084,6 +14601,7 @@ fn quoted_literals(text: &str) -> Vec<String> {
     out
 }
 
+#[cfg(test)]
 /// Phase 0(b): every deferred witness row must name an executing consumer (explicit roster, or a
 /// fixture roster), and — since 2026-08-04 — a broad `OfflineLocalRecipe` path policy is no longer
 /// an answer on its own. A row that policy claims is admitted only while it sits in the frozen
@@ -16259,6 +14777,7 @@ impl FreezeBaselineComparison {
         }
     }
 
+    #[cfg(test)]
     /// THE BASE COMMIT, with the relation applied: the one place the arm is read for a tree
     /// (`comparison_window::resolve`).
     pub(crate) fn resolve_window(
@@ -16281,6 +14800,7 @@ impl FreezeBaselineComparison {
     }
 }
 
+#[cfg(test)]
 /// The gate against an explicit repository root and an explicit comparison — the grain the controls
 /// execute, so every arm can be proven against a hermetic git history instead of being asserted
 /// about the live tree, whose history no test may author.
@@ -16373,6 +14893,7 @@ pub fn collect_frozen_path_deferral_additions_for(
     ))
 }
 
+#[cfg(test)]
 /// Read the roster at a commit, distinguishing CONFIRMED ABSENCE from FAILURE TO OBSERVE.
 ///
 /// `git show <commit>:<path>` cannot tell those apart — it exits nonzero for a path that is not in
@@ -16420,6 +14941,7 @@ fn read_frozen_roster_at_commit(
     Ok(Some(String::from_utf8_lossy(&shown.stdout).into_owned()))
 }
 
+#[cfg(test)]
 fn refuse_frozen_path_deferral_additions(additions: &[String]) -> Result<(), String> {
     if additions.is_empty() {
         return Ok(());
@@ -16441,6 +14963,7 @@ fn refuse_frozen_path_deferral_additions(additions: &[String]) -> Result<(), Str
     ))
 }
 
+#[cfg(test)]
 fn refuse_stale_frozen_path_deferrals(
     stale: &[(String, String, &'static str)],
 ) -> Result<(), String> {
@@ -16996,9 +15519,9 @@ fn run_claims(
                     });
                 }
             }
-            Ok((_, ctx, subject)) => {
+            Ok((_, ctx, _subject)) => {
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
@@ -17029,6 +15552,7 @@ fn run_claims(
 // exposed to .dag" (coordinator-tracked, resolver/spine lane) — when it lands, this witness
 // re-expresses over the .dag primitive and the host-side resolution is deleted.
 
+#[cfg(test)]
 /// Extract every `authority: DeclarationRef { module_path: "..", decl_name: ".." }` in a
 /// source file as `(module_path, decl_name)`. The field name `authority` typed
 /// `DeclarationRef` is unique to `WallNow`, so this captures exactly the WallNow authorities.
@@ -17049,6 +15573,7 @@ pub fn wall_now_authority_refs(content: &str) -> Vec<(String, String)> {
     out
 }
 
+#[cfg(test)]
 /// The string literal following `<field>` (the next `"..."`), whitespace/newline tolerant.
 fn quoted_field_value(s: &str, field: &str) -> Option<String> {
     let start = s.find(field)? + field.len();
@@ -17059,6 +15584,7 @@ fn quoted_field_value(s: &str, field: &str) -> Option<String> {
     Some(tail[..close].to_string())
 }
 
+#[cfg(test)]
 /// Resolve WallNow authorities against the kind-agnostic top-level decl table of their
 /// declaring module. Returns the unresolved refs as `(declaring_file, module_path, decl_name)`;
 /// empty = the construction->authority graph is TOTAL.
@@ -17079,6 +15605,7 @@ pub fn construction_authority_unresolved(
         .collect()
 }
 
+#[cfg(test)]
 /// Walk the corpus, collect WallNow authorities + the module->source map, and return the
 /// unresolved refs (empty = total). The live driver behind the witness test.
 pub fn construction_authority_graph_unresolved(
@@ -17111,6 +15638,7 @@ pub fn construction_authority_graph_unresolved(
     ))
 }
 
+#[cfg(test)]
 /// Fail-closed arm for every consumer of the module-graph facts (operator review
 /// 2026-07-28, PR #7384): the fact producers skip unreadable files at scan time, so an
 /// unreadable module would otherwise VANISH from the facts entirely — an absorbing
@@ -18573,6 +17101,7 @@ const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
     "resource ",
 ];
 
+#[cfg(test)]
 fn normalize_decl_body(source: &str) -> String {
     source
         .lines()
@@ -18582,10 +17111,12 @@ fn normalize_decl_body(source: &str) -> String {
         .join("\n")
 }
 
+#[cfg(test)]
 fn decl_body_hash(body: &str) -> String {
     crate::v1_rt::atom_identity_hash(normalize_decl_body(body))
 }
 
+#[cfg(test)]
 /// Kind-agnostic top-level decl extraction (name, content-hash) for cross-tree cardinality.
 pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = content.lines().collect();
@@ -18671,6 +17202,7 @@ pub(crate) struct ImportResolutionObservation {
     pub(crate) read_refusals: Vec<(String, String)>,
 }
 
+#[cfg(test)]
 /// The native realization of `v2.lens.module_graph` `dependency_resolution_facts_live`: both
 /// leaves, unioned reference-first through the one dedup authority below, projected to the
 /// dependency-edge triple. `target_module` is the fact's `import_module` — the same renaming the
@@ -22034,48 +20566,6 @@ fn serialize_untagged_variant(
 }
 
 #[cfg(test)]
-mod process_resolve_store_tests {
-    use super::*;
-
-    // S1a purity + dedup receipt: the second resolve of the same (roots, entry)
-    // must be served from the process store — Rc identity proves zero recompute.
-    // A tiny self-contained fixture tree keeps this test milliseconds-cold.
-    #[test]
-    fn process_resolve_store_dedupes_repeat_resolve() {
-        // Fixture must live under the workspace (build_module_path_index requires it);
-        // target/ is workspace-local and git-ignored.
-        let dir = workspace_root()
-            .join("target")
-            .join(format!("gunbc-resolve-store-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create fixture dir");
-        std::fs::write(
-            dir.join("store_probe.dag"),
-            "module store_probe\n\nfn probe() -> Bool {\n  true\n}\n",
-        )
-        .expect("write fixture module");
-        let roots = vec![dir.to_string_lossy().into_owned()];
-        let entry = dir.join("store_probe.dag").to_string_lossy().into_owned();
-
-        let before = entry_resolve::whole_pool_index_builds_on_this_thread();
-        let (first, indices) = resolve_required_lane_graph(&roots, &entry).expect("cold demand");
-        assert_eq!(
-            entry_resolve::whole_pool_index_builds_on_this_thread(),
-            before
-        );
-
-        let (oracle, _) =
-            resolve_entry_graph(&roots, &entry).expect("independent whole-pool resolve");
-        assert!(!Rc::ptr_eq(&first, &oracle));
-        let (again, again_indices) =
-            resolve_required_lane_graph(&roots, &entry).expect("warm demand");
-        assert!(Rc::ptr_eq(&first, &again));
-        assert!(Rc::ptr_eq(&indices, &again_indices));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-#[cfg(test)]
 mod peel_alias_fixpoint_termination {
     // Seed-retention receipt (gunbc.design_argument::self_hosting): the bounded wall-clock timeout,
     // !Send fixture thread, and in-memory CompileResult RED harness are host
@@ -22592,312 +21082,6 @@ mod sigs_env_flat_parents {
             result.func_env.parents.iter().all(|p| !p.name.is_empty()),
             "every closure member carries its module name (the dedup key)"
         );
-    }
-}
-
-#[cfg(test)]
-mod exclusive_cost_partition_law {
-    //! Discriminating controls for the accounting law (entry-graph-union slice 1).
-    //!
-    //! The law itself holds by construction, so the tests that matter are the ones that
-    //! make it FAIL: each refusal arm has an input that reaches it, and a share is
-    //! unquotable in every refused state. Without these the partition would be exactly
-    //! the "specification without execution" gunbc.design_argument::fail_closed names — a type that looks
-    //! fail-closed and has never been shown to refuse anything.
-
-    use super::*;
-
-    fn stage(load: u128, typecheck: u128) -> ResolveStageNanos {
-        ResolveStageNanos {
-            load,
-            typecheck_compute: typecheck,
-            ..ResolveStageNanos::default()
-        }
-    }
-
-    /// A stage add made outside every top-level span (the pool parse forced by the edge
-    /// index build) is in `resolve_stage_totals()` and in no span's parent, so the
-    /// partition over the totals refused OverAttributed by exactly that add.
-    /// RED WITHOUT THE FIX: the partition is drawn from the totals and refuses.
-    /// POSITIVE CONTROL: the same span with nothing outside it reconciles.
-    #[test]
-    fn a_stage_add_outside_every_span_is_not_a_row_of_the_partition() {
-        let in_span = |outside_pool_parse: u128| {
-            std::thread::spawn(move || {
-                resolve_stage_slot_add(|st| st.pool_parse += outside_pool_parse);
-                let depth = resolve_span_enter();
-                resolve_stage_slot_reset();
-                resolve_stage_slot_add(|st| st.typecheck_compute += 400);
-                resolve_span_exit(depth, "dag/probe.dag", 1_000);
-                exclusive_cost_partition()
-            })
-            .join()
-            .expect("partition thread")
-        };
-        assert!(
-            matches!(in_span(0).verdict, CostAccountingVerdict::Reconciled { .. }),
-            "control: a span with no outside add must reconcile"
-        );
-        let outside = in_span(5_000);
-        assert!(
-            matches!(outside.verdict, CostAccountingVerdict::Reconciled { .. }),
-            "a 5000ns pool parse outside the span must not enter the partition"
-        );
-        assert_eq!(
-            outside
-                .out_of_span
-                .iter()
-                .map(|r| (r.name, r.nanos))
-                .collect::<Vec<_>>(),
-            vec![("pool_parse", 5_000)],
-            "the out-of-span parse must be reported, typed, not dropped"
-        );
-        assert!(in_span(0).out_of_span.is_empty());
-    }
-
-    /// RED: a stage whose in-span total exceeds the thread total is two slot accounts
-    /// disagreeing; it refuses naming the stage instead of clamping to "no out-of-span cost".
-    /// POSITIVE CONTROL: the same rows with in-span <= thread yield the remainder.
-    #[test]
-    fn an_in_span_total_above_the_thread_total_refuses_naming_the_stage() {
-        let row = |name: &'static str, nanos: u128| CostPartitionRow { name, nanos };
-        let thread = [row("load", 100), row("pool_parse", 50)];
-        let rows = out_of_span_rows(&thread, &[row("load", 100), row("pool_parse", 20)])
-            .expect("in-span within thread totals");
-        assert_eq!(
-            rows.iter().map(|r| (r.name, r.nanos)).collect::<Vec<_>>(),
-            vec![("pool_parse", 30)]
-        );
-        match out_of_span_rows(&thread, &[row("load", 100), row("pool_parse", 51)]) {
-            Err(CostAccountingRefusal::InSpanExceedsThread {
-                stage,
-                in_span_nanos,
-                thread_nanos,
-            }) => assert_eq!((stage, in_span_nanos, thread_nanos), ("pool_parse", 51, 50)),
-            other => panic!("expected InSpanExceedsThread, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn reconciles_and_derives_a_nonnegative_remainder() {
-        let p =
-            exclusive_cost_partition_from(&stage(600, 300), "test_basis", 1_000, 1, 0, Vec::new());
-        assert!(matches!(
-            p.verdict,
-            CostAccountingVerdict::Reconciled {
-                residual_nanos: 0,
-                tolerance_nanos: 0
-            }
-        ));
-        assert_eq!(p.sum_exclusive_nanos(), 900);
-        assert_eq!(p.remainder_nanos, 100);
-        // The law, asserted rather than assumed.
-        assert_eq!(
-            p.parent_span_nanos,
-            p.sum_exclusive_nanos() + p.remainder_nanos
-        );
-        assert_eq!(p.share_of_parent("load"), Some(0.6));
-    }
-
-    /// The shared pool parse is subtracted from the row that happened to force it.
-    ///
-    /// RED WITHOUT THE SUBTRACTION: drop the `saturating_sub` in
-    /// `nanos_net_of_pool_parse` and this returns the full elapsed — which is exactly
-    /// the state measured on 2026-08-24, where `edge_index_tree_census_miss_nanos`
-    /// reported 23.02s for two cold censuses because 14.25s of whole-corpus
-    /// `pool_parse` had started inside its timer.
-    #[test]
-    fn a_pool_parse_forced_inside_a_row_is_not_charged_to_that_row() {
-        let slot_before = resolve_stage_slot_snapshot().pool_parse;
-        // A body that spends real, nonzero wall AND "forces" a 10s pool build. The 10s
-        // dwarfs any wall this body can plausibly spend, so the net saturates to zero —
-        // and WITHOUT the subtraction the net is the body's own wall, which the busy
-        // loop guarantees is greater than zero. That gap is what makes this test
-        // discriminating; asserting merely `net < 10s` would pass either way, which is
-        // how the first version of this test failed to catch its own mutation.
-        let ((), net) = nanos_net_of_pool_parse(|| {
-            let spin = std::time::Instant::now();
-            while spin.elapsed().as_millis() < 5 {
-                std::hint::spin_loop();
-            }
-            resolve_stage_slot_add(|st| st.pool_parse += 10_000_000_000);
-        });
-        assert_eq!(net, 0, "row kept the pool parse it forced: {net}ns");
-        assert_eq!(
-            resolve_stage_slot_snapshot().pool_parse - slot_before,
-            10_000_000_000,
-            "the parse must still be counted — once, on its own row"
-        );
-    }
-
-    /// The pool parse is an EXCLUSIVE PEER, with no parent row at all.
-    ///
-    /// It shipped as an inclusive row `contained_in: "load"`, and review 55349 showed
-    /// that claim false: the reconcile path forces the parse through the per-root
-    /// census while timing `assembly_root_symbol_index`, which is a top-level
-    /// peer of `load` and not a descendant of it. No single parent is true, because
-    /// which row forces the parse depends on the path — so the row has none.
-    ///
-    /// RED WITHOUT THE FIX: as an inclusive row this asserts `contained_in`, and every
-    /// candidate value is wrong on some path. As an exclusive row the discriminating
-    /// property is the one below — the parse enters `sum_exclusive` exactly once,
-    /// rather than migrating into `remainder_nanos`.
-    #[test]
-    fn pool_parse_is_an_exclusive_peer_with_no_parent_row() {
-        let st = ResolveStageNanos {
-            pool_parse: 14_250_000_000,
-            pool_parse_builds: 1,
-            pool_parse_modules: 3_875,
-            // A `load` already recorded NET of the parse, as the live code records it.
-            load: 6_960_000_000,
-            ..ResolveStageNanos::default()
-        };
-        let p = exclusive_cost_partition_from(&st, "test_basis", 21_210_000_000, 1, 0, Vec::new());
-        // No inclusive row claims it — a parent would be false on one path or the other.
-        assert!(
-            !p.inclusive.iter().any(|r| r.name == "pool_parse"),
-            "pool_parse must not claim a parent it does not have"
-        );
-        let row = p
-            .exclusive
-            .iter()
-            .find(|r| r.name == "pool_parse")
-            .expect("pool_parse exclusive row");
-        assert_eq!(row.nanos, 14_250_000_000);
-        // Counted exactly once, beside the net `load` rather than inside it, and the
-        // partition still reconciles.
-        assert_eq!(p.sum_exclusive_nanos(), 21_210_000_000);
-        assert_eq!(p.remainder_nanos, 0);
-        assert!(matches!(
-            p.verdict,
-            CostAccountingVerdict::Reconciled { .. }
-        ));
-        let json = render_exclusive_cost_partition_json(&p, &[]);
-        assert!(
-            json.contains("\"pool_parse\":{\"builds\":1,\"modules\":3875}"),
-            "{json}"
-        );
-    }
-
-    #[test]
-    fn refuses_over_attribution_instead_of_clamping_to_zero() {
-        // The condition observed in the field: rows summed over a larger universe than
-        // the parent. `saturating_sub` would report remainder=0 and look healthy.
-        let p = exclusive_cost_partition_from(
-            &stage(48_468, 18_194),
-            "test_basis",
-            45_308,
-            1,
-            0,
-            Vec::new(),
-        );
-        match p.verdict {
-            CostAccountingVerdict::Refused {
-                cause:
-                    CostAccountingRefusal::OverAttributed {
-                        sum_exclusive_nanos,
-                        parent_span_nanos,
-                    },
-            } => {
-                assert_eq!(sum_exclusive_nanos, 66_662);
-                assert_eq!(parent_span_nanos, 45_308);
-            }
-            other => panic!("expected OverAttributed, got {other:?}"),
-        }
-        assert_eq!(p.remainder_nanos, 0);
-        // The whole point: no share is quotable off a non-partition.
-        assert_eq!(p.share_of_parent("load"), None);
-    }
-
-    #[test]
-    fn refuses_when_a_nested_span_corrupted_the_slot() {
-        let p =
-            exclusive_cost_partition_from(&stage(10, 10), "test_basis", 1_000, 2, 1, Vec::new());
-        assert!(matches!(
-            p.verdict,
-            CostAccountingVerdict::Refused {
-                cause: CostAccountingRefusal::NestedSpanAttribution { nested_spans: 1 }
-            }
-        ));
-        assert_eq!(p.share_of_parent("load"), None);
-    }
-
-    #[test]
-    fn refuses_when_no_span_ran() {
-        // The `measure_whole_tree_resolve` shape: a probe whose parent work never opens a
-        // resolve span carries no stage attribution at all.
-        let p = exclusive_cost_partition_from(
-            &ResolveStageNanos::default(),
-            "test_basis",
-            0,
-            0,
-            0,
-            Vec::new(),
-        );
-        assert!(matches!(
-            p.verdict,
-            CostAccountingVerdict::Refused {
-                cause: CostAccountingRefusal::NoSpans
-            }
-        ));
-        assert_eq!(p.share_of_parent("load"), None);
-    }
-
-    #[test]
-    fn rewire_sub_rows_are_exclusive_and_total_is_observation_only() {
-        // The two non-overlapping passes enter the partition directly. Their enclosing
-        // timer remains available on the text receipt but cannot become a quoted share.
-        let st = ResolveStageNanos {
-            assembly_rewire: 150,
-            assembly_rewire_type_env: 100,
-            assembly_rewire_func_env: 50,
-            ..ResolveStageNanos::default()
-        };
-        let p = exclusive_cost_partition_from(&st, "test_basis", 1_000, 1, 0, Vec::new());
-        assert_eq!(p.sum_exclusive_nanos(), 150);
-        assert_eq!(p.remainder_nanos, 850);
-
-        assert_eq!(p.share_of_parent("assembly_rewire"), None);
-        assert_eq!(
-            p.exclusive
-                .iter()
-                .filter(|r| r.name.starts_with("assembly_rewire_"))
-                .map(|r| r.nanos)
-                .sum::<u128>(),
-            150
-        );
-
-        // The invariant that actually matters, over every inclusive row from every parent:
-        // an inclusive row is contained in some other row (exclusive, or another inclusive
-        // row -- `edge_index_ref_half` nests under `load_pool_reference_closure`, which
-        // nests under `load`), and is therefore already counted there. `sum_exclusive_nanos`
-        // above is
-        // 150, not 300, which is the double-count this control exists to catch.
-        let exclusive_names: Vec<&str> = p.exclusive.iter().map(|r| r.name).collect();
-        let inclusive_names: Vec<&str> = p.inclusive.iter().map(|r| r.name).collect();
-        for row in &p.inclusive {
-            assert!(
-                exclusive_names.contains(&row.contained_in)
-                    || inclusive_names.contains(&row.contained_in),
-                "inclusive row {} names a parent {} that is neither an exclusive nor an \
-                 inclusive row -- it would be attributed to nothing",
-                row.name,
-                row.contained_in
-            );
-        }
-    }
-
-    #[test]
-    fn json_marks_a_refused_partition_unquotable() {
-        let p =
-            exclusive_cost_partition_from(&stage(2_000, 0), "test_basis", 1_000, 1, 0, Vec::new());
-        let json = render_exclusive_cost_partition_json(&p, &[("elapsed_wall_nanos", 5_000)]);
-        assert!(json.contains("\"state\":\"Refused\""));
-        assert!(json.contains("\"shares_quotable\":false"));
-        assert!(json.contains("\"kind\":\"OverAttributed\""));
-        assert!(json.contains("\"excess_nanos\":1000"));
-        // Elapsed wall is carried, never partitioned.
-        assert!(json.contains("\"observations\":{\"elapsed_wall_nanos\":5000}"));
     }
 }
 
@@ -23472,45 +21656,11 @@ pub struct PreparedSourceView {
     pub source: Rc<v1_compiler_compile::SourceFile>,
 }
 
-fn floor_source_inventory(index: &ModuleSourceIndex) -> Vec<PreparedSourceView> {
-    index
-        .iter()
-        .map(|(module_path, source)| PreparedSourceView {
-            module_path: module_path.clone(),
-            source: source.clone(),
-        })
-        .collect()
-}
-
-/// THE PROCESS CACHES ARE RELEASED TO THE OPERATING SYSTEM AT EXIT, NOT FREED NODE BY NODE.
-///
-/// WHY THIS EXISTS. `claim_executor`'s `main` returns an `ExitCode`, so after the verdict every
-/// thread-local still alive is dropped -- and the shared resolve index, its store and the
-/// per-subject scope and closure memos are `Rc`/`im` graphs over the whole corpus. Freeing them is
-/// O(nodes) with poor locality: this function's earlier revision timed each drop and measured
-/// 51 s explicit plus ~30 s of residue after `main` returned on merge-queue run 36339106604, and
-/// 23 s in that run's build lane. Nothing reads any of that memory after the verdict, and the
-/// kernel reclaims a process's pages at exit in one step, so walking the graphs to free them is
-/// work no consumer demands (gunbc.design_argument::demand_before_materialization).
-///
-/// WHAT MADE THIS WAIT, AND WHY IT NO LONGER HOLDS. The earlier revision declined to skip
-/// destructors because `v1_interpreter`'s `InterpContext` had a `Drop` that absorbed recompute
-/// totals into a process global "that a CI gate reads". That global had no reader: its only
-/// drain, `take_process_eval_recompute_totals`, had no call site, so the absorb fed a write-only
-/// value. It is deleted with this change, and the per-context ledger it summarised is untouched.
-///
-/// ONLY THESE CACHES ARE FORGOTTEN, and each is pure memory: no file, child process, lock or
-/// guard lives in them, which is what makes forgetting them indistinguishable from dropping them
-/// to everything outside this process. Other thread-locals still drop after `main` returns; that
-/// residue is unmeasured here and is not claimed to be zero.
 pub fn release_process_caches_at_exit() {
     use std::mem::{forget, take};
     let whole = std::time::Instant::now();
     entry_resolve::PROCESS_RESOLVE_INDEX.with(|s| forget(take(&mut *s.borrow_mut())));
-    entry_resolve::PROCESS_RESOLVE_STORE.with(|s| forget(take(&mut *s.borrow_mut())));
-    SCOPE_FRAGMENT_CACHES.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_CLOSURE_INDEXES.with(|c| forget(take(&mut *c.borrow_mut())));
-    SCOPE_ORDER_INDEXES.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_PATH_INDEX_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_GRAPH_FACTS_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_EDGE_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
@@ -23519,332 +21669,6 @@ pub fn release_process_caches_at_exit() {
          this line is whatever main's return still drops)",
         whole.elapsed().as_millis()
     );
-}
-
-/// THE SUBJECT THE REQUIRED RUN PREPARES — assembled once, BEFORE any judgment is passed on it.
-///
-/// Split out of [`prepare_repository_from_corpus`] rather than copied beside it because a consumer that
-/// wants to MEASURE the compiler's judgment over the required run's population must read the same
-/// population BY CONSTRUCTION, not by a second discovery that happens to agree today (gunbc.design_argument::single_authority:
-/// one authority for "which modules CI compiles"). Two discoveries that drift make a measurement
-/// silently narrow, and a narrowed subject is exactly what makes a small number look like a quiet
-/// corpus.
-///
-/// Assembly is read-and-fold only: no resolve, no typecheck, no evaluation. Whether the subject is
-/// then judged strictly (the floor) or merely measured (the census) is the caller's question.
-pub struct PreparedSubject {
-    pub sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pub inventory: Vec<PreparedSourceView>,
-    pub full_inventory: Vec<PreparedSourceView>,
-    pub discovery_exclusions: HashMap<String, String>,
-    pub subject_digest: String,
-    pub modules_resolved: usize,
-    pub modules_excluded: usize,
-}
-
-impl PreparedSubject {
-    /// The statement of WHICH population a number was taken over. Every count derived from this
-    /// subject prints beside it, so a reader never has to assume the denominator.
-    pub fn statement(&self) -> String {
-        format!(
-            "subject={} modules_resolved={} modules_excluded={}",
-            self.subject_digest, self.modules_resolved, self.modules_excluded
-        )
-    }
-}
-
-/// THE GATE PREPARES ITS OWN IMPORT CLOSURE, NOT THE CORPUS. Strict preparation was 27 of the
-/// floor lane's 68 wall minutes on the last green run, single-threaded, and it was denominated
-/// in every module under the source roots regardless of which claims the floor then planned --
-/// so a static gate over the claim roster alone would have bought ~18 minutes of 68. With
-/// `closure_seed_prefixes` given, the subject is the transitive import closure of every module
-/// whose authored name carries one of those prefixes, read off the `import` headers the parse
-/// sweep already accepted; everything else under the roots is excluded and COUNTED, one line,
-/// so a closure that quietly grew back to the corpus is visible in the run's own announcement.
-///
-/// The seed roster is the same `v2.workflow.required_floor.required_gate_prefixes` the site
-/// disposition reads: one authority decides both what is planned and what is prepared, which is
-/// what keeps a witness admitted by one and unresolvable by the other from being writable.
-///
-/// TWO SEED KINDS, BECAUSE THEY ARE MATCHED BY TWO RULES. `closure.1` is the PREFIX roster:
-/// textual, exactly as `first_module_prefix_match` reads it for site disposition (`v2.test.`
-/// and `test.claim.namespace_` are both rows there, and the second is not a segment). `closure.2`
-/// is a list of AUTHORED MODULE NAMES -- the touched-entry and arm-set-consumer seeds the
-/// required floor derives from the diff -- and a module name matches itself or a module it
-/// contains (`a.b` seeds `a.b` and `a.b.c`), never `a.bc`. Matching those by `starts_with`
-/// widened the subject by one character today and is the shape that narrows silently when
-/// someone later "fixes" it (review on gunbc#11256), so the rule is stated once, here.
-pub fn assemble_prepared_subject_closure(
-    source_roots: &[String],
-    exclude_substrings: &[String],
-    closure: Option<(&MultiEntryIndex, &[String], &[String])>,
-) -> Result<PreparedSubject, String> {
-    let corpus = read_source_corpus_once(source_roots);
-    assemble_prepared_subject_from_corpus(&corpus, exclude_substrings, closure)
-}
-
-/// THE CORPUS READ, AS A VALUE A CALLER CAN OWN AND LEND TO MORE THAN ONE DEMAND.
-///
-/// `build_module_index` walks every source root and `read_to_string`s every `.dag` file; it is
-/// not memoised and nothing above it carried the result, so a caller that prepared two subjects
-/// read and indexed the WHOLE CORPUS TWICE. The floor is exactly that caller -- `run_required_floor`
-/// prepares the policy closure and then the gate closure, and both call sites pass IDENTICAL source
-/// roots, identical exclusions and the same entry index, differing only in their closure seeds.
-///
-/// So this is gunbc.design_argument::demand_before_materialization's authored duplication, and the repair is the one gunbc.design_argument::demand_before_materialization names: several demands
-/// with a shared-state least common ancestor CARRY the first value rather than caching the second.
-/// The ancestor reads once and lends; there is no key, no invalidation rule and no provider, because
-/// none of those is what was missing -- the value simply was not carried.
-pub struct SourceCorpusRead {
-    index: ModuleSourceIndex,
-    inventory: Vec<PreparedSourceView>,
-}
-
-pub fn read_source_corpus_once(source_roots: &[String]) -> SourceCorpusRead {
-    // Infallible corpus consumer (floor runner / target-invocation host / repository fold):
-    // a scan refusal is fatal here and the consumer boundary chooses exit 1. The library
-    // build (`try_build_module_index`) only returns the refusal; this is where a
-    // consumer decides to stop. It is not on the unit-test path — unit tests use
-    // `try_build_module_index`, which returns the refusal instead of exiting.
-    let index = try_build_module_index(source_roots)
-        .unwrap_or_else(|refusal| refuse_module_index_build(&refusal));
-    let inventory = floor_source_inventory(&index);
-    SourceCorpusRead { index, inventory }
-}
-
-/// The subject fold over a corpus the CALLER read. Identical to the wrapper above in every respect
-/// except that it does not do the reading, so two subjects prepared from one read see one corpus.
-pub fn assemble_prepared_subject_from_corpus(
-    corpus: &SourceCorpusRead,
-    exclude_substrings: &[String],
-    closure: Option<(&MultiEntryIndex, &[String], &[String])>,
-) -> Result<PreparedSubject, String> {
-    let full_index = &corpus.index;
-    let full_inventory = corpus.inventory.clone();
-    let mut discovery_exclusions: HashMap<String, String> = HashMap::new();
-    let index: ModuleSourceIndex = match closure {
-        // THE ONLY TWO PLACES THE INDEX WAS MOVED rather than read. Both now clone, and what they
-        // clone is `Rc<SourceFile>` pointers plus their keys -- not file contents, and for the
-        // closure arm only the KEPT subset, which on the floor is a small fraction of the corpus.
-        // That is the cost of carrying one read instead of doing a second one, and it is the trade
-        // the duplication was paying in full on every floor run.
-        None => full_index.clone(),
-        Some((entry_index, prefixes, module_seeds)) => {
-            let started = std::time::Instant::now();
-            // THE CLOSURE IS THE LOADER'S BOTH-CLOSURE, NOT THE IMPORT HEADERS. A module in
-            // this corpus may carry no `import` line at all and still depend on another
-            // module through a strict-tier reference edge (the namespace cut's stripped
-            // modules); a header-only walk reached 1,885 modules and left 1,190 unresolved
-            // names behind, measured 2026-08-29. `collect_both_closure_module_names_for_entry`
-            // is the one authority for what an entry reaches -- imports, then the reference
-            // closure, to a fixpoint -- and it is reused here rather than re-derived.
-            let seed_paths: Vec<String> = full_index
-                .iter()
-                .filter(|(m, _)| {
-                    prefixes.iter().any(|p| m.starts_with(p.as_str()))
-                        || module_seeds
-                            .iter()
-                            .any(|seed| module_name_is_or_is_contained_by(m, seed))
-                })
-                .map(|(_, sf)| sf.path.replace('\\', "/"))
-                .collect();
-            let seeds = seed_paths.len();
-            // A CORPUS KEY IS NOT A CWD PATH. `sf.path` is the index's workspace-relative key,
-            // and the entry loader opens its argument as a filesystem path, so a bare key names
-            // a file only while the process cwd happens to be the workspace root. That coincidence
-            // made every unit test of this arm enter the root with a process-wide
-            // `set_current_dir` under the parallel runner. The key is anchored at the root the
-            // index was keyed against instead, so the read no longer depends on ambient state.
-            let entry_at = |key: &str| -> String {
-                let p = Path::new(key);
-                if p.is_absolute() {
-                    key.to_string()
-                } else {
-                    process_workspace_root()
-                        .join(p)
-                        .to_string_lossy()
-                        .into_owned()
-                }
-            };
-            let mut keep: HashSet<String> = HashSet::new();
-            for path in &seed_paths {
-                collect_both_closure_module_names_for_entry(
-                    entry_index,
-                    &entry_at(path),
-                    &mut keep,
-                )
-                .map_err(|e| {
-                    format!(
-                        "REQUIRED-FLOOR REFUSAL cause=GateClosureUnresolvable entry={path} — {e}"
-                    )
-                })?;
-            }
-            // ONE EXTRA EDGE KIND, TO A FIXPOINT, because the loader's closure is narrower than
-            // the claim scope the fold will build over this subject:
-            //
-            // CONTAINMENT ANCESTORS. Under containment-tree resolution a module sees the
-            // declarations of the modules that contain it by name (`a.b.c` sees `a.b`), and
-            // a test that imports only `x.module_refs` still binds `x`'s types that way. The
-            // entry loader's closure does not add those ancestors (measured
-            // 2026-08-29: 206 unresolved names, all in modules importing a child of the
-            // declaring module).
-            //
-            // There is no bare-reference kind here. Every module in the subject used to be
-            // bare-scanned with the loader's own scanner and each pulled provider joined the
-            // subject with its own closure — a whole-corpus read whose entire population, on
-            // the 2026-12-06 receipt of this change, was four modules reached by ONE file's
-            // bare call. A name the subject does not demand is no longer answered by a search of the
-            // tree: it is unbound where it is read, and the file that needs it names its
-            // declarer.
-            loop {
-                let before = keep.len();
-                let mut ancestors: Vec<String> = Vec::new();
-                for name in &keep {
-                    let mut cut = name.as_str();
-                    while let Some(i) = cut.rfind('.') {
-                        cut = &cut[..i];
-                        if !keep.contains(cut) && full_index.contains_key(cut) {
-                            ancestors.push(cut.to_string());
-                        }
-                    }
-                }
-                ancestors.sort();
-                ancestors.dedup();
-                for name in ancestors {
-                    let path = full_index[&name].path.replace('\\', "/");
-                    collect_both_closure_module_names_for_entry(entry_index, &entry_at(&path), &mut keep)
-                        .map_err(|e| {
-                            format!(
-                                "REQUIRED-FLOOR REFUSAL cause=GateClosureUnresolvable entry={path} — {e}"
-                            )
-                        })?;
-                    keep.insert(name);
-                }
-                if keep.len() == before {
-                    break;
-                }
-            }
-            if seeds == 0 {
-                return Err(format!(
-                    "REQUIRED-FLOOR REFUSAL cause=GateClosureEmpty — no module under the source \
-                     roots carries any of the {} required-gate prefixes or is named by any of \
-                     the {} module seeds, so the prepared subject would be empty",
-                    prefixes.len(),
-                    module_seeds.len()
-                ));
-            }
-            eprintln!(
-                "[floor-phase] phase=gate-closure state=completed wall_ms={} prefixes={} seeds={} \
-                 closure={} outside_closure={} corpus={}",
-                started.elapsed().as_millis(),
-                prefixes.len(),
-                seeds,
-                keep.len(),
-                full_index.len() - keep.len(),
-                full_index.len()
-            );
-            full_index
-                .iter()
-                .filter(|(m, _)| keep.contains(*m))
-                .map(|(m, sf)| (m.clone(), sf.clone()))
-                .collect()
-        }
-    };
-    let total = index.len();
-    let mut sources: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::with_capacity(total);
-    let mut inventory: Vec<PreparedSourceView> = Vec::with_capacity(total);
-    for (module_path, sf) in index.iter() {
-        if let Some(matched) =
-            prepared_subject_exclusion_row_for(&sf.path, module_path, exclude_substrings)
-        {
-            discovery_exclusions.insert(module_path.clone(), matched.clone());
-            continue;
-        }
-        // WHICH `test` DECLS A SOURCE ENROLLS IS NOT DECIDED HERE. Preparation admits the
-        // source and keeps its bytes beside its module name; the required floor hands both to
-        // `v2.workflow.floor_discovery_producer` (`discover_floor_rows_for_source`), the one
-        // authority for discovery, sidecar placement and barren sidecars. A Rust scan used to
-        // stand here and disagreed with that authority on
-        // placement — deleted, gunbc.design_argument::single_authority.
-        inventory.push(PreparedSourceView {
-            module_path: module_path.clone(),
-            source: sf.clone(),
-        });
-        sources.push(sf.clone());
-    }
-    // AN EXCLUSION MAY NOT ORPHAN AN IMPORTER, AND THIS IS THE WALL THAT SAYS SO.
-    //
-    // The list reads like "skip these witnesses" and is not: a matched path is dropped from the
-    // prepared graph outright, so any module that still imports it refuses with `unresolved
-    // import` and the WHOLE subject refuses before a single witness runs. The refusal that
-    // reaches the operator then names the IMPORTER -- a file nobody touched -- while the row that
-    // caused it is somewhere else entirely, so the evidence points away from the cause. Measured
-    // as exactly that, twice in one hour: required-floor run 34016411960 refused at
-    // src/v2/test/claim/long/live_read_classification.dag:46 for an exclusion added to
-    // `floor_prepared_subject_exclusions`, and the first two diagnoses of it both concluded the
-    // imported module had been moved or renamed. It had not.
-    //
-    // The constraint is decidable from data preparation already holds -- the retained sources and
-    // their import headers -- so it is a wall here and not a note beside the list. The import
-    // extractor is the same one `import_resolution_facts` folds, never a second reader.
-    //
-    // ITS DISCRIMINATING RED IS AUTHORABLE AND WAS EXECUTED, not merely available: add a row for a
-    // module the corpus imports and nobody changed (`v2/lens/complexity_accumulator_copy/analyze.dag`
-    // was the specimen) and run `claim_executor --required-ci --source-root dag --source-root src/v2
-    // --required-lane witnesses`. What has to hold in that receipt is not that something refused --
-    // the old shape refused too -- but that the refusal names the EXCLUSION ROW beside each importer,
-    // which is the half that was missing when the same situation was diagnosed twice as a module
-    // having been moved. The positive control is every ordinary required-floor run: with no orphaning
-    // row the preparation is admitted and the floor proceeds to its own phases.
-    if !discovery_exclusions.is_empty() {
-        let excluded_modules: HashSet<&str> =
-            discovery_exclusions.keys().map(|m| m.as_str()).collect();
-        let mut orphaned: Vec<String> = Vec::new();
-        for (module_path, sf) in index.iter() {
-            if discovery_exclusions.contains_key(module_path) {
-                continue;
-            }
-            for imported in extract_import_paths(&sf.content) {
-                if excluded_modules.contains(imported.as_str()) {
-                    let matched = &discovery_exclusions[&imported];
-                    orphaned.push(format!(
-                        "  {} imports '{}', excluded by row '{}'",
-                        workspace_relative_repo_path(&sf.path),
-                        imported,
-                        matched
-                    ));
-                }
-            }
-        }
-        if !orphaned.is_empty() {
-            orphaned.sort();
-            orphaned.dedup();
-            return Err(format!(
-                "PREPARED-SUBJECT REFUSAL cause=ExclusionOrphansImporter — {} retained module(s) \
-                 import a module this preparation excluded. An exclusion row removes the path \
-                 from the prepared graph, so the importer cannot resolve and the whole subject \
-                 would refuse naming the importer rather than the row. Only a module nothing \
-                 imports may be excluded.\n{}",
-                orphaned.len(),
-                orphaned.join("\n")
-            ));
-        }
-    }
-    if sources.is_empty() {
-        return Err("whole-tree corpus is empty (no .dag modules under source roots)".to_string());
-    }
-    let modules_excluded = total - sources.len();
-    let subject_digest = subject_digest_for_closure(&sources);
-    let modules_resolved = total - modules_excluded;
-    Ok(PreparedSubject {
-        sources,
-        inventory,
-        full_inventory,
-        discovery_exclusions,
-        subject_digest,
-        modules_resolved,
-        modules_excluded,
-    })
 }
 
 /// THE ONE EXCLUSION PREDICATE: which row of a prepared-subject exclusion list drops a module,
@@ -23863,99 +21687,32 @@ pub(crate) fn prepared_subject_exclusion_row_for<'a>(
         .find(|sub| p.contains(sub.as_str()) || module_path.contains(sub.as_str()))
 }
 
-/// Segment-bounded module-name containment: `module` is `seed` itself or a module `seed`
-/// contains by name (`seed.` is a proper prefix). `a.b` contains `a.b.c` and not `a.bc`.
-pub(crate) fn module_name_is_or_is_contained_by(module: &str, seed: &str) -> bool {
-    module == seed
-        || (module.len() > seed.len()
-            && module.starts_with(seed)
-            && module.as_bytes()[seed.len()] == b'.')
-}
-
-/// Prepare over the import closure of a seed-prefix roster; see
-/// `assemble_prepared_subject_closure`.
-pub fn prepare_repository_closure(
-    source_roots: &[String],
-    exclude_substrings: &[String],
-    closure: Option<(&MultiEntryIndex, &[String], &[String])>,
-) -> Result<(PreparedRepository, Vec<PreparedSourceView>), String> {
-    let corpus = read_source_corpus_once(source_roots);
-    prepare_repository_from_corpus(&corpus, exclude_substrings, closure)
-}
-
-/// The repository fold over a corpus the CALLER read; see `read_source_corpus_once` for why the
-/// read is a value rather than something each prepare does for itself.
-pub fn prepare_repository_from_corpus(
-    corpus: &SourceCorpusRead,
-    exclude_substrings: &[String],
-    closure: Option<(&MultiEntryIndex, &[String], &[String])>,
-) -> Result<(PreparedRepository, Vec<PreparedSourceView>), String> {
-    let subject = assemble_prepared_subject_from_corpus(corpus, exclude_substrings, closure)?;
-    // THE SUBJECT IS STATED BY THE REFUSAL ITSELF, not only by the success path.
-    //
-    // The digest and the two counts are computed above, BEFORE the gate that can reject.
-    // Reporting them only in the `Ok` arm made a refusal unattributable by construction: the
-    // caller printed `refused: <diagnostics>` with no statement of which population, over which
-    // source roots, the compile had been run against — so two refusals over different subjects
-    // are indistinguishable in a log, and a subject that silently narrowed reads exactly like
-    // one that did not. A receipt identifying the subject must precede the gate that can reject
-    // it, so the error carries them rather than a second emit site racing the first.
-    let subject_statement = subject.statement();
-    let PreparedSubject {
-        sources,
-        inventory,
-        full_inventory,
-        discovery_exclusions,
-        subject_digest,
-        modules_resolved,
-        modules_excluded,
-    } = subject;
-    let resolved = resolved_graph_from_sources(sources);
-    let (graph, source_indices) = resolved.map_err(|e| format!("{subject_statement}\n{e}"))?;
-    let graph = prepared_graph_without_typecheck_caches(&graph);
-    Ok((
-        PreparedRepository {
-            graph,
-            source_indices,
-            subject_digest,
-            modules_resolved,
-            modules_excluded,
-            full_inventory,
-            discovery_exclusions,
-        },
-        inventory,
-    ))
-}
-
 /// THE PREPARED GRAPH KEEPS WHAT EVALUATION READS, NOT WHAT TYPECHECKING NEEDED ON THE WAY.
 ///
-/// `TypedModule.type_env_cache` is a typecheck-time carrier: `union_parent_type_env_caches` builds
-/// each module's cache as the union of its imports' caches, so its one consumer is the typecheck
-/// of a LATER importer, and every module materializes the union of its ancestry -- size grows as
-/// modules x visible names. The strict resolve that produced this graph has typechecked every
-/// importer it will ever have (the prepared subject is closed and never re-resolved), and no
-/// reader of a `PreparedRepository` touches the cache: the claim scopes, the interpreter, the
-/// declarer index and discovery read `module`, `items`, `item_registry`, `type_env` and
-/// `func_env`. So every module's cache is kept past its demanded lifetime (gunbc.design_argument::demand_before_materialization). Its SIZE is
-/// small, because the maps are persistent HAMTs whose merge shares nodes; the leave-one-out reading
-/// (//gunbc/instruments:typed-graph-exclusive-bytes, `type_env_cache`) re-derives what it holds. It
-/// is fixed because it is a lifetime defect (gunbc.design_argument::how_to_work, bare minimum), not because it is the floor's
-/// dominant term.
-///
-/// So the repository holds a projection with the cache emptied. The resolve is a fresh compile
-/// with no process-level memo, so the original modules drop here and their caches with them.
-///
-/// Every other field is the same `Rc`, so no evaluated value changes.
+/// `TypedModule.type_env_cache`, `TypedModule.interface`, and `TypedModule.occurrence_transport`
+/// are frontend/typecheck-time carriers: their consumers run during parse, occurrence resolution,
+/// and importer typechecking, and no reader of a `LoadedProgram` (`InterpContext`) touches them.
 fn prepared_graph_without_typecheck_caches(
     graph: &Rc<v1_compiler_compile::ResolvedGraph>,
 ) -> Rc<v1_compiler_compile::ResolvedGraph> {
-    let empty = crate::v1_compiler_infer_env::empty_type_env_cache();
+    let empty_cache = crate::v1_compiler_infer_env::empty_type_env_cache();
+    let empty_env = crate::v1_compiler_infer_env::empty_type_env();
+    let empty_exports = Rc::new(im::Vector::new());
     let modules: Vec<Rc<crate::v1_compiler_infer_items::TypedModule>> = graph
         .modules
         .iter()
         .map(|m| {
             Rc::new(crate::v1_compiler_infer_items::TypedModule {
-                type_env_cache: empty.clone(),
+                type_env_cache: empty_cache.clone(),
+                interface: Rc::new(crate::v1_compiler_infer_items::ModuleInterface {
+                    summary: Rc::new(crate::std_interface_summary::InterfaceSummary {
+                        exports: empty_exports.clone(),
+                        ..(*m.interface.summary).clone()
+                    }),
+                    env: empty_env.clone(),
+                    cache: empty_cache.clone(),
+                }),
+                occurrence_transport: None,
                 ..(**m).clone()
             })
         })
@@ -24041,18 +21798,7 @@ pub struct AmbiguousBareName {
     pub claimants: Vec<(String, &'static str)>,
 }
 
-impl AmbiguousBareName {
-    /// The distinct kinds claiming this name, sorted and joined with `+` — the grouping key the
-    /// floor's kind histogram folds over, derived from the claimants rather than authored beside
-    /// them.
-    pub fn kind_signature(&self) -> String {
-        let mut kinds: Vec<&'static str> = self.claimants.iter().map(|(_, k)| *k).collect();
-        kinds.sort_unstable();
-        kinds.dedup();
-        kinds.join("+")
-    }
-}
-
+#[cfg(any(test, feature = "interp_test_witness"))]
 /// The stable spelling of an item kind for the ambiguity census. `Debug` would do as bytes and
 /// would silently re-spell every census line if a variant were renamed, so the projection is
 /// written once here.
@@ -24246,25 +21992,6 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-thread_local! {
-    /// PER-SUBJECT MODULE-FRAGMENT MEMO for the scope-index fold, keyed exactly as
-    /// `REFERENCE_CLOSURE_INDEXES` is — by the prepared subject's own digest, so a fragment a
-    /// scope consumes was derived from the graph that scope is over, by construction rather
-    /// than by a module-name coincidence across two subjects. Bounded by the same
-    /// `FLOOR_PREPARED_SUBJECTS_PER_PROCESS` population, and holding at most one fragment per
-    /// module of that subject: the entries a scope used to rebuild per scope, held once.
-    static SCOPE_FRAGMENT_CACHES: std::cell::RefCell<
-        Vec<(String, Rc<v1_interpreter::ScopeFragmentCache>)>,
-    > = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-thread_local! {
-    /// PER-SUBJECT ORDER INDEX for the scope precedence walk, keyed by the prepared subject's
-    /// digest exactly as its two neighbours are.
-    static SCOPE_ORDER_INDEXES: std::cell::RefCell<Vec<(String, Rc<ScopeOrderIndex>)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
 /// WHAT EACH MODULE REACHES, held once per prepared subject instead of rebuilt once per scope.
 ///
 /// The precedence walk in `claim_scope_for` asks one question of every module it visits: what
@@ -24291,6 +22018,7 @@ struct ScopeOrderIndex {
     reached_by_module: std::cell::RefCell<HashMap<String, Rc<Vec<String>>>>,
 }
 
+#[cfg(any(test, feature = "interp_test_witness"))]
 /// A fresh order index over one subject — no memo shared with anything. The equivalence
 /// control builds one per scope, which reproduces the pre-memo walk exactly: a module is
 /// visited at most once per scope (the `seen` set), so a scope-private memo never hits.
@@ -24316,23 +22044,7 @@ fn build_scope_order_index(prepared: &PreparedRepository) -> Rc<ScopeOrderIndex>
     })
 }
 
-fn scope_order_index(prepared: &PreparedRepository) -> Rc<ScopeOrderIndex> {
-    if let Some(existing) = SCOPE_ORDER_INDEXES.with(|c| {
-        c.borrow()
-            .iter()
-            .find(|(digest, _)| *digest == prepared.subject_digest)
-            .map(|(_, index)| index.clone())
-    }) {
-        return existing;
-    }
-    let created = build_scope_order_index(prepared);
-    SCOPE_ORDER_INDEXES.with(|c| {
-        c.borrow_mut()
-            .push((prepared.subject_digest.clone(), created.clone()))
-    });
-    created
-}
-
+#[cfg(any(test, feature = "interp_test_witness"))]
 /// One module's reached list, memoized. The concatenation order — reference targets first,
 /// then parents — is the walk's own, preserved exactly.
 fn scope_order_reached(
@@ -24355,28 +22067,7 @@ fn scope_order_reached(
     built
 }
 
-/// The fragment memo for one prepared subject, created on first use.
-///
-/// Not a refusal site: an unexpected third subject already refuses in
-/// `reference_closure_index`, which every `claim_scope_for` passes through first, and a second
-/// copy of that wall here would be a second authority for the same bound.
-fn scope_fragment_cache(prepared: &PreparedRepository) -> Rc<v1_interpreter::ScopeFragmentCache> {
-    if let Some(existing) = SCOPE_FRAGMENT_CACHES.with(|c| {
-        c.borrow()
-            .iter()
-            .find(|(digest, _)| *digest == prepared.subject_digest)
-            .map(|(_, cache)| cache.clone())
-    }) {
-        return existing;
-    }
-    let created = Rc::new(v1_interpreter::ScopeFragmentCache::default());
-    SCOPE_FRAGMENT_CACHES.with(|c| {
-        c.borrow_mut()
-            .push((prepared.subject_digest.clone(), created.clone()))
-    });
-    created
-}
-
+#[cfg(any(test, feature = "interp_test_witness"))]
 fn reference_closure_index(
     prepared: &PreparedRepository,
 ) -> Result<Rc<ReferenceClosureIndex>, String> {
@@ -24422,6 +22113,7 @@ fn reference_closure_index(
     Ok(index)
 }
 
+#[cfg(any(test, feature = "interp_test_witness"))]
 /// THE BUILD, LIFTED OUT OF THE CACHE THAT MEMOIZES IT.
 ///
 /// Over the prepared subject alone: it walks that graph and returns the index, registering
@@ -24584,6 +22276,7 @@ pub(crate) fn build_reference_closure_index(
     Ok(index)
 }
 
+#[cfg(any(test, feature = "interp_test_witness"))]
 // The modules one module reaches directly by reference. Chains carry a leading unit separator so
 // a qualified path can never collide with a bare identifier in one set.
 pub fn reference_targets_of(index: &ReferenceClosureIndex, module: &str) -> Vec<String> {
@@ -24625,21 +22318,6 @@ pub fn reference_targets_of(index: &ReferenceClosureIndex, module: &str) -> Vec<
     out.into_iter().collect()
 }
 
-pub fn claim_scope_for(
-    prepared: &PreparedRepository,
-    entry_module_path: &str,
-) -> Result<PreparedClaimScope, String> {
-    let fragments = scope_fragment_cache(prepared);
-    let order_index = scope_order_index(prepared);
-    claim_scope_for_with_memos(
-        prepared,
-        entry_module_path,
-        Some(fragments.as_ref()),
-        order_index,
-        None,
-    )
-}
-
 /// THE DISCRIMINATING CONTROL for both per-subject memos, and the only other caller: the same
 /// construction with each withheld. It re-derives every module's scope contribution from the
 /// module itself AND walks the precedence order against a scope-private order index, which is
@@ -24659,6 +22337,7 @@ pub fn claim_scope_for_without_memos(
     )
 }
 
+#[cfg(any(test, feature = "interp_test_witness"))]
 /// `reference_index` is the ONE knob a caller has over the bounded per-subject memo, and `None`
 /// is exactly today's behaviour: consult and register in `REFERENCE_CLOSURE_INDEXES`, refusing a
 /// subject beyond `FLOOR_PREPARED_SUBJECTS_PER_PROCESS`. Every production caller passes `None`,
@@ -25069,69 +22748,10 @@ fn claim_scope_for_with_memos(
     })
 }
 
-/// A fresh evaluation frame over one exact scope. The only route from a prepared repository to
-/// something that can run a claim.
-///
-/// FRESH PER CLAIM rather than shared per scope: the context owns mutable evaluation caches
-/// (call memo, data cache, param/var/callee name caches), and claims that share an immutable
-/// scope must not be able to contaminate one another through them.
-pub fn evaluation_frame(
-    scope: &PreparedClaimScope,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    published_mocks: Option<std::rc::Rc<std::collections::HashSet<String>>>,
-) -> v1_interpreter::InterpContext {
-    v1_interpreter::InterpContext::over_scope_indexes(
-        scope.indexes.clone(),
-        execution_mode,
-        fixture_store,
-        published_mocks,
-    )
-}
-
 /// The module carrying the floor's authored thresholds and the long-home roster. Named once,
 /// and evaluated in its OWN exact scope exactly as every claim is, so the module that supplies
 /// the policy constants is not privileged with a wider namespace than the claims they bound.
 const REQUIRED_FLOOR_POLICY_MODULE: &str = "v2.workflow.required_floor";
-
-/// Modules the required floor's own runner evaluates BY NAME, outside any gate roster: the
-/// policy module (its rosters, via `floor_decode_module_prefix_roster`), the discovery authority
-/// (`discover_floor_rows_for_source` / `floor_discovery_finalize_source_outcomes`, qualified —
-/// the floor's roster IS that fold's answer), the output policy (`resolve_channel_policy` /
-/// `resolve_shell_trace_stream_policy`, bare, from `install_output_policy_in`), and the
-/// pure-producer policy module retained in the prepared subject, and the opaque-host-call surface
-/// (`opaque_host_call_surface`, via `floor_required_opaque_host_call_surface`, which arms the
-/// per-claim preemption-reachability recorder). Every one is a closure seed of the
-/// gate-bounded prepared subject; a new by-name evaluation adds its module here or refuses at
-/// its own call site. `v2.workflow.floor_naming_hygiene` is reached through the producer's
-/// import closure rather than asked directly: the barren-sidecar question the runner used to
-/// put to it is one arm of the producer's per-file fold.
-const REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES: [&str; 7] = [
-    REQUIRED_FLOOR_POLICY_MODULE,
-    "v2.workflow.floor_discovery_producer",
-    "gunbc.output_policy",
-    "v2.workflow.floor_pure_producer_share",
-    // The grounded opaque-host-call surface (`opaque_host_call_surface`, qualified, from
-    // `floor_required_opaque_host_call_surface`). Enrolled here rather than read out of the
-    // policy module's frame because this list IS the declaration that a module is evaluated by
-    // name, and the alternative -- asking a `gunbc.*` module through a frame scoped for
-    // `v2.workflow.*` -- is what this comment's own rule refuses.
-    "gunbc.v1.v1_interpreter_opaque_host_call",
-    // The enrolment margin budget (`floor_enrolment_margin_budget_ms_count`) and typed
-    // cost-debt identities (`enrolment_typed_cost_debt_identities`), qualified, from
-    // `floor_enrolment_margin_budget_ms` / `floor_enrolment_typed_cost_debt_identities`.
-    // in the policy module's own frame, because `v2.workflow.floor_enrolment_margin` IMPORTS
-    // `v2.workflow.required_floor` for the ceiling it derives its margin from, and asking the
-    // policy module for it would require the import to run the other way -- a cycle, which
-    // gunbc.design_argument::closed_grounded_substrate makes the import graph's one structural prohibition.
-    "v2.workflow.floor_enrolment_margin",
-    // The terminal ledger's wire grammar (`render_terminal_ledger`, via `publish_terminal_ledger`).
-    // Enrolled so the ledger renders in a frame of the ONE prepared subject rather than through a
-    // second strict typecheck of its closure beside it: the closure is the floor's own authorities,
-    // already prepared, and a fresh resolve at publication duplicated that production while the
-    // subject was still resident (a std-root edit widened it past the leaf, gunbc#12846).
-    "v2.workflow.floor_terminal_ledger_wire",
-];
 
 /// The non-verdict admission, as a PURE FUNCTION OF TWO IDENTITY SETS.
 ///
@@ -25235,6 +22855,7 @@ pub fn non_verdict_admits(admission: &NonVerdictAdmission) -> bool {
     admission.added.is_empty() && admission.repaid.is_empty()
 }
 
+#[cfg(test)]
 /// `None` for an outcome the roster-join's GENERATED verdict vocabulary cannot spell.
 ///
 /// The option is not a convenience and it is not a default: `WitnessEvalVerdict` is emitted from
@@ -25280,9 +22901,6 @@ fn witness_eval_verdict_from_claim_outcome(
                 ground: effect_refusal_ground_verdict(ground),
             }
         }
-        // THE WIRE VERDICT STILL CARRIES THE AXIS AS DATA, which is why `BudgetCompletion`
-        // survives the split: a value has to travel here, and re-deriving it from the arm at
-        // the far end would be a second spelling of the same two states.
         ClaimOutcome::BudgetInterrupted {
             elapsed_at_least_ms,
             budget_ms,
@@ -25358,40 +22976,21 @@ pub use required_regen_host::{run_emit_generated, run_normalize_rust};
 
 /// The derived stage0 partition's crate boundary files, produced from the authority.
 ///
-/// Re-exported here rather than reached directly so every required phase addresses the
-/// producer through one surface, the way the regen path does.
+/// Re-exported here rather than reached directly so the `gunbc stage0 emit-partition-crates`
+/// operation addresses the producer through one surface, the way the regen path does.
 pub use partition_crate_boundary_host::{
-    compile_partition_crates, partition_package_names, run_partition_crate_boundary,
-    BoundaryFileDisposition, PartitionCompileOutcome, PartitionCrateBoundaryOutcome,
-    RenderedBoundaryFile, PARTITION_CRATE_PRODUCING_COMMAND,
+    run_partition_crate_boundary, BoundaryFileDisposition, PartitionCrateBoundaryOutcome,
+    RenderedBoundaryFile,
 };
 
-/// The committed generated-artifact population, produced from `gunbc.generated_artifact_emit`
-/// and adjudicated against the tree.
+/// The probe machinery the native route's emitted-build leg addresses: the per-job probe root
+/// and the cargo/mutation verdict types a build's receipt is written from.
 ///
-/// Re-exported here rather than reached directly so every required phase addresses the producer
-/// through one surface, the way the regen and partition-crate paths do.
-pub use generated_artifact_boundary_host::{
-    artifact_disposition, artifact_disposition_name, boundary_divergent, boundary_is_clean,
-    generated_artifact_body_for_path, generated_artifact_ctx, run_docs_projection_agreement,
-    run_generated_artifact_boundary, AdjudicatedArtifact, ArtifactDisposition,
-    DocsProjectionAgreement, GeneratedArtifactBoundaryOutcome, GeneratedArtifactPathBody,
-    UnadjudicatedArtifact, GENERATED_ARTIFACT_PRODUCING_COMMAND,
-};
-
-/// The emitted-closure compile phase: one entry's closure emitted, written as a crate, and
-/// compiled — with the discriminating red the phase establishes on itself every run.
-///
-/// Re-exported here for the same reason the two above are: every required phase addresses its
-/// producer through one surface.
+/// Re-exported here rather than reached directly so the lane addresses the producer through one
+/// surface, the way the regen and partition-crate paths do.
 pub use emitted_closure_compile_host::{
-    cargo_verdict_stderr_tail, emit_compile_modules_reached, emit_compile_outcome_passed,
-    emit_compile_outcome_summary, emit_compile_report, emit_compile_selection,
-    emit_compile_selection_not_selected_digest, emit_compile_selection_selected_digest,
-    emit_compile_selection_universe_digest, lane_emit_compile_probe_root,
-    local_emit_compile_probe_root, required_ci_emit_compile_probe_root,
-    required_emit_compile_entries, retain_not_selected_identities, run_required_emit_compile,
-    CargoVerdict, EmitCompileOutcome, EmitCompileSelection, MutationVerdict, PrivateProbeRoot,
+    lane_emit_compile_probe_root, local_emit_compile_probe_root, CargoVerdict, MutationVerdict,
+    PrivateProbeRoot,
 };
 
 /// THE FIXTURE ROUTE IS TEST-FACING ONLY, AND THAT IS WHY IT HAS ITS OWN `use` RATHER THAN A LINE

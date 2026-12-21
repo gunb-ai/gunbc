@@ -25,6 +25,10 @@ import gunbc.native_route_universe {
   native_route_module_probe_declaration,
 }
 import v2.workflow.native_frontier_ratchet { native_frontier_verdict }
+import v2.workflow.native_route_member_termination {
+  native_route_member_termination, native_route_termination_under_qualification
+}
+import gunbc.invocation_termination { invocation_termination_word }
 import gunbc.source_layout_namespaces {
   layout_namespaces,
 }
@@ -340,6 +344,7 @@ import std.algebra {
   Empty,
   FreeMonoid,
   FreeSemigroup,
+  collection_concat_shape,
   string_contains,
   trim,
   list_append,
@@ -353,12 +358,17 @@ import std.algebra {
   list_at_optional,
   list_find_first,
   list_map,
-  list_reverse,
   empty_map,
   map_contains_key,
   map_insert,
   map_lookup,
   map_support_keys,
+}
+import std.host_text {
+  starts_with,
+  string_length,
+  string_split_on,
+  substring,
 }
 import v2.std.diagnostic {
   UserInputBoundary,
@@ -815,7 +825,7 @@ type NativeCensusIdBounds {
 }
 
 fn native_census_id_bounds(spans: SpanIndex) -> Optional<NativeCensusIdBounds> {
-  fold_list(xs: map_keys(spans.entries), empty: optional_absent(), cons: fn(acc, id) {
+  fold_list(xs: map_support_keys(m: spans.entries), empty: optional_absent(), cons: fn(acc, id) {
     match acc {
       Absent => optional_present(value: NativeCensusIdBounds { first: id.value, last: id.value })
       Present { value: b } =>
@@ -1375,13 +1385,13 @@ fn native_lane_refused_with_carried<T>(reason: Symbol, detail: String, carried: 
 
 fn native_lane_declared_module_name(content: String) -> Optional<String> {
   match list_find_first(
-    xs: split(s: content, delimiter: "\n"),
-    predicate: fn(line) { starts_with(s: trim(line), prefix: "module ") }
+    xs: std.host_text.string_split_on(s: content, delimiter: "\n"),
+    predicate: fn(line) { starts_with(text: trim(line), prefix: "module ") }
   ) {
     Absent => optional_absent()
     Present { value: line } =>
       optional_present(
-        value: trim(substring(s: trim(line), start: 7, end: string_length(s: trim(line))))
+        value: trim(substring(text: trim(line), start: 7, end: string_length(text: trim(line))))
       )
   }
 }
@@ -1540,7 +1550,7 @@ fn native_driver_parse_step(state: NativeDriverParseState, word: String) -> Nati
         } else {
           DriverParseRefused { reason: ^native_driver_census_scoped_against_one_subject, detail: native_driver_census_scoped_against_one_subject }
         }
-      } else if starts_with(s: word, prefix: "//") {
+      } else if starts_with(text: word, prefix: "//") {
         match native_census_subject_module(label: word) {
           NativeCensusSubjectModuleUnavailable { reason: reason } =>
             DriverParseRefused { reason: reason, detail: concat("REFUSED: census-scoped subject ", word, " names no module") }

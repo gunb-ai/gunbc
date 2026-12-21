@@ -1,6 +1,6 @@
 module v2.compiler.reference_site_collector
 
-import std.types { List, Map }
+import std.types { Bool, List, Map }
 
 import std.algebra { Cons, Empty, FreeMonoid, list_head, list_snoc_item, fold_list, is_empty, list_init, list_map, empty_map, map_contains_key, map_insert }
 
@@ -147,7 +147,7 @@ fn reference_sites_in_children(
   node: Node
 ) -> ScopedReferenceSiteCollection {
   let frame = node_value_frame(n: node)
-  fold(node.children, init: SiteChildWalk { acc: acc, ordinal: 0, positional_ordinal: 0 }, f: fn(walk, edge) {
+  let steps = fold(node.children, init: SiteChildWalk { acc: acc, ordinal: 0, positional_ordinal: 0 }, f: fn(walk, edge) {
     SiteChildWalk {
       acc: if child_is_declaring_occurrence(frame: frame, edge: edge, positional_ordinal: walk.positional_ordinal) {
         walk.acc
@@ -170,7 +170,8 @@ fn reference_sites_in_children(
         StructuralLabel { label: _ } => walk.positional_ordinal
       }
     }
-  }).acc
+  })
+  steps.acc
 }
 
 fn collection_snoc_site(

@@ -89,11 +89,6 @@ pub const JOIN_AUTHORITY_MODULE: &str = "gunbc.rostered_row_join";
 pub const JOIN_AUTHORITY_TYPE: &str = "RosteredRowType";
 pub const JOIN_AUTHORITY_ROSTER: &str = "rostered_row_joins";
 
-/// The pool roots the declared population is read from — the authored `.dag` roots the parse
-/// sweep already covers, minus `src/v1`, whose modules collide on last segments and are not part
-/// of any rostered carrier.
-pub const JOIN_POOL_ROOTS: [&str; 2] = ["dag", "src/v2"];
-
 /// One enrolled row type: the declared-type spelling and the declaration that rosters it.
 pub struct EnrolledRowType {
     /// The `RosteredRowType` variant this row realizes, in the authority's own spelling.
@@ -109,27 +104,28 @@ pub struct EnrolledRowType {
 pub const ENROLLED_ROW_TYPES: [EnrolledRowType; 6] = [
     EnrolledRowType {
         variant: "GuaranteeStallRows",
-        type_name: super::derived_row_roster::GUARANTEE_STALL.row_type,
-        roster_module: super::derived_row_roster::GUARANTEE_STALL.roster_module,
-        roster_declaration: super::derived_row_roster::GUARANTEE_STALL.roster_declaration,
+        type_name: super::derived_row_roster::GUNBC_GUARANTEE_STALL.row_type,
+        roster_module: super::derived_row_roster::GUNBC_GUARANTEE_STALL.roster_module,
+        roster_declaration: super::derived_row_roster::GUNBC_GUARANTEE_STALL.roster_declaration,
     },
     EnrolledRowType {
         variant: "RecurringFailureModeRows",
         type_name: "RecurringFailureMode",
         roster_module: super::derived_row_roster::ROSTER_MODULE,
-        roster_declaration: super::derived_row_roster::RECURRING_FAILURE_MODE.roster_declaration,
+        roster_declaration: super::derived_row_roster::GUNBC_RECURRING_FAILURE_MODE
+            .roster_declaration,
     },
     EnrolledRowType {
         variant: "RungDropRows",
         type_name: "RungDrop",
-        roster_module: super::derived_row_roster::RUNG_DROP.roster_module,
-        roster_declaration: super::derived_row_roster::RUNG_DROP.roster_declaration,
+        roster_module: super::derived_row_roster::GUNBC_RUNG_DROP.roster_module,
+        roster_declaration: super::derived_row_roster::GUNBC_RUNG_DROP.roster_declaration,
     },
     EnrolledRowType {
         variant: "IntegrationConcernRows",
-        type_name: super::derived_row_roster::INTEGRATION_CONCERN.row_type,
-        roster_module: super::derived_row_roster::INTEGRATION_CONCERN.roster_module,
-        roster_declaration: super::derived_row_roster::INTEGRATION_CONCERN.roster_declaration,
+        type_name: super::derived_row_roster::GUNBC_INTEGRATION_CONCERN.row_type,
+        roster_module: super::derived_row_roster::GUNBC_INTEGRATION_CONCERN.roster_module,
+        roster_declaration: super::derived_row_roster::GUNBC_INTEGRATION_CONCERN.roster_declaration,
     },
     EnrolledRowType {
         variant: "CollisionRowControl",
@@ -276,6 +272,19 @@ fn rostered_identities(
         .map(|(_, spelling)| spelling.as_str())
         .collect();
     for spelling in spellings {
+        // The parser records prefixes of a field chain too. Count only
+        // a complete path naming a data declaration in that exact module.
+        if let Some((home, member)) = spelling.rsplit_once('.') {
+            if index_get(index, home).is_some_and(|target| {
+                target
+                    .data_decl_types
+                    .iter()
+                    .any(|(name, _)| name == member)
+            }) {
+                identities.insert((home.to_owned(), member.to_owned()));
+            }
+            continue;
+        }
         let mut homes: BTreeSet<String> = BTreeSet::new();
         if record.declared.contains(spelling) {
             homes.insert(record.module_path.clone());
@@ -388,7 +397,7 @@ fn unaccounted_sources(accounted: &[(String, String)]) -> Vec<JoinFinding> {
     let ws = crate::cli_run::workspace_root();
     let accounted_paths: BTreeSet<&str> = accounted.iter().map(|(_, rel)| rel.as_str()).collect();
     let mut out = Vec::new();
-    for root in JOIN_POOL_ROOTS {
+    for root in crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS {
         let mut files = Vec::new();
         if let Err(cause) = crate::cli_run::collect_dag_files_tolerant(&ws.join(root), &mut files) {
             out.push(JoinFinding {
@@ -541,7 +550,7 @@ fn join_row_files_to_roster_members(
 
 /// THE DECLARED POPULATION, READ FROM THE PARSE THE SWEEP ALREADY RAN.
 ///
-/// The same population `coproduct_reflection::data_decl_type_rows` produces -- one row per
+/// One row per
 /// top-level `data` declaration of every module the pool's module-path index names, with its
 /// declared-type spelling -- but read from the sweep's records instead of parsing every pool file
 /// a second time, single-threaded, right after the sweep parsed them all (70 s on merge-queue run
@@ -556,7 +565,10 @@ fn join_row_files_to_roster_members(
 fn data_decl_type_population_from_sweep(
     index: &DeclarationIndex,
 ) -> Result<crate::coproduct_reflection::DataDeclTypePopulation, String> {
-    let roots: Vec<String> = JOIN_POOL_ROOTS.iter().map(|r| r.to_string()).collect();
+    let roots: Vec<String> = crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS
+        .iter()
+        .map(|root| (*root).to_string())
+        .collect();
     let defects = crate::coproduct_reflection::pool_root_defects(&roots);
     if !defects.is_empty() {
         return Err(crate::coproduct_reflection::pool_root_refusal_message(
@@ -627,7 +639,18 @@ pub fn run_rostered_row_join(index: &DeclarationIndex) -> Result<JoinReport, Str
     let mut by_type: BTreeMap<&str, Vec<&crate::coproduct_reflection::DataDeclTypeRow>> =
         BTreeMap::new();
     for row in population.rows.iter() {
-        by_type.entry(row.type_name.as_str()).or_default().push(row);
+        // Only the ledger's own qualified row type belongs to its bucket.
+        // A homonym in another module must stay separate.
+        let mut key = row.type_name.as_str();
+        if let Some((owner, name)) = key.rsplit_once('.') {
+            if super::derived_row_roster::DERIVED_ROW_ROSTERS
+                .iter()
+                .any(|r| r.row_module == owner && r.row_type == name)
+            {
+                key = name;
+            }
+        }
+        by_type.entry(key).or_default().push(row);
     }
 
     for enrolled in ENROLLED_ROW_TYPES.iter() {

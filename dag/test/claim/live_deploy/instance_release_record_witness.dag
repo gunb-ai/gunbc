@@ -1,0 +1,40 @@
+module test.claim.live_deploy.instance_release_record_witness
+
+import std.types { String, Bool, CommitSha }
+import std.optional { Present, Absent }
+import gunbc.live_deploy.release_locus {
+  ReleaseReceiptMinted, ReleaseReceiptMintRefused, release_locus_tree_receipt_mint,
+  instance_release_record, instance_release_current,
+}
+
+data previous: String = "1111111111111111111111111111111111111111"
+data candidate: String = "2222222222222222222222222222222222222222"
+data artifact: String = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+data wrong: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+fn receipt(source: String) -> String {
+  match release_locus_tree_receipt_mint(revision_hex: source, installed_digest: artifact, metadata_digest: "") {
+    ReleaseReceiptMinted { body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+test fn an_identical_executable_does_not_advance_the_recorded_source() -> Bool {
+  let before = instance_release_record(body: receipt(source: previous), observed_digest: artifact)
+  let after = instance_release_record(body: receipt(source: candidate), observed_digest: artifact)
+  instance_release_current(record: before, desired: previous as CommitSha)
+    && !instance_release_current(record: before, desired: candidate as CommitSha)
+    && instance_release_current(record: after, desired: candidate as CommitSha)
+    && !instance_release_current(record: after, desired: previous as CommitSha)
+}
+
+test fn the_right_revision_with_the_wrong_executable_never_admits_reuse() -> Bool {
+  let body = receipt(source: candidate)
+  match instance_release_record(body: body, observed_digest: wrong) {
+    Present { value: _ } => false
+    Absent => body != ""
+      && !instance_release_current(record: instance_release_record(body: body, observed_digest: ""), desired: candidate as CommitSha)
+      && !instance_release_current(record: instance_release_record(body: "", observed_digest: artifact), desired: candidate as CommitSha)
+      && !instance_release_current(record: instance_release_record(body: concat(body, body), observed_digest: artifact), desired: candidate as CommitSha)
+  }
+}
