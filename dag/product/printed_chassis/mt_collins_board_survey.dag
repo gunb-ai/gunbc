@@ -15,7 +15,7 @@ import std.interval_difference_constraints { DifferenceBound, NodeInterval, Diff
 import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
+import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -182,7 +182,7 @@ data collins_board_survey_2026_12_21: RecordedFact<CollinsBoardSurvey> = Recorde
       inferred(axis: Axis2X, low: hole(h: CollinsMh11), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 105 }),
       inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh11), reading: RulerMillimetres { millimetres: 27 }),
       inferred(axis: Axis2X, low: hole(h: CollinsMh5), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 12 }),
-      stated(axis: Axis2X, low: hole(h: CollinsMh1), high: hole(h: CollinsMh8), reading: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 5000 }),
+      stated(axis: Axis2X, low: hole(h: CollinsMh1), high: hole(h: CollinsMh8), reading: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }),
       inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh5), reading: RulerMillimetres { millimetres: 27 }),
     ],
     resolution: ResolutionAssumedFromStatedUnit,
@@ -234,6 +234,8 @@ type CollinsSurveyRefusal
   | SurveyEnvelopeUnrepresentable
   | SurveyCentreReadingNotBetweenHoles { low: NonEmptyStr, high: NonEmptyStr }
   | SurveyCrossOffsetBeyondBound { low: NonEmptyStr, high: NonEmptyStr }
+  | SurveyCentreDistanceInfeasible { low: NonEmptyStr, high: NonEmptyStr }
+  | SurveyCentreReadingNotPositive { low: NonEmptyStr, high: NonEmptyStr }
 
 type CollinsSurveySolution
   = CollinsSurveySolved { edges: List<SurveyedEdge>, holes: List<SurveyedHole>, outline: OrthogonalLoop2, envelope: SurveyEnvelope }
@@ -345,30 +347,61 @@ fn is_hole_feature(f: SurveyFeature) -> Bool {
   match f { SurveyEdge { edge: _ } => false SurveyHoleCentre { hole: _ } => true }
 }
 
-fn surveyed_hole_of(holes: List<SurveyedHole>, f: SurveyFeature) -> SurveyedHole? {
-  match f {
-    SurveyEdge { edge: _ } => none
-    SurveyHoleCentre { hole: h } => first(filter(holes, x => x.hole == h))
+fn other_axis(axis: Axis2) -> Axis2 {
+  if axis2_eq(a: axis, b: Axis2X) { Axis2Y } else { Axis2X }
+}
+
+fn anchored_difference(survey: CollinsBoardSurvey, axis: Axis2, from: SurveyFeature, to: SurveyFeature) -> SurveyedInterval? {
+  match solve_difference_system(datum: feature_id(f: from), nodes: axis_features(survey: survey, axis: axis), bounds: axis_bounds(survey: survey, axis: axis)) {
+    DifferenceSystemRefused { cause: _ } => none
+    DifferenceSystemSolved { intervals: is } => interval_of(intervals: is, f: to)
   }
 }
 
-fn cross_interval(axis: Axis2, h: SurveyedHole) -> SurveyedInterval {
-  if axis2_eq(a: axis, b: Axis2X) { h.from_front } else { h.from_left }
+fn largest_magnitude(i: SurveyedInterval) -> Int {
+  int_max(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm })
 }
 
-fn cross_offset_within_bound(s: SurveySpan, holes: List<SurveyedHole>) -> Bool {
-  match centre_reading_cross_bound_nm(r: s.reading) {
-    Absent => true
-    Present { value: c } => match surveyed_hole_of(holes: holes, f: s.low) {
-      Absent => false
-      Present { value: a } => match surveyed_hole_of(holes: holes, f: s.high) {
-        Absent => false
-        Present { value: b } =>
-          let ia = cross_interval(axis: s.axis, h: a)
-          let ib = cross_interval(axis: s.axis, h: b)
-          ib.high_nm - ia.low_nm <= c && ia.high_nm - ib.low_nm <= c
+fn smallest_magnitude(i: SurveyedInterval) -> Int {
+  if i.low_nm <= 0 && i.high_nm >= 0 { 0 } else { int_min(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm }) }
+}
+
+type CentreReadingCheck = CentreReadingHolds | CentreCrossOffsetBeyondBound | CentreDistanceInfeasible | CentreReadingUnsolved
+
+fn centre_reading_check(survey: CollinsBoardSurvey, s: SurveySpan) -> CentreReadingCheck {
+  match s.reading {
+    MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } =>
+      match anchored_difference(survey: survey, axis: s.axis, from: s.low, to: s.high) {
+        Absent => CentreReadingUnsolved
+        Present { value: along } => match anchored_difference(survey: survey, axis: other_axis(axis: s.axis), from: s.low, to: s.high) {
+          Absent => CentreReadingUnsolved
+          Present { value: across } =>
+            let d_low = ((n * 10000) as Int) - 5000
+            let d_high = ((n * 10000) as Int) + 5000
+            let far = largest_magnitude(i: along) * largest_magnitude(i: along) + largest_magnitude(i: across) * largest_magnitude(i: across)
+            let near = smallest_magnitude(i: along) * smallest_magnitude(i: along) + smallest_magnitude(i: across) * smallest_magnitude(i: across)
+            if largest_magnitude(i: across) > c * 1000 {
+              CentreCrossOffsetBeyondBound
+            } else if far < d_low * d_low || near > d_high * d_high {
+              CentreDistanceInfeasible
+            } else {
+              CentreReadingHolds
+            }
+        }
       }
-    }
+    TapeInchSixteenths { sixteenths: _ } => CentreReadingHolds
+    RulerMillimetres { millimetres: _ } => CentreReadingHolds
+    RulerHalfMillimetres { half_millimetres: _ } => CentreReadingHolds
+    ObservedFlush => CentreReadingHolds
+  }
+}
+
+fn centre_reading_refusal(survey: CollinsBoardSurvey, s: SurveySpan) -> CollinsSurveyRefusal? {
+  match centre_reading_check(survey: survey, s: s) {
+    CentreReadingHolds => none
+    CentreCrossOffsetBeyondBound => Present { value: SurveyCrossOffsetBeyondBound { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    CentreDistanceInfeasible => Present { value: SurveyCentreDistanceInfeasible { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    CentreReadingUnsolved => Present { value: SurveyFeatureUnsolved { feature: feature_id(f: s.high) } }
   }
 }
 
@@ -431,6 +464,8 @@ fn survey_refusal_text(c: CollinsSurveyRefusal) -> NonEmptyStr {
     SurveyEnvelopeUnrepresentable => "the outline envelope is not a representable length"
     SurveyCentreReadingNotBetweenHoles { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " does not join two hole centres"))))
     SurveyCrossOffsetBeyondBound { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " assumed a cross offset smaller than the solved one"))))
+    SurveyCentreDistanceInfeasible { low: l, high: h } => concat("no positions the other readings admit put ", concat(l, concat(" and ", concat(h, " at the measured centre-to-centre distance"))))
+    SurveyCentreReadingNotPositive { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " is zero"))))
   }
   concat("The Mt. Collins board survey refuses: ", concat(detail, ". Re-measure or correct product.printed_chassis.mt_collins_board_survey.")) as NonEmptyStr
 }
@@ -447,6 +482,8 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
     Present { value: s } => CollinsSurveyRefused { cause: SurveySpanOffAxis { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
     Absent => match first(filter(survey.spans, s => centre_reading_cross_bound_nm(r: s.reading) != none && !(is_hole_feature(f: s.low) && is_hole_feature(f: s.high)))) {
     Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotBetweenHoles { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    Absent => match first(filter(survey.spans, s => match s.reading { MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: _ } => n == 0 _ => false })) {
+    Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotPositive { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
     Absent => match solve_difference_system(datum: feature_id(f: edge(e: survey.x_datum)), nodes: axis_features(survey: survey, axis: Axis2X), bounds: axis_bounds(survey: survey, axis: Axis2X)) {
       DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: Axis2X, cause: c } }
       DifferenceSystemSolved { intervals: xs } => match solve_difference_system(datum: feature_id(f: edge(e: survey.y_datum)), nodes: axis_features(survey: survey, axis: Axis2Y), bounds: axis_bounds(survey: survey, axis: Axis2Y)) {
@@ -473,8 +510,8 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
                   Present { value: h } => CollinsSurveyRefused { cause: SurveyHoleOutsideOutline { hole: h.hole } }
                   Absent => match first(flat_map(holes, h => map(filter(survey.outline, e => edge_band_meets_hole(outline: survey.outline, edges: edges, e: e, h: h)), e => SurveyHoleMayCrossOutline { hole: h.hole, edge: e }))) {
                     Present { value: c } => CollinsSurveyRefused { cause: c }
-                    Absent => match first(filter(survey.spans, s => !cross_offset_within_bound(s: s, holes: holes))) {
-                     Present { value: s } => CollinsSurveyRefused { cause: SurveyCrossOffsetBeyondBound { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+                    Absent => match first(flat_map(survey.spans, s => match centre_reading_refusal(survey: survey, s: s) { Present { value: r } => [r] Absent => [] })) {
+                     Present { value: r } => CollinsSurveyRefused { cause: r }
                      Absent => match covering_envelope(edges: edges) {
                       Absent => CollinsSurveyRefused { cause: SurveyEnvelopeUnrepresentable }
                       Present { value: env } => CollinsSurveySolved { edges: edges, holes: holes, outline: board_loop, envelope: env }
@@ -487,6 +524,7 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
            }
           }
       }
+    }
     }
     }
   }
@@ -524,4 +562,18 @@ fn feature_is_hole(f: SurveyFeature, h: CollinsMountingHole) -> Bool {
 fn hole_assignment(survey: CollinsBoardSurvey, h: CollinsMountingHole) -> SpanAssignmentStanding {
   let touching = filter(survey.spans, s => feature_is_hole(f: s.low, h: h) || feature_is_hole(f: s.high, h: h))
   if any(touching, s => match s.assignment { SpanPairOrderInferredFromPhotograph => true SpanStatedByOperator => false }) { SpanPairOrderInferredFromPhotograph } else { SpanStatedByOperator }
+}
+
+fn centre_readings(survey: CollinsBoardSurvey) -> List<MeasuredCentreReading> {
+  flat_map(survey.spans, s => match s.reading {
+    MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => [MeasuredCentreReading {
+      from: feature_id(f: s.low), to: feature_id(f: s.high), distance_hundredths_mm: n, cross_offset_bound_um: c,
+      projected_low_nm: reading_nanometres(r: s.reading) - reading_half_width_nanometres(r: s.reading),
+      projected_high_nm: reading_nanometres(r: s.reading) + reading_half_width_nanometres(r: s.reading),
+    }]
+    TapeInchSixteenths { sixteenths: _ } => []
+    RulerMillimetres { millimetres: _ } => []
+    RulerHalfMillimetres { half_millimetres: _ } => []
+    ObservedFlush => []
+  })
 }

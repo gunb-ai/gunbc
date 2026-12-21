@@ -2,7 +2,7 @@ module product.printed_chassis.cassette_profiles
 import std.types {List}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutline,BoardOutlineKnown,BoardOutlinePending,RetainPlatformPowerAssembly,IndependentPowerCassette,transplant_obligations,retained_platform_subsystems}
 import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,jade_image_mount_reading,BoardMountingReference,MeasuredMountReading,MeasuredMountPoint,MeasuredOutlineEdge,PublishedExtent,KeyholePadRoundEnd,FasteningUndetermined,KeyholePadsOnly,FrontLeftBoundingBoxXRightDepthRear}
-import product.printed_chassis.mt_collins_board_survey {collins_board_survey_2026_12_21,collins_board_survey_provenance,hole_assignment,survey_refusal_text,collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolution,CollinsSurveySolved,CollinsSurveyRefused,edge_letter,edge_place,edge_position_axis,hole_silkscreen}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_2026_12_21,collins_board_survey_provenance,centre_readings,hole_assignment,survey_refusal_text,collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolution,CollinsSurveySolved,CollinsSurveyRefused,edge_letter,edge_place,edge_position_axis,hole_silkscreen}
 import std.orthogonal_geometry {Axis2X,Axis2Y}
 import extdeps.external_authority {CitedToAuthority}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
@@ -60,6 +60,7 @@ fn collins_mounting() -> BoardMountingReference {
  edges:map(es,x=>MeasuredOutlineEdge {letter:edge_letter(e:x.edge),place:edge_place(e:x.edge),axis:match edge_position_axis(e:x.edge) {Axis2X=>"x" Axis2Y=>"y"},low_nm:x.position.low_nm,high_nm:x.position.high_nm}),
  points:map(hs,h=>MeasuredMountPoint {label:hole_silkscreen(h:h.hole),kind:KeyholePadRoundEnd,assignment:hole_assignment(survey:collins_board_survey_2026_12_21.value,h:h.hole),from_left_low_nm:h.from_left.low_nm,from_left_high_nm:h.from_left.high_nm,from_front_low_nm:h.from_front.low_nm,from_front_high_nm:h.from_front.high_nm}),
  envelope_width:e.width,envelope_depth:e.depth,
+ centre_readings:centre_readings(survey:collins_board_survey_2026_12_21.value),
  published:[PublishedExtent {source:extdeps.portwell.aptsa_627211_b4.extdeps_external_authority_anchor,width:collins_datasheet_mechanicals.second_board_dimension,depth:collins_datasheet_mechanicals.first_board_dimension}],
  fastening:FasteningUndetermined,resolution:collins_board_survey_2026_12_21.value.resolution,coverage:KeyholePadsOnly,provenance:collins_board_survey_provenance,standing:collins_board_survey_standing()
  }}

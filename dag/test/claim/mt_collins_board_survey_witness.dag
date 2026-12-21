@@ -13,7 +13,7 @@ import product.printed_chassis.mt_collins_board_survey {
   SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, LengthReading, MicrometerCentreToCentre,
   CollinsSurveySolved, CollinsSurveyRefused,
   SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyHoleMayCrossOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
-  survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles,
+  survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles, SurveyCentreDistanceInfeasible, SurveyCentreReadingNotPositive,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
 }
@@ -67,16 +67,23 @@ test fn the_recorded_survey_solves_to_its_derived_intervals() -> Bool {
         && hole_is(hs: hs, h: CollinsMh3, xl: 163775000, xh: 165118750, yl: 357262500, yh: 362437500)
         && hole_is(hs: hs, h: CollinsMh12, xl: 416331250, xh: 418175000, yl: 268287500, yh: 271462500)
         && hole_is(hs: hs, h: CollinsMh5, xl: 415331250, xh: 417175000, yl: 26500000, yh: 27500000)
+        && hole_is(hs: hs, h: CollinsMh1, xl: 165025000, xh: 166749232, yl: 474381250, yh: 477968750)
+        && hole_is(hs: hs, h: CollinsMh8, xl: 294950768, xh: 296675000, yl: 475881250, yh: 478468750)
         && count(hs) == 10 && count(es) == 10
         && micrometer_count(m: e.width) == 428675 && micrometer_count(m: e.depth) == 512469
   }
 }
 
 test fn the_overall_width_reading_tightens_the_chained_right_edge() -> Bool {
-  match solve_collins_board_survey(survey: with_spans(spans: filter(recorded().spans, s => !is_overall_width(s: s)))) {
+  let without = match solve_collins_board_survey(survey: with_spans(spans: filter(recorded().spans, s => !is_overall_width(s: s) && !is_centre_reading(s: s)))) {
     CollinsSurveyRefused { cause: _ } => false
     CollinsSurveySolved { edges: es, holes: _, outline: _, envelope: _ } => edge_is(es: es, e: CollinsEdgeB, low: 423500000, high: 428675000)
   }
+  let with_centre = match solve_collins_board_survey(survey: with_spans(spans: filter(recorded().spans, s => !is_overall_width(s: s)))) {
+    CollinsSurveyRefused { cause: _ } => false
+    CollinsSurveySolved { edges: es, holes: _, outline: _, envelope: _ } => edge_is(es: es, e: CollinsEdgeB, low: 425207018, high: 428675000)
+  }
+  without && with_centre
 }
 
 test fn an_overall_width_the_chain_cannot_reach_refuses() -> Bool {
@@ -169,7 +176,7 @@ test fn a_hole_box_straddling_the_riser_cutout_refuses_though_its_corners_are_on
     else if is_overall_width(s: s) { reread(s: s, r: TapeInchSixteenths { sixteenths: 218 }) }
     else if axis2_eq(a: s.axis, b: Axis2X) && spans_between(s: s, a: SurveyEdge { edge: CollinsEdgeH }, b: SurveyHoleCentre { hole: CollinsMh1 }) { reread(s: s, r: RulerMillimetres { millimetres: 37 }) }
     else { s })
-  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+  match solve_collins_board_survey(survey: with_spans(spans: filter(spans, s => !is_centre_reading(s: s)))) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyHoleOutsideOutline { hole: h } => h == CollinsMh1 _ => false }
   }
@@ -206,6 +213,8 @@ fn is_centre_reading(s: SurveySpan) -> Bool {
 test fn a_centre_to_centre_micrometer_reading_allows_for_its_cross_offset() -> Bool {
   let r = MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 5000 }
   reading_nanometres(r: r) == 129903846 && reading_half_width_nanometres(r: r) == 101154
+    && reading_nanometres(r: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }) == 129965384
+    && reading_half_width_nanometres(r: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }) == 39616
     && count(filter(recorded().spans, s => is_centre_reading(s: s) && is_hole(f: s.low, h: CollinsMh1) && is_hole(f: s.high, h: CollinsMh8))) == 1
 }
 
@@ -222,5 +231,21 @@ test fn a_centre_reading_from_an_edge_refuses() -> Bool {
   match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [bad]))) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingNotBetweenHoles { low: l, high: h } => l == "edge H" && h == "MH1" _ => false }
+  }
+}
+
+test fn a_centre_distance_no_admitted_positions_reach_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: MicrometerCentreToCentre { hundredths: 13100, cross_offset_bound_micrometres: 5000 }) } else { s })
+  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCentreDistanceInfeasible { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_zero_centre_distance_refuses_before_dividing() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: MicrometerCentreToCentre { hundredths: 0, cross_offset_bound_micrometres: 3000 }) } else { s })
+  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingNotPositive { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
   }
 }
