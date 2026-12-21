@@ -6,7 +6,8 @@ import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { Pathless }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventId, Claimed, Progress, EventPrincipal, EventPrincipalAuthenticated,
 }
@@ -25,7 +26,7 @@ import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn isolation_node() -> RoadmapNodeId { "snapshot-isolation-node" as NonEmptyStr as RoadmapNodeId }
+fn isolation_identity() -> MintedIdentity { "rn_FIXTURE_SNAPSHOT_ISOLATION_NODE" as MintedIdentity }
 
 fn isolation_principal() -> EventPrincipal {
   EventPrincipalAuthenticated { ref: PrincipalRef {
@@ -34,13 +35,13 @@ fn isolation_principal() -> EventPrincipal {
 }
 
 fn first_event() -> RoadmapEvent {
-  RoadmapEvent { node: isolation_node(), author: isolation_principal(), parent: none,
+  RoadmapEvent { identity: isolation_identity(), author: isolation_principal(), parent: none,
     kind: Claimed { assignee: isolation_principal(), return_to: isolation_principal(), grain: Pathless },
     recorded_at: "2026-12-06T01:49:00Z" }
 }
 
 fn second_event(parent: RoadmapEventId) -> RoadmapEvent {
-  RoadmapEvent { node: isolation_node(), author: isolation_principal(), parent: Present { value: parent },
+  RoadmapEvent { identity: isolation_identity(), author: isolation_principal(), parent: Present { value: parent },
     kind: Progress { note: "appended with a dead worktree registration in the shared repository" as NonEmptyStr },
     recorded_at: "2026-12-06T02:11:00Z" }
 }
@@ -72,14 +73,14 @@ fn isolation_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarr
             claim("the append after the dead registration refused at " + step + ": " + reason, false)
           EventAlreadyPresent { id: _ } => claim("the second append was answered as already present", false)
           EventAppended { id: second_id, published_as: _ } => {
-            let node_read = roadmap_events_read(layout: layout, node: isolation_node())
+            let node_read = roadmap_events_read(layout: layout, identity: isolation_identity())
             let all_read = roadmap_events_read_all(layout: layout)
             let at_head = roadmap_standings_at_head_read(layout: layout)
             let node_holds_both = match node_read.result {
-              EventsRead { node: _, envelopes } =>
+              EventsRead { identity: _, envelopes } =>
                 claim("the node read holds both events", count(envelopes) == 2
                   && any(envelopes, e => e.id == first_id) && any(envelopes, e => e.id == second_id))
-              EventsReadRefused { node: _, step, reason } => claim("the node read refused at " + step + ": " + reason, false)
+              EventsReadRefused { identity: _, step, reason } => claim("the node read refused at " + step + ": " + reason, false)
             }
             let all_holds_both = match all_read.result {
               AllEventsRead { envelopes } =>
@@ -88,7 +89,7 @@ fn isolation_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarr
             }
             let standings_observed = match at_head.result {
               StandingsAtHead { head: _, rows } =>
-                claim("the standings at the log head name the node", any(rows, r => r.node_id == (isolation_node() as String)))
+                claim("the standings at the log head name the node", any(rows, r => r.identity == isolation_identity()))
               StandingsAtHeadUnobserved { step, reason } => claim("the standings at the log head refused at " + step + ": " + reason, false)
             }
             node_holds_both && all_holds_both && standings_observed

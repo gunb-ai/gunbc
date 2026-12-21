@@ -48,6 +48,10 @@ use im::OrdSet;
 use im::Vector as RrbVector;
 
 use crate::cli_run::value_to_wire_json;
+pub use crate::std_execution_mode::{
+    execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
+    ExecutionMode,
+};
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
 use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
@@ -7026,27 +7030,6 @@ pub struct MutationCounters {
     pub map_insert_calls: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum ExecutionMode {
-    Hermetic,
-    Wet,
-    Record,
-}
-
-impl ExecutionMode {
-    pub fn is_hermetic(self) -> bool {
-        matches!(self, ExecutionMode::Hermetic)
-    }
-
-    pub fn is_record(self) -> bool {
-        matches!(self, ExecutionMode::Record)
-    }
-
-    pub fn is_wet_dispatch(self) -> bool {
-        matches!(self, ExecutionMode::Wet | ExecutionMode::Record)
-    }
-}
-
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -9860,8 +9843,11 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
                     let mut result = (*a_items).clone();
-                    result.append((*b_items).clone());
-                    return Ok(list_value(result));
+                    v1_rt::append_persistent(&mut result, (*b_items).clone());
+                    let joined = list_value(result);
+                    // PRODUCER 4 OF THE CONTRACT, operator spelling.
+                    eval_recompute_extend_concat_hash(ctx, &a_items, &b_items, &joined);
+                    return Ok(joined);
                 }
             }
         }
@@ -14522,8 +14508,10 @@ fn eval_recompute_extend_range_hash(
 /// PRODUCER 4 OF THE CONTRACT — CONCAT. `summary(a ++ b) = summary(a)·B^|b| + summary(b)` is the
 /// polynomial identity the representation was chosen for: appending and front-removal share one
 /// algebra, so `list_concat` costs O(1) in already-paid evidence and needs no walk of either
-/// side. Demand-gated on BOTH parents — if either side is a list no key ever paid for, the child
-/// is left unmemoized and the key path derives it the ordinary way.
+/// side. Demand-gated on at least ONE parent: when both are paid for the join is O(1); when only
+/// one is, the other side is folded only if it is no longer than the paid side (the arm comment
+/// says why). If neither is paid for, or the unpaid side is the longer, the child is left
+/// unmemoized and the key path derives it the ordinary way.
 fn eval_recompute_extend_concat_hash(
     ctx: &InterpContext,
     left: &Rc<RrbVector<Value>>,
@@ -14536,18 +14524,67 @@ fn eval_recompute_extend_concat_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let Some(left_ev) = eval_list_evidence_of(&memo, left) else {
-        return;
+    let (left_ev, right_ev) = match (
+        eval_list_evidence_of(&memo, left),
+        eval_list_evidence_of(&memo, right),
+    ) {
+        (Some(l), Some(r)) => {
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 2;
+            });
+            (l, r)
+        }
+        // ONE SIDE PAID FOR, THE OTHER NO LONGER THAN IT: the unpaid side is folded from `EMPTY`
+        // by the same rule push uses, member by member, so `acc ++ [x]` is exactly `push(acc, x)`
+        // and `[x] ++ acc` its mirror. Without this the accumulator a key already paid for lost
+        // its evidence at every step (the literal `[x]` is never keyed), and the next key re-walked
+        // the whole accumulator: O(n) per step, O(n^2) per fold. The fold costs at most one walk of
+        // the paid side, which is what keying the child would cost anyway, and the unpaid side is
+        // not entered: only the child, as push enters only its child.
+        (Some(l), None) if right.len() <= left.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(r) = eval_list_evidence_fold(&mut memo, &interner, right) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        (None, Some(r)) if left.len() <= right.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(l) = eval_list_evidence_fold(&mut memo, &interner, left) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        _ => return,
     };
-    let Some(right_ev) = eval_list_evidence_of(&memo, right) else {
-        return;
-    };
-    record_list_evidence_work(|w| {
-        w.constructor_derivations += 1;
-        w.evidence_reads += 2;
-    });
     let ev = left_ev.concatenated(&right_ev);
     eval_list_evidence_put(&mut memo, child_rc, ev);
+}
+
+/// The summary of `items` folded from `EMPTY` by the elementary push step, each member hashed
+/// through the memo the key uses. `None` when a member has no key identity (a Closure), so the
+/// caller leaves the child to the ordinary derivation, which refuses it.
+fn eval_list_evidence_fold(
+    memo: &mut EvalRecomputeHashMemo,
+    interner: &SymbolInterner,
+    items: &RrbVector<Value>,
+) -> Option<EvalListEvidence> {
+    let mut ev = EvalListEvidence::EMPTY;
+    for member in items.iter() {
+        let h = eval_recompute_value_hash(memo, interner, member)?;
+        record_list_evidence_work(|w| w.constructor_element_reads += 1);
+        ev = ev.pushed(h);
+    }
+    Some(ev)
 }
 
 /// The contract's demand gate: the evidence a list allocation already carries, if a key
@@ -17012,7 +17049,7 @@ macro_rules! v1_algebra_method_arms {
                                     if $args.len() == 1 {
                                         concat_right = Some(Rc::clone(&other));
                                     }
-                                    result.append((*other).clone());
+                                    v1_rt::append_persistent(&mut result, (*other).clone());
                                 }
                                 None => {
                                     result.push_back(arg.clone());
@@ -17520,7 +17557,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             Ok(Value::Str(ref s)) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         }
-    } else if ctx.execution_mode.is_hermetic() {
+    } else if execution_mode_is_hermetic(ctx.execution_mode) {
         None
     } else {
         wet_env_var(var_name)
@@ -17694,7 +17731,7 @@ fn eval_service_call(
     // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
     // hashed or serialized and before any request is built, so neither the token sent nor a
     // credential returned can reach the fixture store.
-    if ctx.execution_mode.is_record()
+    if execution_mode_is_record(ctx.execution_mode)
         && service_op_is_credential_bearing(service_node, op_node, ctx)
     {
         return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
@@ -17705,7 +17742,7 @@ fn eval_service_call(
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
 
-    if ctx.execution_mode.is_hermetic() {
+    if execution_mode_is_hermetic(ctx.execution_mode) {
         // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
         // Filesystem.Read or Filesystem.List of a path proven under the checkout root stays a
         // REAL read in hermetic mode — input access, not a host effect. Everything else is
@@ -17849,7 +17886,7 @@ fn eval_service_call(
         expected,
     )?;
 
-    if ctx.execution_mode.is_record() {
+    if execution_mode_is_record(ctx.execution_mode) {
         let store = ctx
             .fixture_store
             .as_ref()
@@ -24504,7 +24541,7 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
-        return Err(if ctx.execution_mode.is_hermetic() {
+        return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
             InterpError::TypeError {
                 msg:
                     "hermetic mode: filesystem_read requires Filesystem.Read in the import \
@@ -25992,8 +26029,11 @@ macro_rules! v1_builtin_arms {
                         _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
                             (Some(a_items), Some(b_items)) => {
                                 let mut result = (*a_items).clone();
-                                result.append((*b_items).clone());
-                                Ok(Some(list_value(result)))
+                                v1_rt::append_persistent(&mut result, (*b_items).clone());
+                                let joined = list_value(result);
+                                // PRODUCER 4 OF THE CONTRACT, free `concat` spelling.
+                                eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
+                                Ok(Some(joined))
                             }
                             _ => Ok(None),
                         },
@@ -26224,7 +26264,7 @@ macro_rules! v1_builtin_arms {
                 [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
                     (Some(a_items), Some(b_items)) => {
                         let mut result = (*a_items).clone();
-                        result.append((*b_items).clone());
+                        v1_rt::append_persistent(&mut result, (*b_items).clone());
                         let joined = list_value(result);
                         // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
                         // already-paid evidence by the polynomial identity.
@@ -33820,6 +33860,126 @@ mod suffix_witness_tests {
             work_n.evidence_reads >= 2 * (N as u64),
             "the key path reads both argument roots"
         );
+    }
+
+    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
+        let xs = ints(&(0..scale).collect::<Vec<_>>());
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        set_eval_call_memo_enabled(&ctx, true);
+        reset_list_key_evidence_work();
+        let (_, misses0, _) = eval_call_memo_counters(&ctx);
+        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
+        let (_, misses1, _) = eval_call_memo_counters(&ctx);
+        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
+    }
+
+    #[test]
+    fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
+        // THE RED CONTROL for the concat producer's one-sided arm. `append(acc, items: [h])` is
+        // the spelling the git tree-listing decoder grows its accumulators with: the right side is
+        // a fresh literal no key ever paid for, so a concat extension gated on BOTH parents dropped
+        // the accumulator's evidence at every step and the next key cold-folded the whole
+        // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
+        // one carried-range derivation, one concat derivation and one member read per step.
+        let (value_n, work_n, misses_n) = append_walk_work(N);
+        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        eprintln!(
+            "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
+            work_n.total(),
+            2 * N,
+            work_2n.total(),
+        );
+        assert_eq!(value_n, N, "the walk keeps every member");
+        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
+        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
+        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
+        assert!(
+            misses_2n >= 2 * (N as u64),
+            "the doubled walk's demands must be keyed"
+        );
+        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
+        // child is folded cold (one member) by the next key, and every later step carries it.
+        assert!(
+            work_n.constructor_derivations >= (N - 1) as u64,
+            "the concat producer must derive the child's evidence at every step after the first"
+        );
+        // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
+        // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
+        let ceiling = |scale: i64| 24 * scale + 4096;
+        assert!(
+            work_n.total() as i64 <= ceiling(N),
+            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
+            work_n.total(),
+            ceiling(N)
+        );
+        assert!(
+            work_2n.total() as i64 <= ceiling(2 * N),
+            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
+            work_2n.total(),
+            ceiling(2 * N)
+        );
+        assert!(
+            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
+            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
+            work_n.total(),
+            work_2n.total()
+        );
+    }
+
+    #[test]
+    fn concat_with_one_unpaid_side_carries_evidence_equal_to_a_fresh_derivation() {
+        // Both one-sided arms, through every concat spelling that carries evidence, against the
+        // cold fold of the same contents; and the unpaid side is not entered.
+        let ctx = test_ctx();
+        let paid = ints(&[1, 2, 3]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, paid.clone())]);
+        let fresh_right = ints(&[4]);
+        let joined = eval_algebra_method_inner(
+            "append",
+            paid.clone(),
+            &[fresh_right.clone()],
+            &Env::empty(),
+            &ctx,
+        )
+        .expect("append method");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined, &[1, 2, 3, 4]);
+        assert!(
+            !has_entry(&ctx, &fresh_right),
+            "the unpaid side was entered by the concat producer"
+        );
+        let fresh_left = ints(&[0]);
+        let joined_free = eval_builtin(
+            "list_concat",
+            &[(None, fresh_left.clone()), (None, paid.clone())],
+            &ctx,
+        )
+        .expect("concat builtin")
+        .expect("list_concat is a known builtin");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_free, &[0, 1, 2, 3]);
+        assert!(!has_entry(&ctx, &fresh_left));
+        let joined_op = eval_binop(&BinOp::Add, paid.clone(), ints(&[5, 6]), &ctx).expect("list +");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
+        // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
+        let long_fresh = ints(&[7, 8, 9, 10]);
+        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(
+            !has_entry(&ctx, &not_carried),
+            "an unpaid side longer than the paid one was folded"
+        );
+        // Neither side paid for: nothing is entered.
+        let a = ints(&[1]);
+        let b = ints(&[2]);
+        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
     }
 
     #[test]

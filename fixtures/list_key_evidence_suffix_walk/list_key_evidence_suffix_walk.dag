@@ -1,12 +1,13 @@
 module list_key_evidence_suffix_walk
 
+import std.algebra { Cons, Empty }
 import std.integer { Int }
 import std.types { List }
 
 fn suffix_walk(xs: List<Int>, acc: List<Int>) -> Int {
   match xs {
-    std.algebra.Empty => std.algebra.length(xs: acc)
-    std.algebra.Cons { head: h, tail: fewer } =>
+    Empty => std.algebra.length(xs: acc)
+    Cons { head: h, tail: fewer } =>
       if h % 2 == 0 {
         list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: std.algebra.list_push(xs: acc, item: h))
       } else {
@@ -27,8 +28,8 @@ fn suffix_sum_twice(xs: List<Int>) -> Int {
 
 fn tail_of(xs: List<Int>) -> List<Int> {
   match xs {
-    std.algebra.Empty => []
-    std.algebra.Cons { head: _, tail: t } => t
+    Empty => []
+    Cons { head: _, tail: t } => t
   }
 }
 
@@ -46,4 +47,12 @@ fn ranged(xs: List<Int>, lo: Int, hi: Int) -> List<Int> {
 
 fn joined(xs: List<Int>, ys: List<Int>) -> List<Int> {
   std.algebra.list_append(left: xs, right: ys)
+}
+
+fn append_step(acc: List<Int>, h: Int) -> List<Int> {
+  append(acc, items: [h])
+}
+
+fn append_sum(xs: List<Int>) -> Int {
+  std.algebra.length(xs: fold(xs, init: [], f: (acc, h) => list_key_evidence_suffix_walk.append_step(acc: acc, h: h)))
 }

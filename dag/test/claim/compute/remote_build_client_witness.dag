@@ -52,7 +52,7 @@ import gunbc.compute.remote_build {
   remote_build_request_words, remote_build_request_work,
   remote_build_execution_requirements_isolated,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_host_is_serving_candidate }
 import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
@@ -494,6 +494,18 @@ test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
     && string_contains(s: detail, pattern: w_commit_hex)
     && string_contains(s: detail, pattern: "s wall-clock deadline")
     && string_contains(s: detail, pattern: "walk stops")
+}
+
+test fn srv1_is_off_the_dispatch_roster_and_a_pin_of_it_is_refused_while_its_installation_rows_stay() -> Bool {
+  !any(remote_build_serving_hosts(), h => h == operator_host_srv1)
+    && !any(remote_build_pinned_candidates(pin: none), c => c.host == operator_host_srv1)
+    && match remote_build_host_pin(text: Present { value: operator_host_srv1 as String }) {
+      Present { value: PinOffRoster { pin, roster } } => pin == (operator_host_srv1 as String) && !any(roster, h => h == operator_host_srv1) && count(roster) > 0
+      _ => false
+    }
+    && remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
+    && remote_build_host_is_serving_candidate(host: operator_host_srv1)
 }
 
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
