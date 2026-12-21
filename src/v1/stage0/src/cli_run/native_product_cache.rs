@@ -1609,6 +1609,61 @@ mod tests {
         );
     }
 
+    // ROUND-7 CONTROL (side-chat P1, refusal of unmodelled 1.93 include shapes at key level):
+    // an include chain that re-enters a file it already read (here through a symlink back to
+    // a.toml) refuses the key; pre-change code skipped the repeat silently and minted.
+    #[test]
+    fn a_chain_repeating_include_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "r7rep-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r7rep-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(build.join(".cargo/config.toml"), "include = [\"a.toml\"]\n").unwrap();
+        std::fs::write(build.join(".cargo/a.toml"), "include = [\"b.toml\"]\n").unwrap();
+        std::fs::write(build.join(".cargo/b.toml"), "include = [\"last.toml\"]\n").unwrap();
+        std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
+            .expect("repeat link");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a chain that re-enters a config file it already read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("one include chain"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
+    // ROUND-7 CONTROL (side-chat P2, cargo's selection): cargo reads at most one config per
+    // directory, the extensionless `config` winning when both spellings exist; a malformed
+    // config.toml shadowed beside it is never opened and cannot refuse or move the key.
+    #[test]
+    fn an_extensionless_config_shadows_the_toml_spelling_in_the_key() {
+        let workspace = write_subject_tree(
+            "r7sel-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r7sel-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(build.join(".cargo/config.toml"), "[[ malformed\n").unwrap();
+        std::fs::write(
+            build.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let shadowed = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the shadowed config.toml is never opened; the key must mint");
+        std::fs::remove_file(build.join(".cargo/config.toml")).expect("drop shadowed file");
+        let alone = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the extensionless config alone mints");
+        assert_eq!(
+            shadowed.digest, alone.digest,
+            "a file cargo never opens must not move the key"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
     // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
     // with the ONE observation function and the ONE fold, so given the same tree and toolchain they
     // derive the SAME producer_compiler. A changed tree rekeys it (the whole subject is observed, never

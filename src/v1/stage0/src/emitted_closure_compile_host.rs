@@ -2738,11 +2738,16 @@ fn discovered_cargo_config_digest_at(
     // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
     // The set is per occurrence, where it keeps THAT occurrence's include chain finite.
     if let Some(home) = cargo_home {
-        for name in ["config.toml", "config"] {
+        for path in cargo_config_files_at(&home) {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config");
             collect_discovered_cargo_config(
-                &home.join(name),
+                &path,
                 &format!("cargo-home/{name}"),
                 &mut std::collections::BTreeSet::new(),
+                &mut Vec::new(),
                 &mut entries,
             )?;
         }
@@ -2761,11 +2766,16 @@ fn discovered_cargo_config_digest_at(
     let mut depth = 0usize;
     let mut cursor = build_physical;
     loop {
-        for name in ["config.toml", "config"] {
+        for path in cargo_config_files_at(&cursor.join(".cargo")) {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config");
             collect_discovered_cargo_config(
-                &cursor.join(".cargo").join(name),
+                &path,
                 &format!("ancestor-{depth}/.cargo/{name}"),
                 &mut std::collections::BTreeSet::new(),
+                &mut Vec::new(),
                 &mut entries,
             )?;
         }
@@ -2925,10 +2935,28 @@ pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
 /// bytes is a typed refusal — an unparseable file, a glob it does not expand, a non-`.toml`
 /// include (cargo's own extension rule), a missing required include, an include cycle — never a
 /// silent mint over bytes this run has not seen.
+/// Cargo reads AT MOST ONE config file per directory, preferring the extensionless `config`
+/// when both spellings exist; a `config.toml` shadowed by `config` is never opened, so its
+/// bytes - even malformed ones - are not an input of the product. Existence is
+/// `symlink_metadata`, so a broken symlink is still found and then refused by the reader as
+/// unreadable rather than silently skipped.
+fn cargo_config_files_at(dir: &Path) -> Vec<PathBuf> {
+    let extensionless = dir.join("config");
+    if std::fs::symlink_metadata(&extensionless).is_ok() {
+        return vec![extensionless];
+    }
+    let toml = dir.join("config.toml");
+    if std::fs::symlink_metadata(&toml).is_ok() {
+        return vec![toml];
+    }
+    Vec::new()
+}
+
 fn collect_discovered_cargo_config(
     path: &Path,
     label: &str,
     seen: &mut std::collections::BTreeSet<PathBuf>,
+    chain: &mut Vec<PathBuf>,
     entries: &mut Vec<String>,
 ) -> Result<(), String> {
     match std::fs::metadata(path) {
@@ -2948,15 +2976,13 @@ fn collect_discovered_cargo_config(
                 path.display()
             )),
             Ok(body) => {
-                // ONE FOLD PER PHYSICAL FILE WITHIN THIS OCCURRENCE'S INCLUDE CHAIN: an include
-                // that reaches a file this occurrence already folded (an include cycle, or a
-                // diamond) contributes its bytes ONCE - cargo merges each included file once -
-                // and first-visit folding keeps the walk finite without this lane having to
-                // trust cargo's bail-on-revisit wording, which was read from cargo master
-                // (codeload), not the pinned 1.100.1 tag (disclosed in the PR body). The set is
-                // the caller's per-occurrence set: two occurrences at different precedence
-                // levels each fold the same physical file with their own label, because cargo
-                // merges each discovered level separately.
+                // A REPEATED PHYSICAL FILE WITHIN ONE DFS CHAIN REFUSES THE KEY (cargo 1.93
+                // stabilised include in 1.94; its repeat semantics are not a spec this lane
+                // models - see the PR body); a repeat reached through a DIAMOND (the file is
+                // folded by two different chains, none repeating it) folds ONCE per occurrence,
+                // and two occurrences at different precedence levels each fold the same physical
+                // file with their own label, because cargo merges each discovered level
+                // separately.
                 let physical = std::fs::canonicalize(path).map_err(|e| {
                     format!(
                         "CargoConfigUnrootable: {label} at {} cannot be resolved to its physical \
@@ -2964,9 +2990,16 @@ fn collect_discovered_cargo_config(
                         path.display()
                     )
                 })?;
+                if chain.contains(&physical) {
+                    return Err(format!(
+                        "CargoConfigIncludeRepeatUnsupported: {label} at {} repeats a config                              file already read in one include chain; cargo 1.93 gives                              no stable repeat semantics, so the key refuses",
+                        path.display()
+                    ));
+                }
                 if !seen.insert(physical.clone()) {
                     return Ok(());
                 }
+                chain.push(physical.clone());
 
                 entries.push(format!("{label}={body}"));
                 let base = physical.parent().ok_or_else(|| {
@@ -2993,6 +3026,17 @@ fn collect_discovered_cargo_config(
                             include.path
                         ));
                     }
+                    if !Path::new(&include.path).is_absolute()
+                        && std::fs::symlink_metadata(path)
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(false)
+                    {
+                        return Err(format!(
+                            "CargoConfigIncludeSymlinkUnsupported: {label} at {} is read                              through a symlink and includes {}; a relative                              include under a symlinked config resolves against the                              destination, and cargo 1.93 gives no stable spec to                              follow, so the key refuses",
+                            path.display(),
+                            include.path
+                        ));
+                    }
                     let candidate = base.join(&include.path);
                     let include_label = format!("{label}/include/{}", include.path);
                     match std::fs::metadata(&candidate) {
@@ -3016,11 +3060,13 @@ fn collect_discovered_cargo_config(
                                 &candidate,
                                 &include_label,
                                 seen,
+                                chain,
                                 entries,
                             )?;
                         }
                     }
                 }
+                chain.pop();
                 Ok(())
             }
         },
@@ -3686,7 +3732,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_optional_include_mints_and_a_cycle_folds_once() {
+    fn an_absent_optional_include_mints_and_a_chain_repeat_refuses_the_key() {
         let root = plant_cargo_config_scratch(
             "r4-opt",
             "include = [{ path = \"gone.toml\", optional = true }]",
@@ -3699,13 +3745,90 @@ mod tests {
             "include = [\"b.toml\"]",
             &[("b.toml", "include = [\"config.toml\"]")],
         );
-        let before = probe_build_configuration_for_key_with_roots(&cyc, None)
-            .expect("an include cycle must terminate by first-visit fold, not hang or mint twice");
-        let again = probe_build_configuration_for_key_with_roots(&cyc, None)
-            .expect("the cycle is deterministic");
+        let cause = probe_build_configuration_for_key_with_roots(&cyc, None)
+            .expect_err("a chain that re-enters a config file it already read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("one include chain"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+    }
+
+    // ROUND-7 CONTROLS (side-chat P1, unmodelled 1.93 include shapes REFUSE, not half-emulate;
+    // cargo stabilised config include in 1.94, beyond the pinned 1.93 - decision stated in the
+    // PR body). C1: a DFS chain re-enters a.toml's bytes through a symlink; pre-change code
+    // silently SKIPPED the repeat and minted one digest for two different effective configs.
+    #[test]
+    fn a_chain_that_repeats_a_file_through_a_symlink_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r7-r1",
+            "include = [\"a.toml\"]",
+            &[
+                ("a.toml", "include = [\"b.toml\"]"),
+                ("b.toml", "include = [\"last.toml\"]"),
+            ],
+        );
+        std::os::unix::fs::symlink(
+            root.join(".cargo").join("a.toml"),
+            root.join(".cargo").join("last.toml"),
+        )
+        .expect("last.toml links back to a.toml");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a chain that re-enters a.toml's bytes through last.toml must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("one include chain"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+    }
+
+    // C2: a relative include under a symlinked config - cargo 1.93 gives no stable answer to
+    // whether it resolves at the discovered path or the destination, so the key refuses instead
+    // of betting on one. Both candidate targets are planted, so the pre-change code resolved
+    // cleanly and MINTED.
+    #[test]
+    fn a_relative_include_through_a_symlinked_config_refuses_the_key() {
+        let root = build_probe_scratch("r7-r2");
+        std::fs::create_dir_all(root.join(".cargo")).expect("cargo dir");
+        std::fs::create_dir_all(root.join("dest")).expect("dest");
+        std::fs::write(root.join("dest/real.toml"), "include = [\"rel.toml\"]").expect("real");
+        std::os::unix::fs::symlink(root.join("dest/real.toml"), root.join(".cargo/config.toml"))
+            .expect("config.toml links to dest/real.toml");
+        std::fs::write(root.join("dest/rel.toml"), "opt-level = 2").expect("dest rel");
+        std::fs::write(root.join(".cargo/rel.toml"), "opt-level = 5").expect("discovered rel");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a relative include through a symlinked config must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeSymlinkUnsupported") && cause.contains("symlink"),
+            "the refusal must name the symlinked include: {cause}"
+        );
+    }
+
+    // C3: cargo selects ONE spelling per directory, the extensionless `config` winning; a
+    // malformed config.toml shadowed beside it is never opened, so it cannot refuse a valid
+    // build. Pre-change both spellings were folded, so the malformed twin refused the key.
+    #[test]
+    fn an_extensionless_config_shadows_a_malformed_config_toml() {
+        let root = plant_cargo_config_scratch("r7-sel", "[[ malformed", &[]);
+        std::fs::write(
+            root.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("config");
+        let shadowed = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("cargo reads only the extensionless config; the shadowed file is not an input");
+        let twin = plant_cargo_config_scratch("r7-sel-twin", "", &[]);
+        std::fs::write(
+            twin.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("twin config");
+        std::fs::remove_file(twin.join(".cargo/config.toml")).expect("drop twin config.toml");
+        let alone = probe_build_configuration_for_key_with_roots(&twin, None)
+            .expect("the extensionless config alone mints");
         assert_eq!(
-            before, again,
-            "the fold must be a fixed point over the cycle"
+            shadowed, alone,
+            "a file cargo never opens must not move the folded digest"
         );
     }
 
