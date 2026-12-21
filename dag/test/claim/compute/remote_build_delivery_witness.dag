@@ -15,7 +15,7 @@ import gunbc.compute.remote_build {
   ReattachStillRunning, remote_build_answer_from_exit,
 }
 import gunbc.compute.remote_build_wire {
-  RemoteBuildServeEnding, ServeServed, ServeReady, ServeWorkInFlight, ServeHostFull,
+  RemoteBuildServeEnding, ServeServed, ServeReady, ServeWorkInFlight, ServeHostFull, ServeLegDeadlineReached,
   remote_build_serve_exit_code, remote_build_serve_header,
 }
 
@@ -117,11 +117,12 @@ test fn the_walk_policy_is_exactly_the_carrier_rule() -> Bool {
     answer_of(e: ServeHostFull),
     answer_of(e: ServeWorkInFlight),
     answer_of(e: ServeReady),
+    answer_of(e: ServeLegDeadlineReached),
     HostUnreachable { detail: "unreachable" },
     HostCannotServe { detail: "cannot serve" },
     HostWorkFailed { receipt: "r" },
     HostRefusedRequest { detail: "refused" },
-    HostUnknown { exit_code: 7, detail: "strange exit" }
+    HostUnknown { exit_code: 9, detail: "strange exit" }
   ]
   for_all(answers, a =>
     (remote_build_answer_moves_on(a: a) == may_resend_non_idempotent(d: remote_build_delivery_of(a: a)))
