@@ -107,7 +107,7 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 import std.algebra { fold_list }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
+import std.optional { Optional, Present, Absent }
 import test.claim.guarantee_floor_class_probe_witness { floor_class_dropped_v1_compile_probe_ids }
 import test.claim.infer_record_field_completeness_zero_field_witness { record_completeness_executed_v1_compile_probe_ids }
 
@@ -204,33 +204,35 @@ fn uncovered_v1_compile_row_ids() -> List<String> {
       && !string_list_contains(xs: dropped_ids, wanted: id))
 }
 
-fn measured_harness_source_material(paths: List<String>) -> NonEmptyStr {
+fn harness_source_material_opt(paths: List<String>) -> Optional<NonEmptyStr> {
   fold_list(
     xs: paths,
-    empty: "guarantee-probe-harness-source" as NonEmptyStr,
+    empty: Present { value: "guarantee-probe-harness-source" as NonEmptyStr },
     cons: fn(acc, path) {
-      let read = Filesystem.Read(path: path)
-      concat(
-        concat(concat(acc as String, "\n=== "), path as String),
-        concat(" ===\n", read.content as String),
-      ) as NonEmptyStr
-    },
-  )
-}
-
-fn measured_harness_source_reads_all_succeed(paths: List<String>) -> Bool {
-  fold_list(
-    xs: paths,
-    empty: true,
-    cons: fn(acc, path) {
-      let read = Filesystem.Read(path: path)
-      if acc { read.success } else { false }
+      match acc {
+        Absent => Absent,
+        Present { value: seed } =>
+          let read = Filesystem.Read(path: path)
+          if read.success {
+            Present {
+              value: concat(
+                concat(concat(seed as String, "\n=== "), path as String),
+                concat(" ===\n", read.content as String),
+              ) as NonEmptyStr,
+            }
+          } else {
+            Absent
+          }
+      }
     },
   )
 }
 
 fn measured_v1_compile_harness_source() -> NonEmptyStr {
-  measured_harness_source_material(paths: v1_compile_harness_source_paths())
+  match harness_source_material_opt(paths: v1_compile_harness_source_paths()) {
+    Present { value: material } => material
+    Absent => "witness-harness-read-refused" as NonEmptyStr
+  }
 }
 
 fn witness_harness_revision(probe: GuaranteeProbeId) -> MeasurementRevision {
@@ -867,30 +869,51 @@ test data observation_fold_routes_blocking_refusal: CompileFixtureRow =
 test fn subject_revision_is_content_derived_not_fabricated_constant() -> Bool {
   let mislabel_subject = synthetic_program_subject_revision(source: call_mislabel_source)
   let surplus_subject = synthetic_program_subject_revision(source: call_surplus_source)
-  let mislabel_harness = witness_harness_revision(probe: call_mislabel_red_probe)
-  let surplus_harness = witness_harness_revision(probe: call_surplus_red_probe)
-  mislabel_subject != surplus_subject && mislabel_harness != surplus_harness
-    && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
+  match harness_source_material_opt(paths: v1_compile_harness_source_paths()) {
+    Present { value: harness_source } =>
+      match active_probe_row(probe: call_mislabel_red_probe) {
+        Present { value: mislabel } =>
+          match active_probe_row(probe: call_surplus_red_probe) {
+            Present { value: surplus } =>
+              let mislabel_harness = v1_compile_harness_revision(
+                probe: call_mislabel_red_probe,
+                expectation: mislabel.expectation,
+                harness_source: harness_source,
+              )
+              let surplus_harness = v1_compile_harness_revision(
+                probe: call_surplus_red_probe,
+                expectation: surplus.expectation,
+                harness_source: harness_source,
+              )
+              mislabel_subject != surplus_subject && mislabel_harness != surplus_harness
+            Absent => false
+          }
+        Absent => false
+      }
+    Absent => false
+  }
 }
 
 test fn harness_revision_tracks_expectation_not_probe_id_alone() -> Bool {
-  let harness_source = measured_v1_compile_harness_source()
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: mislabel } =>
-      match active_probe_row(probe: call_shape_green_probe) {
-        Present { value: green } =>
-          let mislabel_harness = v1_compile_harness_revision(
-            probe: call_mislabel_red_probe,
-            expectation: mislabel.expectation,
-            harness_source: harness_source,
-          )
-          let green_harness = v1_compile_harness_revision(
-            probe: call_mislabel_red_probe,
-            expectation: green.expectation,
-            harness_source: harness_source,
-          )
-          mislabel_harness != green_harness
-            && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
+  match harness_source_material_opt(paths: v1_compile_harness_source_paths()) {
+    Present { value: harness_source } =>
+      match active_probe_row(probe: call_mislabel_red_probe) {
+        Present { value: mislabel } =>
+          match active_probe_row(probe: call_shape_green_probe) {
+            Present { value: green } =>
+              let mislabel_harness = v1_compile_harness_revision(
+                probe: call_mislabel_red_probe,
+                expectation: mislabel.expectation,
+                harness_source: harness_source,
+              )
+              let green_harness = v1_compile_harness_revision(
+                probe: call_mislabel_red_probe,
+                expectation: green.expectation,
+                harness_source: harness_source,
+              )
+              mislabel_harness != green_harness
+            Absent => false
+          }
         Absent => false
       }
     Absent => false
@@ -900,19 +923,22 @@ test fn harness_revision_tracks_expectation_not_probe_id_alone() -> Bool {
 test fn harness_revision_tracks_measured_source_not_symbol_spine() -> Bool {
   match active_probe_row(probe: call_mislabel_red_probe) {
     Present { value: row } =>
-      let measured = measured_v1_compile_harness_source()
-      let from_measured = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: measured,
-      )
-      let from_symbol_spine = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: "compile_dag_diagnostic_census|probe_observation_from_census|probe_row_expectation_holds|probe_expectation_fold" as NonEmptyStr,
-      )
-      from_measured != from_symbol_spine
-        && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
+      let measured = harness_source_material_opt(paths: v1_compile_harness_source_paths())
+      match measured {
+        Absent => false
+        Present { value: material } =>
+          let from_measured = v1_compile_harness_revision(
+            probe: call_mislabel_red_probe,
+            expectation: row.expectation,
+            harness_source: material,
+          )
+          let from_symbol_spine = v1_compile_harness_revision(
+            probe: call_mislabel_red_probe,
+            expectation: row.expectation,
+            harness_source: "compile_dag_diagnostic_census|probe_observation_from_census|probe_row_expectation_holds|probe_expectation_fold" as NonEmptyStr,
+          )
+          from_measured != from_symbol_spine
+      }
     Absent => false
   }
 }
@@ -920,33 +946,31 @@ test fn harness_revision_tracks_measured_source_not_symbol_spine() -> Bool {
 test fn harness_revision_includes_compiler_pipeline_not_schema_only() -> Bool {
   match active_probe_row(probe: call_mislabel_red_probe) {
     Present { value: row } =>
-      let full = measured_v1_compile_harness_source()
-      let schema_only = measured_harness_source_material(
-        paths: [
-          "dag/gunbc/guarantee_probe_corpus.dag",
-          "dag/gunbc/guarantee_measurement.dag",
-          "dag/gunbc/compile_diagnostic_census.dag",
-        ],
-      )
-      let from_full = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: full,
-      )
-      let from_schema = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: schema_only,
-      )
-      from_full != from_schema
-        && measured_harness_source_reads_all_succeed(paths: v1_compile_harness_source_paths())
-        && measured_harness_source_reads_all_succeed(
-          paths: [
-            "dag/gunbc/guarantee_probe_corpus.dag",
-            "dag/gunbc/guarantee_measurement.dag",
-            "dag/gunbc/compile_diagnostic_census.dag",
-          ],
-        )
+      match harness_source_material_opt(paths: v1_compile_harness_source_paths()) {
+        Absent => false
+        Present { value: full } =>
+          match harness_source_material_opt(
+            paths: [
+              "dag/gunbc/guarantee_probe_corpus.dag",
+              "dag/gunbc/guarantee_measurement.dag",
+              "dag/gunbc/compile_diagnostic_census.dag",
+            ],
+          ) {
+            Absent => false
+            Present { value: schema_only } =>
+              let from_full = v1_compile_harness_revision(
+                probe: call_mislabel_red_probe,
+                expectation: row.expectation,
+                harness_source: full,
+              )
+              let from_schema = v1_compile_harness_revision(
+                probe: call_mislabel_red_probe,
+                expectation: row.expectation,
+                harness_source: schema_only,
+              )
+              from_full != from_schema
+          }
+      }
     Absent => false
   }
 }
