@@ -1,7 +1,6 @@
 module gunbc.host.host_budget_source
 
 import std.types { NonEmptyStr, String, Bool, List }
-import std.disposition { Disposition, Terminal }
 import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
 import extdeps.linux.cgroup_v2 { kernel_provides_cgroup_v2 }
 import extdeps.linux.procfs {
@@ -26,10 +25,6 @@ import gunbc.host.host_budget_resolution {
   host_budget_source_bounds_this_process,
   host_budget_source_is_degraded,
   host_budget_source_label,
-}
-
-data host_budget_source_authority_disposition: Disposition = Terminal {
-  reason: "Single authority for the inputs to the host memory PLANNING ceiling the v1 governor uses for scheduling. This is not an RSS cap. The observed values stay where measured (cgroup reads or sysctl); an operator environment value is separately a request that may narrow an observation but never replace or widen it. This module owns whether a source is observed, whether it is enforced, whether it is degraded, and how it renders."
 }
 
 fn host_budget_unreadable_on_kernel(kernel: KernelFamily) -> HostBudgetResolution {
