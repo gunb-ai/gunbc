@@ -542,4 +542,8 @@ fn the_local_flag_runs_here_without_attempting_remote_dispatch() {
         !t.contains("attempting remote execution") && !t.contains("remote did not serve"),
         "--local must not enter the remote dispatch; output: {t}"
     );
+    assert!(
+        t.contains("memory-cgroup-bind:") && t.contains("claim route:"),
+        "--local must reach the local prelude and the claim route; output: {t}"
+    );
 }

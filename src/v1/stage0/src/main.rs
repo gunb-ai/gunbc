@@ -589,7 +589,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
         // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
         // a service call, so a mocked request never leaves this host: `test_route` refuses it before
-        // `run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
+        // `try_run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
         // started.
         match test_route(
             &operands,
@@ -603,7 +603,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         ) {
             TestRoute::Local => {}
             TestRoute::Remote => Verdict {
-                status: run_test_remotely(&operands),
+                status: try_run_test_remotely(&operands),
                 message: None,
             }
             .apply(),
@@ -725,7 +725,7 @@ fn test_route(
     }
     // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
     // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
-    // as a verdict, so the request refuses here -- before `run_test_remotely` is entered -- rather
+    // as a verdict, so the request refuses here -- before `try_run_test_remotely` is entered -- rather
     // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
     // this host makes no service call, and `execution_mode_for` gets the real flag.
     if dry_run {
@@ -739,7 +739,7 @@ fn test_route(
 
 /// Run each operand on a remote-build serving host. When remote does not serve one, the request
 /// refuses with exit 2 and stops: nothing runs here in its place.
-fn run_test_remotely(operands: &[String]) -> i32 {
+fn try_run_test_remotely(operands: &[String]) -> i32 {
     eprintln!(
         "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
     );
@@ -751,7 +751,7 @@ fn run_test_remotely(operands: &[String]) -> i32 {
             }
             cli_run::RemoteDispatchOutcome::Unavailable { reason } => {
                 eprintln!(
-                    "REFUSED: gunbc test: remote did not serve {operand} ({reason}); nothing ran here. A refusal before dispatch (no SSH identity, no client slot, no build slice) records no receipt; a host walk that ran records one under .gunbc-remote-receipts/. Report the refusal, or rerun with --local where a ruling admits it."
+                    "REFUSED: gunbc test: remote did not serve {operand} ({reason}); nothing ran here. A receipt may have been recorded under .gunbc-remote-receipts/ (a refusal before dispatch, such as no SSH identity, records none). Report the refusal, or rerun with --local where a ruling admits it."
                 );
                 return 2;
             }
