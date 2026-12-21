@@ -2417,13 +2417,7 @@ pub fn render_rust_applied_type_arg(
         )
     } else {
         {
-            let identity_spelling = rust_type_arg_identity_spelling(
-                n.clone(),
-                generic_param_names.clone(),
-                source_indices.clone(),
-                env.clone(),
-                width_position,
-            );
+            let identity_spelling: std::option::Option<String> = std::option::Option::None;
             match identity_spelling.clone() {
                 Some(identity) => identity.clone(),
                 std::option::Option::None => {
