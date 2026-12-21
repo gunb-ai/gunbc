@@ -337,6 +337,17 @@ pub fn admit_test_execution_mode(
     }
 }
 
+pub fn test_execution_mode_refusal_rendered(cause: Rc<TestExecutionModeRefusal>) -> String {
+    match (*cause.clone()).clone() {
+    crate::gunbc_test_admission::TestExecutionModeRefusal::OptionOnOtherRoute { option: o, .. } => v1_rt::concat(o.clone(), " is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim".to_string()),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::TwoModeFlags { first: f, second: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two mode flags are not one batch's mode: ".to_string(), f.clone()), " and ".to_string()), s.clone()), ". Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination".to_string()),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::DryRunRequestsWetEffects => "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks".to_string(),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::DryRunRequestsRecordedEffects => "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks".to_string(),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::RecordWithoutFixtureStore => "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root".to_string(),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::FixtureStoreWithoutMode => "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)".to_string(),
+}
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum TestSourceRootRefusal {

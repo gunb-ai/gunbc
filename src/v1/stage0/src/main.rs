@@ -516,43 +516,16 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         )
     }
 
-    // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a). Prints the whole-source-
-    // subject compiler identity for the submitted tree and the observed toolchain, computed by the ONE
-    // shared derivation `cli_run::compiler_identity_for_subject`. derive-never-pass-in: it reads the tree
-    // and the toolchain and mints the identity; there is no input through which a caller supplies it.
-    // The trait method is added to the generated dispatch mirror by the heal route.
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
-        match v1_compiler::cli_run::compiler_identity_for_subject(
-            std::path::Path::new(&subject_root),
-            &toolchain,
-        ) {
-            Ok(identity) => {
-                println!("{identity}");
-                std::process::exit(0);
-            }
-            Err(cause) => {
-                eprintln!("REFUSED: {cause}");
-                std::process::exit(2);
-            }
-        }
+        gunbc_cli_dispatch_host_generated::compiler_identity_verb_host_body(
+            self,
+            subject_root,
+            toolchain,
+        )
     }
 
-    // `gunbc build-slice-identity` prints the two sides of the freshness equality `gunbc test`
-    // judges: the build slice derived over the named checkout, and the one this binary carries.
-    // Its body is the one derivation, `target_invocation_host::build_slice_identity_report`.
     fn build_slice_identity_verb(&self, checkout: String) -> ! {
-        match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
-            std::path::Path::new(&checkout),
-        ) {
-            Ok(report) => {
-                print!("{report}");
-                std::process::exit(0);
-            }
-            Err(cause) => {
-                eprintln!("REFUSED: {cause}");
-                std::process::exit(2);
-            }
-        }
+        gunbc_cli_dispatch_host_generated::build_slice_identity_verb_host_body(self, checkout)
     }
 
     fn run_verb(
@@ -589,7 +562,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
         // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
         // a service call, so a mocked request never leaves this host: `test_route` refuses it before
-        // `run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
+        // `try_run_test_remotely` is reached, which is the point where no ssh, bundle or host walk has
         // started.
         match test_route(
             &operands,
@@ -602,15 +575,11 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             &|name| std::env::var(name).ok(),
         ) {
             TestRoute::Local => {}
-            TestRoute::Remote => {
-                if let Some(status) = try_run_test_remotely(&operands) {
-                    Verdict {
-                        status,
-                        message: None,
-                    }
-                    .apply();
-                }
+            TestRoute::Remote => Verdict {
+                status: try_run_test_remotely(&operands),
+                message: None,
             }
+            .apply(),
             TestRoute::Refused(why) => Verdict {
                 status: 2,
                 message: Some(format!("gunbc test: REFUSED: {why}")),
@@ -633,7 +602,9 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             },
         );
         Verdict {
-            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),
+            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
+                outcome.termination,
+            ) as i32,
             message: Some(outcome.message),
         }
         .apply()
@@ -680,6 +651,15 @@ fn test_route(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> TestRoute {
     let set = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
+    if fixture_store
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        return TestRoute::Refused(
+            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
+                .to_string(),
+        );
+    }
     if local || wet || record || fixture_store.is_some() {
         return TestRoute::Local;
     }
@@ -720,7 +700,7 @@ fn test_route(
     }
     // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
     // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
-    // as a verdict, so the request refuses here -- before `run_test_remotely` is entered -- rather
+    // as a verdict, so the request refuses here -- before `try_run_test_remotely` is entered -- rather
     // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
     // this host makes no service call, and `execution_mode_for` gets the real flag.
     if dry_run {
@@ -732,9 +712,9 @@ fn test_route(
     TestRoute::Remote
 }
 
-/// Run each operand on a remote-build serving host in-process by default, falling back
-/// to local execution (`None`) when remote is down or unavailable.
-fn try_run_test_remotely(operands: &[String]) -> Option<i32> {
+/// Run each operand on a remote-build serving host. When remote does not serve one, the request
+/// refuses with exit 2 and stops: nothing runs here in its place.
+fn try_run_test_remotely(operands: &[String]) -> i32 {
     eprintln!(
         "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
     );
@@ -746,13 +726,13 @@ fn try_run_test_remotely(operands: &[String]) -> Option<i32> {
             }
             cli_run::RemoteDispatchOutcome::Unavailable { reason } => {
                 eprintln!(
-                    "gunbc test: remote unavailable ({reason}); falling back to local execution"
+                    "REFUSED: gunbc test: remote did not serve {operand} ({reason}); nothing ran here. A receipt may have been recorded under .gunbc-remote-receipts/ (a refusal before dispatch, such as no SSH identity, records none). Report the refusal, or rerun with --local where a ruling admits it."
                 );
-                return None;
+                return 2;
             }
         }
     }
-    Some(worst)
+    worst
 }
 
 #[cfg(test)]
