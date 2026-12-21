@@ -354,6 +354,28 @@ pub(super) fn program_scope(
                 .to_string_lossy()
                 .as_bytes(),
         );
+    }
+    Ok(finish_scope(
+        h,
+        compiler,
+        source_roots,
+        admission,
+        entry_file,
+        functions,
+    ))
+}
+
+/// Both scope tags use the same ordered invocation fields and compiler slot.
+fn finish_scope(
+    mut h: Sha256,
+    compiler: &str,
+    source_roots: &[String],
+    admission: &str,
+    entry_file: &str,
+    functions: &[String],
+) -> ProgramScope {
+    h.update((source_roots.len() as u64).to_le_bytes());
+    for root in source_roots {
         field(&mut h, root.as_bytes());
     }
     field(&mut h, admission.as_bytes());
@@ -368,11 +390,11 @@ pub(super) fn program_scope(
     field(&mut s, b"slot");
     field(&mut s, compiler.as_bytes());
     field(&mut s, scope.as_bytes());
-    Ok(ProgramScope {
+    ProgramScope {
         compiler: compiler.to_string(),
         scope,
         slot: format!("{:x}", s.finalize()),
-    })
+    }
 }
 
 /// THE FOLD: tag | compiler | closure | scope -> the program's address.
@@ -428,20 +450,12 @@ pub(super) struct ObservedFact {
     pub path: String,
 }
 
-fn anchored(workspace_root: &Path, path: &str) -> PathBuf {
-    if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        workspace_root.join(path)
-    }
-}
-
 /// What a recorded path holds now. A FILE fact is its content digest, or the link text when the path
 /// itself is a link (a followed link is recorded as a file fact on the link); a PROBE fact is the
 /// path's kind; a DIRECTORY fact is the digest of the `.dag` listing beneath it as the resolve's own
 /// walker (`collect_dag_files_result`) enumerates it. `Err` when the observation could not be made.
 fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, String> {
-    let at = anchored(workspace_root, path);
+    let at = workspace_root.join(path);
     match kind {
         "file" => match std::fs::symlink_metadata(&at) {
             Ok(m) if m.file_type().is_symlink() => {
@@ -505,7 +519,7 @@ pub(super) fn file_observation(
 ) -> String {
     match consumed {
         Some(content)
-            if !std::fs::symlink_metadata(anchored(workspace_root, path))
+            if !std::fs::symlink_metadata(workspace_root.join(path))
                 .is_ok_and(|m| m.file_type().is_symlink()) =>
         {
             format!("sha256:{}", hex(content.as_bytes()))
@@ -861,12 +875,13 @@ fn publish(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     linked
 }
 
-/// Encode, seal and publish the resolve's product under the key its observed read set completes, then
-/// its manifest, then bound the programs held to the family budget.
+/// Verify the reads before sealing either product. Worktree reads determine the closure and
+/// require a manifest. An exported slice supplies its own closure and must cover every read.
 pub(super) fn commit(
     root: &Path,
     workspace_root: &Path,
     scope: &ProgramScope,
+    slice: Option<&BinarySourceSlice>,
     recorded: Option<super::demand_acquire::AcquiredReads>,
     record: &ResolvedProgramRecord,
 ) -> Commit {
@@ -880,26 +895,48 @@ pub(super) fn commit(
             cause: "the resolve recorded no read set".to_string(),
         };
     }
+    if let Some(slice) = slice {
+        if let Some((kind, path)) = recorded
+            .facts
+            .iter()
+            .find(|(_, path)| !inside_a_source_root(path, slice))
+        {
+            return Commit::Refused {
+                cause: format!(
+                    "the resolve consulted {kind} {path}, outside the binary's source slice, so the \
+                     slice does not address this program"
+                ),
+            };
+        }
+    }
     let facts = match observe_read_set(workspace_root, &recorded, &record.source_indices) {
         Ok(f) => f,
         Err(cause) => return Commit::Refused { cause },
     };
-    let closure = closure_digest(&facts);
+    let closure = match slice {
+        Some(slice) => slice.closure.clone(),
+        None => {
+            let dir = scope_dir(root, scope);
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return fault(root, "creating", &dir, e).into();
+            }
+            closure_digest(&facts)
+        }
+    };
     let key = program_key(scope, &closure);
-    if let Err(e) = std::fs::create_dir_all(scope_dir(root, scope)) {
-        return fault(root, "creating", &scope_dir(root, scope), e).into();
-    }
     let (size, occupied) = match seal_program(root, &key, record) {
         Ok(sealed) => sealed,
         Err(refused) => return refused,
     };
-    // The manifest is published AFTER the program, so a manifest names a program that was complete
-    // when it appeared. An existing manifest for these facts is the same text.
-    let manifest = manifest_path(root, scope, &closure);
-    match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return fault(root, "publishing", &manifest, e).into(),
+    if slice.is_none() {
+        // The manifest is published AFTER the program, so a manifest names a program that was complete
+        // when it appeared. An existing manifest for these facts is the same text.
+        let manifest = manifest_path(root, scope, &closure);
+        match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return fault(root, "publishing", &manifest, e).into(),
+        }
     }
     if occupied {
         return Commit::Occupied { key };
@@ -1232,27 +1269,7 @@ pub(super) fn binary_slice_scope(
     let mut h = Sha256::new();
     field(&mut h, KEY_TAG);
     field(&mut h, b"binary-slice-scope");
-    h.update((source_roots.len() as u64).to_le_bytes());
-    for root in source_roots {
-        field(&mut h, root.as_bytes());
-    }
-    field(&mut h, admission.as_bytes());
-    field(&mut h, entry_file.as_bytes());
-    h.update((functions.len() as u64).to_le_bytes());
-    for f in functions {
-        field(&mut h, f.as_bytes());
-    }
-    let scope = format!("{:x}", h.finalize());
-    let mut s = Sha256::new();
-    field(&mut s, KEY_TAG);
-    field(&mut s, b"slot");
-    field(&mut s, compiler.as_bytes());
-    field(&mut s, scope.as_bytes());
-    ProgramScope {
-        compiler: compiler.to_string(),
-        scope,
-        slot: format!("{:x}", s.finalize()),
-    }
+    finish_scope(h, compiler, source_roots, admission, entry_file, functions)
 }
 
 /// The addressed lookup: the slice completes the key before any resolve, so the program is read
@@ -1264,65 +1281,16 @@ pub(super) fn lookup_addressed(root: &Path, scope: &ProgramScope, closure: &str)
 }
 
 /// Whether a workspace-relative read-set path lies inside one of the slice's source roots.
-fn inside_a_source_root(path: &str, source_roots: &[String]) -> bool {
+fn inside_a_source_root(path: &str, slice: &BinarySourceSlice) -> bool {
     let spelled = Path::new(path);
     !spelled.is_absolute()
         && spelled
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
-        && source_roots
+        && slice
+            .roots
             .iter()
-            .any(|root| spelled == Path::new(root) || spelled.starts_with(root))
-}
-
-/// Commit a program keyed by a slice. The resolve's read set is observed against the exported slice
-/// as for any commit -- a file that moved under the resolve keys nothing -- and every fact must lie
-/// inside a source root: a fact outside the slice is an input the slice does not address, so such a
-/// resolve commits nothing.
-pub(super) fn commit_addressed(
-    root: &Path,
-    slice_root: &Path,
-    scope: &ProgramScope,
-    slice: &BinarySourceSlice,
-    recorded: Option<super::demand_acquire::AcquiredReads>,
-    record: &ResolvedProgramRecord,
-) -> Commit {
-    let Some(recorded) = recorded else {
-        return Commit::Refused {
-            cause: "the resolve's read set was not collected".to_string(),
-        };
-    };
-    if recorded.facts.is_empty() {
-        return Commit::Refused {
-            cause: "the resolve recorded no read set".to_string(),
-        };
-    }
-    let source_roots: Vec<String> = slice.roots.iter().map(|(r, _)| r.clone()).collect();
-    if let Some((kind, path)) = recorded
-        .facts
-        .iter()
-        .find(|(_, path)| !inside_a_source_root(path, &source_roots))
-    {
-        return Commit::Refused {
-            cause: format!(
-                "the resolve consulted {kind} {path}, outside the binary's source slice, so the \
-                 slice does not address this program"
-            ),
-        };
-    }
-    let facts = match observe_read_set(slice_root, &recorded, &record.source_indices) {
-        Ok(f) => f,
-        Err(cause) => return Commit::Refused { cause },
-    };
-    let key = program_key(scope, &slice.closure);
-    let (size, occupied) = match seal_program(root, &key, record) {
-        Ok(sealed) => sealed,
-        Err(refused) => return refused,
-    };
-    if occupied {
-        return Commit::Occupied { key };
-    }
-    stored_within_budget(root, key, size, facts.len())
+            .any(|(root, _)| spelled.starts_with(root))
 }
 
 /// The directory prefix of a slice exported for one resolve.
@@ -2133,11 +2101,11 @@ mod binary_slice_tests {
             Lookup::Miss
         ));
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
-        let committed = commit_addressed(
+        let committed = commit(
             &store,
             &exported,
             &scope,
-            &slice,
+            Some(&slice),
             read_set(
                 &exported,
                 &[("file", "dag/probe/entry.dag"), ("dir", "src/v2")],
@@ -2189,11 +2157,11 @@ mod binary_slice_tests {
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
         let other = scope_of("sha256:another-binary");
         assert!(matches!(
-            commit_addressed(
+            commit(
                 &store,
                 &exported,
                 &other,
-                &slice,
+                Some(&slice),
                 read_set(&exported, &[("file", "dag/probe/entry.dag")]),
                 &empty_record(),
             ),
@@ -2234,11 +2202,11 @@ mod binary_slice_tests {
         );
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
         for outside in ["README", "/etc/hostname", "dag/../README", "dagger/x.dag"] {
-            let refused = commit_addressed(
+            let refused = commit(
                 &store,
                 &exported,
                 &scope,
-                &slice,
+                Some(&slice),
                 read_set(
                     &exported,
                     &[("file", "dag/probe/entry.dag"), ("probe", outside)],

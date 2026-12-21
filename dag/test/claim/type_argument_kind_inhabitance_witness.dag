@@ -1,61 +1,25 @@
 module test.claim.type_argument_kind_inhabitance_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  censuses_differ_by_exactly_the_target_key,
-}
-import std.types { String, Bool, Int }
+import std.types { String }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
+  row_blocking_classes_at_least,
   row_with_emitted_text,
-  single_module_fixture
-}
-
-fn kind_mismatch_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeArgumentKindMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn type_param_value_position_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeParameterInValuePosition")))
-    CensusNotRunnable { cause: _ } => -1
-  }
+  single_module_fixture,
 }
 
 fn kind_named_non_inhabitant_source() -> String {
   "module kindprobe.neg_named\n\nimport std.types { Int, String }\n\ntype WidthResolution\n  = StaticWidthIndex\n  | PointerWidth\n\ntype Phantom\ntype Width<bits: WidthResolution> = Phantom\n\ntype Use = Width<String>\n\n"
 }
 
-test fn a_named_non_inhabitant_at_a_kinded_position_must_refuse() -> Bool {
-  kind_mismatch_blocking_count(source: kind_named_non_inhabitant_source()) >= 1
-}
-
 fn kind_unrelated_type_source() -> String {
   "module kindprobe.neg_unrelated\n\nimport std.types { Int, String }\n\ntype WidthResolution\n  = StaticWidthIndex\n  | PointerWidth\n\ntype Phantom\ntype Width<bits: WidthResolution> = Phantom\n\ntype UnrelatedType\ntype Use = Width<UnrelatedType>\n\n"
 }
 
-test fn a_bodyless_type_of_the_same_shape_as_an_arm_must_still_refuse() -> Bool {
-  kind_mismatch_blocking_count(source: kind_unrelated_type_source()) >= 1
-}
-
 fn type_param_in_value_position_source() -> String {
   "module kindprobe.neg_valuepos\n\nimport std.types { Int, String }\n\ntype WidthResolution\n  = StaticWidthIndex\n  | PointerWidth\n\ntype Phantom\ntype Width<bits: WidthResolution> = Phantom\n\nfn any_param<T>(x: T) -> Int {\n  T\n}\n\n"
-}
-
-test fn a_type_parameter_in_value_position_must_refuse() -> Bool {
-  type_param_value_position_blocking_count(source: type_param_in_value_position_source()) >= 1
 }
 
 fn kind_declared_inhabitant_source() -> String {
@@ -78,3 +42,25 @@ fn generic_fn_positive_source() -> String {
 
 test data a_generic_function_not_misusing_its_parameter_still_compiles: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(generic_fn_positive_source())), "src/kindprobe_pos_generic_fn.rs", [], [])
+
+
+test data a_named_non_inhabitant_at_a_kinded_position_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: kind_named_non_inhabitant_source())),
+    classes: ["TypeArgumentKindMismatch"],
+    k: 1,
+  )
+
+test data a_bodyless_type_of_the_same_shape_as_an_arm_must_still_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: kind_unrelated_type_source())),
+    classes: ["TypeArgumentKindMismatch"],
+    k: 1,
+  )
+
+test data a_type_parameter_in_value_position_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: type_param_in_value_position_source())),
+    classes: ["TypeParameterInValuePosition"],
+    k: 1,
+  )

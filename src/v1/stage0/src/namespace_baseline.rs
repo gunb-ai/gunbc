@@ -874,34 +874,6 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
     ))
 }
 
-/// The observed environment closure in the live checkout. Historical revisions have their own roots.
-#[derive(Default)]
-pub struct LiveDagIndex {
-    paths: std::cell::OnceCell<BTreeSet<String>>,
-}
-
-impl LiveDagIndex {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-/// Whether two revisions share a parse environment, and the base's environment when they do not.
-#[derive(Debug, Clone)]
-pub enum EnvironmentAgreement {
-    /// Every file declaring the environment is byte-identical across the two revisions.
-    ///
-    /// Equal object ids are equal content, so the environments are identical BY CONSTRUCTION rather
-    /// than by a comparison that could be wrong. Nothing needs loading, and the changed-file
-    /// baseline reconstruction stays valid.
-    Identical,
-    /// The declaring files differ, so the base must be read under its own environment.
-    Differs {
-        base_environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-        differing_paths: Vec<String>,
-    },
-}
-
 /// The path whose declarations the kernel-name set is derived from.
 const KERNEL_TYPES_PATH: &str = "dag/std/types.dag";
 

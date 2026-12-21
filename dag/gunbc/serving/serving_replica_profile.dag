@@ -1,6 +1,6 @@
 module gunbc.serving.serving_replica_profile
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
+import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group, strata_card_deployment }
 import std.types { Bool, List, NonEmptyStr, String }
 import std.nat { Nat, nat_ceil_div }
 import std.optional { Optional, Present, Absent }
@@ -35,16 +35,15 @@ import gunbc.serving.serving_host_memory {
   ServingEngineMemory, ServingMemoryAssumed, ServingMemoryRead, ServingMemoryReading, ServingMemoryUnread,
   host_6ce85c_engine_as_launched, srv1_lmcache_l1_tier, srv1_vllm_disk_snapshot_cost, srv1_vllm_disk_tier,
   srv1_vllm_engine_memory,
-  srv3_strata_engine_memory, srv3_strata_snapshot_cost,
-  srv4_serving_engine_memory, srv4_strata_snapshot_cost, srv4_strata_parked_budget,
   strata_iq3_s_snapshot_cost,
 }
 import gunbc.serving.serving_layout {
   ArtifactHeldEvictable, ArtifactHeldPinned, ServingArtifactHold, ServingArtifactRung, ServingDevice,
-  ServingLayoutResult,
+  ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingResourceGrant,
+  ServingCardClass, ServingCardRow, serving_card_device, serving_layout_host_memory, rtx_2000_ada_sm89_card_class,
   ServingSharedArtifact, host_6ce85c_a16_buses, host_6ce85c_grant, host_6ce85c_routed_expert_artifact,
-  serving_artifact_charged_host_ram, srv3_grant, srv3_layout, srv3_routed_expert_artifact, srv4_grant,
-  srv4_layout, srv4_routed_expert_artifact,
+  serving_artifact_charged_host_ram, srv3_card_rows, srv3_grant, srv3_layout, srv4_card_0, srv4_card_rows, srv4_grant,
+  srv4_layout,
 }
 import gunbc.serving.serving_warm_admission { ServingWarmAdmission }
 import gunbc.serving.serving_capacity_anchor {
@@ -65,9 +64,9 @@ import gunbc.serving.srv1_serving_launch { LilServeLaunch, srv1_serving_launch }
 import extdeps.vllm.lil_serve {
   LilServeHardware, LilServeHardwareName, LilServeProfile, LilServeProfileName,
 }
-import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact, srv3_strata_launch_parameters }
-import gunbc.serving.strata_parked_tier { strata_warm_admission, srv4_strata_rung_admissible }
-import gunbc.serving.serving_benchmark_run_receipt { ServingArtifact }
+import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact }
+import gunbc.serving.serving_benchmark_run_receipt { ServingArtifact, ServingArtifactFile }
+import std.content_hash { Sha256Digest }
 
 type ServingEngineKind = LilVllm | StrataEngine
 
@@ -532,119 +531,104 @@ data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
   board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
 )
 
-data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: srv3_strata_names.deployment,
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters are calm-crab-645's, carried by the benchmark cell's parameter row (strata_ada_pair_cell srv3_strata_launch_parameters); the live cfg.json was hand-edited and its parallel 8 -> 2 on 2026-11-24 -- re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' rows/s median 26.3 over 3,657 windows, mixed context, 2026-11-08") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log 'slot takes N tokens (copied in M ms)': 148-296 ms for 64-131k tokens, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: srv3_strata_names.deployment as String, group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplicaProfile {
-  id: srv3_strata_names.deployment,
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: GpuKvPoolRead {
-    tokens: token_count(count: 150000),
-    standing: borrowed(o: "fixture: a hypothetical binding GPU KV pool (150,000 tokens -> floor 1 at the 100k policy context); re-read the engine's GPU KV cache size before giving any real card a binding pool"),
-    provenance: "fixture only: a Strata card whose GPU KV pool was READ and binds below its 2-turn shape" as NonEmptyStr,
-  },
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters, as srv3_strata_profile; re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' 26 tok/s at 2-way, 2026-11-08; same reading as srv3_strata_profile") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log slot restore times 148-296 ms, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: srv3_strata_names.deployment as String, group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-data srv4_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: srv4_strata_names.deployment,
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "BORROWED: srv4 runs the same IQ3_S shards as srv3 and its digest was read THERE; read srv4's own artifact digests before quoting srv4's model as verified"),
-    flags: Absent,
-    flags_standing: Present { value: borrowed(o: "srv4's launched flags (--batch 8, experts mmap) are described in its serving_host_memory rows and operator notes; read the live unit's ExecStart before quoting flags") },
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "borrowed from srv3 (same RTX 2000 Ada pair and iq3_s): one turn at 100-125k decodes ~30 tok/s; read srv4's own engine log") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "borrowed from srv3's cold turns; read srv4's own"),
-  },
-  warm_ladder: [
-    engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own")),
-    slot_file_warm_swap(admissible: strata_warm_admission(v: srv4_strata_rung_admissible()), budget: srv4_strata_parked_budget, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "no save/restore timing exists for srv4 slot files: the operator declined the measurement, so 1500 ms is derived from the declared snapshot cost against the 2.50 GB/s drive plus deserialization. Read a save and a restore of a ~100k-context conversation on srv4 against the immutable model and quote the milliseconds; until then this rung's contribution is an estimate" as NonEmptyStr }, durability: SurvivesProcessRestart),
+data qwen4_compact_artifact: ServingArtifact = ServingArtifact {
+  name: "Qwen4-35B-A3B-Strata Compact" as NonEmptyStr,
+  quantization: "strata q4_lite compact" as NonEmptyStr,
+  files: [
+    ServingArtifactFile { name: "Qwen4-35B-A3B-Compact.strata" as NonEmptyStr, digest: Sha256Digest { hex: "57bd0ebba1813cbbc0677803fe63ea35a09bb6131273da765a8a2dde979a4829" } },
+    ServingArtifactFile { name: "Qwen4-35B-A3B-MTP.strata" as NonEmptyStr, digest: Sha256Digest { hex: "a88c15d27b271bb379ff03755c49bea761d5c17ec55ddb0b3ef36e1a3eebcbc2" } },
+    ServingArtifactFile { name: "Qwen4-35B-A3B-PLE-Q4.gguf" as NonEmptyStr, digest: Sha256Digest { hex: "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60" } },
   ],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: srv4_strata_names.deployment as String, group: srv4_strata_names.daily_engine),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
 }
 
-data srv_strata_profile_unread: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv-strata-unread",
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "same IQ3_S shards as srv3/srv4; the digest was read on srv3"),
-    flags: Absent,
-    flags_standing: Absent,
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as NonEmptyStr },
-  warm_ladder: [engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own"))],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv-strata-unread", group: srv4_strata_names.daily_engine),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
+fn qwen4_card_gpu_kv_pool() -> ServingGpuKvPool {
+  GpuKvPoolNotBinding {
+    reason: "the card's KV holds the one slot at the fleet context (the card class profile's device_min_elastic_vram), so the shape's turns are bounded by the one-slot device grant before the pool can bind" as NonEmptyStr,
+    trigger: "the card class launches more than one slot, or a context above serving_fleet_context_cap -- either makes the KV pool the binding term" as NonEmptyStr,
+  }
 }
+
+fn qwen4_card_engine_memory(grant: ServingResourceGrant, class: ServingCardClass, layout: ServingLayoutResult, group: NonEmptyStr) -> Optional<ServingEngineMemory> {
+  match layout {
+    ServingLayoutRefused { refusal: _ } => Absent
+    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      serving_layout_host_memory(g: grant, b: class.profile, configs: rs).engines
+        |> filter(e => (e.name as String) == (group as String))
+        |> first()
+  }
+}
+
+fn qwen4_card_profile_as(id: NonEmptyStr, host: HostIdentity, names: StrataNames, grant: ServingResourceGrant, layout: ServingLayoutResult, class: ServingCardClass, row: ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  let group = strata_card_group(names: names, bus: row.bus)
+  ServingReplicaProfile {
+    id: id,
+    host: host,
+    engine_kind: StrataEngine,
+    gpu_kv_pool: qwen4_card_gpu_kv_pool(),
+    model: StrataModel {
+      artifact: qwen4_compact_artifact,
+      artifact_standing: borrowed(o: "sha256 of each file computed on srv3 and on srv4 after download (2026-12-19/20), equal to the SHA256SUMS beside the files in the Hugging Face repository strata-engine/Qwen4-35B-A3B-Strata; cite that repository's revision before quoting the digests as upstream's"),
+      flags: Absent,
+      flags_standing: Present { value: borrowed(o: "strata-q4-lite takes no StrataServeFlags: this replica's launch is its card class's StrataQ4LiteLaunch (gunbc.serving.serving_layout rtx_2000_ada_sm89_card_class), and no route renders a unit from it yet") },
+    },
+    gpu: [card_of(d: serving_card_device(class: class, row: row), host: host)],
+    parallelism: ReplicaOnOneDevice,
+    context_window: serving_fleet_context_cap,
+    figures: figures,
+    warm_ladder: [],
+    grant: serving_replica_grant_for(layout: layout, deployment: id as String, group: group),
+    engine_memory: qwen4_card_engine_memory(grant: grant, class: class, layout: layout, group: group),
+    expert_artifact: Absent,
+    monthly_cost: Absent,
+    monthly_cost_standing: Absent,
+  }
+}
+
+fn qwen4_card_profile(host: HostIdentity, names: StrataNames, grant: ServingResourceGrant, layout: ServingLayoutResult, class: ServingCardClass, row: ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  qwen4_card_profile_as(id: strata_card_deployment(names: names, card: row.card), host: host, names: names, grant: grant, layout: layout, class: class, row: row, figures: figures)
+}
+
+data srv3_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: token_count(count: 211447),
+  throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "srv3 GPU0 at its 40 W cap, one turn with 211,447 prompt tokens: 30.18 tok/s warm decode (2026-12-19); the two cards decoding together at ~211K read ~30 tok/s each. One reading per card, not a run-to-run spread") },
+  cold_prefill: Present { value: tokens_per_second(count: 640) },
+  cold_prefill_standing: borrowed(o: "srv3 GPU0 cold prefill of the 211,447-token prompt, ~640-670 tok/s (2026-12-19)"),
+}
+
+data srv4_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: token_count(count: 211420),
+  throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, one turn with 211,420 prompt tokens: 13.90 tok/s warm decode over 2,400 completion tokens, power-throttled at 29.8 W average (2026-12-20T16:11-16:14Z); host memory flat across the decode window (5,612-5,618 MiB, 0 major faults) and PCIe RX averaging 1.6 MB/s, with 0 of the experts taken by the KV. One reading on one card, not a run-to-run spread") },
+  cold_prefill: Present { value: tokens_per_second(count: 363) },
+  cold_prefill_standing: borrowed(o: "srv4 GPU0 cold prefill of the 211,420-token prompt at its 30 W cap: TTFT 581.2 s, so ~364 tok/s (2026-12-20)"),
+}
+
+fn srv3_qwen4_card_profile(row: ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: operator_host_srv3, names: srv3_strata_names, grant: srv3_grant, layout: srv3_layout, class: rtx_2000_ada_sm89_card_class, row: row, figures: srv3_qwen4_card_figures)
+}
+
+fn srv4_qwen4_card_profile(row: ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: operator_host_srv4, names: srv4_strata_names, grant: srv4_grant, layout: srv4_layout, class: rtx_2000_ada_sm89_card_class, row: row, figures: srv4_qwen4_card_figures)
+}
+
+data srv3_qwen4_card_profiles: List<ServingReplicaProfile> = map(srv3_card_rows, r => srv3_qwen4_card_profile(row: r))
+
+data srv4_qwen4_card_profiles: List<ServingReplicaProfile> = map(srv4_card_rows, r => srv4_qwen4_card_profile(row: r))
+
+fn srv_strata_profile_unread_on(row: ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile_as(
+    id: "srv-strata-unread" as NonEmptyStr,
+    host: operator_host_srv4,
+    names: srv4_strata_names,
+    grant: srv4_grant,
+    layout: srv4_layout,
+    class: rtx_2000_ada_sm89_card_class,
+    row: row,
+    figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as NonEmptyStr },
+  )
+}
+
+data srv_strata_profile_unread: ServingReplicaProfile = srv_strata_profile_unread_on(row: srv4_card_0)
+
 fn h11_strata_profile(bus: String) -> ServingReplicaProfile {
   let engine = host_6ce85c_engine_as_launched(bus: bus)
   h11_strata_profile_with_grant(
@@ -693,7 +677,7 @@ fn replicas_on_host(host: HostIdentity) -> List<ServingReplicaProfile> {
 }
 
 data serving_replica_roster: List<ServingReplicaProfile> =
-  concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile],
+  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles)),
          map(host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
 
 type StrataDeployedBuildObservation {
@@ -1033,10 +1017,6 @@ fn parking_is_left_to_the_build(a: StrataParkingAgreement) -> Bool {
     _ => false
   }
 }
-
-fn srv3_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv3_strata_profile) }
-
-fn srv4_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv4_strata_profile) }
 
 type ReplicaRunIdentity {
   checkpoint: HubRepoId

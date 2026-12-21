@@ -1,15 +1,15 @@
 module gunbc.serving.router_dev_policy
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
+import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group }
 import std.optional { Optional, Present, Absent }
 import std.types { String, Int, Bool, List, Port, NonEmptyStr, Timestamp }
 import std.nat { Nat }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused }
-import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, serving_shape_refusal_message }
-import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_strata_profile, srv4_strata_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
+import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingCardClass, ServingCardRow, rtx_2000_ada_sm89_card_class, srv3_card_0, srv3_card_1, srv4_card_0, srv4_card_1 }
+import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, ShapeAnchorContextShorterThanPolicy, ShapeColdPrefillUnread, serving_shape_refusal_message }
+import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_qwen4_card_profile, srv4_qwen4_card_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
 import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
 import extdeps.uri { uri_https, uri_wire }
 import extdeps.currency.currency { CurrencyCode, Usd, currency_alphabetic_code }
@@ -978,6 +978,8 @@ fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<St
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
     name: name,
+    model: router_dev_iq3_s_model(),
+    effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
     port: port,
     tls_name: Absent,
@@ -1013,12 +1015,20 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
       naming: n,
       cause: "the anchor's aggregate throughput is unread: this host has never produced a throughput reading, so it is named and kept out of service until it serves" as NonEmptyStr,
     }
+    ServingShapeRefused { deployment: _, reason: ShapeAnchorContextShorterThanPolicy } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor was read only at a context shorter than the policy's anchor context, so no capacity at the policy context is derivable from it: the replica is named and kept out of service until its throughput is read at the policy's anchor context" as NonEmptyStr,
+    }
+    ServingShapeRefused { deployment: _, reason: ShapeColdPrefillUnread } => ReplicaUnread {
+      naming: n,
+      cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as NonEmptyStr,
+    }
     _ => match router_dev_shaped(shape: shape, row: (cap, retention, rests) => RouterDevUpstream {
       name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-      model: router_dev_iq3_s_model(), capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+      model: n.model, capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
       retiring_names: n.retiring, in_service: true,
       retention: retention,
-      effort_effects: iq3_s_effort_rules(),
+      effort_effects: n.effort_effects,
       capacity_rests_on: rests,
     }) {
       RouterDevShapedRow { row: u } => ReplicaRow { row: u }
@@ -1030,10 +1040,10 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
 fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, engine_host: String) -> RouterDevUpstream {
   RouterDevUpstream {
     name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-    model: router_dev_iq3_s_model(), capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    model: n.model, capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: n.retiring, in_service: false,
     retention: NoRetention,
-    effort_effects: iq3_s_effort_rules(),
+    effort_effects: n.effort_effects,
     capacity_rests_on: [TranscribedUncited { read_obligation: cause }],
   }
 }
@@ -1041,6 +1051,8 @@ fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, 
 type RouterDevReplicaNaming {
   group: String
   name: String
+  model: String
+  effort_effects: List<RouterDevEffortRule>
   scheme: RouterUpstreamScheme
   port: Port
   tls_name: String?
@@ -1057,12 +1069,32 @@ fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
   ]
 }
 
+fn router_dev_card_naming(names: StrataNames, class: ServingCardClass, row: ServingCardRow, profile: ServingReplicaProfile, retiring: List<String>) -> RouterDevReplicaNaming {
+  RouterDevReplicaNaming {
+    group: strata_card_group(names: names, bus: row.bus) as String,
+    name: profile.id as String,
+    model: class.launch.served_model_name as String,
+    effort_effects: no_effort_rules(),
+    scheme: UpstreamHttp,
+    port: row.port,
+    tls_name: Absent,
+    anchor: AnchorStrataProfile { profile: profile },
+    retiring: retiring,
+  }
+}
+
 fn router_dev_srv3_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: "strata-pool", name: srv3_strata_names.deployment as String, scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: ["h11-c1"] }]
+  [
+    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_0, profile: srv3_qwen4_card_profile(row: srv3_card_0), retiring: [srv3_strata_names.deployment as String, "h11-c1"]),
+    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_1, profile: srv3_qwen4_card_profile(row: srv3_card_1), retiring: []),
+  ]
 }
 
 fn router_dev_srv4_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: srv4_strata_names.daily_engine as String, name: srv4_strata_names.deployment as String, scheme: UpstreamHttps, port: 18443, tls_name: Present { value: srv4_strata_names.hostname }, anchor: AnchorStrataProfile { profile: srv4_strata_profile }, retiring: [] }]
+  [
+    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_0, profile: srv4_qwen4_card_profile(row: srv4_card_0), retiring: [srv4_strata_names.deployment as String]),
+    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_1, profile: srv4_qwen4_card_profile(row: srv4_card_1), retiring: []),
+  ]
 }
 
 type RouterDevReplicaProjection
@@ -1378,18 +1410,18 @@ data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
     name: srv3_strata_names.deployment,
     live_cap: 2,
     live_retain: 16,
-    standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "cap agrees with the render (2, from srv3_strata_profile's anchor). retain is 16 on the host against the anchor's 8: it is set to what the engine can actually hold, 16 of its 24 conversation-cache slots, and not to a throughput derivation. The engine's own slot count and its 'parallel' setting are the sibling class that owns the relationship between engine parallelism and the router's cap (the live setting is recorded in gunbc.serving.serving_layout); this row records the host's number, and that the anchor has never read a cache capacity for srv3." as NonEmptyStr,
+    standing: RowNoRenderProduces {
+      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-strata-0 and srv3-strata-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
     },
   },
   RouterLiveRow {
     name: srv4_strata_names.deployment,
     live_cap: 1,
     live_retain: 8,
-    standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "cap agrees with the render (1, from srv4_strata_profile's anchor). retain is 8 on the host against the anchor's 4: the engine's whole conversation-cache slot count. srv4's cache budget is itself the subject of the srv4 memory-budget class, whose cgroup limit (96G/112G since 2026-11-24, gunbc.serving.serving_host_memory) is what had been starving the cache -- so this retain is a card capacity the operator chose the moment the cgroup stopped refusing to park conversations." as NonEmptyStr,
+    standing: RowNoRenderProduces {
+      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-strata-0 and srv4-strata-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
     },
   },
   RouterLiveRow {
@@ -1435,6 +1467,10 @@ data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<Non
   "h11-07" as NonEmptyStr,
   "h11-08" as NonEmptyStr,
   "h11-88" as NonEmptyStr,
+  "srv3-strata-0" as NonEmptyStr,
+  "srv3-strata-1" as NonEmptyStr,
+  "srv4-strata-0" as NonEmptyStr,
+  "srv4-strata-1" as NonEmptyStr,
 ]
 
 type RouterRemovedRow {
