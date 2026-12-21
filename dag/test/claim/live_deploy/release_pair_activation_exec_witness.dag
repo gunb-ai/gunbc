@@ -74,6 +74,8 @@ import gunbc.live_deploy.release_pair_activation {
   MemberVerified,
 }
 import gunbc.live_deploy.deployment_execution_lease {
+  deployment_execution_lease_grant_list_version,
+  deployment_execution_lease_grant_list_admits,
   deployment_execution_lease_publish_operand_guard,
   deployment_execution_lease_path,
   deployment_execution_under_lease_command,
@@ -194,7 +196,7 @@ import extdeps.sudo.nopasswd_decision {
   SudoVersionUnobserved,
   sudo_decision_from_run,
 }
-import extdeps.shell.exec { ProcessObservation, ProcessRunOutcome, ProcessRan, ProcessNotSpawned, process_observation }
+import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, process_observation }
 import gunbc.host.host_effect {
   HostEffectTransport,
   LocalShell,
@@ -205,9 +207,7 @@ import gunbc.host.host_effect {
   SudoNopasswdGrantListProbe,
   SshShell,
 }
-import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host, reconcile_sudo_nopasswd_grant_list_outcome }
-import gunbc.typed_argv_exec { TypedArgvExecConverged }
-import extdeps.ssh.session { SshSessionExecResult }
+import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host }
 import gunbc.fleet.fleet_intent { srv1_host }
 import std.realization_reconcile { Converged, NotConverged }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_local_access }
@@ -2278,13 +2278,13 @@ fn w_lease_adopt_sudoers_policy() -> String {
       f: g =>
         if string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
           concat(
-            concat(concat(g.command_path as String, " "), if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }),
-            concat("~", concat(replace(s: g.command_path as String, from: "/usr/bin/", to: ""), concat(" ", if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }))),
+            concat(g.command_path as String, if g.sudoers_argument_shape == "" { " *" } else { g.sudoers_argument_shape as String }),
+            concat("~", concat(replace(s: g.command_path as String, from: "/usr/bin/", to: ""), if g.sudoers_argument_shape == "" { " *" } else { g.sudoers_argument_shape as String })),
           )
         } else {
           concat(
-            concat(g.command_path as String, " "),
-            if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String },
+            g.command_path as String,
+            if g.sudoers_argument_shape == "" { " *" } else { g.sudoers_argument_shape as String },
           )
         },
     ),
@@ -2296,8 +2296,8 @@ fn w_lease_adopt_sudoers_policy() -> String {
 fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
   let ln_shape = concat(" ", join(fleet_lease_ln_shape_words(base_root: base_root), " "))
   let mk_shape = concat(" ", join(fleet_lease_mkdir_shape_words(base_root: base_root), " "))
-  let ln_rule = concat(concat("/usr/bin/ln ", ln_shape), concat("~", concat("ln ", ln_shape)))
-  let mk_rule = concat(concat("/usr/bin/mkdir ", mk_shape), concat("~", concat("mkdir ", mk_shape)))
+  let ln_rule = concat(concat("/usr/bin/ln", ln_shape), concat("~", concat("ln", ln_shape)))
+  let mk_rule = concat(concat("/usr/bin/mkdir", mk_shape), concat("~", concat("mkdir", mk_shape)))
   concat(concat(ln_rule, "~"), mk_rule)
 }
 
@@ -3298,66 +3298,31 @@ fn w_sudo_ran(exit_code: Int, stdout: String, stderr: String) -> ProcessRunOutco
   ProcessRan { observation: process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
 }
 
-fn w_stub_observation(claim: String, args: List<String>) -> ProcessRunOutcome {
-  match run_shell_command_capture(
-    command: w_argv(program: w_uncataloged(name: w_lease_adopt_stub_path(claim: claim)), arguments: args),
-    transport: LocalExec,
+fn w_grant_prod_reconcile(claim: String, probe: SudoNopasswdGrantListProbeShape) -> Bool {
+  let program = uncataloged_program(invocation: w_lease_adopt_stub_path(claim: claim) as NonEmptyStr)
+  let version = deployment_execution_lease_grant_list_version(program: program)
+  match deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: probe.command_path,
+    list_argv: probe.list_argv,
   ) {
-    ProcessOutputPresent { text } => ProcessRan { observation: process_observation(exit_code: 0, stdout: text, stderr: "") }
-    ProcessOutputAbsent => ProcessNotSpawned { program: "sudo-stub" as NonEmptyStr, cause: "the sudo stand-in did not run" as NonEmptyStr }
-    ProcessRefused { exit_code: code, stderr: err } => ProcessRan { observation: process_observation(exit_code: code, stdout: "", stderr: err) }
+    Absent => true
+    Present { value: _ } => false
   }
 }
 
-fn w_grant_prod_reconcile(claim: String, probe: SudoNopasswdGrantListProbeShape, ask_args: List<String>) -> Bool {
-  let version = w_stub_observation(claim: claim, args: ["-n", "-V"])
-  let ask = w_stub_observation(claim: claim, args: ask_args)
-  let ask_result = match ask {
-    ProcessRan { observation: o } =>
-      SshSessionExecResult { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent }
-    ProcessNotSpawned { program: _, cause: why } =>
-      SshSessionExecResult { exit_code: 127, success: false, stdout: "", stderr: why as String, wall_deadline_seconds: Absent }
-  }
-  match reconcile_sudo_nopasswd_grant_list_outcome(
-    probe: probe,
-    version_outcome: version,
-    outcome: TypedArgvExecConverged { result: ask_result },
-    intent: HostEffectIntent {
-      target: HostOs { node: srv1_host },
-      effect: SudoNopasswdGrantListProbe { probe: probe },
-      evidence: host_effect_identity_evidence,
-      transport: SshShell { ssh_host: "srv1" as NonEmptyStr },
-      privilege_denial: none,
-    },
+fn w_grant_prod_not_admits(claim: String, probe: SudoNopasswdGrantListProbeShape) -> Bool {
+  let program = uncataloged_program(invocation: w_lease_adopt_stub_path(claim: claim) as NonEmptyStr)
+  let version = deployment_execution_lease_grant_list_version(program: program)
+  match deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: probe.command_path,
+    list_argv: probe.list_argv,
   ) {
-    Converged { evidence: _, applied: _ } => true
-    NotConverged { reason: _, applied: _ } => false
-  }
-}
-
-fn w_grant_prod_not_admits(claim: String, probe: SudoNopasswdGrantListProbeShape, ask_args: List<String>) -> Bool {
-  let version = w_stub_observation(claim: claim, args: ["-n", "-V"])
-  let ask = w_stub_observation(claim: claim, args: ask_args)
-  let ask_result = match ask {
-    ProcessRan { observation: o } =>
-      SshSessionExecResult { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent }
-    ProcessNotSpawned { program: _, cause: why } =>
-      SshSessionExecResult { exit_code: 127, success: false, stdout: "", stderr: why as String, wall_deadline_seconds: Absent }
-  }
-  match reconcile_sudo_nopasswd_grant_list_outcome(
-    probe: probe,
-    version_outcome: version,
-    outcome: TypedArgvExecConverged { result: ask_result },
-    intent: HostEffectIntent {
-      target: HostOs { node: srv1_host },
-      effect: SudoNopasswdGrantListProbe { probe: probe },
-      evidence: host_effect_identity_evidence,
-      transport: SshShell { ssh_host: "srv1" as NonEmptyStr },
-      privilege_denial: none,
-    },
-  ) {
-    Converged { evidence: _, applied: _ } => false
-    NotConverged { reason: _, applied: _ } => true
+    Absent => false
+    Present { value: why } => (why as String) != ""
   }
 }
 
@@ -3400,12 +3365,10 @@ test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> B
     let ln_prod_admits = w_grant_prod_reconcile(
       claim: claim,
       probe: w_lease_adopt_ln_probe(),
-      ask_args: w_sudo_ask_args(probe: w_lease_adopt_ln_probe()),
     )
     let mkdir_prod_admits = w_grant_prod_reconcile(
       claim: claim,
       probe: w_lease_adopt_mkdir_probe(),
-      ask_args: w_sudo_ask_args(probe: w_lease_adopt_mkdir_probe()),
     )
     ln_ok && mkdir_ok
       && ln_prod_admits && mkdir_prod_admits
@@ -3481,8 +3444,10 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
     let listed = w_lease_adopt_stub_stdout(claim: claim)
     let prod_not_admits = w_grant_prod_not_admits(
       claim: claim,
-      probe: w_lease_adopt_mkdir_probe(),
-      ask_args: ["-n", "-ll", "/usr/bin/mkdir", "--", traversal_stage],
+      probe: SudoNopasswdGrantListProbeShape {
+        command_path: "/usr/bin/mkdir" as NonEmptyStr,
+        list_argv: concat("-- ", traversal_stage),
+      },
     )
     rule_refuses && prod_not_admits && string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/mkdir")
       && match guard {

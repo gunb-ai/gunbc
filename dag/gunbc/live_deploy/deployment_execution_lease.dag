@@ -7,10 +7,29 @@ import std.host_text { chars, replace }
 import std.integer { int_to_decimal_string }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.shell
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused, ProcessRan, ProcessNotSpawned }
+import extdeps.sudo.nopasswd_decision {
+  SudoDecision,
+  SudoDecisionAdmits,
+  SudoDecisionDenied,
+  SudoDecisionNeedsPassword,
+  SudoDecisionQuery,
+  SudoDecisionUnobserved,
+  SudoVersionObserved,
+  SudoVersionRead,
+  SudoVersionUnobserved,
+  sudo_decision_from_run,
+}
+import extdeps.sudo.nopasswd_execute_probe_check_op {
+  SudoNopasswdGrantListProbeShape,
+  sudo_nopasswd_grant_list_query_argv,
+  sudo_nopasswd_grant_list_runas,
+}
+import gunbc.output_policy { OutcomeIsData }
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
 import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
-import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
+import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture, run_shell_command_observe_outcome }
 import std.process { ExitSuccess }
 import extdeps.sudo.elevation { sudo_non_interactive_flag }
 import std.optional { Optional, Present, Absent }
@@ -534,6 +553,57 @@ fn deployment_execution_lease_elevated_publish_judgment(
   }
 }
 
+fn deployment_execution_lease_grant_list_version(program: ProgramIdentity) -> SudoVersionRead {
+  let ask = run_shell_command_observe_outcome(
+    command: argv_command(program: program, arguments: [sudo_non_interactive_flag as String, "-V"]),
+    transport: LocalExec,
+  )
+  match ask {
+    ProcessRan { observation: o } =>
+      if o.exit_code == 0 {
+        SudoVersionObserved { banner: trim(s: o.stdout) as NonEmptyStr }
+      } else {
+        SudoVersionUnobserved {
+          cause: "the elevated program's sudo -V read did not answer, so no listing decision can be graded (fail closed)" as NonEmptyStr,
+        }
+      }
+    ProcessNotSpawned { program: _, cause: why } => SudoVersionUnobserved { cause: why }
+  }
+}
+
+fn deployment_execution_lease_grant_list_admits(
+  program: ProgramIdentity,
+  version: SudoVersionRead,
+  command_path: NonEmptyStr,
+  list_argv: String,
+) -> Optional<NonEmptyStr> {
+  let probe = SudoNopasswdGrantListProbeShape { command_path: command_path, list_argv: list_argv }
+  let ask = run_shell_command_observe_outcome(
+    command: argv_command(
+      program: program,
+      arguments: list_append(
+        left: [sudo_non_interactive_flag as String, "-ll", command_path as String],
+        right: if list_argv == "" { [] } else { filter(xs: split(s: list_argv, delimiter: " "), f: w => w != "") },
+      ),
+    ),
+    transport: LocalExec,
+  )
+  match sudo_decision_from_run(
+    query: SudoDecisionQuery {
+      runas: sudo_nopasswd_grant_list_runas,
+      argv: sudo_nopasswd_grant_list_query_argv(probe: probe),
+    },
+    version: version,
+    outcome: ask,
+  ) {
+    SudoDecisionAdmits => Absent
+    SudoDecisionNeedsPassword =>
+      Present { value: "sudo's selected entry requires authentication (NeedsPassword is never Admit)" as NonEmptyStr }
+    SudoDecisionDenied { reason: why } => Present { value: why as NonEmptyStr }
+    SudoDecisionUnobserved { cause: why } => Present { value: why }
+  }
+}
+
 fn deployment_execution_lease_elevated_publish_sequence(
   program: ProgramIdentity,
   stage_dir: NonEmptyStr,
@@ -553,20 +623,52 @@ fn deployment_execution_lease_elevated_publish_sequence(
   ) {
     Present { value: cause } => PublishRefused { cause: cause }
     Absent => {
+  let version = deployment_execution_lease_grant_list_version(program: program)
+  let mkdir_admission = deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: "/usr/bin/mkdir" as NonEmptyStr,
+    list_argv: concat("-- ", stage_dir as String),
+  )
   let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
   if !process_outcome_admitted(outcome: row_stage) {
     deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  } else if match mkdir_admission { Present { value: _ } => true Absent => false } {
+    let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
   } else {
     let stage_make = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "--", stage_dir as String]), transport: LocalExec)
     if !process_outcome_admitted(outcome: stage_make) {
       let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
       deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
     } else {
+      let install_dir_admission = deployment_execution_lease_grant_list_admits(
+        program: program,
+        version: version,
+        command_path: "/usr/bin/install" as NonEmptyStr,
+        list_argv: concat(concat(concat(concat(concat("-d -m 0700 -o ", owner_user as String), " -g "), owner_group as String), " -- "), stage_dir as String),
+      )
+      if match install_dir_admission { Present { value: _ } => true Absent => false } {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+      } else {
       let install_dir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: LocalExec)
       if !process_outcome_admitted(outcome: install_dir) {
         let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
         let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
         deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+      } else {
+      let install_final_admission = deployment_execution_lease_grant_list_admits(
+        program: program,
+        version: version,
+        command_path: "/usr/bin/install" as NonEmptyStr,
+        list_argv: concat(concat(concat(concat(concat(concat(concat(concat(concat("-m ", mode_word as String), " -o "), owner_user as String), " -g "), owner_group as String), " -- "), row_src as String), " "), stage_file as String),
+      )
+      if match install_final_admission { Present { value: _ } => true Absent => false } {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
       } else {
       let install_final = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-m", mode_word as String, "-o", owner_user as String, "-g", owner_group as String, "--", row_src as String, stage_file as String]), transport: LocalExec)
       if !process_outcome_admitted(outcome: install_final) {
@@ -574,11 +676,29 @@ fn deployment_execution_lease_elevated_publish_sequence(
         let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
         deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
       } else {
-        let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: LocalExec)
+        let ln_admission = deployment_execution_lease_grant_list_admits(
+          program: program,
+          version: version,
+          command_path: "/usr/bin/ln" as NonEmptyStr,
+          list_argv: concat(concat(concat("-T -- ", stage_file as String), " "), lock_path as String),
+        )
+        let link = match ln_admission {
+          Present { value: _ } => ProcessRefused { exit_code: 1, stderr: "" }
+          Absent => run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: LocalExec)
+        }
         let probe_now = deployment_execution_lease_path_probe(
           read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
         )
-        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_stage_admission = deployment_execution_lease_grant_list_admits(
+          program: program,
+          version: version,
+          command_path: "/usr/bin/rm" as NonEmptyStr,
+          list_argv: concat("-rf -- ", stage_dir as String),
+        )
+        let rm_stage = match rm_stage_admission {
+          Present { value: _ } => ProcessRefused { exit_code: 1, stderr: "" }
+          Absent => run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        }
         let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
         deployment_execution_lease_elevated_publish_judgment(
           row_stage_zero: true,
@@ -592,12 +712,14 @@ fn deployment_execution_lease_elevated_publish_sequence(
           },
           cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src),
         )
-        }
+      }
       }
     }
     }
   }
   }
+  }
+}
 }
 
 fn deployment_execution_lease_probe_command(path: NonEmptyStr) -> ArgvCommand {

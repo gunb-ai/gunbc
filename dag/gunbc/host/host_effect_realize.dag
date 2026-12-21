@@ -420,7 +420,7 @@ import extdeps.cache.sccache { SccacheServerUnixSocket, SccacheServerTcpPort }
 import extdeps.exec.command { ArgvCommand, CommandTransport, LocalExec, argv_words, argv_command }
 import extdeps.tools.stat { stat_inode_command }
 import extdeps.tools.findutils { find_symlink_target_glob_command }
-import gunbc.command_runner { run_shell_command_capture }
+import gunbc.command_runner { run_shell_command_capture, run_shell_command_observe_outcome }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.build_cache.build_cache_ensure {
   EnsureBuildCacheAdmission,
@@ -4084,20 +4084,34 @@ fn sudo_grant_list_version_from_outcome(outcome: ProcessRunOutcome) -> SudoVersi
 }
 
 fn sudo_grant_list_local_version_run() -> ProcessRunOutcome {
-  let result = sudo.Version.Read()
-  ProcessRan { observation: process_observation(exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr) }
+  wrap_sudo_grant_list_local_not_spawned(
+    leg_hint: "the version read could not be spawned",
+    outcome: run_shell_command_observe_outcome(
+      command: argv_command(program: sudo_program(), arguments: ["-V"]),
+      transport: LocalExec,
+    ),
+  )
+}
+
+fn wrap_sudo_grant_list_local_not_spawned(leg_hint: String, outcome: ProcessRunOutcome) -> ProcessRunOutcome {
+  match outcome {
+    ProcessRan { observation: o } => ProcessRan { observation: o }
+    ProcessNotSpawned { program: p, cause: why } =>
+      ProcessNotSpawned {
+        program: p,
+        cause: concat(concat("sudo was not run: ", leg_hint), concat(": ", why as String)) as NonEmptyStr,
+      }
+  }
 }
 
 fn sudo_grant_list_local_argv_run(words: List<String>) -> ProcessRunOutcome {
-  match run_argv_over_host_effect_transport(
-    command: argv_command(program: sudo_program(), arguments: words.skip(n: 1)),
-    transport: LocalShell,
-  ) {
-    RunArgvTransportRefused { reason: why } =>
-      ProcessNotSpawned { program: sudo_program().invocation, cause: why as NonEmptyStr }
-    RunArgvTransportObserved { observed: o } =>
-      ProcessRan { observation: process_observation(exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) }
-  }
+  wrap_sudo_grant_list_local_not_spawned(
+    leg_hint: "the grant-list query could not be spawned",
+    outcome: run_shell_command_observe_outcome(
+      command: argv_command(program: sudo_program(), arguments: words.skip(n: 1)),
+      transport: LocalExec,
+    ),
+  )
 }
 
 fn sudo_grant_list_ssh_outcome_to_run(outcome: TypedArgvExecOutcome) -> ProcessRunOutcome {
