@@ -189,22 +189,25 @@ pub(crate) fn acquire(
         if wt_slot.is_none() {
             wt_slot = try_take(dir, &wt_prefix, worktree_cap)?;
         }
-        if wt_slot.is_some() {
-            if let Some(host) = try_take(dir, "host", host_cap)? {
-                if last_report.is_some() {
-                    report(&format!(
-                        "{verb}: local client slot taken after {} s; dispatching",
-                        started.elapsed().as_secs()
-                    ));
+        if let Some(worktree_slot) = wt_slot.take() {
+            match try_take(dir, "host", host_cap)? {
+                Some(host) => {
+                    if last_report.is_some() {
+                        report(&format!(
+                            "{verb}: local client slot taken after {} s; dispatching",
+                            started.elapsed().as_secs()
+                        ));
+                    }
+                    if let Some((p, _)) = &waiting {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    return Ok(ClientSlots {
+                        _worktree: worktree_slot,
+                        _host: host,
+                        _waiting: waiting.map(|(_, f)| f),
+                    });
                 }
-                if let Some((p, _)) = &waiting {
-                    let _ = std::fs::remove_file(p);
-                }
-                return Ok(ClientSlots {
-                    _worktree: wt_slot.expect("checked above"),
-                    _host: host,
-                    _waiting: waiting.map(|(_, f)| f),
-                });
+                None => wt_slot = Some(worktree_slot),
             }
         }
         if waiting.is_none() {

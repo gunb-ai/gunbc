@@ -4,7 +4,7 @@ import std.types { Bool, List, String, NonEmptyStr }
 import std.algebra { trim, list_head, length, skip }
 import std.optional { Absent, Present }
 import gunbc.host.host_axis_caps { SurplusSlotObservation, SurplusSlotsObserved, SurplusSlotsUnobserved }
-import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range }
+import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range, committed_unit_names_at }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.runner.runner_width_transition {
   required_retirees_for_host,
@@ -343,9 +343,23 @@ fn host_width_interruption_authorization(host: HostIdentity) -> WidthDecisionAut
   }
 }
 
+fn host_committed_unit_names(host: HostIdentity) -> Optional<List<String>> {
+  match gunbc_runner_committed_width(host: host) {
+    RunnerWidthDerived { slots: w } => Present { value: committed_unit_names_at(host: host, committed: w) }
+    RunnerWidthUnresolved { cause: _ } => Absent {}
+  }
+}
+
+fn units_above_committed_width(host: HostIdentity, units: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  match host_committed_unit_names(host: host) {
+    Present { value: committed } => units |> filter(u => !any(committed, c => c == (u as String)))
+    Absent {} => [] as List<NonEmptyStr>
+  }
+}
+
 fn host_width_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
-    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.scope)
+    WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.scope))
     WidthDecisionUnnamed => []
   }
 }
@@ -360,7 +374,7 @@ fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> 
 
 fn host_width_drain_first(host: HostIdentity) -> List<NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
-    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.drain_first)
+    WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.drain_first))
     WidthDecisionUnnamed => []
   }
 }
