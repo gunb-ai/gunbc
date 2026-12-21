@@ -144,9 +144,7 @@ fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_er
         };
         let is_read = single_literal && inner == Some(READ_REFUSED_CAUSE);
         let is_decode = single_literal
-            && inner.map_or(false, |b| {
-                b.starts_with(DECODE_CAUSE_PREFIX) && b.ends_with(')')
-            });
+            && inner.is_some_and(|b| b.starts_with(DECODE_CAUSE_PREFIX) && b.ends_with(')'));
         if !(is_read || is_decode) {
             offenders.push(format!("emitted line {idx}: {line}"));
         }
