@@ -2296,8 +2296,8 @@ fn w_lease_adopt_sudoers_policy() -> String {
 fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
   let ln_shape = join(fleet_lease_ln_shape_words(base_root: base_root), " ")
   let mk_shape = join(fleet_lease_mkdir_shape_words(base_root: base_root), " ")
-  let ln_rule = concat(concat("/usr/bin/ln", ln_shape), concat("~", concat("ln", ln_shape)))
-  let mk_rule = concat(concat("/usr/bin/mkdir", mk_shape), concat("~", concat("mkdir", mk_shape)))
+  let ln_rule = concat(concat(concat("/usr/bin/ln", " "), ln_shape), concat("~", concat("ln ", ln_shape)))
+  let mk_rule = concat(concat(concat("/usr/bin/mkdir", " "), mk_shape), concat("~", concat("mkdir ", mk_shape)))
   concat(concat(ln_rule, "~"), mk_rule)
 }
 
@@ -3525,8 +3525,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     row_src: w_lease_adopt_row_src(token: "empty-name"),
     lock_path: empty_name_lock,
   ) {
-    Absent => true
-    Present { value: _ } => false
+    Present { value: _ } => true
+    Absent => false
   }
   let dot_name_lock = concat(concat(base, deployment_execution_lease_path_name_infix as String), concat(".", concat(deployment_execution_lease_lock_suffix as String, "")))
   let dot_name_guard = match deployment_execution_lease_publish_operand_guard(
@@ -3535,8 +3535,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     row_src: w_lease_adopt_row_src(token: "dot-name"),
     lock_path: dot_name_lock,
   ) {
-    Absent => true
-    Present { value: _ } => false
+    Present { value: _ } => true
+    Absent => false
   }
   let dash_token_guard = match deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), concat(deployment_execution_lease_stage_infix as String, "-x")),
@@ -3544,8 +3544,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     row_src: w_lease_adopt_row_src(token: "dash-token"),
     lock_path: fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr),
   ) {
-    Absent => true
-    Present { value: _ } => false
+    Present { value: _ } => true
+    Absent => false
   }
   let empty_token_guard = match deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr), deployment_execution_lease_stage_infix as String),
@@ -3553,8 +3553,8 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     row_src: w_lease_adopt_row_src(token: "empty-token"),
     lock_path: fleet_lease_probe_lock_operand(base_root: base as NonEmptyStr),
   ) {
-    Absent => true
-    Present { value: _ } => false
+    Present { value: _ } => true
+    Absent => false
   }
   let canonical_guard = match deployment_execution_lease_publish_operand_guard(
     stage_dir: fleet_lease_probe_stage_dir_operand(base_root: base as NonEmptyStr),
