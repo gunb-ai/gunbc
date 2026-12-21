@@ -1508,11 +1508,7 @@ fn module_source_path(root: &std::path::Path, module: &str) -> Option<std::path:
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            if text.lines().any(|line| {
-                line.strip_prefix("module ")
-                    .map(|rest| rest.trim() == module)
-                    .unwrap_or(false)
-            }) {
+            if super::extract_module_path_public(&text).as_deref() == Some(module) {
                 return Some(path);
             }
         }

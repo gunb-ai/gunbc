@@ -1596,12 +1596,13 @@ pub(crate) fn build_with_discriminating_red(
     }
 }
 
+/// The emitted basename of the module one `.dag` source declares. The declaration is read by the
+/// seed's one reader, `cli_run::extract_module_path_public` -- exposed precisely so this site does
+/// not re-spell it -- and the name it returns goes through the emitted rule
+/// `gunbc.rust_emitted_edge` `rust_module_emit_filename`, so `main` emits `main_mod` here exactly as
+/// it does in the emitter (gunbc.design_argument::closed_grounded_substrate).
 fn module_line_emit_filename(text: &str) -> Option<String> {
-    text.lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| {
-            rust_module_emit_filename(line.trim_start_matches("module ").trim().to_string())
-        })
+    crate::cli_run::extract_module_path_public(text).map(rust_module_emit_filename)
 }
 
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
