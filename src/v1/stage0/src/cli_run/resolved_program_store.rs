@@ -373,9 +373,6 @@ fn finish_scope(
     functions: &[String],
 ) -> ProgramScope {
     h.update((source_roots.len() as u64).to_le_bytes());
-    for root in source_roots {
-        field(&mut h, root.as_bytes());
-    }
     field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
