@@ -25,6 +25,10 @@ use self::TransportBindingRefusal::*;
 pub use crate::extdeps_languages_go_emit::go_method_templates_flat;
 pub use crate::extdeps_languages_python_emit::python_method_templates_flat;
 pub use crate::extdeps_languages_rust_emit::rust_method_templates;
+pub use crate::extdeps_languages_rust_string_literal::rust_string_interp_escape_pairs;
+pub use crate::extdeps_languages_string_literal::{
+    apply_string_escape_pairs, escape_cooked_interp_string_literal_body,
+};
 pub use crate::gunbc_rust_emitted_edge::module_to_filename;
 pub use crate::gunbc_structural_realization_bindings::kernel_grounding_rows;
 pub use crate::std_coercion::TypeDeclarationProvenance;
@@ -128,8 +132,8 @@ pub use crate::v1_compiler_languages::{
     binop_symbol, canonical_emoji_char_escape, is_string_like, language_spec_for_target,
     service_method_depth, service_methods_inside_class, service_receiver_str, service_return_str,
     service_self_param, target_keyword, test_conventions_for_target, wrap_shared_type, BlockSyntax,
-    CharSanitization, EscapePair, ExpressionSemantics, IfValueForm, ImportRule, ImportTrigger,
-    InterpStyle, LanguageSpec, MatchValueForm, NamingCase, RecordLitSyntax, ReservedWordStrategy,
+    CharSanitization, ExpressionSemantics, IfValueForm, ImportRule, ImportTrigger, InterpStyle,
+    LanguageSpec, MatchValueForm, NamingCase, RecordLitSyntax, ReservedWordStrategy,
     ServiceFieldTemplates, StringInterpSyntax, TcoSyntax, TestConventions, TestNameStyle,
     VariantPatternSyntax, VisibilitySpec,
 };
@@ -450,7 +454,7 @@ pub fn emit_simple_string_interp(
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 let escaped = if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 };
@@ -517,7 +521,7 @@ Rc::new(InterpPart {
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 }
@@ -1369,67 +1373,10 @@ pub fn test_file_path(module_name: String, target: RenderTarget) -> String {
 }
 
 pub fn escape_rust_interp_text(s: String) -> String {
-    {
-        let escaped = Rc::new(
-            crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-                .split(&"{".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"{{".to_string());
-        Rc::new(
-            escaped
-                .clone()
-                .split(&"}".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"}}".to_string())
-    }
-}
-
-pub fn escape_go_interp_text(s: String) -> String {
-    Rc::new(
-        crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-            .split(&"%".to_string())
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>(),
+    crate::extdeps_languages_string_literal::escape_cooked_interp_string_literal_body(
+        s,
+        rust_string_interp_escape_pairs(),
     )
-    .join(&"%%".to_string())
-}
-
-pub fn escape_python_interp_text(s: String) -> String {
-    {
-        let escaped = Rc::new(
-            crate::v1_compiler_emit_core_support::escape_string_literal_body(s)
-                .split(&"{".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"{{".to_string());
-        Rc::new(
-            escaped
-                .clone()
-                .split(&"}".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"}}".to_string())
-    }
-}
-
-pub fn apply_escape_pairs(s: String, pairs: Rc<Vec<Rc<EscapePair>>>) -> String {
-    pairs
-        .iter()
-        .cloned()
-        .fold(s.clone(), |acc: String, pair: Rc<EscapePair>| {
-            Rc::new(
-                acc.split(&pair.from.clone())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .join(&pair.to.clone())
-        })
 }
 
 pub fn emit_string_literal(s: String, suffix: String) -> String {
@@ -8180,7 +8127,7 @@ pub fn emit_typed_string_interp_unified(
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 let escaped = if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 };
@@ -8247,7 +8194,7 @@ Rc::new(InterpPart {
     crate::v1_std_core::StringPart::Text { value: v, .. } => {
                 let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
 if has_interpolations.clone() {
-                    apply_escape_pairs(base.clone(), interp.escape_pairs.clone())
+                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
                 } else {
                     base.clone()
                 }

@@ -28,10 +28,10 @@ pub use crate::v1_compiler_emit::{
     emit_typed_string_interp_unified, emit_unary_op, emit_unified_init_block_stmts,
     emit_unified_operation_method, emit_unified_pattern, emit_unified_service_def,
     emit_unified_transport_dispatch, emit_unified_typed_expr, emit_unified_typed_func_body,
-    emit_unrealized_rest_result_refusal, empty_emit_scope, escape_go_interp_text,
-    extract_string_interp_parts, has_nested_records_node, is_null_coalesce, is_tco_eligible,
-    lookup_item_by_identity, module_emit_scope, order_typed_call_args, scope_after_expr,
-    seed_bindings, service_fallback_transport, service_field_decls, test_file_path, BlockEmitState,
+    emit_unrealized_rest_result_refusal, empty_emit_scope, extract_string_interp_parts,
+    has_nested_records_node, is_null_coalesce, is_tco_eligible, lookup_item_by_identity,
+    module_emit_scope, order_typed_call_args, scope_after_expr, seed_bindings,
+    service_fallback_transport, service_field_decls, test_file_path, BlockEmitState,
     BoundOperation, InterpPart, ServiceFieldSet,
 };
 pub use crate::v1_compiler_emit_core_support::{

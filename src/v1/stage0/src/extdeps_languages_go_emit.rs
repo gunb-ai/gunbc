@@ -4,6 +4,7 @@
 pub use crate::extdeps_external_authority::{
     ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
 };
+pub use crate::extdeps_languages_string_literal::StringEscapePair;
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
 use crate::std_decl_ref::DeclField::WholeDeclaration;
@@ -362,4 +363,14 @@ pub fn go_tuple_separator() -> String {
         };
     }
     CACHED.with(|c: &String| c.clone())
+}
+
+pub fn go_string_interp_escape_pairs() -> Rc<Vec<Rc<StringEscapePair>>> {
+    thread_local! {
+        static CACHED: Rc<Vec<Rc<StringEscapePair>>> = {
+            serde_json::from_str("[{\"from\": \"%\", \"to\": \"%%\"}]")
+                .expect("valid data definition")
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<Rc<StringEscapePair>>>| c.clone())
 }

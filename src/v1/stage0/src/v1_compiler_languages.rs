@@ -26,9 +26,9 @@ pub use crate::extdeps_languages_go_emit::{
     go_async_prefix, go_error_expr_template, go_error_type_template, go_import_from_keyword,
     go_import_keyword, go_keywords, go_lambda_template, go_list_literal_empty,
     go_list_literal_template, go_null_coalesce_template, go_param_separator, go_param_type_sep,
-    go_reserved, go_reserved_escape_suffix, go_return_arrow, go_string_types, go_tuple_empty,
-    go_tuple_multi_template, go_tuple_pair_template, go_tuple_separator, go_type_arg_close,
-    go_type_arg_open, go_void_type,
+    go_reserved, go_reserved_escape_suffix, go_return_arrow, go_string_interp_escape_pairs,
+    go_string_types, go_tuple_empty, go_tuple_multi_template, go_tuple_pair_template,
+    go_tuple_separator, go_type_arg_close, go_type_arg_open, go_void_type,
 };
 pub use crate::extdeps_languages_go_syntax::{go_item_forms, go_operators};
 pub use crate::extdeps_languages_python_emit::{
@@ -37,9 +37,9 @@ pub use crate::extdeps_languages_python_emit::{
     python_lambda_template, python_list_literal_empty, python_list_literal_template,
     python_module_init, python_null_coalesce_template, python_param_separator,
     python_param_type_sep, python_reserved, python_reserved_escape_suffix, python_return_arrow,
-    python_source_extension, python_string_types, python_tuple_empty, python_tuple_multi_template,
-    python_tuple_pair_template, python_tuple_separator, python_type_arg_close,
-    python_type_arg_open, python_void_type,
+    python_source_extension, python_string_interp_escape_pairs, python_string_types,
+    python_tuple_empty, python_tuple_multi_template, python_tuple_pair_template,
+    python_tuple_separator, python_type_arg_close, python_type_arg_open, python_void_type,
 };
 pub use crate::extdeps_languages_python_syntax::{python_item_forms, python_operators};
 pub use crate::extdeps_languages_rust_emit::{
@@ -53,7 +53,9 @@ pub use crate::extdeps_languages_rust_emit::{
     rust_tuple_empty, rust_tuple_multi_template, rust_tuple_pair_template, rust_tuple_separator,
     rust_type_arg_close, rust_type_arg_open, rust_visibility, rust_void_type,
 };
+pub use crate::extdeps_languages_rust_string_literal::rust_string_interp_escape_pairs;
 pub use crate::extdeps_languages_rust_syntax::{rust_item_forms, rust_operators};
+pub use crate::extdeps_languages_string_literal::StringEscapePair;
 use crate::std_syntax::AlgebraFieldKind::*;
 use crate::std_syntax::BinOp::*;
 use crate::std_syntax::ItemFormKind::*;
@@ -482,17 +484,11 @@ impl InterpStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct EscapePair {
-    pub from: String,
-    pub to: String,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringInterpSyntax {
     pub style: Rc<InterpStyle>,
     pub format_template: String,
     pub plain_template: String,
-    pub escape_pairs: Rc<Vec<Rc<EscapePair>>>,
+    pub escape_pairs: Rc<Vec<Rc<StringEscapePair>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -667,16 +663,7 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
             }),
             format_template: "format!(\"{0}\", {1})".to_string(),
             plain_template: "\"{0}\".to_string()".to_string(),
-            escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
-                    from: "{".to_string(),
-                    to: "{{".to_string(),
-                }),
-                Rc::new(EscapePair {
-                    from: "}".to_string(),
-                    to: "}}".to_string(),
-                }),
-            ]),
+            escape_pairs: rust_string_interp_escape_pairs(),
         }),
         callable_type_template: Some(rust_callable_type_template()),
         callable_value_wrap_template: Some(rust_callable_value_wrap_template()),
@@ -852,16 +839,7 @@ pub fn python_spec() -> Rc<LanguageSpec> {
             style: Rc::new(InterpStyle::InlineExpr),
             format_template: "f\"{0}\"".to_string(),
             plain_template: "f\"{0}\"".to_string(),
-            escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
-                    from: "{".to_string(),
-                    to: "{{".to_string(),
-                }),
-                Rc::new(EscapePair {
-                    from: "}".to_string(),
-                    to: "}}".to_string(),
-                }),
-            ]),
+            escape_pairs: python_string_interp_escape_pairs(),
         }),
         callable_type_template: std::option::Option::None,
         callable_value_wrap_template: std::option::Option::None,
@@ -1035,10 +1013,7 @@ pub fn go_spec() -> Rc<LanguageSpec> {
             }),
             format_template: "fmt.Sprintf(\"{0}\", {1})".to_string(),
             plain_template: "\"{0}\"".to_string(),
-            escape_pairs: Rc::new(vec![Rc::new(EscapePair {
-                from: "%".to_string(),
-                to: "%%".to_string(),
-            })]),
+            escape_pairs: go_string_interp_escape_pairs(),
         }),
         callable_type_template: std::option::Option::None,
         callable_value_wrap_template: std::option::Option::None,
@@ -1212,11 +1187,11 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
             format_template: "\"{0}\"".to_string(),
             plain_template: "\"{0}\"".to_string(),
             escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
+                Rc::new(StringEscapePair {
                     from: "{".to_string(),
                     to: "\\{".to_string(),
                 }),
-                Rc::new(EscapePair {
+                Rc::new(StringEscapePair {
                     from: "}".to_string(),
                     to: "\\}".to_string(),
                 }),
