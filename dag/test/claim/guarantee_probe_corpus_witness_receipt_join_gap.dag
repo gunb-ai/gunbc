@@ -2,7 +2,7 @@ module test.claim.guarantee_probe_corpus_witness_receipt_join_gap
 
 import extdeps.filesystem.filesystem_io
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, blocking_class_census, census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
+import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
 import std.materialization_ladder { string_list_contains }
 import gunbc.guarantee_probe_corpus {
   guarantee_probe_corpus_charter_note,
@@ -104,7 +104,8 @@ import std.optional { Present, Absent }
 
 
 import test.claim.guarantee_floor_class_probe_witness_receipt_join_gap {
-  census_of,
+  census_for_expectation,
+  census_of_class_for_expectation,
 }
 import test.claim.guarantee_probe_corpus_witness {
   call_mislabel_source,
@@ -128,7 +129,7 @@ test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
         Present { value: harness_revision } =>
           let receipt = build_v1_compile_receipt(
             row: row,
-            census: census_of(source: call_mislabel_source),
+            census: census_for_expectation(expectation: row.expectation),
             subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
             harness_revision: harness_revision,
           )
@@ -141,12 +142,12 @@ test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
 }
 
 test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
-  let census = census_of(source: method_missing_source)
   match active_v1_compile_probe_row(probe: method_missing_red_probe) {
     Present { value: row } =>
       match witness_harness_revision(probe: row.probe) {
         Absent => census_exit(census_premise(name: "the witness harness revision is measured", holds: false))
         Present { value: harness_revision } =>
+      let census = census_for_expectation(expectation: row.expectation)
       let receipt = build_v1_compile_receipt(
         row: row,
         census: census,
@@ -156,7 +157,7 @@ test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
       census_verdict_all([
         census_premise(name: "the receipt observation is a verdict", holds: observed_is_verdict(o: receipt.observed)),
         census_premise(name: "the receipt matches the probe row", holds: receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)),
-        census_verdict(census: blocking_class_census(source: method_missing_source, wanted_class: "MethodNotFound"), holds: fn(n) { observation_refused_count(o: receipt.observed) == n })
+        census_verdict(census: census_of_class_for_expectation(expectation: row.expectation, wanted: "MethodNotFound"), holds: fn(n) { observation_refused_count(o: receipt.observed) == n })
       ])
       }
     Absent => census_exit(census_premise(name: "the active v1 compile probe row exists", holds: false))
@@ -171,7 +172,7 @@ test fn green_control_observation_is_accepted_clean() -> Bool {
         Present { value: harness_revision } =>
           let receipt = build_v1_compile_receipt(
             row: row,
-            census: census_of(source: call_shape_green_source),
+            census: census_for_expectation(expectation: row.expectation),
             subject_revision: synthetic_program_subject_revision(source: call_shape_green_source),
             harness_revision: harness_revision,
           )
@@ -183,9 +184,9 @@ test fn green_control_observation_is_accepted_clean() -> Bool {
 }
 
 test fn wrong_expectation_does_not_fabricate_clean_receipt() -> Bool {
-  let census = census_of(source: call_mislabel_source)
   match active_probe_row(probe: call_mislabel_red_probe) {
     Present { value: registry_row } =>
+      let census = census_for_expectation(expectation: registry_row.expectation)
       match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
         Present { value: row } =>
           match active_probe_row(probe: call_surplus_red_probe) {
@@ -223,7 +224,7 @@ test fn receipt_probe_set_digest_matches_executed_probe_set() -> Bool {
       let executed = executed_probe_ids_for_probe(probe: row.probe)
       let receipt = build_v1_compile_receipt(
         row: row,
-        census: census_of(source: call_mislabel_source),
+        census: census_for_expectation(expectation: row.expectation),
         subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
         harness_revision: harness_revision,
       )

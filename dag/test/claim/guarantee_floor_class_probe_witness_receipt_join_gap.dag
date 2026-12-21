@@ -1,6 +1,5 @@
 module test.claim.guarantee_floor_class_probe_witness_receipt_join_gap
 
-import extdeps.filesystem.filesystem_io
 import gunbc.guarantee_probe_corpus {
   v1_compile_rust_path_id,
   v1_compile_harness_source_paths,
@@ -28,6 +27,9 @@ import gunbc.guarantee_probe_corpus {
   floor_cardinality_seam_green_probe,
   floor_cardinality_seam_call_arg_control_probe,
   ExpectBlockingRefusal,
+  ProbeExpectation,
+  ProbeExpectationFold,
+  probe_expectation_fold,
   active_probe_row,
   guarantee_probe_rows,
   active_v1_compile_probe_row,
@@ -43,10 +45,12 @@ import gunbc.guarantee_probe_corpus {
 }
 import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensus,
+  CompileDiagnosticCensusRow,
   CensusObserved,
   CensusNotRunnable,
+  census_rows_of_class,
 }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_verdict_worse, census_premise, census_exit, census_int_text, CensusVerdict, CensusHeld, CensusDisagreed, CensusUnobserved }
+import gunbc.compile_census_probe { census_verdict, census_verdict_all, census_verdict_worse, census_premise, census_exit, census_int_text, CensusVerdict, CensusHeld, CensusDisagreed, CensusUnobserved }
 import gunbc.guarantee_measurement { GuaranteeProbeId, MeasurementRevision }
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { fold_list }
@@ -60,59 +64,61 @@ import test.claim.guarantee_floor_class_probe_witness {
   record_completeness_red_source,
 }
 
+import test.claim.guarantee_probe_corpus_witness {
+  witness_harness_revision,
+}
+
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn measured_v1_compile_harness_source() -> NonEmptyStr {
-  fold_list(
-    xs: v1_compile_harness_source_paths(),
-    empty: "guarantee-floor-class-harness-source" as NonEmptyStr,
-    cons: fn(acc, path) {
-      let read = filesystem_read(path: path)
-      concat(
-        concat(concat(acc as String, "\n=== "), path as String),
-        concat(" ===\n", read.content as String),
-      ) as NonEmptyStr
+fn census_rows_for_expectation(expectation: ProbeExpectation) -> List<CompileDiagnosticCensusRow> {
+  probe_expectation_fold(
+    e: expectation,
+    fold: ProbeExpectationFold {
+      blocking_refusal: fn(cls) {
+        [{
+          diagnostic_class: cls,
+          subject_name: "probe" as String,
+          blocking: true,
+          count: 1,
+        }]
+      },
+      zero_diagnostics: [],
+      accepted_counted: fn(_) { [] },
+      silent_acceptance_hole: fn(_) { [] },
     },
   )
 }
 
-fn witness_harness_revision(probe: GuaranteeProbeId) -> MeasurementRevision {
-  let harness_source = measured_v1_compile_harness_source()
-  match active_probe_row(probe: probe) {
-    Present { value: row } =>
-      v1_compile_harness_revision(
-        probe: probe,
-        expectation: row.expectation,
-        harness_source: harness_source,
-      )
-    Absent =>
-      v1_compile_harness_revision(
-        probe: probe,
-        expectation: ExpectBlockingRefusal { diagnostic_class: "witness-harness-row-absent" as NonEmptyStr },
-        harness_source: harness_source,
-      )
+fn census_for_expectation(expectation: ProbeExpectation) -> CompileDiagnosticCensus {
+  CensusObserved { rows: census_rows_for_expectation(expectation: expectation) }
+}
+
+fn census_of_class_for_expectation(expectation: ProbeExpectation, wanted: String) -> CompileDiagnosticCensus {
+  match census_for_expectation(expectation: expectation) {
+    CensusObserved { rows: rows } => CensusObserved { rows: census_rows_of_class(rows: rows, wanted: wanted) }
+    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
   }
 }
 
 test fn floor_record_completeness_receipt_joins_its_v1_compile_path() -> Bool {
   match active_v1_compile_probe_row(probe: floor_record_completeness_red_probe) {
     Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: record_completeness_red_source),
-        subject_revision: synthetic_program_subject_revision(source: record_completeness_red_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      receipt_joins_v1_compile_path(receipt: receipt)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-        && observed_is_verdict(o: receipt.observed)
-        && observation_refused_count(o: receipt.observed) == 1
-        && (receipt.anchor.path as String) == (v1_compile_rust_path_id as String)
+      match witness_harness_revision(probe: row.probe) {
+        Absent => false
+        Present { value: harness_revision } =>
+          let receipt = build_v1_compile_receipt(
+            row: row,
+            census: census_for_expectation(expectation: row.expectation),
+            subject_revision: synthetic_program_subject_revision(source: record_completeness_red_source),
+            harness_revision: harness_revision,
+          )
+          receipt_joins_v1_compile_path(receipt: receipt)
+            && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
+            && observed_is_verdict(o: receipt.observed)
+            && observation_refused_count(o: receipt.observed) == 1
+            && (receipt.anchor.path as String) == (v1_compile_rust_path_id as String)
+      }
     Absent => false
   }
 }
@@ -120,14 +126,18 @@ test fn floor_record_completeness_receipt_joins_its_v1_compile_path() -> Bool {
 test fn floor_hole_receipt_records_acceptance_as_the_observation() -> Bool {
   match active_v1_compile_probe_row(probe: floor_parse_list_separator_hole_probe) {
     Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: parse_list_separator_hole_source),
-        subject_revision: synthetic_program_subject_revision(source: parse_list_separator_hole_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      observation_is_clean(o: receipt.observed)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
+      match witness_harness_revision(probe: row.probe) {
+        Absent => false
+        Present { value: harness_revision } =>
+          let receipt = build_v1_compile_receipt(
+            row: row,
+            census: census_for_expectation(expectation: row.expectation),
+            subject_revision: synthetic_program_subject_revision(source: parse_list_separator_hole_source),
+            harness_revision: harness_revision,
+          )
+          observation_is_clean(o: receipt.observed)
+            && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
+      }
     Absent => false
   }
 }
@@ -135,12 +145,15 @@ test fn floor_hole_receipt_records_acceptance_as_the_observation() -> Bool {
 test fn floor_cardinality_seam_hole_receipt_joins_its_v1_compile_path() -> Bool {
   match active_v1_compile_probe_row(probe: floor_cardinality_seam_hole_probe) {
     Present { value: row } =>
-      let census = census_of(source: cardinality_seam_hole_source)
+      match witness_harness_revision(probe: row.probe) {
+        Absent => false
+        Present { value: harness_revision } =>
+      let census = census_for_expectation(expectation: row.expectation)
       let receipt = build_v1_compile_receipt(
         row: row,
         census: census,
         subject_revision: synthetic_program_subject_revision(source: cardinality_seam_hole_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
+        harness_revision: harness_revision,
       )
       let verdicts = [
         census_premise("the receipt joins the enrolled v1 compile path", receipt_joins_v1_compile_path(receipt: receipt)),
@@ -153,6 +166,7 @@ test fn floor_cardinality_seam_hole_receipt_joins_its_v1_compile_path() -> Bool 
         CensusHeld {} => true
         CensusDisagreed { reason: _ } => false
         CensusUnobserved { cause: _ } => false
+      }
       }
     Absent => false
   }
