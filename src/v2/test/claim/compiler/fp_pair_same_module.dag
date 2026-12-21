@@ -1,0 +1,43 @@
+module v2.test.claim.compiler.fp_pair_same_module
+
+import std.algebra { Cons, Empty, FreeMonoid, list_map }
+import std.types { Bool, String }
+
+type SameThing {
+  name: String
+  flag: Bool
+}
+
+type SameCollection {
+  items: FreeMonoid<SameThing>
+}
+
+fn get_same(x: Bool) -> SameCollection {
+  SameCollection {
+    items: Cons {
+      head: SameThing { name: "a.b", flag: x },
+      tail: Empty,
+    },
+  }
+}
+
+test fn same_module_argument_position_grounds_holds() -> Bool {
+  match list_map(xs: get_same(x: true).items, f: fn(t) { t.name }) {
+    Cons { head: h, tail: _ } => h == "a.b"
+    Empty => false
+  }
+}
+
+test fn same_module_field_compare_grounds_holds() -> Bool {
+  match list_map(xs: get_same(x: true).items, f: fn(t) { t.flag == true }) {
+    Cons { head: h, tail: _ } => h
+    Empty => false
+  }
+}
+
+test fn same_module_receiver_field_access_grounds_holds() -> Bool {
+  match get_same(x: true).items {
+    Cons { head: _, tail: _ } => true
+    Empty => false
+  }
+}

@@ -1,0 +1,25 @@
+module v2.test.claim.compiler.fp_prod_fullpath
+
+import std.algebra { Cons, Empty, FreeMonoid, list_map }
+import std.types { Bool }
+import v2.std.compilers.target_model { TargetBoolLiteralShape }
+
+fn fppf_sink(form: TargetBoolLiteralShape) -> Bool {
+  true
+}
+
+test fn prod_fullpath_field_in_argument_position_grounds_holds() -> Bool {
+  fppf_sink(form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form)
+}
+
+test fn prod_fullpath_field_in_closure_grounds_holds() -> Bool {
+  match list_map(xs: [true, false], f: fn(b) { fppf_sink(form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form) && b }) {
+    Cons { head: h, tail: _ } => h
+    Empty => false
+  }
+}
+
+test fn prod_fullpath_field_through_let_grounds_holds() -> Bool {
+  let form = v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form
+  fppf_sink(form: form) && fppf_sink(form: form)
+}
