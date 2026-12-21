@@ -1,60 +1,79 @@
 module test.claim.materialization_store_local_seal_witness
 
 import std.types { String }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_exit, census_delta_verdict, total_blocking_census, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
-
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
-fn admission_refusals(source: String, callee: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: callee)
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  census_relation_total_blocking_delta,
+  delta_cmp_at_least,
+  inline_fixture_module,
+  row_census_pair,
+  row_located_blocking_eq,
+  single_module_fixture
 }
 
 data forged_family_hold_source: String = "module probe_store_forged_family_hold\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\nfn forged(h: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  LocalStoreFamilyHeld { root_path: h.root_path, family: h.family, owner: h.owner, generation: h.generation, retention: h.retention }\n}\n"
 
 data forged_all_families_source: String = "module probe_store_forged_all_families\nimport extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\nfn forged(a: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  LocalStoreAllFamiliesHeld { root_path: a.root_path, held: a.held }\n}\n"
 
-test fn a_forged_family_hold_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_family_hold_source, subject: "LocalStoreFamilyHeld"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_family_hold_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_family_hold_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreFamilyHeld",
+      k: 1)
 
-test fn a_forged_all_families_hold_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_all_families_source, subject: "LocalStoreAllFamiliesHeld"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_all_families_hold_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_all_families_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreAllFamiliesHeld",
+      k: 1)
 
 
 data forged_admission_source: String = "module probe_store_forged_admission\nimport extdeps.realization.materialization_store_local { LocalStoreAdmission }\nfn forged(a: LocalStoreAdmission) -> LocalStoreAdmission {\n  LocalStoreAdmission { budget: a.budget, evicted: a.evicted, retired: a.retired, reclamation: a.reclamation }\n}\n"
 
-test fn a_forged_reservation_admission_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_admission_source, subject: "LocalStoreAdmission"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_reservation_admission_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_admission_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreAdmission",
+      k: 1)
 
 data direct_write_index_source: String = "module probe_store_direct_write_index\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreIndex, LocalStoreIndexWrite, local_store_write_index }\nimport std.durable_compare_and_set { CasExpectation }\nfn direct(h: LocalStoreFamilyHeld, e: CasExpectation, i: LocalStoreIndex) -> LocalStoreIndexWrite {\n  local_store_write_index(held: h, expected: e, index: i)\n}\n"
 
 data direct_acquire_settled_source: String = "module probe_store_direct_acquire_settled\nimport std.types { Bool, NonEmptyStr }\nimport std.cache_identity { ArtifactKindId }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreHoldAcquisition, local_store_acquire_settled }\nfn direct(b: LocalStoreBinding, f: ArtifactKindId, k: NonEmptyStr, o: DurableHoldOwnerRef, w: CasGenerationWindow) -> LocalStoreHoldAcquisition {\n  local_store_acquire_settled(binding: b, family: f, key: k, owner: o, window: w, recovered: false)\n}\n"
 
-test fn a_direct_index_write_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_write_index_source, callee: "local_store_write_index"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_index_write_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_write_index_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "local_store_write_index",
+      k: 1)
 
-test fn a_direct_settled_acquire_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_acquire_settled_source, callee: "local_store_acquire_settled"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_settled_acquire_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_acquire_settled_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "local_store_acquire_settled",
+      k: 1)
 
 data direct_copy_and_link_source: String = "module probe_store_direct_copy_and_link\nimport std.types { String }\nimport std.materialization_object { ArtifactBlobPart }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreStagedPart, local_store_copy_and_link }\nfn direct(h: LocalStoreFamilyHeld, r: String, p: LocalStoreStagedPart, b: ArtifactBlobPart) -> String? {\n  local_store_copy_and_link(held: h, record: r, part: p, staged: b)\n}\n"
 
 data direct_commit_verified_source: String = "module probe_store_direct_commit_verified\nimport std.types { String }\nimport std.content_hash { ContentHash }\nimport std.materialization_object { OpenedMaterializationStore }\nimport std.materialization_provider { ArtifactRequest, ResultContentIdentity }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreCommit, local_store_commit_verified }\nfn direct(h: LocalStoreFamilyHeld, s: OpenedMaterializationStore, q: ArtifactRequest, k: ContentHash, n: String, o: String, d: ContentHash, r: ResultContentIdentity) -> LocalStoreCommit {\n  local_store_commit_verified(held: h, store: s, req: q, key: k, name: n, object: o, offered: d, offered_result: r)\n}\n"
 
-test fn a_direct_part_copy_publish_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_copy_and_link_source, callee: "local_store_copy_and_link"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_part_copy_publish_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_copy_and_link_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "local_store_copy_and_link",
+      k: 1)
 
-test fn a_direct_verified_settle_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_commit_verified_source, callee: "local_store_commit_verified"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_verified_settle_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_commit_verified_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "local_store_commit_verified",
+      k: 1)
 
 data path_settle_slot_source: String = "module probe_store_path_settle_slot\nimport std.types { String, NonEmptyStr }\nimport extdeps.realization.materialization_store_local { LocalStoreSlotSettlement, local_store_settle_slot }\nfn direct(r: String, k: NonEmptyStr) -> LocalStoreSlotSettlement {\n  local_store_settle_slot(root_path: r, key: k)\n}\n"
 
@@ -65,30 +84,34 @@ data path_read_index_source: String = "module probe_store_path_read_index\nimpor
 data binding_read_index_source: String = "module probe_store_binding_read_index\nimport std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreIndexRead, local_store_read_index }\nfn direct(b: LocalStoreBinding, f: ArtifactKindId) -> LocalStoreIndexRead {\n  local_store_read_index(binding: b, family: f)\n}\n"
 
 
-fn blocking_delta(hostile: String, safe: String) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: fn(n) { n >= 1 })
-}
-
 data path_create_new_source: String = "module probe_store_path_create_new\nimport std.types { String }\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nimport std.materialization_object { StoreObjectPublish }\nfn direct(p: String, c: String) -> StoreObjectPublish {\n  local_store_create_new(path: p, content: c)\n}\n"
 data root_create_new_source: String = "module probe_store_root_create_new\nimport std.types { String }\nimport std.materialization_store_grant { MaterializationStoreRoot }\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nimport std.materialization_object { StoreObjectPublish }\nfn direct(r: MaterializationStoreRoot, c: String) -> StoreObjectPublish {\n  local_store_create_new(root: r, name: \"x\", content: c)\n}\n"
 data path_read_source: String = "module probe_store_path_read\nimport std.types { String }\nimport extdeps.filesystem.filesystem_io { FilesystemExactRead }\nimport extdeps.realization.materialization_store_local { local_store_read }\nfn direct(p: String) -> FilesystemExactRead {\n  local_store_read(path: p)\n}\n"
 data root_read_source: String = "module probe_store_root_read\nimport std.types { String }\nimport std.materialization_store_grant { MaterializationStoreRoot }\nimport extdeps.filesystem.filesystem_io { FilesystemExactRead }\nimport extdeps.realization.materialization_store_local { local_store_read }\nfn direct(r: MaterializationStoreRoot) -> FilesystemExactRead {\n  local_store_read(root: r, name: \"x\")\n}\n"
 
-test fn no_store_file_create_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: path_create_new_source, safe: root_create_new_source))
-}
+test data no_store_file_create_takes_a_path: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(path_create_new_source)),
+      source_b: root_create_new_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn no_store_file_read_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: path_read_source, safe: root_read_source))
-}
+test data no_store_file_read_takes_a_path: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(path_read_source)),
+      source_b: root_read_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn no_slot_settle_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: path_settle_slot_source, safe: binding_settle_slot_source))
-}
+test data no_slot_settle_takes_a_path: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(path_settle_slot_source)),
+      source_b: binding_settle_slot_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn no_index_read_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: path_read_index_source, safe: binding_read_index_source))
-}
+test data no_index_read_takes_a_path: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(path_read_index_source)),
+      source_b: binding_read_index_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
 data forged_capability_source: String = "module probe_store_forged_capability\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStorePreOpen }\nfn forged(p: LocalStorePreOpen, c: LocalStoreCapability) -> LocalStoreCapability {\n  LocalStoreCapability { binding: p.binding, sweep: c.sweep }\n}\n"
 
@@ -96,17 +119,26 @@ data forged_binding_source: String = "module probe_store_forged_binding\nimport 
 
 data forged_clean_sweep_source: String = "module probe_store_forged_clean_sweep\nimport extdeps.realization.materialization_store_local { LocalStoreCleanSweep }\nfn forged() -> LocalStoreCleanSweep {\n  LocalStoreCleanSweep { removed: [], releases: [] }\n}\n"
 
-test fn a_forged_store_capability_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_capability_source, subject: "LocalStoreCapability"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_store_capability_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_capability_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreCapability",
+      k: 1)
 
-test fn a_forged_store_binding_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_binding_source, subject: "LocalStoreBinding"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_store_binding_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_binding_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreBinding",
+      k: 1)
 
-test fn a_forged_clean_sweep_proof_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_clean_sweep_source, subject: "LocalStoreCleanSweep"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_clean_sweep_proof_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_clean_sweep_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "LocalStoreCleanSweep",
+      k: 1)
 
 data direct_windowed_compare_and_set_source: String = "module probe_direct_windowed_compare_and_set\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasGenerationWindow, CasFileWrite, file_compare_and_set_windowed }\nfn direct(r: NonEmptyStr, p: CasGenerationPublication, v: VerifiedCasAttempt, w: CasGenerationWindow) -> CasFileWrite {\n  file_compare_and_set_windowed(root: r, publication: p, verified: v, window: w)\n}\n"
 
@@ -118,50 +150,80 @@ data direct_raw_observe_source: String = "module probe_direct_raw_observe\nimpor
 
 data direct_raw_reclaim_source: String = "module probe_direct_raw_reclaim\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { CasGenerationWindow, CasWindowReclamation, cas_reclaim_below }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, w: CasGenerationWindow, h: CasGeneration) -> CasWindowReclamation {\n  cas_reclaim_below(root: r, key: k, window: w, head: h)\n}\n"
 
-test fn a_direct_windowed_compare_and_set_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_windowed_compare_and_set_source, callee: "file_compare_and_set_windowed"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_windowed_compare_and_set_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_windowed_compare_and_set_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "file_compare_and_set_windowed",
+      k: 1)
 
-test fn a_direct_windowed_hold_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_windowed_hold_source, callee: "file_hold_acquire_windowed"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_windowed_hold_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_windowed_hold_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "file_hold_acquire_windowed",
+      k: 1)
 
-test fn a_direct_raw_outcome_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_raw_outcome_source, callee: "cas_compare_and_set_outcome"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_raw_outcome_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_raw_outcome_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "cas_compare_and_set_outcome",
+      k: 1)
 
-test fn a_direct_raw_observe_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_raw_observe_source, callee: "cas_observe_retained_slot"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_raw_observe_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_raw_observe_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "cas_observe_retained_slot",
+      k: 1)
 
-test fn a_direct_raw_reclaim_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_raw_reclaim_source, callee: "cas_reclaim_below"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_raw_reclaim_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_raw_reclaim_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "cas_reclaim_below",
+      k: 1)
 
 data direct_held_session_source: String = "module probe_direct_held_session\nimport std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStoreFamilyHeld, LocalStoreBracket, local_store_held_session }\nfn direct(c: LocalStoreCapability, f: ArtifactKindId) -> LocalStoreBracket<LocalStoreFamilyHeld> {\n  local_store_held_session(capability: c, family: f, run: h => h)\n}\n"
 
 data direct_named_window_observe_source: String = "module probe_direct_named_window_observe\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { cas_verify_named_window_head, CasNamedWindowVerify }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, g: CasGeneration) -> CasNamedWindowVerify {\n  cas_verify_named_window_head(root: r, key: k, generation: g)\n}\n"
 
-test fn a_direct_held_session_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_held_session_source, callee: "local_store_held_session"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_held_session_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_held_session_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "local_store_held_session",
+      k: 1)
 
-test fn a_direct_named_window_observe_call_is_an_admission_refusal() -> ProcessExit {
-  census_exit(census_verdict(census: admission_refusals(source: direct_named_window_observe_source, callee: "cas_verify_named_window_head"), holds: fn(n) { n == 1 }))
-}
+test data a_direct_named_window_observe_call_is_an_admission_refusal: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(direct_named_window_observe_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "cas_verify_named_window_head",
+      k: 1)
 
 data publish_fold_source: String = "module probe_publish_fold\nimport extdeps.realization.materialization_store_local { store_publish_observation }\nfn f() -> Int {\n  1\n}\n"
 data commit_released_fold_source: String = "module probe_commit_released_fold\nimport extdeps.realization.materialization_store_local { local_store_commit_released }\nfn f() -> Int {\n  1\n}\n"
 data publish_lawful_source: String = "module probe_publish_lawful\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
 
-test fn the_publish_fold_is_gone_with_one_keyed_missing_export() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: publish_fold_source, wanted_class: "MissingExport", wanted_subject: "store_publish_observation"), holds: fn(n) { n == 1 }))
-}
+test data the_publish_fold_is_gone_with_one_keyed_missing_export: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(publish_fold_source)),
+      diagnostic_class: "MissingExport",
+      subject_name: "store_publish_observation",
+      k: 1)
 
-test fn the_commit_released_fold_is_gone_with_one_keyed_missing_export() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: commit_released_fold_source, wanted_class: "MissingExport", wanted_subject: "local_store_commit_released"), holds: fn(n) { n == 1 }))
-}
+test data the_commit_released_fold_is_gone_with_one_keyed_missing_export: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(commit_released_fold_source)),
+      diagnostic_class: "MissingExport",
+      subject_name: "local_store_commit_released",
+      k: 1)
 
-test fn the_lawful_publish_route_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: publish_lawful_source, wanted_class: "MissingExport", wanted_subject: "local_store_create_new"), holds: fn(n) { n == 0 }))
-}
+test data the_lawful_publish_route_resolves: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(publish_lawful_source)),
+      diagnostic_class: "MissingExport",
+      subject_name: "local_store_create_new",
+      k: 0)

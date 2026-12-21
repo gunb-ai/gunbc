@@ -4,6 +4,25 @@ import std.types { String, Bool, Int, List, string_non_empty, gt_zero, range }
 import std.content_hash { lower_hex_16, lower_hex_40, lower_hex_64, lower_hex_128 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  CensusCmp,
+  class_is,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  selector_classes,
+  selector_filtered,
+  severity_advisory,
+  single_module_fixture,
+  subject_contains
+}
+
 import gunbc.where_refinement_predicate_vocabulary {
   WherePredicateEnforcement,
   DeferredAtCompileTime,
@@ -11,15 +30,6 @@ import gunbc.where_refinement_predicate_vocabulary {
   where_refinement_predicate_vocabulary,
   where_predicate_spellings,
   where_predicate_rows_of_enforcement,
-}
-
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_advisory_rows,
-  census_rows_of_class,
-  census_total_count,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -153,31 +163,45 @@ fn probe_source(p: WherePredicateProbe) -> String {
   )
 }
 
-fn probe_blocking_count(p: WherePredicateProbe) -> Int {
-  match compile_dag_diagnostic_census(probe_source(p: p)) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+fn probe_fixture(p: WherePredicateProbe) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(probe_source(p: p)))
 }
 
-fn probe_where_advisory_count(p: WherePredicateProbe) -> Int {
-  match compile_dag_diagnostic_census(probe_source(p: p)) {
-    CensusObserved { rows: rows } =>
-      census_total_count(
-        rows: census_advisory_rows(
-          rows: census_rows_of_class(rows: rows, wanted: "WhereRefinementUnenforced")
-        )
-      )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+fn probe_blocking_rows(p: WherePredicateProbe, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: probe_fixture(p: p),
+    selector: selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences())
 }
 
-fn probe_agrees_with_roster(p: WherePredicateProbe) -> Bool {
-  let blocking = probe_blocking_count(p: p)
+fn probe_advisory_rows(p: WherePredicateProbe, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: probe_fixture(p: p),
+    selector: selector_classes(classes: ["WhereRefinementUnenforced"], severity: severity_advisory()),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences())
+}
+
+fn probe_reason_rows(p: WherePredicateProbe, reason: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: probe_fixture(p: p),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: "WhereRefinementUnenforced"),
+      subject_filter: subject_contains(subject_substring: reason),
+      severity: severity_advisory()),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences())
+}
+
+fn probe_declared_rows(p: WherePredicateProbe) -> List<CompileFixtureRow> {
   if p.expected_refusal {
-    blocking >= 1
+    [probe_blocking_rows(p: p, cmp: cmp_at_least(), k: 1)]
   } else {
-    blocking == 0 && probe_where_advisory_count(p: p) >= 1
+    [probe_blocking_rows(p: p, cmp: cmp_eq(), k: 0), probe_advisory_rows(p: p, cmp: cmp_at_least(), k: 1)]
   }
 }
 
@@ -205,9 +229,8 @@ test fn w_roster_spellings_are_pairwise_distinct() -> Bool {
   roster_spellings() |> all(s => count_occurrences(xs: roster_spellings(), wanted: s) == 1)
 }
 
-test fn w_every_rostered_predicate_behaves_as_its_row_declares() -> Bool {
-  where_predicate_probes |> all(p => probe_agrees_with_roster(p: p))
-}
+test data w_every_rostered_predicate_behaves_as_its_row_declares: CompileFixtureRow =
+  rows_all(where_predicate_probes |> map(p => rows_all(probe_declared_rows(p: p))))
 
 data enrolled_contrast_probe: WherePredicateProbe = WherePredicateProbe {
   spelling: "lower_hex_40",
@@ -225,11 +248,11 @@ data unenrolled_contrast_probe: WherePredicateProbe = WherePredicateProbe {
   expected_refusal: false
 }
 
-test fn w_one_literal_two_predicates_one_refuses_and_one_does_not() -> Bool {
-  probe_blocking_count(p: enrolled_contrast_probe) >= 1
-    && probe_blocking_count(p: unenrolled_contrast_probe) == 0
-    && probe_where_advisory_count(p: unenrolled_contrast_probe) >= 1
-}
+test data w_one_literal_two_predicates_one_refuses_and_one_does_not: CompileFixtureRow =
+  rows_all([
+    probe_blocking_rows(p: enrolled_contrast_probe, cmp: cmp_at_least(), k: 1),
+    probe_blocking_rows(p: unenrolled_contrast_probe, cmp: cmp_eq(), k: 0),
+    probe_advisory_rows(p: unenrolled_contrast_probe, cmp: cmp_at_least(), k: 1)])
 
 test fn w_unenrolled_roster_holds_exactly_three_spellings() -> Bool {
   let unenrolled = where_predicate_rows_of_enforcement(
@@ -243,29 +266,22 @@ test fn w_unenrolled_roster_holds_exactly_three_spellings() -> Bool {
            || r.spelling == "c_translation_unit_basename_safe"))
 }
 
-test fn w_unenrolled_predicates_admit_a_violating_literal() -> Bool {
-  where_predicate_probes
-    |> filter(p =>
-         p.spelling == "oci_path_component_syntax"
-           || p.spelling == "oci_tag_syntax"
-           || p.spelling == "c_translation_unit_basename_safe")
-    |> all(p => probe_blocking_count(p: p) == 0 && probe_where_advisory_count(p: p) >= 1)
-}
+test data w_unenrolled_predicates_admit_a_violating_literal: CompileFixtureRow =
+  rows_all(
+    where_predicate_probes
+      |> filter(
+          p =>
+            p.spelling == "oci_path_component_syntax"
+              || p.spelling == "oci_tag_syntax"
+              || p.spelling == "c_translation_unit_basename_safe")
+      |> map(
+          p =>
+            rows_all(
+              [probe_blocking_rows(p: p, cmp: cmp_eq(), k: 0),
+               probe_advisory_rows(p: p, cmp: cmp_at_least(), k: 1)])))
 
 data deferred_at_compile_time_reason: String = ": predicate deferred at compile time"
 data unenrolled_no_table_row_reason: String = ": predicate not enforced at compile time"
-
-fn probe_advisory_count_for_reason(p: WherePredicateProbe, reason: String) -> Int {
-  match compile_dag_diagnostic_census(probe_source(p: p)) {
-    CensusObserved { rows: rows } =>
-      census_total_count(
-        rows: census_advisory_rows(
-          rows: census_rows_of_class(rows: rows, wanted: "WhereRefinementUnenforced")
-        ) |> filter(r => ends_with(s: r.subject_name, suffix: reason))
-      )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
 fn roster_spellings_of_enforcement(wanted: WherePredicateEnforcement) -> List<String> {
   where_predicate_rows_of_enforcement(
@@ -279,21 +295,35 @@ fn probes_of_enforcement(wanted: WherePredicateEnforcement) -> List<WherePredica
   where_predicate_probes |> filter(p => count_occurrences(xs: spellings, wanted: p.spelling) == 1)
 }
 
-test fn w_deliberate_deferrals_are_observable_as_deferrals() -> Bool {
-  let deferred = probes_of_enforcement(wanted: DeferredAtCompileTime)
-  count(deferred) >= 1
-    && (deferred |> all(p =>
-         probe_advisory_count_for_reason(p: p, reason: deferred_at_compile_time_reason) >= 1
-           && probe_advisory_count_for_reason(p: p, reason: unenrolled_no_table_row_reason) == 0))
+test fn w_deliberate_deferrals_roster_is_nonempty() -> Bool {
+  count(probes_of_enforcement(wanted: DeferredAtCompileTime)) >= 1
 }
 
-test fn w_unenrolled_spellings_are_observable_as_unenrolled() -> Bool {
-  let unenrolled = probes_of_enforcement(wanted: UnenrolledNoTableRow)
-  count(unenrolled) >= 1
-    && (unenrolled |> all(p =>
-         probe_advisory_count_for_reason(p: p, reason: unenrolled_no_table_row_reason) >= 1
-           && probe_advisory_count_for_reason(p: p, reason: deferred_at_compile_time_reason) == 0))
+test data w_deliberate_deferrals_are_observable_as_deferrals: CompileFixtureRow =
+  rows_all(
+    probes_of_enforcement(wanted: DeferredAtCompileTime)
+      |> map(
+          p =>
+            rows_all(
+              [probe_reason_rows(
+                 p: p, reason: deferred_at_compile_time_reason, cmp: cmp_at_least(), k: 1),
+               probe_reason_rows(
+                 p: p, reason: unenrolled_no_table_row_reason, cmp: cmp_eq(), k: 0)])))
+
+test fn w_unenrolled_spellings_roster_is_nonempty() -> Bool {
+  count(probes_of_enforcement(wanted: UnenrolledNoTableRow)) >= 1
 }
+
+test data w_unenrolled_spellings_are_observable_as_unenrolled: CompileFixtureRow =
+  rows_all(
+    probes_of_enforcement(wanted: UnenrolledNoTableRow)
+      |> map(
+          p =>
+            rows_all(
+              [probe_reason_rows(
+                 p: p, reason: unenrolled_no_table_row_reason, cmp: cmp_at_least(), k: 1),
+               probe_reason_rows(
+                 p: p, reason: deferred_at_compile_time_reason, cmp: cmp_eq(), k: 0)])))
 
 test fn w_range_declaration_refuses_the_probe_value() -> Bool {
   !range(value: 9, min: Present { value: 1 }, max: Present { value: 5 })
