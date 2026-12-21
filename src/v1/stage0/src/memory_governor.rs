@@ -893,14 +893,14 @@ pub fn apply_memory_cgroup_bind() -> Rc<CgroupBindDecision> {
     let CgroupBindDecision::BindApplicable { bound } = hypothetical.as_ref() else {
         return hypothetical;
     };
-    let bound = crate::std_measure::byte_size_count(bound) as u64;
+    let bound = crate::std_measure::byte_size_count(bound.clone()) as u64;
 
     // ONLY NOW IS THE TREE TOUCHED, and every failure from here unwinds what this call created.
     // A REFUSAL LEAVES THE TREE EXACTLY AS IT FOUND IT.
     let leaf = Path::new("/sys/fs/cgroup").join(BIND_MEMORY_CGROUP_LEAF);
     let Some(created) = cgroup_leaf_create(&leaf) else {
         return Rc::new(CgroupBindDecision::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         });
     };
 
@@ -918,7 +918,7 @@ pub fn apply_memory_cgroup_bind() -> Rc<CgroupBindDecision> {
     if std::fs::write(leaf.join("memory.max"), bound.to_string()).is_err() {
         cgroup_leaf_remove_if_created(&leaf, created);
         return Rc::new(CgroupBindDecision::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         });
     }
     // READ THE LIMIT BACK. A write that returned Ok is not proof the kernel took the value: the
@@ -927,13 +927,13 @@ pub fn apply_memory_cgroup_bind() -> Rc<CgroupBindDecision> {
     if read_cgroup_u64(&leaf, "memory.max") != Some(bound) {
         cgroup_leaf_remove_if_created(&leaf, created);
         return Rc::new(CgroupBindDecision::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         });
     }
     if std::fs::write(leaf.join("cgroup.procs"), std::process::id().to_string()).is_err() {
         cgroup_leaf_remove_if_created(&leaf, created);
         return Rc::new(CgroupBindDecision::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         });
     }
     // AND PROVE MEMBERSHIP, for the same reason: a limit this process is not IN bounds nothing.
@@ -942,7 +942,7 @@ pub fn apply_memory_cgroup_bind() -> Rc<CgroupBindDecision> {
     if binding_cap_cgroup_dir().is_none() {
         cgroup_leaf_remove_if_created(&leaf, created);
         return Rc::new(CgroupBindDecision::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         });
     }
     Rc::new(CgroupBindDecision::BindApplicable {
@@ -1762,9 +1762,8 @@ mod tests {
         std::env::remove_var(BIND_MEMORY_CGROUP_ENV);
         assert!(matches!(
             decision.as_ref(),
-            CgroupBindDecision::BindRefused {
-                cause: CgroupBindRefusalCause::RequestUnreadable { .. }
-            }
+            CgroupBindDecision::BindRefused { cause }
+                if matches!(&**cause, CgroupBindRefusalCause::RequestUnreadable { .. })
         ));
     }
 }

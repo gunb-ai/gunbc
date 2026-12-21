@@ -5269,7 +5269,9 @@ mod memory_envelope_tests {
     fn binds_are_bounded_at_their_own_grains() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::BindApplicable { bound: 1 },
+                &Bind::BindApplicable {
+                    bound: crate::std_measure::byte_size(1),
+                },
                 &MemoryEnvelopeRequirement::NotRequested,
                 true
             ),
@@ -5289,7 +5291,7 @@ mod memory_envelope_tests {
     #[allow(non_snake_case)]
     fn RED_a_refused_bind_and_an_unknown_value_refuse() {
         let refused = Bind::BindRefused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
         assert!(matches!(
             memory_envelope_decision(&refused, &MemoryEnvelopeRequirement::SlotRequired, true),
@@ -5301,7 +5303,9 @@ mod memory_envelope_tests {
         ));
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::BindApplicable { bound: 1 },
+                &Bind::BindApplicable {
+                    bound: crate::std_measure::byte_size(1),
+                },
                 &MemoryEnvelopeRequirement::Unreadable {
                     raw: "leaf".to_string()
                 },
@@ -5335,7 +5339,9 @@ mod memory_envelope_tests {
     fn RED_an_applied_or_existing_bind_over_no_numeric_max_refuses_at_its_grain() {
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::BindApplicable { bound: 1 },
+                &Bind::BindApplicable {
+                    bound: crate::std_measure::byte_size(1),
+                },
                 &MemoryEnvelopeRequirement::NotRequested,
                 false
             ),
