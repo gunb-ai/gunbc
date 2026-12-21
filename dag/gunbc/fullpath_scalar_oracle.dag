@@ -485,11 +485,13 @@ fn run13apB_main() -> CliWireResponse {
         let closures = roster_control_closures()
         let outcome2 = roster_sweep_text_rows(sides: sides2, companions: [], path: subject_file, text: read.content, prepared: prepared, lex: lex, candidates: rows2, closures: closures)
         let applied2 = roster_applied(before: read.content, outcome: outcome2)
-        let note = match applied2 {
-          RosterApplyWritten { content: c } => concat("APPLIED-B-WRITTEN len=", concat(num(string_length(s: c)), "\n"))
-          RosterApplyRefused { reason: r } => concat("APPLIED-B-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
+        let body = match applied2 {
+          RosterApplyWritten { content: c } => c
+          RosterApplyRefused { reason: r } => concat("[APPLY-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
         }
-        CliWirePrintable { bytes: concat("=== RUN13apB sweep+applied PASS-B ===\n", note), exit: ExitSuccess }
+        let hdr = concat("=== RUN13apB PASS-B readability sample (4 true call heads qualified; Ok/Err and the 2 bare value-reference constants NOT included) ===\nNOTE: this is a DIAGNOSTIC sample, NOT a fully converted std.unicode.scalar: Ok { value: c } / Err { value: n } value-position constructor heads and the bare unicode_surrogate_first/last_code_point references still bind bare. It shows the mechanical qualified-reference rewrite of the 4 true call heads only.\n----- BEFORE (unedited subject) -----\n")
+        let mid = concat(concat(read.content, "\n----- AFTER-B (call-heads-only, mechanically rewritten) -----\n"), "\n")
+        CliWirePrintable { bytes: concat(concat(hdr, mid), body), exit: ExitSuccess }
       }
     }
   }
