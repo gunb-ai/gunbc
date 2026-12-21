@@ -2147,7 +2147,7 @@ pub fn rust_type_arg_identity_spelling(
             match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())).clone() {
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => Some(name.clone()),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
-                let width_nat_literal = crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone());
+                let width_nat_literal = false;
 if width_nat_literal.clone() {
                     if !width_position.clone() {
                         Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
