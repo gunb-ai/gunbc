@@ -11742,6 +11742,16 @@ fn file_result_of_observation(
     }
 }
 
+fn complete_shell_stream(text: &str) -> bounded_shell_host_drain::CapturedStreamEvidence {
+    bounded_shell_host_drain::CapturedStreamEvidence {
+        total_bytes: text.len() as u64,
+        retained_bytes: text.len() as u64,
+        truncated: false,
+        digest_hex: None,
+        retained_text: text.trim_end().to_string(),
+    }
+}
+
 /// A modeled ShellExchangeObservation as the shell transport result the real dispatcher produces.
 fn shell_result_of_observation(
     observation: &Value,
@@ -11768,17 +11778,10 @@ fn shell_result_of_observation(
                 }
                 _ => return Err("the shell observation carries no exit_code".to_string()),
             };
-            let stream = |t: String| bounded_shell_host_drain::CapturedStreamEvidence {
-                total_bytes: t.len() as u64,
-                retained_bytes: t.len() as u64,
-                truncated: false,
-                digest_hex: None,
-                retained_text: t.trim_end().to_string(),
-            };
             Ok(Ok(ShellResult {
                 exit_code,
-                stdout: stream(text("stdout")?),
-                stderr: stream(text("stderr")?),
+                stdout: complete_shell_stream(&text("stdout")?),
+                stderr: complete_shell_stream(&text("stderr")?),
                 leg_exec: ShellLegExec::Completed,
             }))
         }
@@ -19671,13 +19674,15 @@ pub fn render_file_effect_begin_line_mirror(
     clause: &str,
     emoji: bool,
 ) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
     let detail = if clause.is_empty() {
         String::new()
     } else {
         format!(" ({clause})")
     };
-    format!("{glyph} started {intent} {path}{detail}")
+    format!(
+        "{} {path}{detail}",
+        render_shell_effect_begin_line_mirror(intent, emoji)
+    )
 }
 
 /// The payload clause a write carries: bytes, plus the mode's octal spelling when one is declared.
@@ -19736,8 +19741,7 @@ fn shell_obs_human_duration(ms: u64) -> String {
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
 pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
-    format!("{glyph} started {intent}")
+    v1_rt::render_phase_begin_line_mirror(intent, emoji)
 }
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
@@ -20289,128 +20293,75 @@ fn dispatch_shell(
         ),
     };
 
-    // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
-    // block -- extdeps.ssh.session and extdeps.ssh.password_session declare it, naming the call's
-    // Optional<Second> -- and it is read through v1.std.core's `transport_wall_deadline`, exactly the
-    // way the declared `stdin:` field is read a few lines below. It used to be looked up in the
-    // caller's parameter environment BY NAME, which installed a second, unmodeled authority in the
-    // seed's symbol table: any operation whose input happened to be spelled `wall_deadline` became
-    // killable whether or not its transport meant to carry a ceiling, and a transport that wanted one
-    // under any other input name silently had none. The transport declaration is now the only
-    // authority: no declared field means the dispatch is byte-identical to before the field existed
-    // (no group, no kill, no overrun arm); Absent is unbounded under the outer whole-receipt budget;
-    // Present(N) arms a per-leg ceiling; a non-positive count is refused, never folded to "none"
-    // (0-means-none is forbidden by the design). Review 96999.
-    // THE CEILING IS DECLARED BY THE TRANSPORT -- see `declared_shell_leg_ceiling`, whose comment
-    // carries the authority story (review 96999). A transport without the declared field keeps
-    // main's behaviour byte for byte.
     let (leg_deadline, leg_deadline_value) =
         declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
 
-    let (capture_opt, overran) =
-        if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
-            use std::io::Write;
-            use std::process::Stdio;
+    use std::io::Write;
+    use std::process::Stdio;
 
-            let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
-            let stdin_bytes = shell_stdin_payload(&stdin_val)?;
-
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            cmd.args(&argv[1..])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-
-            let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
-            let stdin_writer = child.stdin.take().map(|mut stdin| {
-                std::thread::spawn(move || {
-                    let wrote = stdin.write_all(&stdin_bytes);
-                    // The completion signal is sent whether or not the write succeeded: the
-                    // settlement below asks only whether the writer is still parked.
-                    let _ = stdin_done_tx.send(());
-                    wrote
-                })
+    // Inline payloads are evaluated before timing the shell leg. Opening a declared
+    // file remains part of that leg, and only a pipe needs a concurrent writer.
+    let payload = transport_stdin(transport.clone(), ctx.si())
+        .map(|node| shell_stdin_payload(&eval_expr(&node, param_env, ctx)?))
+        .transpose()?;
+    let wall_start = std::time::Instant::now();
+    let mut cmd = std::process::Command::new(&argv[0]);
+    let input = if payload.is_some() {
+        Stdio::piped()
+    } else if let Some(node) = crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
+    {
+        let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
+            return Err(InterpError::TypeError {
+                msg: "stdin_file requires a file path".into(),
             });
-
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-
-            if let Some(writer) = stdin_writer {
-                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
-                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
-                settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
-            }
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
-        } else {
-            use std::process::Stdio;
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            let input = if let Some(node) =
-                crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
-            {
-                let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
-                    return Err(InterpError::TypeError {
-                        msg: "stdin_file requires a file path".into(),
-                    });
-                };
-                let path = std::path::Path::new(path.as_str());
-                let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
-                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
-                Stdio::from(file)
-            } else {
-                Stdio::null()
-            };
-            cmd.args(&argv[1..])
-                .stdin(input)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
         };
+        let path = std::path::Path::new(path.as_str());
+        let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
+            .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
+        Stdio::from(file)
+    } else {
+        Stdio::null()
+    };
 
+    cmd.args(&argv[1..])
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+    let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+    let writer = child.stdin.take().zip(payload).map(|(mut stdin, bytes)| {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let wrote = stdin.write_all(&bytes);
+            let _ = done_tx.send(());
+            wrote
+        });
+        (handle, done_rx)
+    });
+    let (capture_opt, overran) = wait_child_honoring_wall_deadline(
+        child,
+        ctx,
+        &argv[0],
+        stdout_policy,
+        stderr_policy,
+        leg_deadline,
+    )?;
+    if let Some((handle, done_rx)) = writer {
+        // Broken pipes leave the child's exit status authoritative. Bound the wait
+        // so an escaped pipe holder cannot strand the outcome.
+        settle_shell_stdin_writer(handle, done_rx, &argv[0])?;
+    }
+    if let Some(ref capture) = capture_opt {
+        render_shell_completion_trace(
+            expected,
+            capture.exit_status.code().unwrap_or(-1),
+            capture.stdout.retained_bytes(),
+            &capture.stderr.retained,
+            wall_start.elapsed(),
+            &argv,
+            intent,
+        );
+    }
     let mut result = match capture_opt {
         Some(capture) => {
             if let Some(limit_bytes) = stderr_complete_limit {
@@ -20431,20 +20382,8 @@ fn dispatch_shell(
             // sees overran=true with the deadline, and stdout/stderr empty by construction.
             ShellResult {
                 exit_code: -1,
-                stdout: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
-                stderr: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
+                stdout: complete_shell_stream(""),
+                stderr: complete_shell_stream(""),
                 leg_exec: ShellLegExec::Completed, // overwritten below
             }
         }
