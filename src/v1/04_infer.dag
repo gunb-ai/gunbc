@@ -16388,11 +16388,7 @@ fn annotation_node_reference_errors(census: Map<String, Node>, module_name: Stri
     Absent => []
     Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
   }
-  let declared_return = if item.module_item_kind == ModuleItemFunction {
-    annotation_inferred_type_channel(census: census, module_name: module_name, node: item, source_indices: source_indices)
-  } else {
-    []
-  }
+  let declared_return = annotation_inferred_type_channel(census: census, module_name: module_name, node: item, source_indices: source_indices)
   let in_params = item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
   let in_children = item.children |> flat_map(c => concat(annotation_inferred_type_channel(census: census, module_name: module_name, node: c, source_indices: source_indices), annotation_node_reference_errors(census: census, module_name: module_name, item: c, source_indices: source_indices)))
   let in_body = match item.body {

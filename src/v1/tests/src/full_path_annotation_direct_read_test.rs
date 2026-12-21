@@ -126,6 +126,12 @@ fn found_full_path_annotation_beside_decoy_is_accepted() {
 /// describe a TYPE, i.e. the search answering as if the function were a type. The
 /// refusal is only correct once it says what `sk11.dr.fnw.Thing` actually is.
 #[test]
+/// REGRESSION CONTROL, not cut-over evidence: this row was already green on the
+/// pre-change compiler - my own measurement, turnI4-witnesses.log at binary
+/// fc76e91a23552193594e302e7f1155c010b1b4d2dbe75c1c90fa3fb78f6fe584 (the unhealed build of
+/// b81b161442d, so the stage0 mirrors still carried the old reader), where the only FAILED
+/// row was missing_full_path_in_a_nested_generic_argument_refuses_exactly_once. It is kept
+/// because the cut-over must preserve the behaviour, not because it discriminates the cut.
 fn wrong_kind_full_path_annotation_refuses_naming_the_kind() {
     let msgs = error_diag_messages(vec![
         src(
@@ -216,6 +222,12 @@ fn missing_full_path_in_a_nested_generic_argument_refuses_exactly_once() {
 /// (P1b pin) the arity of a full-path generic use comes from the census declaration, not from a
 /// same-named declaration in the consumer module: the correct-arity use is accepted with zero errors.
 #[test]
+/// REGRESSION CONTROL, not cut-over evidence: this row was already green on the
+/// pre-change compiler - my own measurement, turnI4-witnesses.log at binary
+/// fc76e91a23552193594e302e7f1155c010b1b4d2dbe75c1c90fa3fb78f6fe584 (the unhealed build of
+/// b81b161442d, so the stage0 mirrors still carried the old reader), where the only FAILED
+/// row was missing_full_path_in_a_nested_generic_argument_refuses_exactly_once. It is kept
+/// because the cut-over must preserve the behaviour, not because it discriminates the cut.
 fn full_path_generic_arity_comes_from_the_census_not_the_local_shadow() {
     let msgs = error_diag_messages(vec![
         src("dr_nb.dag", "module sk11.dr.nb\ntype Box<T> { v: T }\n"),
@@ -233,6 +245,12 @@ fn full_path_generic_arity_comes_from_the_census_not_the_local_shadow() {
 
 /// (P1b pin) and the mismatch names the CENSUS arity (1), never the consumer's local arity (2).
 #[test]
+/// REGRESSION CONTROL, not cut-over evidence: this row was already green on the
+/// pre-change compiler - my own measurement, turnI4-witnesses.log at binary
+/// fc76e91a23552193594e302e7f1155c010b1b4d2dbe75c1c90fa3fb78f6fe584 (the unhealed build of
+/// b81b161442d, so the stage0 mirrors still carried the old reader), where the only FAILED
+/// row was missing_full_path_in_a_nested_generic_argument_refuses_exactly_once. It is kept
+/// because the cut-over must preserve the behaviour, not because it discriminates the cut.
 fn full_path_generic_arity_mismatch_names_the_census_arity() {
     let msgs = error_diag_messages(vec![
         src("dr_nb.dag", "module sk11.dr.nb\ntype Box<T> { v: T }\n"),
@@ -264,6 +282,12 @@ fn full_path_generic_arity_mismatch_names_the_census_arity() {
 /// (P1a red-control, royal-ibex-569's shape) a FIELD annotated with a full path that names a
 /// function must be refused exactly once by the direct read, naming the kind, with the search silent.
 #[test]
+/// REGRESSION CONTROL, not cut-over evidence: this row was already green on the
+/// pre-change compiler - my own measurement, turnI4-witnesses.log at binary
+/// fc76e91a23552193594e302e7f1155c010b1b4d2dbe75c1c90fa3fb78f6fe584 (the unhealed build of
+/// b81b161442d, so the stage0 mirrors still carried the old reader), where the only FAILED
+/// row was missing_full_path_in_a_nested_generic_argument_refuses_exactly_once. It is kept
+/// because the cut-over must preserve the behaviour, not because it discriminates the cut.
 fn field_full_path_alias_refuses_by_kind() {
     let msgs = error_diag_messages(vec![
         src(
@@ -295,6 +319,12 @@ fn field_full_path_alias_refuses_by_kind() {
 
 /// Accepted twin of the wrong-kind arm: same module shape, but `Thing` is a type.
 #[test]
+/// REGRESSION CONTROL, not cut-over evidence: this row was already green on the
+/// pre-change compiler - my own measurement, turnI4-witnesses.log at binary
+/// fc76e91a23552193594e302e7f1155c010b1b4d2dbe75c1c90fa3fb78f6fe584 (the unhealed build of
+/// b81b161442d, so the stage0 mirrors still carried the old reader), where the only FAILED
+/// row was missing_full_path_in_a_nested_generic_argument_refuses_exactly_once. It is kept
+/// because the cut-over must preserve the behaviour, not because it discriminates the cut.
 fn right_kind_full_path_annotation_is_accepted() {
     let msgs = error_diag_messages(vec![
         src("dr_fnw.dag", "module sk11.dr.fnw\ntype Thing { x: Int }\n"),
@@ -473,5 +503,235 @@ fn found_full_paths_in_the_new_positions_are_accepted() {
     assert!(
         refuses.is_empty(),
         "census-backed full paths in the new positions must raise nothing from the direct read; got {refuses:?} in {msgs:?}"
+    );
+}
+
+/// (1b) The alias channel. A single-RHS `type A = <full path>` stores its right-hand side
+/// ONLY in the item's `inferred` slot (type_item_from_alias_rhs, and alias_rhs_is_anonymous_record
+/// is false for a dotted name), and the item walk read that slot for functions alone - so a
+/// missing full path there was accepted by everything. Measured on the pre-change compiler
+/// (binary 17e4a79018d00fd77fcd51bafc227153ebb8e6a43b5282cb060384f45ca60781): rc=0, zero
+/// diagnostics, i.e. this row was RED before the widening.
+#[test]
+fn missing_full_path_as_an_alias_rhs_refuses_exactly_once() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_alias_a.dag",
+            "module sk11.dr.alias_a\ntype Thing { x: Int }\n",
+        ),
+        src(
+            "dr_alias_use.dag",
+            "module sk11.dr.alias_use\ntype A = sk11.dr.alias_z.Nope\n",
+        ),
+    ]);
+    eprintln!("[alias-missing] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.alias_z.Nope").len(),
+        1,
+        "the direct read must refuse a missing full path used as an alias right-hand side exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.alias_z.Nope").is_empty(),
+        "the per-name search must not answer an alias right-hand side a second time; got {msgs:?}"
+    );
+}
+
+/// Accepted twin of the alias row, beside the same decoy module: the right-hand side names a
+/// real type declaration under that exact full path, so NOTHING may be refused.
+#[test]
+fn accepted_full_path_as_an_alias_rhs_produces_zero_errors() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_alias_a.dag",
+            "module sk11.dr.alias_a\ntype Thing { x: Int }\n",
+        ),
+        src(
+            "dr_alias_use.dag",
+            "module sk11.dr.alias_use\ntype A = sk11.dr.alias_a.Thing\n",
+        ),
+    ]);
+    eprintln!("[alias-ok] error messages:\n{}", msgs.join("\n"));
+    assert!(
+        msgs.is_empty(),
+        "accepted alias twin must produce ZERO errors, not merely no message naming the path; got {msgs:?}"
+    );
+}
+
+/// The same channel must classify by census KIND, not merely by presence: a right-hand side
+/// whose full path resolves to a FUNCTION is refused with the kind the census holds.
+#[test]
+fn alias_rhs_naming_a_function_refuses_by_census_kind() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_alias_f.dag",
+            "module sk11.dr.alias_f\nfn Thing(x: Int) -> Int { x }\n",
+        ),
+        src(
+            "dr_alias_use.dag",
+            "module sk11.dr.alias_use\ntype A = sk11.dr.alias_f.Thing\n",
+        ),
+    ]);
+    eprintln!("[alias-fn] error messages:\n{}", msgs.join("\n"));
+    let kind_named: Vec<&String> = msgs
+        .iter()
+        .filter(|m| {
+            m.contains("sk11.dr.alias_f.Thing") && m.contains("it names a function, not a type")
+        })
+        .collect();
+    assert_eq!(
+        kind_named.len(),
+        1,
+        "the alias channel must refuse by the census kind label, exactly once; got {msgs:?}"
+    );
+}
+
+/// (item 3, item 4) An arm of a declared sum is addressed through its OWNER, and the owner is
+/// the declaration the use site binds: variant_to_child_node gives every arm params: [], so the
+/// owner is the only arity and binder authority. `mod.Sum.Right` is a legal full path and must
+/// be accepted with ZERO errors - the row that pins routing an arm path to its owner.
+#[test]
+fn full_path_to_an_arm_of_a_declared_sum_is_accepted() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_arms.dag",
+            "module sk11.dr.arms\ntype Sum = Left | Right\n",
+        ),
+        src(
+            "dr_arm_use.dag",
+            "module sk11.dr.arm_use\ntype Holder { h: sk11.dr.arms.Sum.Right }\n",
+        ),
+    ]);
+    eprintln!("[arm-full] error messages:\n{}", msgs.join("\n"));
+    assert!(
+        msgs.is_empty(),
+        "a full path naming an arm through its owner must produce ZERO errors; got {msgs:?}"
+    );
+}
+
+/// Negative of the arm row: the same arm named WITHOUT its owner is not a declaration under any
+/// full path, so the direct read refuses it exactly once. (Measured accepted-by-nothing-but the
+/// direct read on the pre-change binary: rc=1, direct read 1, search 0.)
+#[test]
+fn full_path_naming_an_arm_without_its_owner_refuses_once() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_arms.dag",
+            "module sk11.dr.arms\ntype Sum = Left | Right\n",
+        ),
+        src(
+            "dr_arm_use.dag",
+            "module sk11.dr.arm_use\ntype Holder { h: sk11.dr.arms.Right }\n",
+        ),
+    ]);
+    eprintln!("[arm-no-owner] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.arms.Right").len(),
+        1,
+        "a full path whose owner segment is missing must refuse exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.arms.Right").is_empty(),
+        "the search must not answer an arm path a second time; got {msgs:?}"
+    );
+}
+
+/// (item 4 boundary) A dotted name under a NON-declaration owner: the owner is a function, so
+/// its connective is not Disj, so no arm exists and the direct read refuses. This is the row
+/// that stands in for a kind gate on the arm branch: `connective: Disj` is built at exactly two
+/// parser sites (02_parse.dag:2671, :2690) and both set ModuleItemTypeDeclaration, so an arm
+/// owner is type-denoting by construction and nothing else can reach that branch.
+#[test]
+fn full_path_under_a_non_declaration_owner_refuses_once() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_fown.dag",
+            "module sk11.dr.fown\nfn Thing(x: Int) -> Int { x }\n",
+        ),
+        src(
+            "dr_fown_use.dag",
+            "module sk11.dr.fown_use\ntype Holder { h: sk11.dr.fown.Thing.x }\n",
+        ),
+    ]);
+    eprintln!("[non-type-owner] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.fown.Thing.x").len(),
+        1,
+        "a dotted name under a function owner must refuse exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.fown.Thing.x").is_empty(),
+        "the search must stay silent where the direct read owns the position; got {msgs:?}"
+    );
+}
+
+/// (1a) A `where` clause wraps its base type in a node whose CHILDREN hold the base and whose
+/// type_annotation slot holds the PREDICATE list. The base is a declared-type position and must
+/// refuse; the predicate channel belongs to no type checker.
+#[test]
+fn where_refined_full_path_base_refuses_exactly_once() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_where_base.dag",
+        "module sk11.dr.where_base\nfn f(v: sk11.dr.wz.Nope where string_non_empty) -> Int { 1 }\n",
+    )]);
+    eprintln!("[where-base] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.wz.Nope").len(),
+        1,
+        "the base type of a where-refined annotation must refuse exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.wz.Nope").is_empty(),
+        "the search must not answer a where-refined base a second time; got {msgs:?}"
+    );
+}
+
+/// The other half of (1a): a where-predicate is a MARKER, not a type. parse_single_predicate
+/// admits only pattern("lit"), format(ident), brand("lit"), content(ident), domain(ident),
+/// range(min=,max=) and a bare marker name compiled to a boolean - no type expression at all -
+/// so walking that channel would read marker names as types. A dotted marker is not even
+/// authorable (the parser refuses it: "expected RParen, found Dot", measured on the pre-change
+/// binary), which is why this twin carries markers only.
+#[test]
+fn where_markers_on_a_full_path_base_produce_zero_errors() {
+    let msgs = error_diag_messages(vec![
+        src("dr_wa.dag", "module sk11.dr.wa\ntype Thing { x: Int }\n"),
+        src(
+            "dr_wa_use.dag",
+            "module sk11.dr.wa_use\ntype Holder { h: sk11.dr.wa.Thing where string_non_empty }\nfn f(v: sk11.dr.wa.Thing where brand(\"b\")) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[where-marker] error messages:\n{}", msgs.join("\n"));
+    assert!(
+        msgs.is_empty(),
+        "where-markers must not be read as type references: ZERO errors expected; got {msgs:?}"
+    );
+}
+
+/// (item 2) A generic use site whose brand is a dotted path the census refuses. The direct read
+/// answers, once. The consumer declares its OWN `Box` with two parameters: if a dotted brand
+/// still reached the by-name route, that local would supply arity and answer a second time.
+#[test]
+fn absent_full_path_generic_brand_refuses_once_without_the_locals_arity() {
+    let msgs = error_diag_messages(vec![src(
+        "dr_brand_use.dag",
+        "module sk11.dr.brand_use\ntype Box<A, B> { a: A, b: B }\nfn ok(v: sk11.dr.brand_absent.Box<Int>) -> Int { 1 }\n",
+    )]);
+    eprintln!("[brand] error messages:\n{}", msgs.join("\n"));
+    assert_eq!(
+        direct_read_refusals(&msgs, "sk11.dr.brand_absent.Box").len(),
+        1,
+        "a dotted generic brand the census refuses must refuse exactly once; got {msgs:?}"
+    );
+    assert!(
+        search_refusals(&msgs, "sk11.dr.brand_absent.Box").is_empty(),
+        "the per-name search must not answer a dotted brand; got {msgs:?}"
+    );
+    let by_name_arity: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.brand_absent.Box") && m.contains("type arguments"))
+        .collect();
+    assert!(
+        by_name_arity.is_empty(),
+        "the consumer's own two-parameter Box answered a refused dotted brand by spelling ({by_name_arity:?}); a brand the census refuses is never looked up by name"
     );
 }

@@ -459,13 +459,13 @@ fn resolve_generic_use_decl(env: TypeEnv, n: Node) -> Node {
       v1.compiler.infer_env.FptFound { decl: decl } =>
         if decl.params |> count > 0 { decl }
         else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
-      v1.compiler.infer_env.FptFoundArm { owner: _, arm: arm } =>
-        if arm.params |> count > 0 { arm }
-        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: arm, brand: brand) }
+      v1.compiler.infer_env.FptFoundArm { owner: owner, arm: _ } =>
+        if owner.params |> count > 0 { owner }
+        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: owner, brand: brand) }
       v1.compiler.infer_env.FptFoundOther { decl: decl, kind: _ } =>
         if decl.params |> count > 0 { decl }
         else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
-      v1.compiler.infer_env.FptMissing { qualified_name: _ } => resolve_generic_use_decl_by_name(env: env, n: n, brand: brand)
+      v1.compiler.infer_env.FptMissing { qualified_name: _ } => n
     }
   } else {
     resolve_generic_use_decl_by_name(env: env, n: n, brand: brand)
@@ -1312,7 +1312,7 @@ fn qualified_reference_with_declaration(n: Node, type_name: String, env: TypeEnv
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
         }
-      v1.compiler.infer_env.FptFoundArm { owner: _, arm: selected } =>
+      v1.compiler.infer_env.FptFoundArm { owner: selected, arm: _ } =>
         match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
