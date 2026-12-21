@@ -1,5 +1,5 @@
 module test.claim.cassette_provisional_mechanicals_witness
-import std.types {Bool}
+import std.types {Bool,Int,List,String}
 import std.measure {micrometer,micrometer_count}
 import product.printed_chassis.cassette_profiles {mt_collins_profile,mt_jade_profile,altra_profile,gh200_p4261_profile}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutlineKnown,BoardOutlinePending}
@@ -8,16 +8,17 @@ import product.printed_chassis.tray {tray_join_size}
 import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
 import product.printed_chassis.board_mechanical_reference {jade_image_mount_reading,jade_raster_calibration,CandidateMountPixel,image_from_left_um,image_from_front_um,placement_admitted,mounting_reference_json,MountingReferencePending,ImageLocationReference,StandardLocationReference}
 import product.printed_chassis.platform_projects_review {platform_projects_review}
-import product.printed_chassis.mt_collins_board_survey {collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolved,CollinsSurveyRefused}
+import product.printed_chassis.cassette_profiles {collins_survey_solution}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_standing,CollinsSurveySolved,CollinsSurveyRefused}
 import extdeps.external_authority {CitedToAuthority,TranscribedUncited}
 import extdeps.boards.types {HoleCorrespondenceInferred,HolePositionEstimatedFromImage,HolePhysicallyConfirmedPresent,standoff_placement,StandoffAdmitted,StandoffProhibited}
 import extdeps.languages.json.emit {serialize_json,JsonValue,JsonArray,JsonObject,JsonNull,JsonBool,JsonNumber,JsonString}
-import extdeps.languages.json.parse {json_field,json_field_string,json_field_bool,FieldRead,FieldAbsent,FieldMalformed}
+import extdeps.languages.json.parse {json_field,json_field_string,json_field_bool,json_field_int,FieldRead,FieldAbsent,FieldMalformed}
 
 test fn collins_outline_is_the_measured_envelope_with_observed_evidence() -> Bool {
  match mt_collins_profile.outline {
  BoardOutlinePending=>false
- BoardOutlineKnown {width:w,depth:d,standing:s}=>match collins_board_survey_solution() {
+ BoardOutlineKnown {width:w,depth:d,standing:s}=>match collins_survey_solution {
  CollinsSurveyRefused {cause:_}=>false
  CollinsSurveySolved {edges:_,holes:_,outline:_,envelope:e}=>w==e.width && d==e.depth && s==collins_board_survey_standing()
  }
@@ -73,4 +74,24 @@ test fn review_cannot_silently_promote_image_candidates_to_standoffs() -> Bool {
  FieldRead {value:v}=>match v {JsonArray {elements:e}=>count(e)>0 && all(e,p=>refuses_in_wire(v:p)) JsonObject {members:_}=>false JsonNull=>false JsonBool {value:_}=>false JsonNumber {lexeme:_}=>false JsonString {value:_}=>false}
  FieldAbsent=>false FieldMalformed {cause:_}=>false
  }
+}
+
+fn string_field_starts(v:JsonValue,key:String,prefix:String) -> Bool {
+ match json_field_string(obj:v,key:key) {FieldRead {value:x}=>starts_with(s:x,prefix:prefix) FieldAbsent=>false FieldMalformed {cause:_}=>false}
+}
+fn int_field_is(v:JsonValue,key:String,n:Int) -> Bool {
+ match json_field_int(obj:v,key:key) {FieldRead {value:x}=>x==n FieldAbsent=>false FieldMalformed {cause:_}=>false}
+}
+fn array_field(v:JsonValue,key:String) -> List<JsonValue> {
+ match json_field(obj:v,key:key) {FieldRead {value:a}=>match a {JsonArray {elements:e}=>e JsonObject {members:_}=>[] JsonNull=>[] JsonBool {value:_}=>[] JsonNumber {lexeme:_}=>[] JsonString {value:_}=>[]} FieldAbsent=>[] FieldMalformed {cause:_}=>[]}
+}
+test fn collins_review_json_keeps_every_qualification_of_the_survey() -> Bool {
+ let v=mounting_reference_json(reference:mt_collins_profile.mounting)
+ let points=array_field(v:v,key:"points")
+ let published=array_field(v:v,key:"published_extents")
+ string_field_starts(v:v,key:"fastening",prefix:"undetermined")
+  && string_field_starts(v:v,key:"resolution",prefix:"assumed")
+  && string_field_starts(v:v,key:"coverage",prefix:"keyhole pads only")
+  && count(points)==10 && all(points,p=>string_field_starts(v:p,key:"pair_assignment",prefix:"which reading belongs to which edge was inferred"))
+  && count(published)==1 && all(published,p=>int_field_is(v:p,key:"width_minus_envelope_um",n:-4475) && int_field_is(v:p,key:"depth_minus_envelope_um",n:-469))
 }

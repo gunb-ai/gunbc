@@ -9,7 +9,7 @@ import std.measure {micrometer,micrometer_count}
 import std.optional {Present,Absent}
 import product.printed_chassis.cassette_profile {board_grid_tiles,RetainPlatformPowerAssembly,IndependentPowerCassette}
 import product.printed_chassis.cassette_profiles {cassette_profiles,altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_jade_profile,mt_collins_profile}
-import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MountingReferencePending,confirm_holes_present_by_fit,fit_confirmed_location_reference,FitConfirmedRoster,FitConfirmedRosterReady,FitBaseRosterRefused,FitContradictsRoster,FitRecordDrifted,fit_confirmation_for}
+import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,confirm_holes_present_by_fit,fit_confirmed_location_reference,FitConfirmedRoster,FitConfirmedRosterReady,FitBaseRosterRefused,FitContradictsRoster,FitRecordDrifted,fit_confirmation_for}
 import product.printed_chassis.fit_observations {altra_fit_gauge_set_fit,AltraFitGaugeSetProposition,FittedGauge}
 import product.printed_chassis.cassette_profiles {declared_altra_gauges}
 import extdeps.standards.motherboard_mounting_location {MountingLocationId}
@@ -38,10 +38,10 @@ test fn h11ssl_profile_reads_its_holes_against_atx_and_its_outline_is_full_atx()
  StandardLocationReference {roster:r}=>r.grid==Atx22MountingGrid && count(r.locations)==9
   && count(filter(r.locations,c=>admits(s:c.standing)))==8
   && all(filter(r.locations,c=>c.location==LocJ),c=>!admits(s:c.standing))
- ImageLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
+ ImageLocationReference {reading:_}=>false MeasuredLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
  let altra=match altra_profile.mounting {
  StandardLocationReference {roster:r}=>r.grid==MicroAtxMountingGrid
- ImageLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
+ ImageLocationReference {reading:_}=>false MeasuredLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
  let outline=match layout_for(profile:h11ssl_i_profile,edge_margin:micrometer(count: 0)) {LayoutKnown {layout:l}=>l.board_width==atx_board_width_along_rear_io_exact && l.board_depth==atx_full_size_depth_exact LayoutNeedsBoardOutline=>false}
  red && h && altra && outline && micrometer_count(m:atx_board_width_along_rear_io_exact)>micrometer_count(m:atx_full_size_depth_exact)
 }
@@ -58,7 +58,7 @@ test fn altra_holes_the_fit_gauges_seated_are_confirmed_present_and_only_those()
   && count(filter(r.locations,c=>confirmed(s:c.standing)))==7
   && count(filter(r.locations,c=>admits(s:c.standing)))==7
   && all(filter(r.locations,c=>c.location==LocJ),c=>!admits(s:c.standing) && !confirmed(s:c.standing))
- ImageLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
+ ImageLocationReference {reading:_}=>false MeasuredLocationReference {reading:_}=>false MountingReferencePending {read_obligation:_}=>false}
  let red=contradicts_at(c:confirm_holes_present_by_fit(roster:roster,gauged:[LocF,LocJ]),l:LocJ)
   && contradicts_at(c:confirm_holes_present_by_fit(roster:roster,gauged:[LocS]),l:LocS)
   && names_fit_record(c:confirm_holes_present_by_fit(roster:roster,gauged:[LocJ]))

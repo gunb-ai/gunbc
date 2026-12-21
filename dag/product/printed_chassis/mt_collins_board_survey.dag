@@ -1,17 +1,17 @@
 module product.printed_chassis.mt_collins_board_survey
 
-import std.types { Bool, List, NonEmptyStr }
+import std.types { Bool, List, NonEmptyStr, String }
 import std.integer { Int }
 import std.nat { Nat }
 import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
 import std.measure { Micrometer, micrometer }
 import std.checked_arithmetic { checked_int_to_nat }
-import std.realization_width { int_max }
+import std.realization_width { int_min, int_max }
 import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
 import std.affine_space { Point2, point2 }
 import std.orthogonal_geometry { Axis2, Axis2X, Axis2Y, OrthogonalLoop2, OrthogonalRefusal, OrthogonalReady, OrthogonalRefused, orthogonal_loop2, loop2_contains_box, axis2_eq }
-import std.interval_difference_constraints { DifferenceBound, NodeInterval, DifferenceSystemRefusal, DifferenceSystemSolved, DifferenceSystemRefused, solve_difference_system, solved_interval }
+import std.interval_difference_constraints { DifferenceBound, NodeInterval, DifferenceSystemRefusal, DifferenceSystemSolved, DifferenceSystemRefused, DifferenceNodeUndeclared, DifferenceNodeDeclaredTwice, DifferenceDatumUndeclared, DifferenceNodeUnreached, DifferenceBoundsContradict, solve_difference_system, solved_interval }
 import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
@@ -212,6 +212,7 @@ type CollinsSurveyRefusal
   | SurveyOutlineRefused { cause: OrthogonalRefusal }
   | SurveyDatumNotExtreme { datum: CollinsBoardEdge }
   | SurveyHoleOutsideOutline { hole: CollinsMountingHole }
+  | SurveyHoleMayCrossOutline { hole: CollinsMountingHole, edge: CollinsBoardEdge }
   | SurveyEnvelopeUnrepresentable
 
 type CollinsSurveySolution
@@ -287,6 +288,16 @@ fn successor(outline: List<CollinsBoardEdge>, index: Int) -> CollinsBoardEdge? {
   first(map(filter(enumerate(outline), p => p.first == (index + 1) % count(outline)), p => p.second))
 }
 
+type EdgeSolve {
+  feature: NonEmptyStr
+  solved: List<SurveyedEdge>
+}
+
+type HoleSolve {
+  feature: NonEmptyStr
+  solved: List<SurveyedHole>
+}
+
 type CornerFold {
   corners: List<Point2>
   broken_at: CollinsBoardEdge?
@@ -310,6 +321,67 @@ fn hole_box_inside(outline: OrthogonalLoop2, h: SurveyedHole) -> Bool {
   loop2_contains_box(l: outline, min: point2(frame: collins_board_frame(), x: h.from_left.low_nm, y: h.from_front.low_nm), max: point2(frame: collins_board_frame(), x: h.from_left.high_nm, y: h.from_front.high_nm))
 }
 
+fn neighbour(outline: List<CollinsBoardEdge>, e: CollinsBoardEdge, step: Int) -> CollinsBoardEdge? {
+  let n = count(outline)
+  match first(map(filter(enumerate(outline), p => p.second == e), p => p.first)) {
+    Absent => none
+    Present { value: i } => first(map(filter(enumerate(outline), p => p.first == (i + step + n) % n), p => p.second))
+  }
+}
+
+fn edge_band_meets_hole(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdge>, e: CollinsBoardEdge, h: SurveyedHole) -> Bool {
+  match edge_interval(edges: edges, e: e) {
+    Absent => true
+    Present { value: own } => match neighbour(outline: outline, e: e, step: -1) {
+      Absent => true
+      Present { value: before } => match neighbour(outline: outline, e: e, step: 1) {
+        Absent => true
+        Present { value: after } => match edge_interval(edges: edges, e: before) {
+          Absent => true
+          Present { value: a } => match edge_interval(edges: edges, e: after) {
+            Absent => true
+            Present { value: b } =>
+              let span_low = int_min(a: a.low_nm, b: b.low_nm)
+              let span_high = int_max(a: a.high_nm, b: b.high_nm)
+              let across = if axis2_eq(a: edge_position_axis(e: e), b: Axis2X) { h.from_left } else { h.from_front }
+              let along = if axis2_eq(a: edge_position_axis(e: e), b: Axis2X) { h.from_front } else { h.from_left }
+              own.low_nm <= across.high_nm && own.high_nm >= across.low_nm && span_low <= along.high_nm && span_high >= along.low_nm
+          }
+        }
+      }
+    }
+  }
+}
+
+fn axis_letter(a: Axis2) -> NonEmptyStr {
+  match a { Axis2X => "X" Axis2Y => "Y" }
+}
+
+fn difference_refusal_text(c: DifferenceSystemRefusal) -> String {
+  match c {
+    DifferenceNodeUndeclared { node: n } => concat("a reading names ", concat(n, ", which is not a feature of the survey"))
+    DifferenceNodeDeclaredTwice { node: n } => concat(n, " is declared twice")
+    DifferenceDatumUndeclared { datum: d } => concat("the datum ", concat(d, " is not a feature of the survey"))
+    DifferenceNodeUnreached { node: n } => concat(n, " has no chain of readings to the datum")
+    DifferenceBoundsContradict { bound: b } => concat("the reading from ", concat(b.low_node, concat(" to ", concat(b.high_node, " contradicts the others within their resolution"))))
+  }
+}
+
+fn survey_refusal_text(c: CollinsSurveyRefusal) -> NonEmptyStr {
+  let detail = match c {
+    SurveySpanOffAxis { low: l, high: h } => concat("a reading from ", concat(l, concat(" to ", concat(h, " is on an axis one of them does not lie on"))))
+    SurveyAxisRefused { axis: a, cause: d } => concat("on the ", concat(axis_letter(a: a), concat(" axis, ", difference_refusal_text(c: d))))
+    SurveyFeatureUnsolved { feature: f } => concat(f, " was not placed")
+    SurveyOutlineCornerUndefined { at: e } => concat("edge ", concat(edge_letter(e: e), " and the edge after it do not form a corner"))
+    SurveyOutlineRefused { cause: _ } => "the solved edges do not form a simple rectilinear outline"
+    SurveyDatumNotExtreme { datum: e } => concat("datum edge ", concat(edge_letter(e: e), " is not the outermost edge on its axis"))
+    SurveyHoleOutsideOutline { hole: h } => concat(hole_silkscreen(h: h), "'s uncertainty box is not inside the outline")
+    SurveyHoleMayCrossOutline { hole: h, edge: e } => concat(hole_silkscreen(h: h), concat("'s uncertainty box meets the uncertainty band of edge ", edge_letter(e: e)))
+    SurveyEnvelopeUnrepresentable => "the outline envelope is not a representable length"
+  }
+  concat("The Mt. Collins board survey refuses: ", concat(detail, ". Re-measure or correct product.printed_chassis.mt_collins_board_survey.")) as NonEmptyStr
+}
+
 fn datum_is_extreme(edges: List<SurveyedEdge>, datum: CollinsBoardEdge) -> Bool {
   match edge_interval(edges: edges, e: datum) {
     Absent => false
@@ -325,9 +397,11 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
       DifferenceSystemSolved { intervals: xs } => match solve_difference_system(datum: feature_id(f: edge(e: survey.y_datum)), nodes: axis_features(survey: survey, axis: Axis2Y), bounds: axis_bounds(survey: survey, axis: Axis2Y)) {
         DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: Axis2Y, cause: c } }
         DifferenceSystemSolved { intervals: ys } =>
-          let edges = flat_map(survey.outline, e => solved_edge(e: e, xs: xs, ys: ys))
-          let holes = flat_map(survey.holes, h => solved_hole(h: h, xs: xs, ys: ys))
-          let unsolved = concat(map(filter(survey.outline, e => count(solved_edge(e: e, xs: xs, ys: ys)) == 0), e => feature_id(f: edge(e: e))), map(filter(survey.holes, h => count(solved_hole(h: h, xs: xs, ys: ys)) == 0), h => feature_id(f: hole(h: h))))
+          let edge_rows = map(survey.outline, e => EdgeSolve { feature: feature_id(f: edge(e: e)), solved: solved_edge(e: e, xs: xs, ys: ys) })
+          let hole_rows = map(survey.holes, h => HoleSolve { feature: feature_id(f: hole(h: h)), solved: solved_hole(h: h, xs: xs, ys: ys) })
+          let edges = flat_map(edge_rows, r => r.solved)
+          let holes = flat_map(hole_rows, r => r.solved)
+          let unsolved = concat(map(filter(edge_rows, r => count(r.solved) == 0), r => r.feature), map(filter(hole_rows, r => count(r.solved) == 0), r => r.feature))
           let corners = outline_corners(outline: survey.outline, edges: edges)
           match first(unsolved) {
            Present { value: f } => CollinsSurveyRefused { cause: SurveyFeatureUnsolved { feature: f } }
@@ -342,9 +416,12 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
                 OrthogonalRefused { cause: c } => CollinsSurveyRefused { cause: SurveyOutlineRefused { cause: c } }
                 OrthogonalReady { value: board_loop } => match first(filter(holes, h => !hole_box_inside(outline: board_loop, h: h))) {
                   Present { value: h } => CollinsSurveyRefused { cause: SurveyHoleOutsideOutline { hole: h.hole } }
-                  Absent => match covering_envelope(edges: edges) {
-                    Absent => CollinsSurveyRefused { cause: SurveyEnvelopeUnrepresentable }
-                    Present { value: env } => CollinsSurveySolved { edges: edges, holes: holes, outline: board_loop, envelope: env }
+                  Absent => match first(flat_map(holes, h => map(filter(survey.outline, e => edge_band_meets_hole(outline: survey.outline, edges: edges, e: e, h: h)), e => SurveyHoleMayCrossOutline { hole: h.hole, edge: e }))) {
+                    Present { value: c } => CollinsSurveyRefused { cause: c }
+                    Absent => match covering_envelope(edges: edges) {
+                      Absent => CollinsSurveyRefused { cause: SurveyEnvelopeUnrepresentable }
+                      Present { value: env } => CollinsSurveySolved { edges: edges, holes: holes, outline: board_loop, envelope: env }
+                    }
                   }
                 }
               }

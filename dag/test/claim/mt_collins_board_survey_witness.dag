@@ -1,6 +1,6 @@
 module test.claim.mt_collins_board_survey_witness
 
-import std.types { Bool, List }
+import std.types { Bool, List, String }
 import std.integer { Int }
 import std.measure { micrometer_count }
 import std.orthogonal_geometry { Axis2X, axis2_eq }
@@ -10,9 +10,10 @@ import product.printed_chassis.mt_collins_board_survey {
   CollinsBoardSurvey, SurveySpan, SurveyFeature, CollinsBoardEdge, CollinsMountingHole,
   CollinsEdgeA, CollinsEdgeB, CollinsEdgeC, CollinsEdgeD, CollinsEdgeE, CollinsEdgeF, CollinsEdgeG, CollinsEdgeH, CollinsEdgeI, CollinsEdgeJ,
   CollinsMh3, CollinsMh5, CollinsMh9, CollinsMh12,
-  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres,
+  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, LengthReading,
   CollinsSurveySolved, CollinsSurveyRefused,
-  SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
+  SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyHoleMayCrossOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
+  survey_refusal_text, CollinsMh1,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
 }
@@ -147,4 +148,40 @@ test fn the_collins_cassette_profile_reads_the_survey() -> Bool {
     MountingReferencePending { read_obligation: _ } => false
   }
   outline && mounting
+}
+
+fn spans_between(s: SurveySpan, a: SurveyFeature, b: SurveyFeature) -> Bool {
+  feature_same(x: s.low, y: a) && feature_same(x: s.high, y: b)
+}
+fn feature_same(x: SurveyFeature, y: SurveyFeature) -> Bool {
+  match x {
+    SurveyEdge { edge: e } => is_edge(f: y, e: e)
+    SurveyHoleCentre { hole: h } => is_hole(f: y, h: h)
+  }
+}
+fn reread(s: SurveySpan, r: LengthReading) -> SurveySpan {
+  SurveySpan { axis: s.axis, low: s.low, high: s.high, reading: r, assignment: s.assignment }
+}
+
+test fn a_hole_box_straddling_the_riser_cutout_refuses_though_its_corners_are_on_the_board() -> Bool {
+  let spans = map(recorded().spans, s =>
+    if spans_between(s: s, a: SurveyEdge { edge: CollinsEdgeF }, b: SurveyEdge { edge: CollinsEdgeD }) { reread(s: s, r: RulerMillimetres { millimetres: 1 }) }
+    else if is_overall_width(s: s) { reread(s: s, r: TapeInchSixteenths { sixteenths: 218 }) }
+    else if axis2_eq(a: s.axis, b: Axis2X) && spans_between(s: s, a: SurveyEdge { edge: CollinsEdgeH }, b: SurveyHoleCentre { hole: CollinsMh1 }) { reread(s: s, r: RulerMillimetres { millimetres: 37 }) }
+    else { s })
+  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyHoleOutsideOutline { hole: h } => h == CollinsMh1 _ => false }
+  }
+}
+
+test fn a_hole_inside_the_nominal_outline_but_within_an_edge_band_refuses_and_says_so() -> Bool {
+  let spans = map(recorded().spans, s => if axis2_eq(a: s.axis, b: Axis2X) && spans_between(s: s, a: SurveyHoleCentre { hole: CollinsMh9 }, b: SurveyEdge { edge: CollinsEdgeB }) { reread(s: s, r: RulerMillimetres { millimetres: 1 }) } else { s })
+  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c {
+      SurveyHoleMayCrossOutline { hole: h, edge: e } => h == CollinsMh9 && e == CollinsEdgeB && string_contains(s: survey_refusal_text(c: c) as String, pattern: "MH9's uncertainty box meets the uncertainty band of edge B")
+      _ => false
+    }
+  }
 }

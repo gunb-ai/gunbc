@@ -53,3 +53,10 @@ test fn malformed_systems_refuse_at_their_cause() -> Bool {
   }
   undeclared && twice && no_datum
 }
+
+test fn a_contradiction_that_only_narrows_each_pass_is_caught_by_the_check_pass() -> Bool {
+  match solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 0, w: 100), bound(low: "b", high: "c", d: 1, w: 0), bound(low: "c", high: "b", d: 0, w: 0)]) {
+    DifferenceSystemSolved { intervals: _ } => false
+    DifferenceSystemRefused { cause: c } => match c { DifferenceBoundsContradict { bound: _ } => true _ => false }
+  }
+}
