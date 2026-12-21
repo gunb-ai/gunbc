@@ -266,11 +266,11 @@ pub fn whole_corpus_compile_admission(
     // refusal). This arm once took `(Option<u64>, label)`, which admitted on a declared
     // GUNBC_MEMORY_BUDGET_BYTES the model refuses.
     let (budget_bytes, source) = match budget {
-        HostBudgetResolution::Resolved {
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
             effective_bytes, ..
-        } => (*effective_bytes, budget.label()),
-        HostBudgetResolution::DeclaredUnverified { .. }
-        | HostBudgetResolution::Unreadable { .. }
+        }) => (*effective_bytes, budget.label()),
+        HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified { .. })
+        | HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
         | HostBudgetResolution::ExternallyBounded { .. } => {
             return WholeCorpusCompileAdmission::RefusedBudgetUnreadable {
                 source: budget.label(),
@@ -536,11 +536,7 @@ pub fn self_user_cpu_ms() -> Option<u64> {
 /// classified degraded.
 pub use crate::v1_rt::HostBudgetJoinSource as HostBudgetSource;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostBudgetObservation {
-    pub source: HostBudgetSource,
-    pub bytes: u64,
-}
+use crate::v1_rt::HostBudgetJoin;
 
 pub trait HostBudgetSourceExt {
     fn bounds_this_process(&self) -> bool;
@@ -566,26 +562,11 @@ impl HostBudgetSourceExt for HostBudgetSource {
     }
 }
 
-/// The seed mirror of `gunbc.host.host_budget_source` `HostBudgetResolution`. `Unreadable` is NOT
-/// a source: it carries a reason and no number, and no consumer may turn it into one.
+/// The generated runtime owns local observations, planning requests and read failures.
+/// Only the CLI can establish an external executor's standing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostBudgetResolution {
-    Resolved {
-        effective_bytes: u64,
-        requested_bytes: Option<u64>,
-        observation: HostBudgetObservation,
-    },
-    Unreadable {
-        reason: String,
-    },
-    /// An operator requested a planning ceiling, but no independently observed limit
-    /// establishes what this process can actually consume.  The declaration is retained
-    /// as a usable planning input for consumers that only derive cache entry count or
-    /// concurrency; the distinct variant prevents promotion into an observed/enforced limit.
-    DeclaredUnverified {
-        requested_bytes: u64,
-        reason: String,
-    },
+    Local(HostBudgetJoin),
     /// Local cgroup budget unreadable, but the executor already holds the bound
     /// (`ExternallyBoundedExecutor` / `BUILDBUDDY_RUN_ID`). Carries the run id, never a byte count.
     ExternallyBounded {
@@ -597,39 +578,14 @@ impl HostBudgetResolution {
     /// Mirror of `host_budget_resolution_bytes`.
     pub fn bytes(&self) -> Option<u64> {
         match self {
-            HostBudgetResolution::Resolved {
-                effective_bytes, ..
-            } => Some(*effective_bytes),
-            HostBudgetResolution::DeclaredUnverified {
-                requested_bytes, ..
-            } => Some(*requested_bytes),
-            HostBudgetResolution::Unreadable { .. }
-            | HostBudgetResolution::ExternallyBounded { .. } => None,
+            Self::Local(join) => join.bytes(),
+            Self::ExternallyBounded { .. } => None,
         }
     }
 
-    /// The line a human reads. For `Unreadable` this is the refusal reason, so a caller that
-    /// logs the label never fabricates a provenance for a read that did not happen.
     pub fn label(&self) -> String {
         match self {
-            HostBudgetResolution::Resolved {
-                effective_bytes,
-                requested_bytes,
-                observation,
-            } => match requested_bytes {
-                Some(requested) => format!(
-                    "effective planning minimum {effective_bytes} bytes (env request {requested}; observed {}={} bytes)",
-                    observation.source.label(), observation.bytes
-                ),
-                None => observation.source.label(),
-            },
-            HostBudgetResolution::Unreadable { reason } => format!("unreadable: {reason}"),
-            HostBudgetResolution::DeclaredUnverified {
-                requested_bytes,
-                reason,
-            } => format!(
-                "declared-unverified: env GUNBC_MEMORY_BUDGET_BYTES={requested_bytes}; {reason}"
-            ),
+            Self::Local(join) => join.label(),
             HostBudgetResolution::ExternallyBounded { run_id } => {
                 crate::cli_run::user_work_scope::standing_wire(
                     &crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
@@ -645,12 +601,8 @@ impl HostBudgetResolution {
     /// only honest answer is that there is nothing to grade — callers refuse instead.
     pub fn degraded_source(&self) -> Option<bool> {
         match self {
-            HostBudgetResolution::Resolved { observation, .. } => {
-                Some(observation.source.is_degraded())
-            }
-            HostBudgetResolution::Unreadable { .. }
-            | HostBudgetResolution::DeclaredUnverified { .. }
-            | HostBudgetResolution::ExternallyBounded { .. } => None,
+            Self::Local(HostBudgetJoin::Resolved { source, .. }) => Some(source.is_degraded()),
+            _ => None,
         }
     }
 }
@@ -660,23 +612,18 @@ pub(crate) fn host_budget_with_external_executor(
     resolution: HostBudgetResolution,
     standing: &crate::cli_run::user_work_scope::UserWorkScopeStanding,
 ) -> HostBudgetResolution {
-    match resolution {
-        HostBudgetResolution::Unreadable { reason } => match standing {
-            crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
-                run_id,
-            } if !run_id.is_empty() => HostBudgetResolution::ExternallyBounded {
-                run_id: run_id.clone(),
-            },
-            _ => HostBudgetResolution::Unreadable { reason },
+    use crate::cli_run::user_work_scope::UserWorkScopeStanding;
+    match (&resolution, standing) {
+        (
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. }),
+            UserWorkScopeStanding::ExternallyBoundedExecutor { run_id },
+        ) if !run_id.is_empty() => HostBudgetResolution::ExternallyBounded {
+            run_id: run_id.clone(),
         },
-        other => other,
+        _ => resolution,
     }
 }
 
-/// Typed view of `v1_rt::resolve_host_budget_join`. That function is the one composer
-/// (`gunbc.host.host_budget_source`); this maps its result onto `HostBudgetResolution` so
-/// existing governor consumers keep a typed source. Tests plant observations here
-/// and still exercise the runtime join.
 pub fn resolve_host_budget(
     env_override: Option<u64>,
     cgroup_high: Option<(String, u64)>,
@@ -684,41 +631,13 @@ pub fn resolve_host_budget(
     cgroup_v1_limit: Option<(String, CgroupV1MemoryLimitValue)>,
     darwin_physical: Option<u64>,
 ) -> HostBudgetResolution {
-    typed_budget(crate::v1_rt::resolve_host_budget_join(
+    HostBudgetResolution::Local(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
         cgroup_v1_limit,
         darwin_physical,
     ))
-}
-
-fn typed_budget(join: crate::v1_rt::HostBudgetJoin) -> HostBudgetResolution {
-    match join {
-        crate::v1_rt::HostBudgetJoin::Resolved {
-            effective_bytes,
-            requested_bytes,
-            source,
-            observed_bytes,
-        } => HostBudgetResolution::Resolved {
-            effective_bytes,
-            requested_bytes,
-            observation: HostBudgetObservation {
-                source,
-                bytes: observed_bytes,
-            },
-        },
-        crate::v1_rt::HostBudgetJoin::DeclaredUnverified {
-            requested_bytes,
-            reason,
-        } => HostBudgetResolution::DeclaredUnverified {
-            requested_bytes,
-            reason,
-        },
-        crate::v1_rt::HostBudgetJoin::Unreadable { reason } => {
-            HostBudgetResolution::Unreadable { reason }
-        }
-    }
 }
 
 /// The host memory planning ceiling, as a typed resolution. Live observations and
@@ -780,18 +699,10 @@ pub fn read_host_budget_bytes() -> (Option<u64>, String) {
 /// leaf→root walk — the effective budget the OOM-killer enforces. `None` when unreadable
 /// or no ancestor sets a numeric cap.
 pub fn binding_cap_cgroup_dir() -> Option<PathBuf> {
-    tightest_cgroup_dir_for("memory.max")
+    crate::v1_rt::host_budget_tightest_cgroup("memory.max").map(|(dir, _)| PathBuf::from(dir))
 }
 
-/// Leaf→root walk shared by the binding-dir readers: the directory carrying the smallest
-/// numeric value of `limit_file` (non-numeric `max` = unset).
-pub fn tightest_cgroup_dir_for(limit_file: &str) -> Option<PathBuf> {
-    let self_cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    tightest_cgroup_dir_under(&self_cg, Path::new("/sys/fs/cgroup"), limit_file)
-}
-
-/// `tightest_cgroup_dir_for` over supplied `/proc/self/cgroup` content and unified mount root,
-/// so a fixture hierarchy exercises the same walk.
+#[cfg(test)]
 pub fn tightest_cgroup_dir_under(self_cg: &str, root: &Path, limit_file: &str) -> Option<PathBuf> {
     crate::v1_rt::host_budget_tightest_cgroup_under(self_cg, root, limit_file)
         .map(|(dir, _)| PathBuf::from(dir))
@@ -945,7 +856,7 @@ pub enum CgroupBindDecision {
 /// are ones the CI machine does not have.
 pub fn cgroup_bind_decision(
     request: Option<&CgroupBindRequest>,
-    existing: Option<&HostBudgetObservation>,
+    existing: Option<&HostBudgetSource>,
     machine_memory: Option<u64>,
     current_usage: Option<u64>,
     memory_controller_available: bool,
@@ -969,9 +880,9 @@ pub fn cgroup_bind_decision(
     // KERNEL bind under a memory.high slice and on macOS, and told the operator a limit bound
     // them when nothing hard-bounded them at all.
     if let Some(observed) = existing {
-        if observed.source.bounds_this_process() {
+        if observed.bounds_this_process() {
             return CgroupBindDecision::UnnecessaryLimitAlreadyBinds {
-                source: observed.source.clone(),
+                source: observed.clone(),
             };
         }
     }
@@ -1192,7 +1103,7 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
         return CgroupBindDecision::NotRequested;
     }
     let existing = match read_host_budget_resolution() {
-        HostBudgetResolution::Resolved { observation, .. } => Some(observation),
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved { source, .. }) => Some(source),
         _ => None,
     };
     let controller = cgroup_memory_controller_available();
@@ -1283,7 +1194,10 @@ mod tests {
     #[allow(non_snake_case)]
     fn RED_no_readable_bound_refuses_and_carries_no_number() {
         let refused = resolve_host_budget(None, None, None, None, None);
-        assert!(matches!(refused, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            refused,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
         assert_eq!(refused.bytes(), None);
         assert_eq!(refused.degraded_source(), None);
         let label = refused.label();
@@ -1315,7 +1229,10 @@ mod tests {
             resolve_host_budget(None, None, None, None, None),
             &crate::cli_run::user_work_scope::UserWorkScopeStanding::CgroupUnreadable,
         );
-        assert!(matches!(still, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            still,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
         let observed = resolve_host_budget(
             None,
             None,
@@ -1340,7 +1257,7 @@ mod tests {
         let env = resolve_host_budget(Some(10_737_418_240), None, None, None, None);
         assert!(matches!(
             env,
-            HostBudgetResolution::DeclaredUnverified { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified { .. })
         ));
         // The request remains usable by planning consumers (cache entry count and
         // concurrency); the variant prevents any consumer from calling it observed or enforced.
@@ -1451,28 +1368,28 @@ mod tests {
         let v2_max = tightest_cgroup_dir_under(self_cg, &unified, "memory.max");
         assert_eq!((v2_high.as_ref(), v2_max.as_ref()), (None, None));
         let before = resolve_host_budget(None, None, None, None, None);
-        assert!(matches!(before, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            before,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
 
         let v1 = cgroup_v1_hierarchical_limit_under(&root, self_cg, mountinfo, 4096);
         let after = resolve_host_budget(None, None, None, v1, None);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(after.bytes(), Some(2_147_483_648));
         match &after {
-            HostBudgetResolution::Resolved { observation, .. } => {
-                assert!(observation.source.bounds_this_process());
-                assert!(!observation.source.is_degraded());
+            HostBudgetResolution::Local(HostBudgetJoin::Resolved { source, .. }) => {
+                assert!(source.bounds_this_process());
+                assert!(!source.is_degraded());
                 assert!(
-                    observation
-                        .source
-                        .label()
-                        .contains("hierarchical_memory_limit"),
+                    source.label().contains("hierarchical_memory_limit"),
                     "{}",
-                    observation.source.label()
+                    source.label()
                 );
                 assert!(
-                    observation.source.label().contains("sys/fs/cgroup/memory"),
+                    source.label().contains("sys/fs/cgroup/memory"),
                     "{}",
-                    observation.source.label()
+                    source.label()
                 );
             }
             other => panic!("v1 hierarchy must resolve: {other:?}"),
@@ -1493,7 +1410,7 @@ mod tests {
         );
         assert!(matches!(
             resolve_host_budget(None, None, None, v1, None),
-            HostBudgetResolution::Unreadable { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
         ));
         assert_eq!(cgroup_v1_unlimited_bytes(4096), 9_223_372_036_854_771_712);
         assert_eq!(cgroup_v1_unlimited_bytes(65536), 9_223_372_036_854_710_272);
@@ -1530,7 +1447,10 @@ mod tests {
                 None,
             );
             assert!(
-                matches!(r, HostBudgetResolution::Unreadable { .. }),
+                matches!(
+                    r,
+                    HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+                ),
                 "{stat}: {r:?}"
             );
             assert!(
@@ -1827,7 +1747,7 @@ mod tests {
         let declared = resolve_host_budget(Some(public_peak() * 4), None, None, None, None);
         assert!(matches!(
             declared,
-            HostBudgetResolution::DeclaredUnverified { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified { .. })
         ));
         assert!(matches!(
             whole_corpus_compile_admission(&declared, &public_root(), &public_read()),
@@ -2204,15 +2124,12 @@ mod tests {
     /// memory.max observation suppresses the bind: the process already has what was asked for.
     #[test]
     fn a_process_already_bound_by_memory_max_is_not_written_to() {
-        let observation = HostBudgetObservation {
-            source: HostBudgetSource::CgroupMemoryMax {
-                cgroup_dir: "/sys/fs/cgroup/actions-runner.slice".to_string(),
-            },
-            bytes: 16_106_127_360,
+        let source = HostBudgetSource::CgroupMemoryMax {
+            cgroup_dir: "/sys/fs/cgroup/actions-runner.slice".to_string(),
         };
         let decision = cgroup_bind_decision(
             Some(&req(10_737_418_240)),
-            Some(&observation),
+            Some(&source),
             Some(SIZED_MACHINE),
             Some(SMALL_RESIDENT),
             true,
@@ -2242,15 +2159,11 @@ mod tests {
             HostBudgetSource::DarwinPhysicalMemory,
         ] {
             assert!(!source.bounds_this_process());
-            let observation = HostBudgetObservation {
-                source,
-                bytes: 16_106_127_360,
-            };
             assert!(
                 matches!(
                     cgroup_bind_decision(
                         Some(&req(10_737_418_240)),
-                        Some(&observation),
+                        Some(&source),
                         Some(SIZED_MACHINE),
                         Some(SMALL_RESIDENT),
                         true,

@@ -1534,6 +1534,7 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
     use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
+    use crate::v1_rt::HostBudgetJoin;
     let (budget_bytes, degraded) = match &resolution {
         HostBudgetResolution::ExternallyBounded { .. } => {
             eprintln!(
@@ -1542,7 +1543,7 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
             // External containment supplies no byte reading. Use the policy floor.
             return Ok((policy::typed_cache_floor() as usize, source_label, false));
         }
-        crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
+        HostBudgetResolution::Local(HostBudgetJoin::Unreadable { reason }) => {
             return Err(format!(
                 "HostBudgetUnreadable: no modeled host memory source answered ({reason}). \
                  The typed-module cache cap bounds the memory used to RESOLVE the corpus, so an \
@@ -1554,14 +1555,14 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
                  (dag/gunbc/host/host_budget_source.dag)."
             ));
         }
-        HostBudgetResolution::Resolved {
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
             effective_bytes,
-            observation,
+            source,
             ..
-        } => (*effective_bytes, observation.source.is_degraded()),
-        HostBudgetResolution::DeclaredUnverified {
+        }) => (*effective_bytes, source.is_degraded()),
+        HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified {
             requested_bytes, ..
-        } => (*requested_bytes, true),
+        }) => (*requested_bytes, true),
     };
     let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
     Ok((cap as usize, source_label, degraded))
