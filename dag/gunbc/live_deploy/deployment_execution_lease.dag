@@ -641,6 +641,10 @@ fn deployment_execution_lease_elevated_publish_sequence(
   ) {
     Present { value: cause } => PublishRefused { cause: cause }
     Absent => {
+  let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
+  if !process_outcome_admitted(outcome: row_stage) {
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  } else {
   let version = deployment_execution_lease_grant_list_version(program: program)
   let mkdir_admission = deployment_execution_lease_grant_list_admits(
     program: program,
@@ -648,10 +652,7 @@ fn deployment_execution_lease_elevated_publish_sequence(
     command_path: "/usr/bin/mkdir" as NonEmptyStr,
     list_argv: concat("-- ", stage_dir as String),
   )
-  let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
-  if !process_outcome_admitted(outcome: row_stage) {
-    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
-  } else if match mkdir_admission { Present { value: _ } => true Absent => false } {
+  if match mkdir_admission { Present { value: _ } => true Absent => false } {
     let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
     deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
   } else {
@@ -737,6 +738,7 @@ fn deployment_execution_lease_elevated_publish_sequence(
   }
   }
   }
+}
 }
 }
 
