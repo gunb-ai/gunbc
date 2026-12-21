@@ -121,6 +121,40 @@ pub fn trait_derive_emit_fn_clone_bound_keyed_carrier_module(module_path: String
         })
 }
 
+pub fn trait_derive_emit_emitted_record_closed_module_allowlist() -> Rc<Vec<String>> {
+    thread_local! {
+        static CACHED: Rc<Vec<String>> = {
+            Rc::new(vec!["gunbc.instruments.multi_module_compile_fixture".to_string()])
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<String>>| c.clone())
+}
+
+pub fn trait_derive_emit_emitted_record_closed_module(module_path: String) -> bool {
+    trait_derive_emit_emitted_record_closed_module_allowlist()
+        .iter()
+        .cloned()
+        .fold(false, |acc: bool, m: String| {
+            (acc || (m.clone() == module_path.clone()))
+        })
+}
+
+pub fn trait_derive_emit_emitted_record_closedness_attr(
+    module_path: String,
+    name: String,
+    deserialize_forbidden: bool,
+) -> String {
+    if trait_derive_emit_emitted_record_closed_module(module_path.clone()) {
+        if deserialize_forbidden.clone() {
+            v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("trait_derive_emit: '".to_string(), module_path.clone()), "' declares its records closed, but '".to_string()), name.clone()), "' is deserialize-forbidden, so #[serde(deny_unknown_fields)] has no undeclared field to refuse".to_string()))
+        } else {
+            "\n#[serde(deny_unknown_fields)]".to_string()
+        }
+    } else {
+        "".to_string()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StructCapabilityEmit {
     pub derive_attr: String,
@@ -4552,22 +4586,7 @@ pub fn v1_emit_struct_from_capability_table(
                 } else {
                     v1_record_derive_traits_copy_for_construction(deserialize_forbidden.clone())
                 };
-                let derive_attr = v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_freemonoid_unroutable_row_refusal(),
-                            crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                                v1_freemonoid_filter_hand_written(base.clone()),
-                            ),
-                        ),
-                        "\n".to_string(),
-                    ),
-                    v1_freemonoid_serde_bound_attr(
-                        generic_param_names.clone(),
-                        fm_params.clone(),
-                        ord_params.clone(),
-                    ),
-                );
+                let derive_attr = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_freemonoid_unroutable_row_refusal(), crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(base.clone()))), "\n".to_string()), v1_freemonoid_serde_bound_attr(generic_param_names.clone(), fm_params.clone(), ord_params.clone())), trait_derive_emit_emitted_record_closedness_attr(module_path.clone(), name.clone(), deserialize_forbidden.clone()));
                 let impl_bodies = v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -4611,19 +4630,7 @@ pub fn v1_emit_struct_from_capability_table(
                     };
                     let set_row_refusal = v1_set_unroutable_row_refusal();
                     let derived_traits = v1_set_filter_hand_written(base.clone());
-                    let derive_attr = v1_rt::concat(
-                        v1_rt::concat(
-                            set_row_refusal.clone(),
-                            crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                                derived_traits,
-                            ),
-                        ),
-                        v1_set_serde_bound_attr_for_traits(
-                            base.clone(),
-                            generic_param_names.clone(),
-                            ord_params.clone(),
-                        ),
-                    );
+                    let derive_attr = v1_rt::concat(v1_rt::concat(v1_rt::concat(set_row_refusal.clone(), crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(derived_traits)), v1_set_serde_bound_attr_for_traits(base.clone(), generic_param_names.clone(), ord_params.clone())), trait_derive_emit_emitted_record_closedness_attr(module_path.clone(), name.clone(), deserialize_forbidden.clone()));
                     let impl_bodies = v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
@@ -4657,14 +4664,21 @@ pub fn v1_emit_struct_from_capability_table(
                 }
             } else {
                 {
-                    let derive_attr = v1_emit_struct_derives(
-                        name.clone(),
-                        children.clone(),
-                        declared_shared.clone(),
-                        has_fn_fields.clone(),
-                        map_key_required.clone(),
-                        deserialize_forbidden.clone(),
-                        source_indices.clone(),
+                    let derive_attr = v1_rt::concat(
+                        v1_emit_struct_derives(
+                            name.clone(),
+                            children.clone(),
+                            declared_shared.clone(),
+                            has_fn_fields.clone(),
+                            map_key_required.clone(),
+                            deserialize_forbidden.clone(),
+                            source_indices.clone(),
+                        ),
+                        trait_derive_emit_emitted_record_closedness_attr(
+                            module_path.clone(),
+                            name.clone(),
+                            deserialize_forbidden.clone(),
+                        ),
                     );
                     let impl_bodies = if (crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(module_path.clone(), name.clone()) && crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), crate::extdeps_languages_rust_capabilities::kernel_int_arithmetic_traits(), ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt)) {
                         crate::extdeps_languages_rust_emit::rust_supplemental_impls_group_completion(((header_clone_param_names.clone().len() as i64) > 0))
