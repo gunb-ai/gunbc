@@ -2476,6 +2476,15 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     if let Err(outcome) = interpreted_serve_reread_pass(&mut door1, &mut door2, &requests) {
         return outcome;
     }
+    // RED CONTROL (node://demand-serve-program-image, red r5) -- NEVER MERGE. The stored arm loses the two
+    // readings this leaf owes: its launch-to-ready time and its resting resident set. The two cost claims
+    // (interpreted-serve-restart-cost-launch-to-ready, interpreted-serve-restart-cost-resting-memory) must
+    // say DID-NOT-HOLD on this head, while interpreted-serve-restart-cost-answers-the-same-call and
+    // interpreted-serve-restart-cost-records-neither-resolve-nor-typing keep holding: a restart that reports
+    // no cost is still a restart that answered the same call without walking the closure, and a claim that
+    // stayed green with the reading absent would be a claim about nothing.
+    door2.measurements
+        .retain(|row| !row.starts_with("ready_ms=") && !row.starts_with("vm_rss_kib="));
     let boot2 = door2.finish();
     let boot1 = door1.finish();
     // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
