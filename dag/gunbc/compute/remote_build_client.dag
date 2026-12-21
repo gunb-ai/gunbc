@@ -1666,10 +1666,29 @@ fn remote_cargo_row_not_carried(verb: String, row_word: String) -> ProcessExit {
   }
 }
 
-fn remote_cargo_carries_cli(row_word: String) -> ProcessExit {
+fn remote_cargo_carries_answer(row_word: String) -> ProcessExit {
   match declared_operation_of_word(word: row_word) {
     Absent => remote_cargo_row_not_carried(verb: "gunbc remote carries", row_word: row_word)
     Present { value: _ } => ExitSuccess
+  }
+}
+
+fn remote_cargo_carries_document(row_word: String, answer: ProcessExit) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "probe", value: json_string(s: remote_build_operator_cli_carries_word)),
+    json_kv(key: "row", value: json_string(s: row_word)),
+    json_kv(key: "carried", value: json_bool(b: answer == ExitSuccess)),
+    json_kv(key: "carried_rows", value: json_array(elements: map(declared_operation_keys, k => json_string(s: declared_operation_word(key: k) as String)))),
+  ]))
+}
+
+fn remote_cargo_carries_cli(row_word: String, receipt_path: String) -> ProcessExit {
+  let answer = remote_cargo_carries_answer(row_word: row_word)
+  let receipt = Filesystem.Write(path: receipt_path, content: remote_cargo_carries_document(row_word: row_word, answer: answer))
+  if receipt.success {
+    answer
+  } else {
+    ExitFailure { code: 2, reason: join(["gunbc remote carries: the probe's receipt could not be written to ", receipt_path, ": ", receipt.error], "") }
   }
 }
 
@@ -1737,7 +1756,7 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
   } else if operation == remote_build_operator_cli_cargo_word {
     remote_cargo_cli(worktree: remote_build_operator_cli_worktree, row_word: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else if operation == remote_build_operator_cli_carries_word {
-    remote_cargo_carries_cli(row_word: target)
+    remote_cargo_carries_cli(row_word: target, receipt_path: receipt_path)
   } else if operation == remote_build_operator_cli_test_word {
     remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {
