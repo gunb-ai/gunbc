@@ -2,11 +2,12 @@ module v2.compiler.reference_site_collector
 
 import std.types { Bool, List, Map }
 
-import std.algebra { Cons, Empty, FreeMonoid, list_head, list_snoc_item, fold_list, is_empty, list_init, list_map, empty_map, map_contains_key, map_insert }
+import std.algebra { Cons, Empty, FreeMonoid, list_head, list_snoc_item, list_append, fold_list, is_empty, list_init, list_map, empty_map, map_contains_key, map_insert }
 
 import v2.std.diagnostic { Accepted, Locus, Rejected, node_locus }
 import v2.std.integer { Int }
 import v2.std.node {
+  node_subtree_nodes,
   Disj,
   Arrow,
   Instantiation,
@@ -34,7 +35,8 @@ import std.occurrence_identity {
   ValuePosition
 }
 import v2.compiler.occurrence_role { reference_position_step }
-import v2.compiler.lexical_scope {
+import v2.std.type_binder { type_decl_view, GenericTypeDecl, PlainTypeDecl, TypeAlias }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value,
   ChildSeesNoValues,
   ChildSeesParentValues,
   ChildSeesParentValuesAnd,
@@ -47,7 +49,8 @@ import v2.compiler.lexical_scope {
   child_value_scope,
   declaration_names_value,
   module_root_bindings,
-  node_value_frame
+  node_value_frame,
+  module_root_bindings
 }
 import v2.extdeps.languages.dag {
   dag_node_is_float_literal_atom,
@@ -111,27 +114,30 @@ type SiteChildWalk {
 fn site_scope_of_child(scope: SiteScope, seen: ChildValueScope) -> SiteScope {
   match seen {
     ChildSeesParentValues => scope
-    ChildSeesNoValues => SiteScope { frame: empty_map(), undecided: [], roots: scope.roots, imported: scope.imported }
+    ChildSeesNoValues => SiteScope { frame: empty_map(), undecided: [], roots: scope.roots, imported: scope.imported, constructors: scope.constructors }
     ChildSeesParentValuesAnd { names: names } =>
       SiteScope {
         frame: site_names_added(names: names, to: scope.frame),
         undecided: scope.undecided,
         roots: scope.roots,
-        imported: scope.imported
+        imported: scope.imported,
+        constructors: scope.constructors
       }
     ChildSeesParentValuesAndUndecided { names: names } =>
       SiteScope {
         frame: scope.frame,
         undecided: list_snoc_item(xs: scope.undecided, item: site_names_added(names: names, to: empty_map())),
         roots: scope.roots,
-        imported: scope.imported
+        imported: scope.imported,
+        constructors: scope.constructors
       }
     ChildSeesParentValuesBeyondCurrentArm { names: names } =>
       SiteScope {
         frame: site_names_added(names: names, to: scope.frame),
         undecided: list_init(xs: scope.undecided),
         roots: scope.roots,
-        imported: scope.imported
+        imported: scope.imported,
+        constructors: scope.constructors
       }
   }
 }
@@ -276,6 +282,7 @@ fn reference_site_collection_is_total(collection: ReferenceSiteCollection) -> Bo
 type SiteHeadBinding
   = HeadBoundInFrame
   | HeadBoundAtRootValue
+  | HeadBoundAtRootConstructor
   | HeadBindingUndecided
   | HeadLexicallyUnbound
 
@@ -311,6 +318,7 @@ type SiteScope {
   undecided: List<Map<Symbol, Symbol>>
   roots: Map<Symbol, Symbol>
   imported: Map<Symbol, Symbol>
+  constructors: Map<Symbol, Symbol>
 }
 
 fn site_head_binding(scope: SiteScope, spelling: QualifiedName) -> SiteHeadBinding {
@@ -320,6 +328,8 @@ fn site_head_binding(scope: SiteScope, spelling: QualifiedName) -> SiteHeadBindi
         HeadBoundInFrame
       } else if map_contains_key(m: scope.roots, key: head) {
         HeadBoundAtRootValue
+      } else if map_contains_key(m: scope.constructors, key: head) {
+        HeadBoundAtRootConstructor
       } else if site_head_is_undecided(scope: scope, head: head) {
         HeadBindingUndecided
       } else {
@@ -332,6 +342,51 @@ fn site_head_binding(scope: SiteScope, spelling: QualifiedName) -> SiteHeadBindi
 fn site_head_is_undecided(scope: SiteScope, head: Symbol) -> Bool {
   map_contains_key(m: scope.imported, key: head)
     || fold_list(xs: scope.undecided, empty: false, cons: fn(acc, layer) { acc || map_contains_key(m: layer, key: head) })
+}
+
+fn site_member_atom_names(member: Node, except: Symbol) -> List<Symbol> {
+  fold_list(xs: node_subtree_nodes(root: member), empty: [], cons: fn(acc, n) {
+    match n.kind {
+      TypeNode { connective: Atom { identity: id } } =>
+        if id == except { acc } else { list_snoc_item(xs: acc, item: id) }
+      _ => acc
+    }
+  })
+}
+
+fn site_root_binding_is_type_declaration(b: ModuleRootBinding) -> Bool {
+  if declaration_names_value(declaration: b.declaration) {
+    false
+  } else {
+    fold_list(xs: node_subtree_nodes(root: b.declaration), empty: true, cons: fn(acc, n) {
+      if acc {
+        match n.kind {
+          ComputationNode { behavior: _ } => false
+          _ => true
+        }
+      } else {
+        false
+      }
+    })
+  }
+}
+
+fn module_root_constructor_names(root: Node) -> List<Symbol> {
+  fold_list(xs: module_root_bindings(root: root), empty: [], cons: fn(acc, b) {
+    if site_root_binding_is_type_declaration(b: b) {
+      match type_decl_view(target: b.declaration) {
+        PlainTypeDecl { member: member } =>
+          list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
+        GenericTypeDecl { binders: _, member: member } =>
+          list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
+        TypeAlias { binders: _, aliased: aliased } =>
+          list_append(left: acc, right: site_member_atom_names(member: aliased, except: b.name))
+        _ => acc
+      }
+    } else {
+      acc
+    }
+  })
 }
 
 fn module_root_value_names(root: Node) -> Map<Symbol, Symbol> {
@@ -366,7 +421,8 @@ fn module_reference_sites(
           frame: empty_map(),
           undecided: [],
           roots: module_root_value_names(root: root),
-          imported: site_names_added(names: imported, to: empty_map())
+          imported: site_names_added(names: imported, to: empty_map()),
+          constructors: site_names_added(names: module_root_constructor_names(root: root), to: empty_map())
         },
         node: module_spine_unwrapped(root: root)
       )

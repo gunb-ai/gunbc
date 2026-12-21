@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_presentation
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_nesting { RoadmapMembership, roadmap_memberships }
 import gunbc.roadmap.roadmap_issue_status {
   IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked,
@@ -284,6 +285,7 @@ type DisclosureView
 
 type WorkRowView {
   node_id: String
+  identity: MintedIdentity
   headline: String
   summary: String?
   lifecycle: WorkLifecycle
@@ -913,6 +915,7 @@ fn work_row_view_in(
   }
   WorkRowView {
     node_id: rn.node as String,
+    identity: roadmap_node_minted_identity(rn: rn),
     headline: row_headline(line: rn.line),
     summary: row_summary(line: rn.line),
     lifecycle: lifecycle,
@@ -1832,6 +1835,7 @@ fn family_member_for(members: List<WorkFamilyMemberFact>, node_id: String) -> Wo
 fn family_subject_row(row: WorkRowView, subject: String) -> WorkRowView {
   WorkRowView {
     node_id: row.node_id,
+    identity: row.identity,
     headline: subject,
     summary: row.summary,
     lifecycle: row.lifecycle,

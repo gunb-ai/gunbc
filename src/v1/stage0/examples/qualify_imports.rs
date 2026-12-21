@@ -2,6 +2,9 @@
 //! `git ls-files '*.dag'` to the release example with a new output directory.
 //! The input stays read-only. Report uncertain sites and return failure even
 //! though the rest of the tree is available for a compiler rehearsal.
+// A binary entrypoint: it reports each unproven or failed file on stderr while the summary goes
+// to stdout. clippy.toml's disallowed-macros reason admits entrypoints by this allow.
+#![allow(clippy::disallowed_macros)]
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead};

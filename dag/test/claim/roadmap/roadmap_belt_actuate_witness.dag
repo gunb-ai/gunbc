@@ -140,6 +140,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   VerifyAsBelt,
   belt_workflow_attempt_presentation_json,
   belt_workflow_attempt_presentation_json_with_tick_read,
+  BeltItemNamed,
   belt_verification_presentation_detail,
   belt_tick_receipt_decode,
   belt_tick_receipt_read_from_observation,
@@ -338,7 +339,7 @@ fn ready_node(id: String) -> RoadmapNode {
 fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    node_id: node_id as MintedIdentity,
     windows: 1,
     lease_verdict: verdict,
     worker: worker_observation_without_provider_probe(
@@ -353,7 +354,7 @@ fn live_session_fat_with_process(
 ) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    node_id: node_id as MintedIdentity,
     windows: 1,
     lease_verdict: Converged,
     worker: worker_observation_without_provider_probe_for_process(
@@ -1252,7 +1253,8 @@ fn completed_attempt_progress(node_id: String) -> WorkflowAttemptProgress {
 
 test fn attempt_wire_carries_decided_activity() -> Bool {
   let j = serialize_json(v: belt_workflow_attempt_presentation_json(
-    progress: completed_attempt_progress(node_id: "belt-wire-activity-node")))
+    progress: completed_attempt_progress(node_id: "belt-wire-activity-node"),
+    item: BeltItemNamed { node: "belt-wire-activity-node" }))
   string_contains(s: j, pattern: "\"activity\": {")
     && string_contains(s: j, pattern: "\"arm\": \"active\"")
     && string_contains(s: j, pattern: "Submission failed")
@@ -1524,6 +1526,7 @@ test fn the_attempt_obligation_receipt_decoder_is_total_and_subject_bound() -> B
 test fn verification_presentation_wire_carries_detail() -> Bool {
   let j = serialize_json(v: belt_workflow_attempt_presentation_json_with_tick_read(
     progress: completed_attempt_progress(node_id: "pres-wire-node"),
+    item: BeltItemNamed { node: "pres-wire-node" },
     tick_read: BeltTickReceiptAbsent,
     obligation_read: BeltAttemptObligationReceiptAbsent,
   ))
