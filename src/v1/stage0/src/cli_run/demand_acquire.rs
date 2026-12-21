@@ -3835,24 +3835,39 @@ mod tests {
             !refused,
             "the directory the module sits in links out of dag, so the only selected root does not hold it"
         );
-        let spelled: Vec<&String> = reads
+        let asked = ws
+            .join("dag")
+            .join("pkg")
+            .join("x.dag")
+            .strip_prefix(repo_root())
+            .expect("the candidate is inside the workspace")
+            .to_string_lossy()
+            .into_owned();
+        let referent = outside
+            .join("x.dag")
+            .strip_prefix(repo_root())
+            .expect("the referent is inside the workspace")
+            .to_string_lossy()
+            .into_owned();
+        let contained: Vec<&String> = reads
             .facts
             .iter()
             .filter(|(kind, _)| kind == "contain")
             .map(|(_, path)| path)
             .collect();
-        assert_eq!(
-            spelled.len(),
-            1,
-            "the refusal is an answer about one directory, so it records one containment fact; the \
+        assert!(
+            contained.contains(&&asked),
+            "the refusal records the containment decision at the spelling it was asked about; the \
              frame holds {:?}",
             reads.facts
         );
-        let rel = spelled.first().copied().expect("one containment fact");
         assert!(
-            rel.ends_with("x.dag"),
-            "the containment fact is recorded at the module the decision was about, got {rel}"
+            contained.contains(&&referent),
+            "and it records the decision at the canonical referent the link resolves to, so both \
+             spellings are closed before materialization; the frame holds {:?}",
+            reads.facts
         );
+        let rel = asked.as_str();
         let before = reads
             .observed("contain", rel)
             .expect("a refusal carries the observation it was answered from")
@@ -3891,7 +3906,8 @@ mod tests {
         fs::create_dir_all(&b).expect("root B");
         fs::create_dir_all(&outside).expect("the corpus neither root holds");
         fs::write(outside.join("p.dag"), "module tc.p;\n").expect("the module the alias spells");
-        fs::write(b.join("p.dag"), "module tc.p;\n").expect("the same module under B");
+        std::os::unix::fs::symlink("../outside/p.dag", b.join("p.dag"))
+            .expect("B/p.dag is a second spelling of the one file outside holds");
         std::os::unix::fs::symlink("../outside", a.join("sub"))
             .expect("A/sub links to the corpus, so A spells one file two ways");
         let ra = base
@@ -3922,6 +3938,44 @@ mod tests {
                 "the retained spelling must be the one the containment route admits, whichever root \
                  is walked first; walking {roots:?} retained {}",
                 held.path
+            );
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn two_distinct_custom_files_declaring_one_module_are_refused_in_either_root_order() {
+        let base = fixture_dir();
+        let a = base.join("A");
+        let b = base.join("B");
+        fs::create_dir_all(&a).expect("root A");
+        fs::create_dir_all(&b).expect("root B");
+        fs::write(a.join("p.dag"), "module tc.p;\n").expect("the module under A");
+        fs::write(b.join("p.dag"), "module tc.p;\n").expect("a different file declaring it too");
+        let ra = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("A")
+            .to_string_lossy()
+            .into_owned();
+        let rb = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("B")
+            .to_string_lossy()
+            .into_owned();
+
+        for roots in [&[ra.clone(), rb.clone()], &[rb.clone(), ra.clone()]] {
+            let error = super::custom_root_module_census_under(
+                roots,
+                super::CustomRootDuplicate::Refuse,
+            )
+            .expect_err(
+                "two distinct files declaring one module is a duplicate, whichever root is walked \
+                     first",
+            );
+            assert!(
+                error.contains("declared in both"),
+                "the refusal says which module is declared by which two files, got {error}"
             );
         }
         let _ = fs::remove_dir_all(&base);
