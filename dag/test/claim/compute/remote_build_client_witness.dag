@@ -83,7 +83,7 @@ import gunbc.compute.remote_build_client {
   remote_build_hosts_eligible_at, remote_build_hosts_waiting_after, remote_build_candidates_of_hosts,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
-  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_wait_deadline_within, remote_build_next_resend_admitted,
+  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_wait_deadline_within, remote_build_next_probe_admitted,
   remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
@@ -113,7 +113,7 @@ import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key
 import gunbc.compute.remote_build_client {
   remote_build_leg_answer_by, remote_build_leg_answer_margin, remote_build_host_leg_ceiling, HostLegCeilingDerived, HostLegCeilingRefused,
   remote_build_reattach_deadline_within, remote_build_last_answer_by, WaitBoundByLegDeadline,
-  remote_build_reattach_deadline_after,
+  remote_build_reattach_deadline_after, remote_build_probe_admitted, remote_build_reattach_probe_seconds,
 }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
@@ -713,8 +713,8 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   bounded.at == started + 1740 && match bounded.bound_by { WaitBoundByCaller => true  _ => false }
     && unbounded.at == own && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && longer.at == own && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
-    && !remote_build_next_resend_admitted(now: started + 1500, deadline: bounded.at)
-    && remote_build_next_resend_admitted(now: started + 1500, deadline: unbounded.at)
+    && !remote_build_next_probe_admitted(now: started + 1500, deadline: bounded.at)
+    && remote_build_next_probe_admitted(now: started + 1500, deadline: unbounded.at)
     && receipt.contains("\"window\": \"spent\"") && receipt.contains("\"bound_by\": \"caller\"")
     && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains("\"attach_host\": \"srv3\"")
 }
@@ -1496,7 +1496,7 @@ test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed
   bounded.at == 5000 && match bounded.bound_by { WaitBoundByLegDeadline => true  _ => false }
     && unbounded.at == 99000 && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && caller_first.at == 4500 && match caller_first.bound_by { WaitBoundByCaller => true  _ => false }
-    && !remote_build_next_resend_admitted(now: 5000 - (second_count(s: remote_build_leg_answer_margin()) as Int), deadline: bounded.at)
+    && !remote_build_next_probe_admitted(now: 5000 - (second_count(s: remote_build_leg_answer_margin()) as Int), deadline: bounded.at)
     && receipt.contains("leg-deadline")
 }
 
@@ -1528,4 +1528,19 @@ test fn a_resend_during_reattach_moves_the_bound_to_the_new_attempts_leg_deadlin
     && nothing_sent.at == 4000 && match nothing_sent.bound_by { WaitBoundByLegDeadline => true  _ => false }
     && remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: resent.at)
     && !remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: first.at)
+}
+
+test fn a_readback_probe_is_admitted_until_the_attempts_deadline_even_where_a_resend_no_longer_fits() -> Bool {
+  let answer_by: EpochSecs = 10000
+  let left = 1300
+  let interval = second_count(s: remote_build_reattach_interval()) as Int
+  let probe = remote_build_reattach_probe_seconds() as Int
+  probe > 0
+    && interval + probe < left
+    && remote_build_next_probe_admitted(now: answer_by - left, deadline: answer_by)
+    && remote_build_probe_admitted(now: answer_by - left + interval, deadline: answer_by)
+    && !remote_build_resend_admitted(now: answer_by - left + interval, deadline: answer_by)
+    && remote_build_resend_admitted(now: answer_by - left + interval, deadline: answer_by + 9000)
+    && !remote_build_next_probe_admitted(now: answer_by - interval - probe + 1, deadline: answer_by)
+    && !remote_build_probe_admitted(now: answer_by - probe + 1, deadline: answer_by)
 }
