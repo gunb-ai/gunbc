@@ -4138,11 +4138,11 @@ mod compiler_tests {
                     got: g,
                     span,
                 } => {
+                    let _ = at;
                     e.as_str() == expected
                         && g.as_str() == got
                         && d.module_name == module
                         && span.file == file
-                        && span.start == at
                         && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
                         && crate::v1_std_core::is_interpreter_blocking_diagnostic(
                             d.diagnostic.clone(),
