@@ -874,9 +874,7 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     // AN EMPTY PRESENCE SET REFUSES AT PARSE, IT DOES NOT HOLD. `EmittedPathsPresentExpected
                     // { paths: [] }` asserts "every one of nothing was emitted": it is vacuously `Held` on
                     // ANY clean compile, so a fixture author who drops the last path (or leaves the list
-                    // empty) gets a green row that observes nothing -- the empty-observation narrow (the
-                    // same reason `run_required_v2_emission` refuses an empty roster). A presence obligation
-                    // must name at least one body, or there is no subject for the row.
+                    // empty) gets a green row that observes nothing.
                     if paths.is_empty() {
                         return Err(
                             "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that \

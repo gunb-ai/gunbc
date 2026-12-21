@@ -6,7 +6,8 @@ import std.list { first_where }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless, RoadmapNodeId }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless }
 import gunbc.roadmap.roadmap_decomposition {
   Expansion, WorkDecomposition, decomposition, expand_decomposition, leaf,
 }
@@ -39,27 +40,27 @@ fn author() -> EventPrincipal {
   }
 }
 
-fn claim_env(node: RoadmapNodeId, path: LeafPath?, stamp: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
+fn claim_env(identity: MintedIdentity, path: LeafPath?, stamp: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   let grain = match path { Absent => Pathless  Present { value: p } => AtPath { path: p } }
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: author(), parent: parent,
+    identity: identity, author: author(), parent: parent,
     kind: Claimed { assignee: author(), return_to: author(), grain: grain },
     recorded_at: stamp,
   })
 }
 
-fn release_env(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
+fn release_env(identity: MintedIdentity, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: author(), parent: parent, kind: Released, recorded_at: "2026-11-18T09:00:00Z",
+    identity: identity, author: author(), parent: parent, kind: Released, recorded_at: "2026-11-18T09:00:00Z",
   })
 }
 
 fn wire(envs: List<RoadmapEventEnvelope>) -> List<String> { map(envs, e => roadmap_event_wire_text(env: e)) }
 
-fn slice_item() -> RoadmapNodeId { "gantt.slice" as RoadmapNodeId }
+fn slice_item() -> MintedIdentity { "rn_FIXTURE_GANTT_SLICE" as MintedIdentity }
 
 fn slice_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.slice", waits_on: [], stages: [
+  decomposition(node: "gantt.slice", identity: slice_item(), waits_on: [], stages: [
     [leaf(label: "first claimed", days: 5)],
     [leaf(label: "second claimed", days: 4)],
     [leaf(label: "third", days: 2), leaf(label: "fourth", days: 3)],
@@ -70,26 +71,26 @@ fn slice_carrier() -> WorkDecomposition {
 fn slice_expansion() -> Expansion { expand_decomposition(d: slice_carrier(), findings_count: 1) }
 
 fn slice_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { item: slice_item(), stage: stage, piece: piece, member: 0 }
+  LeafPath { identity: slice_item(), stage: stage, piece: piece, member: 0 }
 }
 
 fn slice_log() -> List<String> {
-  let first = claim_env(node: slice_item(), path: Present { value: slice_leaf(stage: 0, piece: 0) },
+  let first = claim_env(identity: slice_item(), path: Present { value: slice_leaf(stage: 0, piece: 0) },
     stamp: "2026-11-17T09:00:00Z", parent: none)
-  let second = claim_env(node: slice_item(), path: Present { value: slice_leaf(stage: 1, piece: 0) },
+  let second = claim_env(identity: slice_item(), path: Present { value: slice_leaf(stage: 1, piece: 0) },
     stamp: "2026-11-19T09:00:00Z", parent: Present { value: first.id })
   wire([first, second])
 }
 
 fn slice_read() -> FromNowRead {
   schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: slice_item(), lines: slice_log() }])
+    logs: [ItemLog { identity: slice_item(), lines: slice_log() }])
 }
 
-fn pin_item() -> RoadmapNodeId { "gantt.pin" as RoadmapNodeId }
+fn pin_item() -> MintedIdentity { "rn_FIXTURE_GANTT_PIN" as MintedIdentity }
 
 fn pin_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.pin", waits_on: [], stages: [
+  decomposition(node: "gantt.pin", identity: pin_item(), waits_on: [], stages: [
     [leaf(label: "in flight", days: 5)],
     [leaf(label: "waiting", days: 3)],
   ])
@@ -97,21 +98,21 @@ fn pin_carrier() -> WorkDecomposition {
 
 fn pin_expansion() -> Expansion { expand_decomposition(d: pin_carrier(), findings_count: 1) }
 
-fn pin_leaf(stage: Int) -> LeafPath { LeafPath { item: pin_item(), stage: stage, piece: 0, member: 0 } }
+fn pin_leaf(stage: Int) -> LeafPath { LeafPath { identity: pin_item(), stage: stage, piece: 0, member: 0 } }
 
 fn pin_log(stamp: String) -> List<String> {
-  wire([claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: stamp, parent: none)])
+  wire([claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: stamp, parent: none)])
 }
 
 fn pin_read(lines: List<String>) -> FromNowRead {
   schedule_from_now(d: pin_carrier(), e: pin_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: pin_item(), lines: lines }])
+    logs: [ItemLog { identity: pin_item(), lines: lines }])
 }
 
-fn late_item() -> RoadmapNodeId { "gantt.late" as RoadmapNodeId }
+fn late_item() -> MintedIdentity { "rn_FIXTURE_GANTT_LATE" as MintedIdentity }
 
 fn late_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.late", waits_on: [], stages: [
+  decomposition(node: "gantt.late", identity: late_item(), waits_on: [], stages: [
     [leaf(label: "overdue in flight", days: 5), leaf(label: "independent", days: 1)],
     [leaf(label: "behind it", days: 3)],
     [leaf(label: "behind that", days: 2)],
@@ -121,22 +122,22 @@ fn late_carrier() -> WorkDecomposition {
 fn late_expansion() -> Expansion { expand_decomposition(d: late_carrier(), findings_count: 1) }
 
 fn late_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { item: late_item(), stage: stage, piece: piece, member: 0 }
+  LeafPath { identity: late_item(), stage: stage, piece: piece, member: 0 }
 }
 
 fn late_log(stamp: String) -> List<String> {
-  wire([claim_env(node: late_item(), path: Present { value: late_leaf(stage: 0, piece: 0) }, stamp: stamp, parent: none)])
+  wire([claim_env(identity: late_item(), path: Present { value: late_leaf(stage: 0, piece: 0) }, stamp: stamp, parent: none)])
 }
 
 fn late_read(stamp: String) -> FromNowRead {
   schedule_from_now(d: late_carrier(), e: late_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: late_item(), lines: late_log(stamp: stamp) }])
+    logs: [ItemLog { identity: late_item(), lines: late_log(stamp: stamp) }])
 }
 
-fn cap_item() -> RoadmapNodeId { "gantt.cap" as RoadmapNodeId }
+fn cap_item() -> MintedIdentity { "rn_FIXTURE_GANTT_CAP" as MintedIdentity }
 
 fn cap_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.cap", waits_on: [], stages: [
+  decomposition(node: "gantt.cap", identity: cap_item(), waits_on: [], stages: [
     [leaf(label: "held one", days: 4), leaf(label: "held two", days: 4), leaf(label: "held three", days: 4),
       leaf(label: "unclaimed", days: 1)],
     [leaf(label: "later", days: 1)],
@@ -146,28 +147,28 @@ fn cap_carrier() -> WorkDecomposition {
 fn cap_expansion() -> Expansion { expand_decomposition(d: cap_carrier(), findings_count: 1) }
 
 fn cap_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { item: cap_item(), stage: stage, piece: piece, member: 0 }
+  LeafPath { identity: cap_item(), stage: stage, piece: piece, member: 0 }
 }
 
 fn cap_log() -> List<String> {
-  let a = claim_env(node: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 0) }, stamp: "2026-11-18T09:00:00Z",
+  let a = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 0) }, stamp: "2026-11-18T09:00:00Z",
     parent: none)
-  let b = claim_env(node: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 1) }, stamp: "2026-11-19T09:00:00Z",
+  let b = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 1) }, stamp: "2026-11-19T09:00:00Z",
     parent: Present { value: a.id })
-  let c = claim_env(node: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 2) }, stamp: "2026-11-20T09:00:00Z",
+  let c = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 2) }, stamp: "2026-11-20T09:00:00Z",
     parent: Present { value: b.id })
   wire([a, b, c])
 }
 
 fn cap_read() -> FromNowRead {
   schedule_from_now(d: cap_carrier(), e: cap_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: cap_item(), lines: cap_log() }])
+    logs: [ItemLog { identity: cap_item(), lines: cap_log() }])
 }
 
-fn belt_item() -> RoadmapNodeId { "gantt.belt" as RoadmapNodeId }
+fn belt_item() -> MintedIdentity { "rn_FIXTURE_GANTT_BELT" as MintedIdentity }
 
 fn belt_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.belt", waits_on: [], stages: [
+  decomposition(node: "gantt.belt", identity: belt_item(), waits_on: [], stages: [
     [leaf(label: "held one", days: 5), leaf(label: "held two", days: 4), leaf(label: "held three", days: 6),
       leaf(label: "free one", days: 2), leaf(label: "free two", days: 2)],
   ])
@@ -175,27 +176,27 @@ fn belt_carrier() -> WorkDecomposition {
 
 fn belt_expansion() -> Expansion { expand_decomposition(d: belt_carrier(), findings_count: 1) }
 
-fn belt_leaf(piece: Int) -> LeafPath { LeafPath { item: belt_item(), stage: 0, piece: piece, member: 0 } }
+fn belt_leaf(piece: Int) -> LeafPath { LeafPath { identity: belt_item(), stage: 0, piece: piece, member: 0 } }
 
 fn belt_log() -> List<String> {
-  let a = claim_env(node: belt_item(), path: Present { value: belt_leaf(piece: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let a = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let b = claim_env(node: belt_item(), path: Present { value: belt_leaf(piece: 1) }, stamp: "2026-11-20T09:00:00Z",
+  let b = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 1) }, stamp: "2026-11-20T09:00:00Z",
     parent: Present { value: a.id })
-  let c = claim_env(node: belt_item(), path: Present { value: belt_leaf(piece: 2) }, stamp: "2026-11-20T09:00:00Z",
+  let c = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 2) }, stamp: "2026-11-20T09:00:00Z",
     parent: Present { value: b.id })
   wire([a, b, c])
 }
 
 fn belt_read() -> FromNowRead {
   schedule_from_now(d: belt_carrier(), e: belt_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: belt_item(), lines: belt_log() }])
+    logs: [ItemLog { identity: belt_item(), lines: belt_log() }])
 }
 
-fn week_item() -> RoadmapNodeId { "gantt.week" as RoadmapNodeId }
+fn week_item() -> MintedIdentity { "rn_FIXTURE_GANTT_WEEK" as MintedIdentity }
 
 fn week_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.week", waits_on: [], stages: [
+  decomposition(node: "gantt.week", identity: week_item(), waits_on: [], stages: [
     [leaf(label: "held across the weekend", days: 8)],
     [leaf(label: "waiting", days: 2)],
   ])
@@ -203,7 +204,7 @@ fn week_carrier() -> WorkDecomposition {
 
 fn week_expansion() -> Expansion { expand_decomposition(d: week_carrier(), findings_count: 1) }
 
-fn week_leaf(stage: Int) -> LeafPath { LeafPath { item: week_item(), stage: stage, piece: 0, member: 0 } }
+fn week_leaf(stage: Int) -> LeafPath { LeafPath { identity: week_item(), stage: stage, piece: 0, member: 0 } }
 
 test fn two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_other() -> Bool {
   match slice_read() {
@@ -321,10 +322,10 @@ test fn everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_lea
 }
 
 test fn a_pin_naming_a_leaf_this_expansion_never_emitted_refuses_by_name() -> Bool {
-  let ghost = LeafPath { item: slice_item(), stage: 9, piece: 0, member: 0 }
-  let log = wire([claim_env(node: slice_item(), path: Present { value: ghost }, stamp: "2026-11-17T09:00:00Z", parent: none)])
+  let ghost = LeafPath { identity: slice_item(), stage: 9, piece: 0, member: 0 }
+  let log = wire([claim_env(identity: slice_item(), path: Present { value: ghost }, stamp: "2026-11-17T09:00:00Z", parent: none)])
   match schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { node: slice_item(), lines: log }]) {
+    logs: [ItemLog { identity: slice_item(), lines: log }]) {
     FromNowScheduled { answer: a } =>
       count(a.pins) == 0 && count(a.refused_pins) == 1
         && match refusal_for(refusals: a.refused_pins, path: ghost) {
@@ -367,10 +368,10 @@ test fn pins_past_the_cap_never_let_the_belt_launch_a_leaf_on_top_of_them() -> B
 }
 
 test fn the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten() -> Bool {
-  let log = wire([claim_env(node: week_item(), path: Present { value: week_leaf(stage: 0) }, stamp: "2026-11-13T09:00:00Z",
+  let log = wire([claim_env(identity: week_item(), path: Present { value: week_leaf(stage: 0) }, stamp: "2026-11-13T09:00:00Z",
     parent: none)])
   match schedule_from_now(d: week_carrier(), e: week_expansion(), workers: lanes(2), read_on: d(2026, 11, 23),
-    logs: [ItemLog { node: week_item(), lines: log }]) {
+    logs: [ItemLog { identity: week_item(), lines: log }]) {
     FromNowScheduled { answer: a } =>
       let pin = first_pin_for(a: a, path: week_leaf(stage: 0))
       count(a.pins) == 1 && pin.prior == 8 && pin.elapsed == 6 && pin.remaining == 2
@@ -382,10 +383,10 @@ test fn the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten() -
 }
 
 test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold() -> Bool {
-  let first = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let first = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let released = release_env(node: pin_item(), parent: Present { value: first.id })
-  let again = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-19T09:00:00Z",
+  let released = release_env(identity: pin_item(), parent: Present { value: first.id })
+  let again = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-19T09:00:00Z",
     parent: Present { value: released.id })
   match pin_read(lines: wire([first, released, again])) {
     FromNowScheduled { answer: a } =>
@@ -398,7 +399,7 @@ test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold(
 }
 
 test fn a_pathless_claim_pins_nothing_and_is_counted_visibly() -> Bool {
-  let log = wire([claim_env(node: pin_item(), path: none, stamp: "2026-11-17T09:00:00Z", parent: none)])
+  let log = wire([claim_env(identity: pin_item(), path: none, stamp: "2026-11-17T09:00:00Z", parent: none)])
   match pin_read(lines: log) {
     FromNowScheduled { answer: a } =>
       count(a.pins) == 0 && a.pathless_claims == 1 && count(a.refused_pins) == 0
@@ -409,11 +410,11 @@ test fn a_pathless_claim_pins_nothing_and_is_counted_visibly() -> Bool {
 }
 
 test fn a_log_that_will_not_order_itself_refuses_the_whole_read() -> Bool {
-  let root = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-16T09:00:00Z",
+  let root = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-16T09:00:00Z",
     parent: none)
-  let left = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let left = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: Present { value: root.id })
-  let right = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-18T09:00:00Z",
+  let right = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-18T09:00:00Z",
     parent: Present { value: root.id })
   let read = pin_read(lines: wire([root, left, right]))
   match read {
@@ -431,9 +432,9 @@ test fn a_log_that_will_not_order_itself_refuses_the_whole_read() -> Bool {
 }
 
 test fn a_second_read_of_the_same_lines_answers_alike_and_one_more_line_changes_the_answer() -> Bool {
-  let first = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let first = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let second = claim_env(node: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-19T09:00:00Z",
+  let second = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-19T09:00:00Z",
     parent: Present { value: first.id })
   let one = pin_read(lines: wire([first]))
   let again = pin_read(lines: wire([first]))

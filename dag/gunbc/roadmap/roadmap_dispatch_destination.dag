@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_dispatch_destination
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.algebra { trim }
 import extdeps.github.github { Repository }
@@ -18,7 +19,7 @@ import extdeps.languages.json.emit {
 }
 import gunbc.repository { gunbc_repository }
 import gunbc.roadmap.roadmap_model { RoadmapNode, WorkItemDispatch, Dispatchable, NotDispatchable }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+
 import extdeps.git.object_store { GitObjectId }
 import gunbc.merge_admission_subject { render_git_object_id_wire, parse_git_object_id_wire }
 import gunbc.roadmap.roadmap_execution_contract {
@@ -334,7 +335,7 @@ type AdmittedPublicRevision {
 }
 
 type AttemptAdmissionSubject {
-  node: RoadmapNodeIdentity
+  node: MintedIdentity
   destination: DestinationIdentity
   base: AdmittedBaseRevision
   public_revision: AdmittedPublicRevision
@@ -352,10 +353,10 @@ type AttemptSubjectRefusal
 
 type AttemptSubjectAdmission
   = AttemptSubjectAdmitted { subject: AttemptAdmissionSubject }
-  | AttemptSubjectRefused { node: RoadmapNodeIdentity, cause: AttemptSubjectRefusal }
+  | AttemptSubjectRefused { node: MintedIdentity, cause: AttemptSubjectRefusal }
 
 fn admit_attempt_subject(
-  node: RoadmapNodeIdentity,
+  node: MintedIdentity,
   destination: DispatchDestination,
   base: AdmittedBaseRevision?,
   public_revision: GitObjectId?,
