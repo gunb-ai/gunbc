@@ -24,6 +24,7 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResolvedRustFnSignature {
     pub owner_module: String,
     pub declaration_name: String,
@@ -99,6 +100,7 @@ pub enum RunnerFixtureBody {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunnerFixtureModule {
     pub path: NonEmptyStr,
     pub body: Rc<RunnerFixtureBody>,
@@ -114,6 +116,7 @@ pub enum FixtureAcquisition {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunnerFixtureManifest {
     pub modules: Rc<Vec<Rc<RunnerFixtureModule>>>,
     pub entry: NonEmptyStr,
@@ -121,12 +124,14 @@ pub struct RunnerFixtureManifest {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExpectedBlockingDiagnostic {
     pub diagnostic_class: NonEmptyStr,
     pub subject_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExpectedCensusRow {
     pub diagnostic_class: NonEmptyStr,
     pub subject_name: String,
@@ -134,6 +139,7 @@ pub struct ExpectedCensusRow {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CensusRelationKey {
     pub diagnostic_class: NonEmptyStr,
     pub subject_name: String,
@@ -336,12 +342,14 @@ pub enum CompileExpectation {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompileFixtureCheck {
     pub fixture: Rc<RunnerFixtureManifest>,
     pub expectation: Rc<CompileExpectation>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompileFixtureRow {
     pub checks: Rc<Vec<Rc<CompileFixtureCheck>>>,
 }
