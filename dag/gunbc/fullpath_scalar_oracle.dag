@@ -321,17 +321,20 @@ fn full_norm() -> CliWireResponse {
   }
 }
 
-type R13Row { call: String import_name: String home: String }
+type R13Row { call: String import_name: String home: String positional: List<String> }
 
+// positional lists the call's argument labels (one per arg slot), matching how
+// roster_rename_direct_call_edits zips dag_call_direct_arg_slots with `positional`
+// and the green n7 rows (e.g. QualifyHead { to: "std.host_text.starts_with", positional: ["text","prefix"] }).
 data r13_rows_spec: List<R13Row> = [
-  R13Row { call: "Ok", import_name: "Ok", home: "std.error_primitives" },
-  R13Row { call: "Err", import_name: "Err", home: "std.error_primitives" },
-  R13Row { call: "unicode_scalar", import_name: "unicode_scalar", home: "std.unicode.types" },
-  R13Row { call: "unicode_surrogate_first_code_point", import_name: "unicode_surrogate_first_code_point", home: "std.unicode.types" },
-  R13Row { call: "unicode_surrogate_last_code_point", import_name: "unicode_surrogate_last_code_point", home: "std.unicode.types" },
-  R13Row { call: "string_split_on", import_name: "string_split_on", home: "std.host_text" },
-  R13Row { call: "list_snoc_item", import_name: "list_snoc_item", home: "std.algebra" },
-  R13Row { call: "unicode_scalar_fold", import_name: "unicode_scalar_fold", home: "std.coercion" },
+  R13Row { call: "Ok", import_name: "Ok", home: "std.error_primitives", positional: [] },
+  R13Row { call: "Err", import_name: "Err", home: "std.error_primitives", positional: [] },
+  R13Row { call: "unicode_scalar", import_name: "unicode_scalar", home: "std.unicode.types", positional: ["code_point"] },
+  R13Row { call: "unicode_surrogate_first_code_point", import_name: "unicode_surrogate_first_code_point", home: "std.unicode.types", positional: [] },
+  R13Row { call: "unicode_surrogate_last_code_point", import_name: "unicode_surrogate_last_code_point", home: "std.unicode.types", positional: [] },
+  R13Row { call: "string_split_on", import_name: "string_split_on", home: "std.host_text", positional: ["s", "delimiter"] },
+  R13Row { call: "list_snoc_item", import_name: "list_snoc_item", home: "std.algebra", positional: ["xs", "item"] },
+  R13Row { call: "unicode_scalar_fold", import_name: "unicode_scalar_fold", home: "std.coercion", positional: ["xs"] },
 ]
 
 fn r13_head_row(spec: R13Row) -> RosterHeadRow {
@@ -341,7 +344,7 @@ fn r13_head_row(spec: R13Row) -> RosterHeadRow {
     import_name: spec.import_name,
     home: qualified_name_from_dotted_string(dotted: spec.home),
     labels: [],
-    head: QualifyHead { to: concat(spec.home, concat(".", spec.import_name)), positional: [], appended: [] }
+    head: QualifyHead { to: concat(spec.home, concat(".", spec.import_name)), positional: spec.positional, appended: [] }
   }
 }
 
@@ -359,7 +362,7 @@ fn run13_main() -> CliWireResponse {
         CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
       } else {
         let rows = r13_rows()
-        let rows2 = fold_list(xs: rows, empty: [], cons: fn(acc, r) { if (r.call == "Ok") || (r.call == "Err") { acc } else { list_snoc_item(xs: acc, item: r) } })
+        let rows2 = fold_list(xs: rows, empty: [], cons: fn(acc, r) { if (r.call == "Ok") || (r.call == "Err") || (r.call == "unicode_surrogate_first_code_point") || (r.call == "unicode_surrogate_last_code_point") { acc } else { list_snoc_item(xs: acc, item: r) } })
         let sides = roster_home_sides(rows: rows, prepared: prepared, lex: lex)
         let sides2 = roster_home_sides(rows: rows2, prepared: prepared, lex: lex)
         let closures = roster_control_closures()
@@ -390,8 +393,8 @@ fn run13_main() -> CliWireResponse {
         let h3 = concat(h2, concat("PASS-A VERDICT ", verdict))
         let h4 = concat(h3, "\n----- BEFORE (unedited subject) -----\n")
         let h5 = concat(h4, concat(read.content, "\n----- AFTER-A (all rows) -----\n"))
-        let h6 = concat(h5, concat(after, "\n----- PASS-B DIAGNOSTIC: CALL-HEADS-ONLY, excludes Ok/Err constructor heads -----\n"))
-        let h7 = concat(h6, "NOTE: AFTER-B is a DIAGNOSTIC readability sample, NOT a converted std.unicode.scalar: the module is NOT converted until its Ok/Err value-position constructor heads (Ok { value: cp }, Err { .. }) qualify too. It shows what the sweep produces for the 6 true call heads only.\n")
+        let h6 = concat(h5, concat(after, "\n----- PASS-B DIAGNOSTIC: TRUE CALL HEADS ONLY, excludes Ok/Err constructor heads and the 2 bare value-reference constants -----\n"))
+        let h7 = concat(h6, "NOTE: AFTER-B is a DIAGNOSTIC readability sample, NOT a converted std.unicode.scalar: the module is NOT converted until its Ok/Err value-position constructor heads (Ok { value: c }, Err { value: n }) AND its bare value-reference constants (unicode_surrogate_first_code_point, unicode_surrogate_last_code_point) qualify too. It shows what the sweep produces for the 4 true call heads only.\n")
         let h8 = concat(h7, concat("PASS-B CANDIDATE_ROWS ", concat(num(length(xs: rows2)), "\n")))
         let h9 = concat(h8, concat("PASS-B VERDICT ", verdict2))
         let h10 = concat(h9, "\n----- AFTER-B (call-heads-only) -----\n")
