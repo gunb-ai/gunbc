@@ -301,7 +301,7 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         let ctx = super::make_eval_context(
             graph,
             source_indices,
-            super::execution_mode_for(None, false, true),
+            crate::gunbc_test_admission::test_execution_mode_default(false, true),
         );
         if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
             eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);

@@ -740,7 +740,7 @@ fn test_route_unpinned(
     // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
     // as a verdict, so the request refuses here -- before `run_test_remotely` is entered -- rather
     // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
-    // this host makes no service call, and `execution_mode_for` gets the real flag.
+    // this host makes no service call, and `test_execution_mode_default` gets the real flag.
     if dry_run {
         return TestRoute::Refused(
             "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
@@ -1442,11 +1442,12 @@ fn run_verb(
     // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed
     // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The
     // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by
-    // the ONE shared authority `cli_run::execution_mode_for`
+    // the ONE shared authority `gunbc.test_admission` `test_execution_mode_default`
     // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both
     // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the
     // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.
-    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);
+    let execution_mode =
+        v1_compiler::gunbc_test_admission::test_execution_mode_default(false, dry_run);
     // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,
     // scoped to the functions this run executes, is the only resolve -- for this verb and for
     // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor
@@ -1801,12 +1802,11 @@ mod exit_status_tests {
 mod run_route_mode_tests {
     use super::run_one_function;
     use std::rc::Rc;
-    use v1_compiler::cli_run;
     use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use v1_compiler::v1_interpreter::{ExecutionMode, InterpContext};
 
     // The boundary flag-to-mode decision itself is exercised, total, in
-    // `cli_run::claim_execution::execution_mode_for_tests` (the single shared authority). What is
+    // `gunbc.test_admission` `test_execution_mode_default` (the single shared authority). What is
     // left HERE is the inhabitance: that the WET route the `run` verb actually builds DISPATCHES a
     // mocked shell effect rather than surfacing the typed unbound-mock refusal (the Hermetic claim
     // route's refusal discipline lives with the `gunbc test` route now --
@@ -1833,8 +1833,7 @@ mod run_route_mode_tests {
     // performing a real effect.
     #[test]
     fn wet_route_dispatches_the_same_unbound_effect_instead_of_refusing() {
-        let mode =
-            cli_run::execution_mode_for(None, /*is_claim*/ false, /*dry_run*/ false);
+        let mode = v1_compiler::gunbc_test_admission::test_execution_mode_default(false, false);
         assert!(
             matches!(mode, ExecutionMode::Wet),
             "an ordinary (non-claim, non-dry) run must be Wet"

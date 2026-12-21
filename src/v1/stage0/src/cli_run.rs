@@ -7883,7 +7883,7 @@ impl WitnessRuntimeCause {
             | E::ModeledOperationRefused { .. }
             | E::ModeledWorkerKilled { .. }
             // Raised only on the wet/record REST and record dispatch paths; a claim runs
-            // Hermetic (`execution_mode_for`), so reaching this classifier is a leak too.
+            // Hermetic (`gunbc.test_admission` `test_execution_mode_default`), so reaching this classifier is a leak too.
             | E::RecordRefusedCredentialOperation { .. }
             | E::RestUrlRefusedCredentialPosition { .. } => WitnessRuntimeCause::MappedOutcomeEscaped,
         }
