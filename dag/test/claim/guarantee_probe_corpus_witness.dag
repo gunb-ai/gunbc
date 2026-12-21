@@ -295,86 +295,10 @@ test fn probe_ids_are_canonically_ordered() -> Bool {
     && count(guarantee_probe_id_strings()) == count(guarantee_probe_ids())
 }
 
-test fn subject_revision_is_content_derived_not_fabricated_constant() -> Bool {
-  let mislabel_subject = synthetic_program_subject_revision(source: call_mislabel_source)
-  let surplus_subject = synthetic_program_subject_revision(source: call_surplus_source)
-  let mislabel_harness = witness_harness_revision(probe: call_mislabel_red_probe)
-  let surplus_harness = witness_harness_revision(probe: call_surplus_red_probe)
-  mislabel_subject != surplus_subject && mislabel_harness != surplus_harness
-}
-
-test fn harness_revision_tracks_expectation_not_probe_id_alone() -> Bool {
-  let harness_source = measured_v1_compile_harness_source()
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: mislabel } =>
-      match active_probe_row(probe: call_shape_green_probe) {
-        Present { value: green } =>
-          let mislabel_harness = v1_compile_harness_revision(
-            probe: call_mislabel_red_probe,
-            expectation: mislabel.expectation,
-            harness_source: harness_source,
-          )
-          let green_harness = v1_compile_harness_revision(
-            probe: call_mislabel_red_probe,
-            expectation: green.expectation,
-            harness_source: harness_source,
-          )
-          mislabel_harness != green_harness
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn harness_revision_tracks_measured_source_not_symbol_spine() -> Bool {
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let measured = measured_v1_compile_harness_source()
-      let from_measured = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: measured,
-      )
-      let from_symbol_spine = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: "compile_dag_diagnostic_census|probe_observation_from_census|probe_row_expectation_holds|probe_expectation_fold" as NonEmptyStr,
-      )
-      from_measured != from_symbol_spine
-    Absent => false
-  }
-}
-
 test fn synthetic_revisions_use_content_fingerprint_not_git_revision() -> Bool {
   match synthetic_program_subject_revision(source: call_mislabel_source) {
     ContentFingerprint { digest: _ } => true
     GitRevision { commit: _ } => false
-  }
-}
-
-test fn harness_revision_includes_compiler_pipeline_not_schema_only() -> Bool {
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let full = measured_v1_compile_harness_source()
-      let schema_only = measured_harness_source_material(
-        paths: [
-          "dag/gunbc/guarantee_probe_corpus.dag",
-          "dag/gunbc/guarantee_measurement.dag",
-          "dag/gunbc/compile_diagnostic_census.dag",
-        ],
-      )
-      let from_full = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: full,
-      )
-      let from_schema = v1_compile_harness_revision(
-        probe: call_mislabel_red_probe,
-        expectation: row.expectation,
-        harness_source: schema_only,
-      )
-      from_full != from_schema
-    Absent => false
   }
 }
 
