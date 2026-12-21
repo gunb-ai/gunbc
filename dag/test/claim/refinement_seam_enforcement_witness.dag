@@ -25,7 +25,7 @@ data seam_hdr: String = "module probe_refinement_seam\nimport std.types { String
 test data a_blank_literal_at_a_refined_position_refuses: CompileFixtureRow =
   row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { \"\" as NonEmptyStr }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { \"ok\" as NonEmptyStr }\n")),
+      source_b: seam_hdr + "fn f() -> NonEmptyStr { \"ok\" as NonEmptyStr }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     )
 
@@ -33,27 +33,27 @@ test data a_blank_literal_refuses_at_the_record_list_argument_return_and_let_sea
   rows_all([
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type R { s: NonEmptyStr }\nfn f() -> R { R { s: \"\" } }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type R { s: NonEmptyStr }\nfn f() -> R { R { s: \"ok\" } }\n")),
+      source_b: seam_hdr + "type R { s: NonEmptyStr }\nfn f() -> R { R { s: \"ok\" } }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "data v: List<NonEmptyStr> = [\"\"]\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "data v: List<NonEmptyStr> = [\"ok\"]\n")),
+      source_b: seam_hdr + "data v: List<NonEmptyStr> = [\"ok\"]\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn take(s: NonEmptyStr) -> Int { 1 }\nfn f() -> Int { take(s: \"\") }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn take(s: NonEmptyStr) -> Int { 1 }\nfn f() -> Int { take(s: \"ok\") }\n")),
+      source_b: seam_hdr + "fn take(s: NonEmptyStr) -> Int { 1 }\nfn f() -> Int { take(s: \"ok\") }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { \"\" }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { \"ok\" }\n")),
+      source_b: seam_hdr + "fn f() -> NonEmptyStr { \"ok\" }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { let v: NonEmptyStr = \"\"\n  v }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> NonEmptyStr { let v: NonEmptyStr = \"ok\"\n  v }\n")),
+      source_b: seam_hdr + "fn f() -> NonEmptyStr { let v: NonEmptyStr = \"ok\"\n  v }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
   ])
@@ -63,7 +63,7 @@ data seam_probe_control: String = "module probe_refinement_seam_control\nimport 
 test data every_non_literal_seam_and_the_alias_mediated_literal_still_admit_a_blank: CompileFixtureRow =
   row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: probe_source(name: "refinement_seam_admission_probe"))),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_probe_control)),
+      source_b: seam_probe_control,
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     )
 
@@ -71,12 +71,12 @@ test data an_alias_defeats_the_literal_wall_that_the_direct_spelling_holds: Comp
   rows_all([
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "data v: PathSegment = \"\" as PathSegment\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "data v: PathSegment = \"ok\" as PathSegment\n")),
+      source_b: seam_hdr + "data v: PathSegment = \"ok\" as PathSegment\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type Seg = PathSegment\ndata v: Seg = \"\" as Seg\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type Seg = PathSegment\ndata v: Seg = \"ok\" as Seg\n")),
+      source_b: seam_hdr + "type Seg = PathSegment\ndata v: Seg = \"ok\" as Seg\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     ),
   ])
@@ -85,17 +85,17 @@ test data the_alias_edge_and_let_bound_lists_admit_a_blank_without_any_cast: Com
   rows_all([
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type Seg = NonEmptyStr\nfn f() -> Seg { \"\" }\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "type Seg = NonEmptyStr\nfn f() -> Seg { \"ok\" }\n")),
+      source_b: seam_hdr + "type Seg = NonEmptyStr\nfn f() -> Seg { \"ok\" }\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> List<NonEmptyStr> {\nlet raw: List<String> = [\"\"]\nraw\n}\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn f() -> List<NonEmptyStr> {\nlet raw: List<String> = [\"ok\"]\nraw\n}\n")),
+      source_b: seam_hdr + "fn f() -> List<NonEmptyStr> {\nlet raw: List<String> = [\"ok\"]\nraw\n}\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     ),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn take(xs: List<PathSegment>) -> Int { 0 }\nfn g() -> Int {\nlet raw: List<String> = [\"\"]\ntake(xs: raw)\n}\n")),
-      source_b: single_module_fixture(source: inline_fixture_module(content: seam_hdr + "fn take(xs: List<PathSegment>) -> Int { 0 }\nfn g() -> Int {\nlet raw: List<String> = [\"ok\"]\ntake(xs: raw)\n}\n")),
+      source_b: seam_hdr + "fn take(xs: List<PathSegment>) -> Int { 0 }\nfn g() -> Int {\nlet raw: List<String> = [\"ok\"]\ntake(xs: raw)\n}\n",
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     ),
   ])
@@ -105,7 +105,7 @@ data path_segment_probe_control: String = "module probe_path_segment_control\nim
 test data no_path_segment_safety_character_is_refused_at_any_seam: CompileFixtureRow =
   row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: probe_source(name: "path_segment_predicate_admission_probe"))),
-      source_b: single_module_fixture(source: inline_fixture_module(content: path_segment_probe_control)),
+      source_b: path_segment_probe_control,
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     )
 
@@ -114,6 +114,6 @@ data forgery_probe_control: String = "module probe_forgery_control\nimport std.t
 test data a_branded_path_segment_can_be_forged_from_any_module: CompileFixtureRow =
   row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: probe_source(name: "branded_path_segment_forgery_probe"))),
-      source_b: single_module_fixture(source: inline_fixture_module(content: forgery_probe_control)),
+      source_b: forgery_probe_control,
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
     )
