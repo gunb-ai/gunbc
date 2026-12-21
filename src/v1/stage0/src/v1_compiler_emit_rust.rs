@@ -5706,8 +5706,9 @@ pub fn shared_type_consistency_diagnostics(
                 (*{
                     let declarers =
                         ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
-                    match shared_type_first_declaring_site(
+                    match shared_type_offending_declaration_site(
                         typed.clone(),
+                        shared_types.clone(),
                         leaf.clone(),
                         source_indices.clone(),
                     ) {
@@ -5734,6 +5735,112 @@ pub fn shared_type_consistency_diagnostics(
 pub struct SharedTypeDeclSite {
     pub span: Rc<SourceSpan>,
     pub module_name: String,
+}
+
+pub fn shared_type_offending_declaration_site(
+    typed: Rc<ResolvedGraph>,
+    shared_types: Rc<SharedTypes>,
+    leaf: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<SharedTypeDeclSite>> {
+    {
+        let identities = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
+            shared_types.type_decl_items.clone(),
+            leaf.clone(),
+        );
+        let bare_offenders = Rc::new({
+            let mut __result = Vec::new();
+            for id in identities.iter().cloned() {
+                if (v1_rt::set_contains(&shared_types.representation_keys.clone(), id.clone())
+                    && !v1_rt::set_contains(&shared_types.identity_shared.clone(), id.clone()))
+                {
+                    __result.push(id);
+                }
+            }
+            __result
+        });
+        let offenders = if ((bare_offenders.clone().len() as i64) > 0) {
+            bare_offenders.clone()
+        } else {
+            identities.clone()
+        };
+        match offenders.iter().cloned().fold(
+            std::option::Option::None,
+            |acc: Option<Rc<SharedTypeDeclSite>>, id: String| match acc.clone() {
+                Some(_) => acc.clone(),
+                std::option::Option::None => shared_type_declared_site_of_identity(
+                    typed.clone(),
+                    shared_types.clone(),
+                    id.clone(),
+                    leaf.clone(),
+                    source_indices.clone(),
+                ),
+            },
+        ) {
+            Some(site) => Some(site.clone()),
+            std::option::Option::None => shared_type_first_declaring_site(
+                typed.clone(),
+                leaf.clone(),
+                source_indices.clone(),
+            ),
+        }
+    }
+}
+
+pub fn shared_type_declared_site_of_identity(
+    typed: Rc<ResolvedGraph>,
+    shared_types: Rc<SharedTypes>,
+    id: String,
+    leaf: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<SharedTypeDeclSite>> {
+    match v1_rt::map_get(
+        &shared_types.type_decl_items.by_identity.clone(),
+        id.clone(),
+    ) {
+        std::option::Option::None => std::option::Option::None,
+        Some(_) => {
+            let owner = value_ref_qualifier_prefix(id.clone());
+            typed.modules.clone().iter().cloned().fold(
+                std::option::Option::None,
+                |acc: Option<Rc<SharedTypeDeclSite>>, tm: Rc<TypedModule>| match acc.clone() {
+                    Some(_) => acc.clone(),
+                    std::option::Option::None => {
+                        if (crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            tm.module.clone(),
+                        ) != owner.clone())
+                        {
+                            std::option::Option::None
+                        } else {
+                            tm.items.clone().iter().cloned().fold(
+                                std::option::Option::None,
+                                |inner: Option<Rc<SharedTypeDeclSite>>, item: Rc<Node>| match inner
+                                    .clone()
+                                {
+                                    Some(_) => inner.clone(),
+                                    std::option::Option::None => {
+                                        if (crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            item.clone(),
+                                        ) == leaf.clone())
+                                        {
+                                            Some(Rc::new(SharedTypeDeclSite {
+                                                span: item.span.clone(),
+                                                module_name: owner.clone(),
+                                            }))
+                                        } else {
+                                            std::option::Option::None
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+    }
 }
 
 pub fn shared_type_first_declaring_site(
