@@ -9042,7 +9042,7 @@ mod admission_differential {
                 }
                 other => panic!("the .dag answered a non-variant route: {other:?}"),
             };
-            let count = |name: &str| -> usize {
+            let count = |name: &str| -> i64 {
                 fields
                     .iter()
                     .find(|(field, _)| ctx.sym_eq(*field, name))
