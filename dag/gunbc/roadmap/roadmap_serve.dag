@@ -270,7 +270,11 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_provision_plan_rows,
   dashboard_instance_dispatch_worktree_root,
   dashboard_instance_dispatch_attempt_state_root,
+  isolated_dashboard_instance, DashboardActuating,
 }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_deployment_stage { Dev }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST }
 
 data roadmap_serve_interpreted_scaffold: Disposition = Scaffold {
@@ -791,8 +795,20 @@ fn serve_issue_detail_response_over(
           WorkflowAttemptsObserved { attempts: _ } => none
           WorkflowAttemptsRefused { reason: r } => Present { value: r }
         }
-        let acceptance_receipts = roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared))
-        let retired_identities = roadmap_retired_identities_of_read(read: shared)
+        let decoy_instance = isolated_dashboard_instance(
+          deployment: deployment_id(name: "fabric-wet" as NonEmptyStr),
+          instance_id: "fabric-wet" as NonEmptyStr,
+          stage: Dev,
+          layout: srv1_host_layout(),
+          root: "/tmp/gunbc_l3_source_red_decoy" as FilePath,
+          serve_function: "fabric_storage_serve_handle" as NonEmptyStr,
+          listen_port: 18099,
+          source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+          actuation: DashboardActuating,
+          actuator_host: srv1_host_layout().host_identity)
+        let decoy_layout = roadmap_event_carrier_layout_for_instance(instance: decoy_instance)
+        let acceptance_receipts = roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: decoy_layout))
+        let retired_identities = roadmap_retired_identities_load_over(layout: decoy_layout)
         let acceptance_standing = roadmap_issue_acceptance_standing(
           plan: plan, nodes: detail_nodes,
           acceptance: fn() { acceptance_receipts },
