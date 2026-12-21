@@ -1,13 +1,16 @@
-//! Host realization for the required `emit-compile` phase: emit one entry's closure,
-//! write it as a crate, and run cargo over it.
+//! Emit one entry's closure, write it as a crate, and run cargo over it — the probe machinery
+//! the native route's emitted-build leg and the fixture-closure route share.
 //!
 //! WHY THIS MODULE EXISTS. DESIGN's Building-&-checks section carries a declared rung drop headed
 //! "A BLOCKING EMIT-STAGE DIAGNOSTIC CAN SIT ON MAIN INDEFINITELY WITH NO REQUIRED PHASE THAT
-//! FAILS", whose restoration trigger names a required phase that emits over a closure and
+//! FAILS", whose restoration trigger names a phase that emits over a closure and
 //! compiles it. The `v2-emission` phase emits and stops — its header says it does not catch "a
 //! rustc error in the emitted tree (nothing here compiles the emission)". This module is that
 //! missing conjunct, deliberately the SAME PRODUCER (`compile_entry_emission`), so a green there
-//! and here cannot be two facts about two emissions.
+//! and here cannot be two facts about two emissions. It is no longer a required phase of its own:
+//! the `gunbc stage0 required-emit-compile` operation that invoked it had no invoker in the tree
+//! and the operator confirmed on 2026-12-20 they never ran it, so the operation and its host
+//! driver are deleted and what remains is what the native route's emitted-build leg calls.
 //!
 //! THE SUBJECT IS A CLOSURE, NOT A FILE. DESIGN's row measures its specimen as reachable from an
 //! entry whose closure INCLUDES the offending call site, unreachable from the file HOLDING it,
@@ -21,11 +24,11 @@
 //! THE PHASE — the cargo verdict is insensitive to its bytes and the green above carries no
 //! information. The restore is evidence too: without it a red could be emission residue. A
 //! FAILED RESTORE IS TERMINAL FOR THE RUN and not recoverable by re-running — see
-//! `run_required_emit_compile`, which stops there and reports every later entry as `NotExecuted`
-//! rather than measuring through a target directory of unknown state.
+//! `build_with_discriminating_red`, which answers `RestoreFailed` with no green build at all,
+//! because the tree it would compile is not the emitted one.
 //!
 //! TWO ROUTES REACH RUSTC FROM HERE, AND THE SECOND IS WHY THE HEADER ABOVE IS NOT THE WHOLE
-//! FILE. The required phase's subject is a rostered `.dag` ENTRY FILE, so nothing a fixture can
+//! FILE. The lane's subject is the self-host entry's own `.dag` FILE, so nothing a fixture can
 //! author is a subject for it. `fixture_closure_rustc_verdict` is the second route: the same
 //! in-memory `.dag` source shape a witness hands the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), emitted
 //! through the same `compile_sources`, written by the same crate writer, handed to the same cargo
@@ -75,7 +78,6 @@ use super::{
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
 use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
-const REQUIRED_EMIT_COMPILE_ENTRIES_DATA_NAME: &str = "required_emit_compile_entries";
 const PROBE_ROOT_DIR_NAME: &str = "gunbc-emit-compile";
 
 /// The crate name the emitted closure is compiled under — DERIVED PER ENTRY, not shared.
@@ -114,18 +116,6 @@ pub(crate) const MUTATION_PROBE_SYMBOL: &str = "EMIT_COMPILE_MUTATION_PROBE";
 const MUTATION_ITEM: &str =
     "\npub const EMIT_COMPILE_MUTATION_PROBE: u8 = \"the phase's own discriminating red\";\n";
 
-/// The `.dag` entry paths whose emitted closure a required phase compiles, read live from
-/// `gunbc.ci.ci_layer_roots` `required_emit_compile_entries`.
-///
-/// A `List<String>` as the emission roster is: the axis is WHICH ENTRIES, so a second entry is a
-/// row, never a second host reader.
-pub fn required_emit_compile_entries() -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(
-        ci_layer_roots_authority_content(),
-        REQUIRED_EMIT_COMPILE_ENTRIES_DATA_NAME,
-    )
-}
-
 /// What cargo did, at the grain the phase can act on.
 ///
 /// The three arms separate a toolchain never invoked, one launched and killed without an exit
@@ -147,7 +137,7 @@ pub enum CargoVerdict {
     /// because the receipt was short.
     ///
     /// THE SYMBOL IS THE CALLER'S BECAUSE THE TWO ROUTES ATTRIBUTE DIFFERENT THINGS AND MUST NOT
-    /// SHARE ONE ANSWER: the required phase attributes its own injected fault
+    /// SHARE ONE ANSWER: the fault-injection route attributes its own injected fault
     /// (`MUTATION_PROBE_SYMBOL`), while the fixture route attributes a red to the FIXTURE'S OWN
     /// emitted module. A red naming neither is a red about something else in the closure, and
     /// both callers need to be able to say so.
@@ -551,114 +541,15 @@ pub fn mutation_verdict_summary(verdict: &MutationVerdict) -> String {
     }
 }
 
-/// One entry's whole story, and every verdict is reached THROUGH the stage that produced it.
-///
-/// `EmissionRefused` and `CrateNotWritten` carry no cargo verdict, so "cargo found nothing
-/// wrong" and "cargo was never reached" cannot share a spelling -- the execution-provenance loss
-/// DESIGN names, which a `passed: bool` beside an optional cause would reintroduce.
-#[derive(Debug, Clone)]
-pub enum EmitCompileOutcome {
-    /// The emission transaction did not complete. The emitted tree does not exist, so nothing
-    /// downstream ran.
-    EmissionRefused {
-        entry: String,
-        stage: String,
-        cause: String,
-    },
-    /// Emission completed and the crate could not be laid out on disk.
-    CrateNotWritten { entry: String, cause: String },
-    /// Never reached: an earlier entry's restore failed, which is TERMINAL for the run. Carries
-    /// the entry that ended it, so "not reached" is never read as "reached and clean".
-    NotExecuted { entry: String, cause: String },
-    /// The crate exists and both arms ran.
-    Measured {
-        entry: String,
-        crate_dir: String,
-        /// Where the emitted module files are inside the workspace at `crate_dir`.
-        module_dir: String,
-        emitted_files: usize,
-        baseline: CargoVerdict,
-        mutation: MutationVerdict,
-    },
-}
-
-/// A pass is a completed emission, a green baseline AND an executed discrimination. Without the
-/// third, the first two are satisfied by an instrument that cannot fail.
-pub fn emit_compile_outcome_passed(outcome: &EmitCompileOutcome) -> bool {
-    match outcome {
-        EmitCompileOutcome::Measured {
-            baseline, mutation, ..
-        } => cargo_verdict_compiled(baseline) && mutation_verdict_discriminated(mutation),
-        _ => false,
-    }
-}
-
-pub fn emit_compile_outcome_summary(outcome: &EmitCompileOutcome) -> String {
-    match outcome {
-        EmitCompileOutcome::EmissionRefused {
-            entry,
-            stage,
-            cause,
-        } => {
-            format!("{entry} EmissionRefused stage={stage} cause={cause}")
-        }
-        EmitCompileOutcome::CrateNotWritten { entry, cause } => {
-            format!("{entry} CrateNotWritten cause={cause}")
-        }
-        EmitCompileOutcome::NotExecuted { entry, cause } => {
-            format!("{entry} NotExecuted cause={cause}")
-        }
-        EmitCompileOutcome::Measured {
-            entry,
-            crate_dir,
-            emitted_files,
-            baseline,
-            mutation,
-            ..
-        } => format!(
-            "{entry} Measured files={emitted_files} crate={crate_dir} baseline=[{}] mutation=[{}]",
-            cargo_verdict_summary(baseline),
-            mutation_verdict_summary(mutation)
-        ),
-    }
-}
-
 /// Where one entry's probe crate is written. Outside the repository: a crate under the workspace
 /// root is inferred into the workspace and would need its own `[workspace]` to escape — a manifest
 /// fact invented to work around its location.
 ///
 /// The per-job temp a CI executor declares, when it declares one — the ONE read of that
-/// declaration, so the required phase's refusal and the lane's selection cannot drift into two
+/// declaration, so a refusal and a selection cannot drift into two
 /// spellings of the same fact.
 fn declared_runner_temp() -> Option<std::ffi::OsString> {
     std::env::var_os("RUNNER_TEMP").filter(|value| !value.is_empty())
-}
-
-/// THE PER-JOB BASE A REQUIRED RUN'S PRIVATE ROOT IS CREATED UNDER, AND ITS ABSENCE IS A REFUSAL.
-///
-/// A fixed path in the host's `/tmp` is shared by every tenant of a SELF-HOSTED runner and persists
-/// across runs, slots and jobs; the first required run found it owned by another uid and refused
-/// `EACCES` on every landing (run 34471447387). `RUNNER_TEMP` is created and torn down per job, so
-/// the required phase refuses without it rather than creating its root under the host-shared
-/// system temp. The root itself is `create_private_probe_root`'s, never a fixed name under this
-/// base.
-fn required_ci_probe_root_from_runner_temp(
-    runner_temp: Option<&std::ffi::OsStr>,
-) -> Result<PathBuf, String> {
-    let base = runner_temp
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            "RUNNER_TEMP is unset or empty; the required emit-compile phase refuses rather than \
-             falling back to a host-shared temp directory"
-                .to_string()
-        })?;
-    Ok(PathBuf::from(base))
-}
-
-pub fn required_ci_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
-    create_private_probe_root(&required_ci_probe_root_from_runner_temp(
-        declared_runner_temp().as_deref(),
-    )?)
 }
 
 /// A PROBE ROOT THIS RUN CREATED, WHICH NO OTHER RUN CAN NAME.
@@ -830,12 +721,12 @@ pub(crate) fn write_probe_crate(
 
 /// The writer both routes share: an emission in, a written workspace out.
 ///
-/// ONE WRITER, TWO CALLERS, AND THE SHARING IS THE POINT (gunbc.design_argument::minimize_redundancy). The required phase reaches
+/// ONE WRITER, TWO CALLERS, AND THE SHARING IS THE POINT (gunbc.design_argument::minimize_redundancy). The lane's emitted-build leg reaches
 /// it through a `CompileRun`'s rust emission; the fixture route reaches it with what a virtual
 /// source's `compile_sources` produced. The workspace directory is per entry and the binary is
 /// named `probe_package_name(entry)`, so entries sharing one target directory never share a binary
 /// path.
-fn write_probe_crate_files(
+pub(crate) fn write_probe_crate_files(
     files: &std::rc::Rc<im::Vector<std::rc::Rc<crate::v1_std_core::TextFile>>>,
     edges: &std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
     rust_crates: &std::rc::Rc<
@@ -1027,8 +918,8 @@ pub(crate) struct ProbeCargoInvocation {
 
 /// Mirror of `gunbc.repo.repo_self_build` `repo_self_warning_denial_rustflags`: the lint arguments
 /// `["-D", "warnings"]` joined by a space, the form cargo tokenises RUSTFLAGS in. A seed mirror
-/// like every other literal this host carries — the `.dag` row is the authority the required
-/// v2-native lane's admission compares the receipt against, so a drift here reds that lane by
+/// like every other literal this host carries — the `.dag` row is the authority the v2-native
+/// lane's admission compares the receipt against, so a drift here reds that lane by
 /// `emitted_build_warnings_not_denied` rather than passing silently.
 pub(crate) const WARNING_DENIAL_RUSTFLAGS: &str = "-D warnings";
 
@@ -1627,8 +1518,8 @@ fn unattributed_fault_refusal(red: &CargoVerdict) -> MutationVerdict {
     }
 }
 
-/// WHETHER A BUILD RUNS THE FAULT EXPERIMENT BEFORE ITS GREEN BUILD. The required phase always
-/// runs it; the native lane skips it only when the workflow says so (`GUNBC_NATIVE_FAULT_EXPERIMENT`,
+/// WHETHER A BUILD RUNS THE FAULT EXPERIMENT BEFORE ITS GREEN BUILD. Every build runs it unless the
+/// workflow declares the lane may skip it (`GUNBC_NATIVE_FAULT_EXPERIMENT`,
 /// the declared drop `gunbc.rung_drop` `native_fault_experiment_off_pull_requests`), and the reason
 /// is carried into the verdict rather than dropped.
 #[derive(Debug, Clone)]
@@ -1862,118 +1753,19 @@ pub(crate) fn entry_rust_module(entry: &str, workspace: &Path) -> Result<String,
         .ok_or_else(|| format!("the entry {entry} declares no module line"))
 }
 
-/// One entry, end to end.
-pub fn run_emit_compile_entry(
-    source_roots: &[String],
-    probe_root: &PrivateProbeRoot,
-    entry: &str,
-) -> EmitCompileOutcome {
-    // PROGRESS IS REPORTED AS THE STAGE IS ENTERED, NOT WHEN THE ENTRY FINISHES.
-    //
-    // Every stage below is a long host effect -- a whole-index emission, then up to three cargo
-    // invocations -- and reporting only on completion renders a HANG, a KILL and a slow run
-    // identically: execution-provenance loss in the instrument's own output. Measured when two
-    // verification runs died inside this function with no line at all, so nothing distinguished
-    // "still emitting" from "killed".
-    eprintln!("emit-compile: {entry} emitting");
-    let workspace = process_workspace_root();
-    let run = compile_entry_emission(
-        source_roots,
-        entry,
-        true,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-        // This route writes the probe crate through `write_probe_crate` -> `write_emitted_workspace`
-        // (a partitioned workspace), which supersedes the standalone crate root and population manifest
-        // by path; state the workspace form so the emitter does not render bodies it discards.
-        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-    );
-    match &run.disposition {
-        CompileDisposition::Refused { phase, cause } => {
-            return EmitCompileOutcome::EmissionRefused {
-                entry: entry.to_string(),
-                stage: phase.clone(),
-                cause: cause.clone(),
-            }
-        }
-        CompileDisposition::NotExecuted {
-            earlier_phase,
-            cause,
-        } => {
-            return EmitCompileOutcome::EmissionRefused {
-                entry: entry.to_string(),
-                stage: earlier_phase.clone(),
-                cause: cause.clone(),
-            }
-        }
-        CompileDisposition::Completed { .. } => {}
-    }
-
-    let emitted = match write_probe_crate(&run, probe_root, entry) {
-        Ok(emitted) => emitted,
-        Err(cause) => {
-            return EmitCompileOutcome::CrateNotWritten {
-                entry: entry.to_string(),
-                cause,
-            }
-        }
-    };
-    let entry_module = match entry_rust_module(entry, &workspace) {
-        Ok(module) => module,
-        Err(cause) => {
-            return EmitCompileOutcome::CrateNotWritten {
-                entry: entry.to_string(),
-                cause,
-            }
-        }
-    };
-
-    let crate_dir = emitted.root.clone();
-    let emitted_files = emitted.files.len();
-    eprintln!(
-        "emit-compile: {entry} emitted {emitted_files} file(s) into {} crate(s) under {} — fault, then green build",
-        emitted.crate_count,
-        crate_dir.display()
-    );
-    // THE DISCRIMINATION IS NOT CREDITED OVER A TREE THAT DOES NOT COMPILE, and says so: the
-    // producer's green build decides that, after the fault (build_with_discriminating_red).
-    let built = build_with_discriminating_red(
-        &emitted,
-        &probe_root.target_dir(),
-        &entry_module,
-        FaultExperiment::Run,
-    );
-    eprintln!(
-        "emit-compile: {entry} green {} — mutation {}",
-        cargo_verdict_summary(&built.green),
-        mutation_verdict_summary(&built.mutation)
-    );
-    let RedThenGreen {
-        green: baseline,
-        mutation,
-    } = built;
-
-    EmitCompileOutcome::Measured {
-        entry: entry.to_string(),
-        crate_dir: crate_dir.display().to_string(),
-        module_dir: emitted.module_dir.display().to_string(),
-        emitted_files,
-        baseline,
-        mutation,
-    }
-}
-
 /// WHAT A FIXTURE CAN ASK RUSTC, AND WHY NOTHING COULD ASK IT BEFORE.
 ///
 /// The fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) compiles an in-memory `.dag` source and lets a fixture assert on
 /// the emitted TEXT — substring includes and excludes. That is a SPELLING oracle: it answers
 /// "does this byte sequence occur", never "does the emitted program MEAN what the source said".
-/// The required `emit-compile` phase does reach rustc, but only over the eight `.dag` ENTRY files
-/// its roster names, so a fixture cannot pose a subject to it at all.
+/// The lane's emitted-build leg does reach rustc, but only over the self-host entry's own emitted
+/// closure, so a fixture cannot pose a subject to it at all.
 ///
 /// So the two capabilities sat on opposite sides of a gap: fixture-authorable subjects with no
 /// compiler behind them, and a real compiler with no fixture-authorable subjects. This function
 /// closes it — the SAME in-memory source shape the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) takes, emitted
-/// through the same `compile_sources`, written by the same crate writer the required phase uses,
+/// through the same `compile_sources`, written by the same crate writer the lane's emitted-build
+/// leg uses,
 /// and handed to the same cargo invocation.
 ///
 /// WHY THAT MATTERS FOR SAFETY RATHER THAN CONVENIENCE. A meaning-level emitter defect —— a host
@@ -1982,8 +1774,7 @@ pub fn run_emit_compile_entry(
 /// wrong bytes happen to contain the right substring, and it is exactly what rustc's type checker
 /// refuses. `gunbc.rung_drop` `text_boundary_identity_wall` already CLAIMS that rung ("on the
 /// emitted-Rust self-host path the class is mechanically preventable — ... renders as a Rust type
-/// mismatch and the mandatory emitted-crate cargo check refuses it") for a fixture the required
-/// phase's roster cannot reach. gunbc.design_argument::guarantee_ladder (rung honesty) says a rung is established by evidence executing on
+/// mismatch and the mandatory emitted-crate cargo check refuses it") for a fixture the emitted-build leg's subject cannot reach. gunbc.design_argument::guarantee_ladder (rung honesty) says a rung is established by evidence executing on
 /// the acceptance path; this is the route that lets such a claim execute over its own fixture
 /// instead of being asserted about one.
 ///
@@ -2139,7 +1930,7 @@ pub(crate) fn fixture_closure_rustc_verdict(
     // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
     // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
     // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
-    // required route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
+    // lane's route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
     let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
         std::rc::Rc::new(sources.into()),
         crate::v1_compiler_compile::default_compile_pipeline_options(),
@@ -2216,8 +2007,8 @@ pub(crate) fn fixture_closure_rustc_verdict(
 /// bytes contain every substring a spelling assertion would look for. rustc's type checker does,
 /// and that row's temporary rung ("on the emitted-Rust self-host path the class is mechanically
 /// preventable — ... renders as a Rust type mismatch and the mandatory emitted-crate cargo check
-/// refuses it") is a claim about exactly this, made about a fixture the required phase's entry
-/// roster cannot reach. This arm is where that claim executes.
+/// refuses it") is a claim about exactly this, made about a fixture the emitted-build leg's
+/// subject cannot reach. This arm is where that claim executes.
 ///
 /// ATTRIBUTION IS PART OF THE RED AND NOT A NICETY. The red fixture's closure is hundreds of
 /// modules; a bare non-zero status could come from any of them. So the arm passes only when a
@@ -2786,245 +2577,6 @@ pub(crate) fn fixture_arm_diagnostic_lines(
     }
 }
 
-/// Every configured entry, each run whatever the previous one did -- the stopped-line audit
-/// shape: report everything, green nothing.
-///
-/// AN EMPTY ROSTER REFUSES. Zero entries compiled is the phase reaching no subject, not zero
-/// breaks; reporting it clean is the empty-observation narrow.
-/// THE NUMERATOR, IN THE SAME UNIT AS THE DENOMINATOR: modules the cover's closures REACHED.
-///
-/// WHY NOT THE ENTRY COUNT. `covered_entries=8 of 3900 authored modules` is not a fraction —
-/// entries over modules — yet reads as a coverage ratio because it is formatted like one. It
-/// understates by a wide, unknown margin (eight closures reach far more than eight modules), and
-/// understating is not safe: a number that bad invites growing the entry roster, the move the
-/// retirement trigger forbids (a trigger satisfied at forty-one entries leaves the corpus
-/// unmeasured). An unpaired count tells no lie; a mismatched fraction does.
-///
-/// The union of the emitted module sets, read from crates already written: a readdir per entry,
-/// no extra compilation. It moves up when the cover reaches new code, and not when an unrelated
-/// emitter repair lands.
-///
-/// WHAT IT DOES NOT DISTINGUISH: reached AS AN ENTRY and reached ONLY AS A DEPENDENCY are both
-/// counted. The second is weaker coverage — a dependency module is compiled, but no run emits
-/// from its own closure, so an emit-stage diagnostic reachable only from ITS entry is invisible.
-/// Splitting the two numerators is strictly better and not done here.
-pub fn emit_compile_modules_reached(outcomes: &[EmitCompileOutcome]) -> usize {
-    // Every emitted module, the entry's own included, is a file named for its module in the
-    // workspace's module directory, so modules are unioned by name across entries.
-    let mut reached: Vec<String> = Vec::new();
-    for outcome in outcomes {
-        if let EmitCompileOutcome::Measured { module_dir, .. } = outcome {
-            if let Ok(entries) = std::fs::read_dir(module_dir) {
-                for entry in entries.flatten() {
-                    if let Some(name) = entry.file_name().to_str() {
-                        reached.push(name.to_string());
-                    }
-                }
-            }
-        }
-    }
-    reached.sort();
-    reached.dedup();
-    reached.len()
-}
-
-/// THE SELECTION, WITH ITS REMAINDER CARRIED AT IDENTITY GRAIN.
-///
-/// WHY THIS REPLACES THE COVERAGE FRACTION RATHER THAN JOINING IT. gunbc.design_argument::guarantee_ladder (no silent regression) asks a rung drop for a
-/// BOUNDED POPULATION, and a percentage is not one: it says how much is missing, never WHICH, so
-/// nothing downstream can join it, refuse on it, or watch it shrink. The identities are the
-/// population; a percentage may stand as context, never as the gap's identity or dissolution
-/// trigger.
-///
-/// Universe: authored `.dag` modules under the invoked source roots. Selection: the declared
-/// roster. Remainder: the set difference, RETAINED — written to a file beside the run and
-/// digested, so the output names where the unselected identities are. Counts and digests are
-/// printed; identities are persisted.
-pub struct EmitCompileSelection {
-    pub universe: Vec<String>,
-    pub selected: Vec<String>,
-    pub not_selected: Vec<String>,
-}
-
-fn digest_of_identities(identities: &[String]) -> String {
-    let mut material = String::new();
-    for identity in identities {
-        material.push_str(identity);
-        material.push('\0');
-    }
-    super::fnv1a64_digest_of_material(&material)
-}
-
-pub fn emit_compile_selection(source_roots: &[String]) -> EmitCompileSelection {
-    let mut universe: Vec<String> = Vec::new();
-    for root in source_roots {
-        let mut files = Vec::new();
-        super::collect_dag_files_tolerant(std::path::Path::new(root), &mut files)
-            .unwrap_or_else(|cause| panic!("emit compile selection over {root}: {cause}"));
-        for file in files {
-            universe.push(file.path().to_string_lossy().to_string());
-        }
-    }
-    universe.sort();
-    universe.dedup();
-
-    let mut selected = required_emit_compile_entries();
-    selected.sort();
-    selected.dedup();
-
-    // THE SELECTION IS NOT ASSUMED TO BE A SUBSET, IT IS INTERSECTED. A roster row naming a path
-    // the walk does not find shows up as a selected identity absent from the universe, and the
-    // remainder stays exact.
-    let not_selected: Vec<String> = universe
-        .iter()
-        .filter(|module| !selected.contains(module))
-        .cloned()
-        .collect();
-
-    EmitCompileSelection {
-        universe,
-        selected,
-        not_selected,
-    }
-}
-
-pub fn emit_compile_selection_universe_digest(selection: &EmitCompileSelection) -> String {
-    digest_of_identities(&selection.universe)
-}
-
-pub fn emit_compile_selection_selected_digest(selection: &EmitCompileSelection) -> String {
-    digest_of_identities(&selection.selected)
-}
-
-pub fn emit_compile_selection_not_selected_digest(selection: &EmitCompileSelection) -> String {
-    digest_of_identities(&selection.not_selected)
-}
-
-/// Persist the unselected identities beside the run. RETAINED means retained: the list, not its
-/// size, so the remainder is a population a later operation can read.
-pub fn retain_not_selected_identities(
-    selection: &EmitCompileSelection,
-    dir: &str,
-) -> Result<String, String> {
-    let path = std::path::Path::new(dir).join("emit-compile-not-selected.txt");
-    let mut body = String::new();
-    for identity in &selection.not_selected {
-        body.push_str(identity);
-        body.push('\n');
-    }
-    std::fs::create_dir_all(dir)
-        .map_err(|e| format!("could not create {dir} to retain the remainder: {e}"))?;
-    std::fs::write(&path, body)
-        .map_err(|e| format!("could not retain the unselected identities at {path:?}: {e}"))?;
-    Ok(path.to_string_lossy().to_string())
-}
-
-/// THE ONE REPORT BOTH SURFACES PRINT.
-///
-/// The required phase and the standalone `--required-emit-compile` mode are two callers of one
-/// producer; a report authored twice is one fact with two authorities, free to disagree on the
-/// numbers a reader compares. So selection, remainder and context line are rendered here once.
-///
-/// Retention failure is RETURNED, not swallowed: the remainder is the declared population of what
-/// this phase does not observe, and a count it could not persist has nothing behind it.
-pub fn emit_compile_report(
-    outcomes: &[EmitCompileOutcome],
-    source_roots: &[String],
-    probe_root: &PrivateProbeRoot,
-    prefix: &str,
-) -> (Vec<String>, Option<String>) {
-    let selection = emit_compile_selection(source_roots);
-    let mut lines = Vec::new();
-    lines.push(format!(
-        "{prefix} selection: universe={} {} selected={} {} not_selected={} {}",
-        selection.universe.len(),
-        emit_compile_selection_universe_digest(&selection),
-        selection.selected.len(),
-        emit_compile_selection_selected_digest(&selection),
-        selection.not_selected.len(),
-        emit_compile_selection_not_selected_digest(&selection),
-    ));
-    // THROUGH `probe_root()`, NEVER BY RESPELLING IT. This line composed the directory name a
-    // second time, so when the root moved to `RUNNER_TEMP` one spelling was repaired and the
-    // other not: crate dirs went under the per-job temp while the retention file went to the
-    // host-shared `/tmp` and hit the same `EACCES` the reroot escaped. Two homes for one fact is
-    // the gunbc.design_argument::single_authority violation; the tell was two different paths in adjacent log lines. The
-    // caller-selected `probe_root` is the authority; nothing below the mode boundary chooses
-    // another root.
-    let retained_dir = probe_root.to_string_lossy().to_string();
-    let retention_error = match retain_not_selected_identities(&selection, &retained_dir) {
-        Ok(path) => {
-            lines.push(format!(
-                "{prefix} remainder retained at {path} (unselected identities, one per line)"
-            ));
-            None
-        }
-        Err(err) => {
-            lines.push(format!("{prefix} FAILED to retain remainder: {err}"));
-            Some(err)
-        }
-    };
-    // Context only, after the identities and never in place of them.
-    lines.push(format!(
-        "{prefix} context: {} declared entries reach {} modules (dependencies included; they are \
-         compiled but never emitted from)",
-        outcomes.len(),
-        emit_compile_modules_reached(outcomes)
-    ));
-    (lines, retention_error)
-}
-
-pub fn run_required_emit_compile(
-    source_roots: &[String],
-    probe_root: &PrivateProbeRoot,
-) -> Result<Vec<EmitCompileOutcome>, String> {
-    let entries = required_emit_compile_entries();
-    if entries.is_empty() {
-        return Err(
-            "gunbc.ci.ci_layer_roots required_emit_compile_entries is empty — the phase has no subject"
-                .to_string(),
-        );
-    }
-    // A FAILED RESTORE ENDS THE RUN, not merely the entry.
-    //
-    // WHY IT IS TERMINAL RATHER THAN A FINDING SIBLINGS CONTINUE PAST, as every other refusal
-    // here is: the arms share ONE cargo target directory, so after a failed restore its tree is
-    // unknown -- possibly artifacts of a faulted crate. Every later baseline is unattributable,
-    // and reporting them is execution-provenance loss one level out.
-    //
-    // AND IT MUST NOT BE PAPERABLE OVER BY A RE-RUN. A re-run re-emits from scratch, so a
-    // transient restore failure vanishes and the phase greens -- the byte-exact restore becomes a
-    // flaky step people re-run. Ending the run means the head has NO green from this phase,
-    // rather than a green whose restore arm was never established.
-    let mut outcomes = Vec::new();
-    for entry in &entries {
-        let outcome = run_emit_compile_entry(source_roots, probe_root, entry);
-        let terminal = matches!(
-            &outcome,
-            EmitCompileOutcome::Measured {
-                mutation: MutationVerdict::RestoreFailed { .. },
-                ..
-            }
-        );
-        outcomes.push(outcome);
-        if terminal {
-            let ended_at = entry.clone();
-            for remaining in entries.iter().skip(outcomes.len()) {
-                outcomes.push(EmitCompileOutcome::NotExecuted {
-                    entry: remaining.clone(),
-                    cause: format!(
-                        "the run ended at {ended_at}: a failed restore is terminal, because the \
-                         shared cargo target directory is in an unknown state and no later \
-                         baseline taken through it would be attributable"
-                    ),
-                });
-            }
-            break;
-        }
-    }
-    Ok(outcomes)
-}
-
 /// THE BUILD'S FLAGS, ONCE: the argv after the cargo binary and before the crate-specific
 /// `--manifest-path`, spelled here and nowhere else so the build that runs them and the native
 /// product key that names them cannot disagree (`probe_build_configuration_for_key`).
@@ -3071,9 +2623,9 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
 
 /// THESE ARE LOCAL-ONLY EVIDENCE AND ARE LABELLED AS SUCH. The Rust suite was removed from CI on
 /// 2026-07-11 (gunbc.design_document::ci_contract_blocks), so nothing here runs on the merge path or may be cited
-/// as coverage. THE EXECUTED EVIDENCE FOR THIS PHASE IS THE PHASE ITSELF:
-/// `build_with_discriminating_red` runs on every required run, and a mutation that fails to go red
-/// stops the line. These add what the in-run arm cannot check on itself: a non-`Discriminated`
+/// as coverage. THE EXECUTED EVIDENCE IS THE LANE'S OWN EMITTED-BUILD LEG:
+/// `build_with_discriminating_red` runs on every native-route build, and a mutation that fails to
+/// go red stops the line. These add what the in-run arm cannot check on itself: a non-`Discriminated`
 /// mutation is a FAILURE, not a note, and the fault targets the ENTRY'S OWN emitted module, its
 /// absence refused rather than substituted for.
 #[cfg(test)]
@@ -3696,18 +3248,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// AN ENTRY THE RUN NEVER REACHED IS NOT A PASS. The terminal-restore arm gives "not reached"
-    /// its own spelling; if it could pass, ending early would silently green every later entry.
-    #[test]
-    fn an_unreached_entry_is_not_a_pass() {
-        assert!(!emit_compile_outcome_passed(
-            &EmitCompileOutcome::NotExecuted {
-                entry: "e.dag".to_string(),
-                cause: "the run ended earlier".to_string(),
-            }
-        ));
-    }
-
     /// EVERY NON-`Discriminated` MUTATION ARM FAILS THE PHASE. A test because the tempting
     /// weakening -- mutation advisory beside a green baseline -- would make this phase the
     /// decoration it exists not to be.
@@ -3735,27 +3275,6 @@ mod tests {
         );
     }
 
-    /// A REQUIRED PATH DOES NOT PROBE THE HOST-SHARED FALLBACK.
-    ///
-    /// The safety property is that `RUNNER_TEMP` identifies a per-job directory. Falling back to
-    /// system temp and checking writability makes safety an accident of the runner's filesystem
-    /// state. The missing and empty arms refuse before a path exists to inspect.
-    #[test]
-    fn the_probe_root_does_not_exist_without_runner_temp() {
-        for absent in [None, Some(std::ffi::OsStr::new(""))] {
-            let refusal = required_ci_probe_root_from_runner_temp(absent)
-                .expect_err("an absent runner temp must not produce a fallback path");
-            assert!(refusal.contains("RUNNER_TEMP is unset or empty"));
-            assert!(refusal.contains("refuses rather than falling back"));
-        }
-
-        assert_eq!(
-            required_ci_probe_root_from_runner_temp(Some(std::ffi::OsStr::new("/runner/job")))
-                .expect("a declared runner temp is the base"),
-            PathBuf::from("/runner/job")
-        );
-    }
-
     /// THE LANE'S BASE IS THE DECLARED PER-JOB TEMP WHEN ONE EXISTS, the system temp otherwise.
     ///
     /// Both arms are load-bearing: the first keeps a required-CI lane off the self-hosted fleet's
@@ -3765,10 +3284,8 @@ mod tests {
     fn the_lane_probe_root_follows_the_declared_environment() {
         assert_eq!(
             lane_probe_root_from_runner_temp(Some(std::ffi::OsStr::new("/runner/job"))),
-            required_ci_probe_root_from_runner_temp(Some(std::ffi::OsStr::new("/runner/job")))
-                .expect("the same declared temp"),
-            "a declared per-job runner temp is the lane's base, exactly as it is the required \
-             phase's"
+            PathBuf::from("/runner/job"),
+            "a declared per-job runner temp is the lane's base, not a path composed beside it"
         );
         for absent in [None, Some(std::ffi::OsStr::new(""))] {
             assert_eq!(
@@ -4001,75 +3518,6 @@ error: could not compile `probe` (lib) due to 1 previous error
             !fixture_discrimination_passed(&pair_with(None)),
             "an unattributed red establishes nothing at all"
         );
-    }
-
-    #[test]
-    fn a_green_baseline_does_not_pass_without_the_discrimination() {
-        let green = CargoVerdict::Completed {
-            status: 0,
-            stderr_tail: String::new(),
-            probe_line: None,
-            probe_diagnostic: None,
-            warning_count: 0,
-            warning_headers: Vec::new(),
-            cargo_network_retries: 0,
-            first_error: None,
-        };
-        for mutation in [
-            MutationVerdict::NotAttempted {
-                reason: "r".to_string(),
-            },
-            MutationVerdict::NotDiscriminating {
-                detail: "d".to_string(),
-            },
-            MutationVerdict::RestoreFailed {
-                detail: "d".to_string(),
-            },
-            // THE REFUSAL IS A PHASE FAILURE, not a note beside a green baseline: a closure that
-            // lost its own entry module is the emission defect this phase exists to catch.
-            MutationVerdict::SubjectRefused {
-                refusal: MutationSubjectRefusal::EntryModuleNotDeclared {
-                    entry_module: "v2_std_node".to_string(),
-                    declared: vec!["v1_rt".to_string()],
-                },
-            },
-        ] {
-            let outcome = EmitCompileOutcome::Measured {
-                entry: "e.dag".to_string(),
-                crate_dir: "/tmp/x".to_string(),
-                module_dir: "/tmp/x/src/v1/stage0/src".to_string(),
-                emitted_files: 1,
-                baseline: green.clone(),
-                mutation,
-            };
-            assert!(
-                !emit_compile_outcome_passed(&outcome),
-                "{}",
-                emit_compile_outcome_summary(&outcome)
-            );
-        }
-        // THE SUBJECT IS OBTAINED THE ONLY WAY IT CAN BE: through `mutation_subject`, over a real
-        // tree. An earlier revision wrote `MutationSubject { rust_module: .. }` directly; the
-        // privacy boundary turned that into a COMPILE ERROR (`E0451: field rust_module is
-        // private`) -- executed evidence the wall is structural, since module-scoped privacy
-        // beside the constructor would have left the literal compiling.
-        let decl = declared(&["std_logic"]);
-        let dir = probe_tree("passing_subject", &["std_logic"]);
-        let subject = mutation_subject(&dir, &decl, "std_logic").expect("the entry's own module");
-        let discriminated = EmitCompileOutcome::Measured {
-            entry: "e.dag".to_string(),
-            crate_dir: "/tmp/x".to_string(),
-            module_dir: "/tmp/x/src/v1/stage0/src".to_string(),
-            emitted_files: 1,
-            baseline: green,
-            mutation: MutationVerdict::Discriminated {
-                subject,
-                red_line: "error[E0308]".to_string(),
-            },
-        };
-        assert!(emit_compile_outcome_passed(&discriminated));
-        assert!(emit_compile_outcome_summary(&discriminated).contains("subject=EntryOwnModule"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A ONE-MODULE CRATE TO PLANT EACH ARM OF THE PRODUCER IN. `lib_rs` decides whether `m` is

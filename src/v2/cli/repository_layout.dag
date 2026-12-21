@@ -4,6 +4,7 @@ import std.types { Bool, List }
 import std.optional { Optional, optional_absent, optional_present, Absent, Present }
 import v2.std.text { String }
 import std.algebra { list_head, collection_concat_shape, collection_map_shape }
+import std.host_text { string_length, substring }
 import v2.std.cross_tree.import_model { DagTree, SourceRootRef, V2Tree }
 import v2.compiler.source_authority { ModuleFileRef, SourceStorageLayout, StorageDerivedRoster, StorageNamespaceRoot, source_storage_layout }
 import gunbc.source_layout {
@@ -69,21 +70,22 @@ fn repository_tree_owns_path(tree: SourceRootRef, path: String) -> Bool {
 fn repository_module_file_of_path(path: String) -> Optional<ModuleFileRef> {
   match list_head(xs: [V2Tree, DagTree] |> filter(fn(tree) { repository_tree_owns_path(tree: tree, path: path) })) {
     Present { value: tree } => {
-      let directory_length = string_length(s: repository_tree_directory(tree: tree)) + 1
-      optional_present(value: ModuleFileRef { tree: tree, relative_path: substring(s: path, start: directory_length, end: string_length(s: path)) })
+      let directory_length = std.nat.nat_add(a: string_length(text: repository_tree_directory(tree: tree)), b: 1)
+      optional_present(value: ModuleFileRef { tree: tree, relative_path: substring(text: path, start: directory_length, end: string_length(text: path)) })
     }
     Absent => optional_absent()
   }
 }
 
+fn trim_trailing_slash(argument: String) -> String {
+  let len = string_length(text: argument)
+  let end = if argument.ends_with(suffix: "/") { std.nat.nat_saturating_sub(a: len, b: 1) } else { len }
+  substring(text: argument, start: 0, end: end)
+}
+
 fn repository_root_argument_names_tree(tree: SourceRootRef, argument: String) -> Bool {
   let directory = repository_tree_directory(tree: tree)
-  let trimmed =
-    if argument.ends_with(suffix: "/") {
-      substring(s: argument, start: 0, end: string_length(s: argument) - 1)
-    } else {
-      argument
-    }
+  let trimmed = trim_trailing_slash(argument: argument)
   (trimmed == directory) || trimmed.ends_with(suffix: concat("/", directory))
 }
 

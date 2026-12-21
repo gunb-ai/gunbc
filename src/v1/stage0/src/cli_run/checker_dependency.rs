@@ -90,6 +90,7 @@ pub(crate) fn checker_input_paths(prerequisites: &[String], workspace_root: &Pat
     inputs.into_iter().collect()
 }
 
+#[cfg(test)]
 /// THE SIDECAR OF A RESTORED PAIR: `<exe dir>/<exe stem>_checker_inputs`, one workspace-relative
 /// path per line. It is written by `write_checker_inputs_record` in the job that BUILT the pair, from
 /// that build's own cargo dep-info, and travels as a verified member of the release-bins pack
@@ -104,6 +105,7 @@ pub(crate) fn restored_checker_inputs_path(exe: &Path) -> PathBuf {
     exe.with_file_name(format!("{stem}_checker_inputs"))
 }
 
+#[cfg(test)]
 /// Observe the checker's inputs: cargo's dep-info beside the running executable when this workspace
 /// built it, else the verified sidecar of a restored pair. A missing, unreadable or foreign record
 /// is a refusal the `.dag` rule consumes, never an empty set; the dep-info form wins when both
@@ -136,6 +138,7 @@ pub(crate) fn observe_checker_input_paths(workspace_root: &Path) -> Result<Vec<S
     checker_inputs_from_record(&text, &dep_info, &canonical_root)
 }
 
+#[cfg(test)]
 /// The checker's inputs from a restored pair's sidecar text. The same anchor as the dep-info form
 /// applies: a record that omits the file compiled into this binary describes another build.
 pub(crate) fn checker_inputs_from_sidecar(
