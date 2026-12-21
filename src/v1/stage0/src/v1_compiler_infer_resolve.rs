@@ -961,20 +961,73 @@ pub fn resolve_paramless_generic_use_decl(
 pub fn resolve_generic_use_decl(env: Rc<TypeEnv>, n: Rc<Node>) -> Rc<Node> {
     {
         let brand = crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone());
-        match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
-            Some(decl) => {
-                if ((decl.params.clone().len() as i64) > 0) {
-                    decl.clone()
-                } else {
-                    resolve_paramless_generic_use_decl(env.clone(), n.clone(), decl.clone(), brand)
+        if v1_rt::contains(brand.clone(), ".".to_string()) {
+            match (*crate::v1_compiler_infer_env::read_full_path_type(
+                env.symbol_index.entries.clone(),
+                brand.clone(),
+            ))
+            .clone()
+            {
+                crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: decl, .. } => {
+                    if ((decl.params.clone().len() as i64) > 0) {
+                        decl.clone()
+                    } else {
+                        resolve_paramless_generic_use_decl(
+                            env.clone(),
+                            n.clone(),
+                            decl.clone(),
+                            brand.clone(),
+                        )
+                    }
                 }
+                crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm { owner, .. } => {
+                    if ((owner.params.clone().len() as i64) > 0) {
+                        owner.clone()
+                    } else {
+                        resolve_paramless_generic_use_decl(
+                            env.clone(),
+                            n.clone(),
+                            owner.clone(),
+                            brand.clone(),
+                        )
+                    }
+                }
+                crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { decl, .. } => {
+                    if ((decl.params.clone().len() as i64) > 0) {
+                        decl.clone()
+                    } else {
+                        resolve_paramless_generic_use_decl(
+                            env.clone(),
+                            n.clone(),
+                            decl.clone(),
+                            brand.clone(),
+                        )
+                    }
+                }
+                crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
+                    qualified_name: _,
+                    ..
+                } => n.clone(),
             }
-            std::option::Option::None => {
-                match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), n.name.clone())
-                {
-                    Some(decl) => decl.clone(),
-                    std::option::Option::None => n.clone(),
-                }
+        } else {
+            resolve_generic_use_decl_by_name(env.clone(), n.clone(), brand.clone())
+        }
+    }
+}
+
+pub fn resolve_generic_use_decl_by_name(env: Rc<TypeEnv>, n: Rc<Node>, brand: String) -> Rc<Node> {
+    match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
+        Some(decl) => {
+            if ((decl.params.clone().len() as i64) > 0) {
+                decl.clone()
+            } else {
+                resolve_paramless_generic_use_decl(env.clone(), n.clone(), decl.clone(), brand)
+            }
+        }
+        std::option::Option::None => {
+            match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), n.name.clone()) {
+                Some(decl) => decl.clone(),
+                std::option::Option::None => n.clone(),
             }
         }
     }
@@ -2416,7 +2469,24 @@ pub fn missing_generic_args_diagnostics(
                             Rc::new(vec![])
                         }
                     }
-                    crate::v1_compiler_infer_env::FullPathTypeRead::FptWrongKind { .. } => {
+                    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm {
+                        owner, ..
+                    } => {
+                        if ((owner.params.clone().len() as i64) > 0) {
+                            Rc::new(vec![crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::ArityMismatch {
+                                    name: type_name.clone(),
+                                    expected: (owner.params.clone().len() as i64),
+                                    got: 0,
+                                    span: n.span.clone(),
+                                }),
+                                module_name.clone(),
+                            )])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { .. } => {
                         Rc::new(vec![])
                     }
                     crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
@@ -4287,11 +4357,13 @@ pub fn qualified_reference_with_declaration(
     {
         n.clone()
     } else {
-        match crate::v1_compiler_infer_env::symbol_index_lookup(
-            env.symbol_index.clone(),
+        match (*crate::v1_compiler_infer_env::read_full_path_type(
+            env.symbol_index.entries.clone(),
             type_name.clone(),
-        ) {
-            Some(selected) => {
+        ))
+        .clone()
+        {
+            crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: selected, .. } => {
                 match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
                     selected.clone(),
                     env.source_indices.clone(),
@@ -4301,7 +4373,31 @@ pub fn qualified_reference_with_declaration(
                     std::option::Option::None => n.clone(),
                 }
             }
-            std::option::Option::None => n.clone(),
+            crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm {
+                owner: selected, ..
+            } => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                selected.clone(),
+                env.source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => node_with_declaration(n.clone(), d.clone()),
+                std::option::Option::None => n.clone(),
+            },
+            crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther {
+                decl: selected,
+                ..
+            } => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                selected.clone(),
+                env.source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => node_with_declaration(n.clone(), d.clone()),
+                std::option::Option::None => n.clone(),
+            },
+            crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
+                qualified_name: _,
+                ..
+            } => n.clone(),
         }
     }
 }

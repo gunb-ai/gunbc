@@ -1523,16 +1523,10 @@ pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum FullPathTypeRead {
-    FptFound {
-        decl: Rc<Node>,
-    },
-    FptMissing {
-        qualified_name: String,
-    },
-    FptWrongKind {
-        qualified_name: String,
-        found_kind: String,
-    },
+    FptFound { decl: Rc<Node> },
+    FptFoundArm { owner: Rc<Node>, arm: Rc<Node> },
+    FptFoundOther { decl: Rc<Node>, kind: String },
+    FptMissing { qualified_name: String },
 }
 
 pub fn census_declaration_kind_label(n: Rc<Node>) -> String {
@@ -1573,9 +1567,9 @@ pub fn read_full_path_type(
             if is_type_denoting_census_declaration(decl.clone()) {
                 Rc::new(FullPathTypeRead::FptFound { decl: decl.clone() })
             } else {
-                Rc::new(FullPathTypeRead::FptWrongKind {
-                    qualified_name: qualified_name.clone(),
-                    found_kind: census_declaration_kind_label(decl.clone()),
+                Rc::new(FullPathTypeRead::FptFoundOther {
+                    decl: decl.clone(),
+                    kind: census_declaration_kind_label(decl.clone()),
                 })
             }
         }
@@ -1584,19 +1578,27 @@ pub fn read_full_path_type(
             let arm_name = crate::v1_std_core::qualified_last_segment(qualified_name.clone());
             match v1_rt::map_get(&census, owner_path.clone()) {
                 Some(owner) => {
-                    if ((owner.connective.clone() == Connective::Disj) && {
-                        let mut __found = false;
-                        for c in own_children(owner.clone()).iter().cloned() {
-                            if (own_child_name(c.clone()) == arm_name.clone()) {
-                                __found = true;
-                                break;
+                    if (owner.connective.clone() == Connective::Disj) {
+                        match Rc::new({
+                            let mut __result = Vec::new();
+                            for c in own_children(owner.clone()).iter().cloned() {
+                                if (own_child_name(c.clone()) == arm_name.clone()) {
+                                    __result.push(c);
+                                }
                             }
-                        }
-                        __found
-                    }) {
-                        Rc::new(FullPathTypeRead::FptFound {
-                            decl: owner.clone(),
+                            __result
                         })
+                        .first()
+                        .cloned()
+                        {
+                            Some(arm) => Rc::new(FullPathTypeRead::FptFoundArm {
+                                owner: owner.clone(),
+                                arm: arm.clone(),
+                            }),
+                            std::option::Option::None => Rc::new(FullPathTypeRead::FptMissing {
+                                qualified_name: qualified_name.clone(),
+                            }),
+                        }
                     } else {
                         Rc::new(FullPathTypeRead::FptMissing {
                             qualified_name: qualified_name.clone(),
