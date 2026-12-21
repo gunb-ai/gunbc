@@ -194,9 +194,14 @@ fn derive_key_for_closure(
     workspace: &Path,
     build_location: &Path,
 ) -> Result<ProductKey, String> {
+    // ONE rustc OBSERVATION feeds BOTH axes: the producer axis and the toolchain axis carry the
+    // same `rustc -vV` text this derivation took, and the derivation spawns the probe once.
     let rustc_identity =
         super::emitted_closure_compile_host::probe_toolchain_identity_for_key(build_location)?;
-    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key(build_location)?;
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key_observed(
+        build_location,
+        &rustc_identity,
+    )?;
     let build_configuration = hex(
         super::emitted_closure_compile_host::probe_build_configuration_for_key(build_location)?
             .as_bytes(),
@@ -1558,8 +1563,10 @@ mod tests {
     }
 
     // ROUND-4 CONTROL (review P1-1, fail-closed): a discovered config carrying a top-level
-    // `include` key makes cargo merge a file this lane does not read; the shapes we model are
-    // covered, this one refuses before minting with its own typed cause.
+    // `include` key makes cargo merge a file this lane must read; this fixture names the shape
+    // production refuses on - a required include whose target is absent - and demands the
+    // refusal before any mint, with the collector's own typed cause (side-chat round 5: the
+    // expectation once named a classification only the red stub produced).
     #[test]
     fn a_discovered_config_with_a_top_level_include_refuses_the_key() {
         let workspace = write_subject_tree(
@@ -1576,8 +1583,9 @@ mod tests {
         let cause = derive_key(&[], "dag/e", &workspace, &build)
             .expect_err("an included file the lane cannot read must refuse the key");
         assert!(
-            cause.contains("CargoConfigIncludeUnsupported"),
-            "the refusal must name the classification: {cause}"
+            cause.contains("CargoConfigUnreadable") && cause.contains("requires include"),
+            "the refusal must name the missing-required-include cause the production collector \
+             returns for a top-level include whose target is absent: {cause}"
         );
     }
 

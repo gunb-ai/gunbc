@@ -2730,14 +2730,19 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
-    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
-        std::collections::BTreeSet::new();
+    // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
+    // precedence level and never deduplicates discoveries by physical file, so a nearer config
+    // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
+    // across occurrences would fold the nearer occurrence away and mint one digest for two
+    // different effective configs (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer
+    // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
+    // The set is per occurrence, where it keeps THAT occurrence's include chain finite.
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
             collect_discovered_cargo_config(
                 &home.join(name),
                 &format!("cargo-home/{name}"),
-                &mut seen,
+                &mut std::collections::BTreeSet::new(),
                 &mut entries,
             )?;
         }
@@ -2760,7 +2765,7 @@ fn discovered_cargo_config_digest_at(
             collect_discovered_cargo_config(
                 &cursor.join(".cargo").join(name),
                 &format!("ancestor-{depth}/.cargo/{name}"),
-                &mut seen,
+                &mut std::collections::BTreeSet::new(),
                 &mut entries,
             )?;
         }
@@ -2943,11 +2948,15 @@ fn collect_discovered_cargo_config(
                 path.display()
             )),
             Ok(body) => {
-                // ONE FOLD PER PHYSICAL FILE: a file reached twice (two ancestors naming it, or
-                // an include chain reaching a file again) contributes its bytes ONCE - cargo
-                // merges each file once - and first-visit folding keeps the walk finite without
-                // this lane having to trust cargo's bail-on-revisit wording, which was read from
-                // cargo master (codeload), not the pinned 1.100.1 tag (disclosed in the PR body).
+                // ONE FOLD PER PHYSICAL FILE WITHIN THIS OCCURRENCE'S INCLUDE CHAIN: an include
+                // that reaches a file this occurrence already folded (an include cycle, or a
+                // diamond) contributes its bytes ONCE - cargo merges each included file once -
+                // and first-visit folding keeps the walk finite without this lane having to
+                // trust cargo's bail-on-revisit wording, which was read from cargo master
+                // (codeload), not the pinned 1.100.1 tag (disclosed in the PR body). The set is
+                // the caller's per-occurrence set: two occurrences at different precedence
+                // levels each fold the same physical file with their own label, because cargo
+                // merges each discovered level separately.
                 let physical = std::fs::canonicalize(path).map_err(|e| {
                     format!(
                         "CargoConfigUnrootable: {label} at {} cannot be resolved to its physical \
@@ -3107,7 +3116,35 @@ pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<
 /// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
 /// what the restricted route and the cross-lane control fold on.
 pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
-    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary(), build_location)
+    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    toolchain_axis_from_cargo(
+        &probe_resolved_cargo_binary(),
+        build_location,
+        &rustc_identity,
+    )
+}
+
+/// The same axis from an ALREADY-OBSERVED rustc identity: `derive_key_for_closure` observes rustc
+/// ONCE and feeds that single observation to both the producer axis and this one, so one
+/// derivation spawns the compiler probe exactly once.
+pub(crate) fn toolchain_axis_for_key_observed(
+    build_location: &Path,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    toolchain_axis_from_cargo(
+        &probe_resolved_cargo_binary(),
+        build_location,
+        rustc_identity,
+    )
+}
+
+fn toolchain_axis_from_cargo(
+    cargo: &str,
+    build_location: &Path,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
 }
 
 /// The same axis with the cargo binary named by the caller: production reaches it only through
@@ -3118,8 +3155,7 @@ pub(crate) fn toolchain_axis_for_key_with_cargo(
     build_location: &Path,
 ) -> Result<String, String> {
     let rustc_identity = probe_toolchain_identity_at(build_location)?;
-    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
-    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
+    toolchain_axis_from_cargo(cargo, build_location, &rustc_identity)
 }
 
 /// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
@@ -3670,6 +3706,46 @@ mod tests {
         assert_eq!(
             before, again,
             "the fold must be a fixed point over the cycle"
+        );
+    }
+
+    // ROUND-5 CONTROL (side-chat P1, precedence): cargo merges every DISCOVERED file at its own
+    // precedence level and never deduplicates discoveries by physical file. Home says
+    // opt-level=0, an ancestor says opt-level=3, and the nearer config is a symlink to the home
+    // file - cargo's effective level moves 3 -> 0, so the folded digest must move too. A fold
+    // that shares its physical-file set across occurrences drops the nearer occurrence and
+    // mints one digest for both trees.
+    #[test]
+    fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
+        let scratch = build_probe_scratch("r5-prec");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(home.join(".cargo")).expect("home .cargo");
+        std::fs::write(
+            home.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 0\n",
+        )
+        .expect("home config");
+        std::fs::create_dir_all(scratch.join(".cargo")).expect("ancestor .cargo");
+        std::fs::write(
+            scratch.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("ancestor config");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(build.join(".cargo")).expect("build .cargo");
+        std::os::unix::fs::symlink(
+            home.join(".cargo/config.toml"),
+            build.join(".cargo/config.toml"),
+        )
+        .expect("nearer config symlinks to the home file");
+        let with_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
+            .expect("the nearer symlink is a discovered config; the key must mint");
+        std::fs::remove_file(build.join(".cargo/config.toml")).expect("remove nearer");
+        let without_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
+            .expect("the same tree without the nearer occurrence must mint");
+        assert_ne!(
+            with_nearer, without_nearer,
+            "the nearer occurrence changes cargo's effective config, so the fold must move"
         );
     }
 
