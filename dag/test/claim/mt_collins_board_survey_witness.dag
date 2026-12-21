@@ -13,7 +13,7 @@ import product.printed_chassis.mt_collins_board_survey {
   SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, LengthReading, MicrometerCentreToCentre,
   CollinsSurveySolved, CollinsSurveyRefused,
   SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyHoleMayCrossOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
-  survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles, SurveyCentreDistanceInfeasible, SurveyCentreReadingNotPositive,
+  survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles, SurveyCentreDistanceInfeasible, SurveyCentreReadingNotPositive, SurveyCentreReadingsRepeated,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
 }
@@ -247,5 +247,13 @@ test fn a_zero_centre_distance_refuses_before_dividing() -> Bool {
   match solve_collins_board_survey(survey: with_spans(spans: spans)) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingNotPositive { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_second_centre_reading_for_the_same_pair_refuses() -> Bool {
+  let second = SurveySpan { axis: Axis2X, low: SurveyHoleCentre { hole: CollinsMh8 }, high: SurveyHoleCentre { hole: CollinsMh1 }, reading: MicrometerCentreToCentre { hundredths: 13002, cross_offset_bound_micrometres: 3000 }, assignment: SpanStatedByOperator }
+  match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [second]))) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
   }
 }

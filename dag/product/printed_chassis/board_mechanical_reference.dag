@@ -40,7 +40,7 @@ type MeasuredMountPoint {
 }
 type MeasuredOutlineEdge {letter:NonEmptyStr,place:NonEmptyStr,axis:NonEmptyStr,low_nm:Int,high_nm:Int}
 type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer}
-type MeasuredCentreReading {from:NonEmptyStr,to:NonEmptyStr,distance_hundredths_mm:Nat,cross_offset_bound_um:Nat,projected_low_nm:Int,projected_high_nm:Int}
+type MeasuredCentreReading {from:NonEmptyStr,to:NonEmptyStr,along_axis:NonEmptyStr,distance_hundredths_mm:Nat,cross_offset_bound_um:Nat,projected_low_nm:Int,projected_high_nm:Int}
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
  envelope_width:Micrometer,envelope_depth:Micrometer,
@@ -176,7 +176,7 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:p.from_front_low_nm),json_int(n:p.from_front_high_nm)]))
  ])))),
  json_kv(key:"centre_readings",value:json_array(elements:map(r.centre_readings,c=>json_object(members:[
- json_kv(key:"from",value:json_string(s:c.from)),json_kv(key:"to",value:json_string(s:c.to)),
+ json_kv(key:"from",value:json_string(s:c.from)),json_kv(key:"to",value:json_string(s:c.to)),json_kv(key:"projected_axis",value:json_string(s:c.along_axis)),
  json_kv(key:"distance_hundredths_mm",value:json_int(n:c.distance_hundredths_mm)),
  json_kv(key:"cross_offset_bound_um",value:json_int(n:c.cross_offset_bound_um)),
  json_kv(key:"projected_along_axis_nm",value:json_array(elements:[json_int(n:c.projected_low_nm),json_int(n:c.projected_high_nm)]))

@@ -236,6 +236,7 @@ type CollinsSurveyRefusal
   | SurveyCrossOffsetBeyondBound { low: NonEmptyStr, high: NonEmptyStr }
   | SurveyCentreDistanceInfeasible { low: NonEmptyStr, high: NonEmptyStr }
   | SurveyCentreReadingNotPositive { low: NonEmptyStr, high: NonEmptyStr }
+  | SurveyCentreReadingsRepeated { low: NonEmptyStr, high: NonEmptyStr }
 
 type CollinsSurveySolution
   = CollinsSurveySolved { edges: List<SurveyedEdge>, holes: List<SurveyedHole>, outline: OrthogonalLoop2, envelope: SurveyEnvelope }
@@ -341,6 +342,15 @@ fn outline_corners(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdge>) -
 
 fn hole_box_inside(outline: OrthogonalLoop2, h: SurveyedHole) -> Bool {
   loop2_contains_box(l: outline, min: point2(frame: collins_board_frame(), x: h.from_left.low_nm, y: h.from_front.low_nm), max: point2(frame: collins_board_frame(), x: h.from_left.high_nm, y: h.from_front.high_nm))
+}
+
+fn is_centre_span(s: SurveySpan) -> Bool {
+  centre_reading_cross_bound_nm(r: s.reading) != none
+}
+
+fn same_pair(a: SurveySpan, b: SurveySpan) -> Bool {
+  (feature_id(f: a.low) == feature_id(f: b.low) && feature_id(f: a.high) == feature_id(f: b.high))
+    || (feature_id(f: a.low) == feature_id(f: b.high) && feature_id(f: a.high) == feature_id(f: b.low))
 }
 
 fn is_hole_feature(f: SurveyFeature) -> Bool {
@@ -465,6 +475,7 @@ fn survey_refusal_text(c: CollinsSurveyRefusal) -> NonEmptyStr {
     SurveyCentreReadingNotBetweenHoles { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " does not join two hole centres"))))
     SurveyCrossOffsetBeyondBound { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " assumed a cross offset smaller than the solved one"))))
     SurveyCentreDistanceInfeasible { low: l, high: h } => concat("no positions the other readings admit put ", concat(l, concat(" and ", concat(h, " at the measured centre-to-centre distance"))))
+    SurveyCentreReadingsRepeated { low: l, high: h } => concat("more than one centre-to-centre reading joins ", concat(l, concat(" and ", concat(h, "; their joint feasibility is not checked, so only one is admitted"))))
     SurveyCentreReadingNotPositive { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " is zero"))))
   }
   concat("The Mt. Collins board survey refuses: ", concat(detail, ". Re-measure or correct product.printed_chassis.mt_collins_board_survey.")) as NonEmptyStr
@@ -482,6 +493,8 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
     Present { value: s } => CollinsSurveyRefused { cause: SurveySpanOffAxis { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
     Absent => match first(filter(survey.spans, s => centre_reading_cross_bound_nm(r: s.reading) != none && !(is_hole_feature(f: s.low) && is_hole_feature(f: s.high)))) {
     Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotBetweenHoles { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    Absent => match first(filter(survey.spans, s => is_centre_span(s: s) && count(filter(survey.spans, t => is_centre_span(s: t) && same_pair(a: s, b: t))) > 1)) {
+    Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingsRepeated { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
     Absent => match first(filter(survey.spans, s => match s.reading { MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: _ } => n == 0 _ => false })) {
     Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotPositive { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
     Absent => match solve_difference_system(datum: feature_id(f: edge(e: survey.x_datum)), nodes: axis_features(survey: survey, axis: Axis2X), bounds: axis_bounds(survey: survey, axis: Axis2X)) {
@@ -527,6 +540,7 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
     }
     }
     }
+    }
   }
 }
 
@@ -567,7 +581,7 @@ fn hole_assignment(survey: CollinsBoardSurvey, h: CollinsMountingHole) -> SpanAs
 fn centre_readings(survey: CollinsBoardSurvey) -> List<MeasuredCentreReading> {
   flat_map(survey.spans, s => match s.reading {
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => [MeasuredCentreReading {
-      from: feature_id(f: s.low), to: feature_id(f: s.high), distance_hundredths_mm: n, cross_offset_bound_um: c,
+      from: feature_id(f: s.low), to: feature_id(f: s.high), along_axis: axis_letter(a: s.axis), distance_hundredths_mm: n, cross_offset_bound_um: c,
       projected_low_nm: reading_nanometres(r: s.reading) - reading_half_width_nanometres(r: s.reading),
       projected_high_nm: reading_nanometres(r: s.reading) + reading_half_width_nanometres(r: s.reading),
     }]
