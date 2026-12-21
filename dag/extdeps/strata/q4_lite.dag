@@ -1,0 +1,52 @@
+module extdeps.strata.q4_lite
+
+import std.types { NonEmptyStr }
+import std.nat { Nat }
+import std.measure { TokenCount, PositiveSlotCount }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.uri { Uri, Https }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.strata.serve_flags { StrataKvFormat }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "github.com/Niko1221/Strata/tree/3c18849d1ec6a9d737c05a691b0f339f502da6e5" as NonEmptyStr
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.strata.q4_lite",
+      decl_name: "StrataQ4LiteLaunch",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [],
+}
+
+type StrataQ4LitePacking
+  = StrataQ4LitePackedS8Copies
+  | StrataQ4LiteNoPack
+
+type StrataQ4LiteDrafter
+  = StrataQ4LiteMtpDrafter { speculative_tokens: Nat }
+  | StrataQ4LiteNoDrafter
+
+type StrataQ4LiteBuild {
+  upstream_commit: NonEmptyStr
+  cuda_arch: NonEmptyStr
+  deploy_patch_sha256: NonEmptyStr
+}
+
+type StrataQ4LiteLaunch {
+  build: StrataQ4LiteBuild
+  served_model_name: NonEmptyStr
+  kv_format: StrataKvFormat
+  max_context: TokenCount
+  parallel: PositiveSlotCount
+  packing: StrataQ4LitePacking
+  drafter: StrataQ4LiteDrafter
+}
