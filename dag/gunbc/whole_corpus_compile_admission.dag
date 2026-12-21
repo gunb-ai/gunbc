@@ -2,7 +2,7 @@ module gunbc.whole_corpus_compile_admission
 
 import std.optional { Present, Absent }
 import gunbc.host.memory_policy {
-  decide_compile, foreign_demand_projection, DemandProjection, Read, Unreadable, NotDeclared,
+  decide_compile, foreign_demand_projection, CompileAdmission, DemandProjection, Read, Unreadable, NotDeclared,
   Admitted, RefusedBudgetBelowDeclaredDemand, RefusedBudgetUnreadable,
   RefusedNoBudgetForRoot, RefusedDemandsForAnotherRepository,
   ProjectionMissing, ProjectionNotRead, RootNotMeasured,
@@ -181,7 +181,7 @@ fn whole_corpus_compile_admission(
   root: WholeCorpusCompileRootIdentity,
   read: WholeCorpusCompileDemandsRead
 ) -> WholeCorpusCompileAdmission {
-  let available = match budget {
+  let available: ByteSize? = match budget {
     HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } => Present { value: b }
     HostBudgetUnreadable { reason: _ } => Absent
     HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => Absent
@@ -194,7 +194,14 @@ fn whole_corpus_compile_admission(
     HostBudgetResolved { effective_bytes: _, requested_bytes: _, observation: HostBudgetObserved { source: s, bytes: _ } } =>
       host_budget_source_label(s: s) as String
   }
-  match decide_compile(
+  let measured: fn(List<WholeCorpusCompileDemand>, WholeCorpusCompileRootIdentity) -> ByteSize? = fn(ds, k) {
+    match whole_corpus_compile_demand_for_root(root: k, demands: ds) {
+      NoBudgetForRoot { root: _ } => Absent
+      BudgetDeclaredForRoot { root: _, budget: b } => Present { value: b }
+    }
+  }
+  let smaller: fn(ByteSize, ByteSize) -> Bool = fn(a, b) { byte_size_count(b: a) < byte_size_count(b: b) }
+  let decision: CompileAdmission<WholeCorpusCompileRootIdentity, ByteSize, List<RepositoryIdentity>> = decide_compile(
     root: root, projection: compile_projection(read: read), budget: available, source: label,
     foreign: (ds, k) => {
       let repos = whole_corpus_compile_demand_repositories(demands: ds)
@@ -202,12 +209,9 @@ fn whole_corpus_compile_admission(
       foreign_demand_projection(has_rows: count(repos) > 0, contains_repository: ours > 0)
     },
     repositories: ds => whole_corpus_compile_demand_repositories(demands: ds),
-    peak: (ds, k) => match whole_corpus_compile_demand_for_root(root: k, demands: ds) {
-      NoBudgetForRoot { root: _ } => Absent
-      BudgetDeclaredForRoot { root: _, budget: b } => Present { value: b }
-    },
-    less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b)
-  ) {
+    peak: measured, less: smaller
+  )
+  match decision {
     Admitted { budget_bytes: b, required_bytes: p } => WholeCorpusCompileAdmitted { budget: b, required: p }
     RefusedBudgetBelowDeclaredDemand { budget_bytes: b, required_bytes: p, source: s } =>
       WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: b, required: p, source: s as NonEmptyStr }
