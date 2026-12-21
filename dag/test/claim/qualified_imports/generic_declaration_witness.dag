@@ -52,3 +52,24 @@ test fn a_local_kind_cannot_add_an_arm_to_a_qualified_generic() -> gunbc.instrum
     k: 1
   )
 }
+
+test fn the_qualified_product_owns_the_constructor_and_callback_storage() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "supplier.dag",
+          content: "module supplier\ntype Shape<T> { op: fn(T, T) -> T }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\nfn plus(x: Int, y: Int) -> Int { x + y }\ndata functor: supplier.Shape<Int> = supplier.Shape { op: plus }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    emitted_file: "src/consumer.rs",
+    includes: ["Rc<crate::supplier::Shape<i64>>", "crate::supplier::Shape {", "op: Rc::new(plus)"],
+    excludes: ["op: plus,", "compile_error!"]
+  )
+}

@@ -25,3 +25,24 @@ test fn a_foreign_presence_constructor_does_not_inhabit_the_optional_field() -> 
     k: 1
   )
 }
+
+test fn a_qualified_optional_constructor_fills_the_field_exactly_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/optional.dag",
+          content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\ntype Cost = Low | High\ntype Shape { cost: Cost? }\nfn known() -> Shape { Shape { cost: std.optional.Present { value: Low } } }\nfn unknown() -> Shape { Shape { cost: std.optional.Absent } }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    emitted_file: "src/consumer.rs",
+    includes: ["cost: Some(Cost::Low)", "cost: std::option::Option::None"],
+    excludes: ["Some(Some(", "Some(std::option::Option::None)", "compile_error!"]
+  )
+}

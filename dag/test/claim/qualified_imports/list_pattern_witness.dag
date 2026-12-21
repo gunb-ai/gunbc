@@ -118,3 +118,28 @@ test fn a_foreign_list_is_not_the_literal_carrier() -> gunbc.instruments.multi_m
     k: 1
   )
 }
+
+test fn a_concrete_list_field_does_not_make_the_return_type_generic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/types.dag",
+          content: "module std.types\ntype List<element> = std.algebra.FreeMonoid<element>\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/algebra.dag",
+          content: "module std.algebra\ntype FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\ntype Edge { id: Int }\ntype Graph { edges: std.types.List<Edge> }\nfn begin() -> Graph { Graph { edges: [] } }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    emitted_file: "src/consumer.rs",
+    includes: ["fn begin() -> Rc<Graph>", "pub edges: Rc<Vec<Edge>>"],
+    excludes: ["Graph<element>", "compile_error!"]
+  )
+}
