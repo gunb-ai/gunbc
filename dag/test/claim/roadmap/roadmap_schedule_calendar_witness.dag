@@ -3,6 +3,7 @@ module test.claim.roadmap.roadmap_schedule_calendar_witness
 import std.types { Bool, Int, List, String }
 import std.optional { Present, Absent }
 import std.list { first_where }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_decomposition { decomposition, leaf, expand_decomposition }
 import gunbc.roadmap.roadmap_schedule { schedule, Schedule, path_key }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
@@ -19,7 +20,7 @@ fn lanes(count: Int) -> BeltCapacity {
 }
 
 fn calendar_week_schedule() -> Schedule {
-  let chain = decomposition(node: "cal.week", waits_on: [], stages: [
+  let chain = decomposition(node: "cal.week", identity: "rn_FIXTURE_CAL_WEEK" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 5)],
     [leaf(label: "second", days: 2)],
     [leaf(label: "third", days: 3)],
@@ -57,9 +58,9 @@ fn first_slice_binds_one_schedule_answer_to_a_read_date_and_prints_the_dated_cri
   let bound = bind_critical_path(schedule: calendar_week_schedule(), read_date: read_monday())
   let expected = join([
     "read_date=2026-11-16 workers=1 critical_length=10",
-    "  cal.week#0#0#0 days[0..5] dates[2026-11-16 -> 2026-11-23] count=declared",
-    "  cal.week#1#0#0 days[5..7] dates[2026-11-23 -> 2026-11-25] count=declared",
-    "  cal.week#2#0#0 days[7..10] dates[2026-11-25 -> 2026-11-30] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#0#0#0 days[0..5] dates[2026-11-16 -> 2026-11-23] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#1#0#0 days[5..7] dates[2026-11-23 -> 2026-11-25] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#2#0#0 days[7..10] dates[2026-11-25 -> 2026-11-30] count=declared",
   ], "\n")
   let read_back_by_path = match first_where(dated_critical_path(bound: bound), d => d.finish_day == 5) {
     Absent => false
@@ -125,7 +126,7 @@ fn a_working_day_span_that_crosses_the_weekend_is_not_counted_across_it() -> Boo
 }
 
 fn a_three_week_span_counts_weekends_by_the_seven_day_week() -> Bool {
-  let chain = decomposition(node: "cal.threeweeks", waits_on: [], stages: [[leaf(label: "long", days: 15)]])
+  let chain = decomposition(node: "cal.threeweeks", identity: "rn_FIXTURE_CAL_THREEWEEKS" as MintedIdentity, waits_on: [], stages: [[leaf(label: "long", days: 15)]])
   let sched = schedule(d: chain, e: expand_decomposition(d: chain, findings_count: 1), workers: lanes(1))
   match first_where(dated_critical_path(bound: bind_critical_path(schedule: sched, read_date: read_monday())), d => d.finish_day == 15) {
     Absent => false
@@ -157,21 +158,21 @@ fn the_handback_outputs_are_the_one_read_the_weekend_read_and_the_one_week_later
   let later_read = dated_output(bound: bind_critical_path(schedule: sched, read_date: read_one_week_later()))
   let expected_one = join([
     "read_date=2026-11-16 workers=1 critical_length=10",
-    "  cal.week#0#0#0 days[0..5] dates[2026-11-16 -> 2026-11-23] count=declared",
-    "  cal.week#1#0#0 days[5..7] dates[2026-11-23 -> 2026-11-25] count=declared",
-    "  cal.week#2#0#0 days[7..10] dates[2026-11-25 -> 2026-11-30] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#0#0#0 days[0..5] dates[2026-11-16 -> 2026-11-23] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#1#0#0 days[5..7] dates[2026-11-23 -> 2026-11-25] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#2#0#0 days[7..10] dates[2026-11-25 -> 2026-11-30] count=declared",
   ], "\n")
   let expected_weekend = join([
     "read_date=2026-11-21 workers=1 critical_length=10",
-    "  cal.week#0#0#0 days[0..5] dates[2026-11-23 -> 2026-11-30] count=declared",
-    "  cal.week#1#0#0 days[5..7] dates[2026-11-30 -> 2026-12-02] count=declared",
-    "  cal.week#2#0#0 days[7..10] dates[2026-12-02 -> 2026-12-07] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#0#0#0 days[0..5] dates[2026-11-23 -> 2026-11-30] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#1#0#0 days[5..7] dates[2026-11-30 -> 2026-12-02] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#2#0#0 days[7..10] dates[2026-12-02 -> 2026-12-07] count=declared",
   ], "\n")
   let expected_later = join([
     "read_date=2026-11-23 workers=1 critical_length=10",
-    "  cal.week#0#0#0 days[0..5] dates[2026-11-23 -> 2026-11-30] count=declared",
-    "  cal.week#1#0#0 days[5..7] dates[2026-11-30 -> 2026-12-02] count=declared",
-    "  cal.week#2#0#0 days[7..10] dates[2026-12-02 -> 2026-12-07] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#0#0#0 days[0..5] dates[2026-11-23 -> 2026-11-30] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#1#0#0 days[5..7] dates[2026-11-30 -> 2026-12-02] count=declared",
+    "  rn_FIXTURE_CAL_WEEK#2#0#0 days[7..10] dates[2026-12-02 -> 2026-12-07] count=declared",
   ], "\n")
   one_read == expected_one && weekend_read == expected_weekend && later_read == expected_later
 }
@@ -190,7 +191,7 @@ fn a_cached_dated_answer_is_recomputed_on_read_and_is_never_authoritative_betwee
 }
 
 fn binding_a_schedule_that_was_never_scheduled_is_refused() -> Bool {
-  let chain = decomposition(node: "cal.week", waits_on: [], stages: [
+  let chain = decomposition(node: "cal.week", identity: "rn_FIXTURE_CAL_WEEK" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 5)],
     [leaf(label: "second", days: 2)],
     [leaf(label: "third", days: 3)],

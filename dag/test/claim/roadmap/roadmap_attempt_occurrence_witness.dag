@@ -51,27 +51,27 @@ fn census_rows(population: List<DispatchAttemptOccurrence>) -> List<LaunchCensus
 
 test fn a_systemd_held_attempt_is_live_and_occupies() -> Bool {
   let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service")],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   let rows = census_rows(population: population)
   match population.first() {
     Present { value: AttemptOccurrenceObserved { node, attempt, container, process, spawn_identity } } =>
-      node == "node-a"
+      node == "rn_node-a"
         && attempt == "cd172fe81b806160"
         && spawn_identity == "cause=timer mode=manual instance=srv1 revision=abc"
         && (match container {
-          Present { value: c } => attempt_container_name(c: c) == "gunbc-attempt-node-a-cd172fe81b806160.service"
+          Present { value: c } => attempt_container_name(c: c) == "gunbc-attempt-rn_node-a-cd172fe81b806160.service"
           Absent => false
         })
         && (match process {
           WorkerProcessRunning { command: _ } => true
           _ => false
         })
-        && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-a") {
+        && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "rn_node-a") {
           GateRefused { refusal } =>
             match refusal {
-              LaunchAlreadyLive { session_name } => session_name == "gunbc-attempt-node-a-cd172fe81b806160.service"
+              LaunchAlreadyLive { session_name } => session_name == "gunbc-attempt-rn_node-a-cd172fe81b806160.service"
               _ => false
             }
           _ => false
@@ -83,20 +83,20 @@ test fn a_systemd_held_attempt_is_live_and_occupies() -> Bool {
 
 test fn a_mixed_population_classifies_each_and_conserves() -> Bool {
   let containers = [
-    running_tmux(session: "gunbc-dispatch-node-b"),
-    running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service"),
+    running_tmux(session: "gunbc-dispatch-rn_node-b"),
+    running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service"),
   ]
-  let records = [record(node: "node-b", attempt: "bbbbbbbbbbbbbbbb"), record(node: "node-a", attempt: "cd172fe81b806160")]
+  let records = [record(node: "rn_node-b", attempt: "bbbbbbbbbbbbbbbb"), record(node: "rn_node-a", attempt: "cd172fe81b806160")]
   let population = occurrence_population(containers: containers, records: records)
   let rows = census_rows(population: population)
   count(population) == 2
     && occurrence_population_conserved(containers: containers, records: records, population: population)
     && count(rows) == 2
     && launch_occupying_count(live: rows) == 2
-    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-b") {
+    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "rn_node-b") {
       GateRefused { refusal } =>
         match refusal {
-          LaunchAlreadyLive { session_name } => session_name == "gunbc-dispatch-node-b"
+          LaunchAlreadyLive { session_name } => session_name == "gunbc-dispatch-rn_node-b"
           _ => false
         }
       _ => false
@@ -106,14 +106,14 @@ test fn a_mixed_population_classifies_each_and_conserves() -> Bool {
 test fn an_unread_occurrence_occupies_and_refuses_its_node() -> Bool {
   let population = occurrence_population(
     containers: [ObservedContainerRow {
-      container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-node-a-cd172fe81b806160.service" },
+      container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service" },
       process: WorkerProcessUnobserved { reason: "ExecMainStatus unreadable" as NonEmptyStr },
     }],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   let rows = census_rows(population: population)
   launch_occupying_count(live: rows) == 1
-    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-a") {
+    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "rn_node-a") {
       GateRefused { refusal } =>
         match refusal {
           LaunchLivenessUnobserved { session_name: _, reason } => reason.contains("ExecMainStatus")
@@ -125,14 +125,14 @@ test fn an_unread_occurrence_occupies_and_refuses_its_node() -> Bool {
 
 test fn an_orphan_unit_is_unclassified_visible_and_occupying() -> Bool {
   let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-c-deadbeefdeadbeef.service")],
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-c-deadbeefdeadbeef.service")],
     records: [],
   )
   match population.first() {
     Present { value: AttemptOccurrenceUnclassified { observed_container, process, node_hint, cause } } =>
-      attempt_container_name(c: observed_container) == "gunbc-attempt-node-c-deadbeefdeadbeef.service"
+      attempt_container_name(c: observed_container) == "gunbc-attempt-rn_node-c-deadbeefdeadbeef.service"
         && (match node_hint {
-          Present { value: n } => n == "node-c"
+          Present { value: n } => n == "rn_node-c"
           Absent => false
         })
         && cause.contains("no durable attempt record")
@@ -179,8 +179,8 @@ test fn a_records_only_occurrence_is_visible_but_never_a_census_row() -> Bool {
 
 test fn the_spawn_identity_is_the_persisted_record_never_a_current_selection() -> Bool {
   let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service")],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   match population.first() {
     Present { value: AttemptOccurrenceObserved { node: _, attempt: _, container: _, process: _, spawn_identity } } =>
@@ -190,13 +190,28 @@ test fn the_spawn_identity_is_the_persisted_record_never_a_current_selection() -
 }
 
 test fn the_unit_identity_parse_reads_dashed_nodes() -> Bool {
-  match occurrence_unit_identity(unit: "gunbc-attempt-shell-dag-cron-entry-line-builder-21f8ff0a982557dc.service") {
+  match occurrence_unit_identity(unit: "gunbc-attempt-rn_SHELLDAG-closing-contract-21f8ff0a982557dc.service") {
     OccurrenceIdentityParsed { node, attempt } =>
-      node == "shell-dag-cron-entry-line-builder" && attempt == "21f8ff0a982557dc"
+      node == "rn_SHELLDAG-closing-contract" && attempt == "21f8ff0a982557dc"
     _ => false
   }
-  && (match occurrence_unit_identity(unit: "gunbc-attempt-node-a-short.service") {
+  && (match occurrence_unit_identity(unit: "gunbc-attempt-rn_node-a-short.service") {
     OccurrenceIdentityUnparseable { cause: _ } => true
     _ => false
+  })
+}
+
+test fn a_name_keyed_attempt_unit_refuses_and_an_identity_keyed_one_parses() -> Bool {
+  let name_keyed = occurrence_unit_identity(unit: "gunbc-attempt-node-old-eeeeeeeeeeeeeeee.service")
+  let identity_keyed = occurrence_unit_identity(unit: "gunbc-attempt-rn_NODEOLD-eeeeeeeeeeeeeeee.service")
+  (match name_keyed {
+    OccurrenceIdentityUnparseable { cause } =>
+      string_contains(s: cause, pattern: "node-old")
+        && string_contains(s: cause, pattern: "attempt unit gunbc-attempt-node-old-eeeeeeeeeeeeeeee.service")
+        && string_contains(s: cause, pattern: "not a minted item identity")
+    OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }) && (match identity_keyed {
+    OccurrenceIdentityParsed { node, attempt } => (node as String) == "rn_NODEOLD" && attempt == "eeeeeeeeeeeeeeee"
+    OccurrenceIdentityUnparseable { cause: _ } => false
   })
 }

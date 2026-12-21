@@ -6,9 +6,11 @@ import std.algebra { string_contains }
 import extdeps.shell
 import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label, fabric_workflow_principal }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.planning.piece { MintedIdentity, minted }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath,
-  RoadmapNode, RoadmapNodeIdentity, DerivableLine, Dispatchable, PrsMerged,
+  RoadmapNode, DerivableLine, Dispatchable, PrsMerged,
 }
 import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
 import gunbc.roadmap.roadmap_alignment { AlignmentBinding }
@@ -98,12 +100,19 @@ fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
 
+fn item_identity() -> MintedIdentity {
+  match plan_roadmap_node_identity(node: item()) {
+    Present { value: identity } => identity
+    Absent => minted(s: "rn_unminted_emitter-produces-main-rs")
+  }
+}
+
 fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
 
 fn recorded_at() -> String { "2026-12-11T00:00:00Z" }
 
 fn declared_leaf_grain() -> ClaimGrain {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => grain
     Malformed { field: _, why: _ } => Pathless
   }
@@ -116,14 +125,14 @@ fn no_record_attempt_key() -> String { "5c2a9e70d1b34f86" }
 fn unreadable_record_attempt_key() -> String { "8b6f41d2c0a79e35" }
 
 fn other_leaf_grain_value() -> ClaimGrain {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => grain
     Malformed { field: _, why: _ } => Pathless
   }
 }
 
 fn other_leaf_grain() -> ClaimGrain? {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => Present { value: grain }
     Malformed { field: _, why: _ } => none
   }
@@ -159,7 +168,7 @@ fn scenario_judgement(body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapE
 
 fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
   let _made = shell.Mkdir.Parents(
-    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
+    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
   instance
 }
 
@@ -168,13 +177,13 @@ type LogSnapshot
   | Unreadable { step: String, reason: String }
 
 fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
-  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: item()) {
-    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } => Observed {
+  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), identity: item_identity()) {
+    CarrierClosed { result: EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+    CarrierClosed { result: EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
@@ -195,7 +204,7 @@ fn first_claimed_grain_words(envelopes: List<RoadmapEventEnvelope>) -> String {
       Claimed { assignee: _, return_to: _, grain: grain } => match grain {
         Pathless => "Pathless"
         AtPath { path } => join([
-          "AtPath ", (path.item as String), " ",
+          "AtPath ", (path.identity as String), " ",
           to_string(value: path.stage), "/", to_string(value: path.piece), "/", to_string(value: path.member),
         ], "")
       }
@@ -219,7 +228,7 @@ fn cause_words(cause: LaunchCause) -> String {
 
 fn dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> AttemptRequestBindingCommit {
   attempt_request_binding_commit_for_instance(
-    instance: instance, node_id: item(), attempt_key: key,
+    instance: instance, node_id: item(), identity: item_identity(), attempt_key: key,
     request: LaunchAutonomous { grain: grain }, cause: cause, recorded_at: recorded_at(),
   )
 }
@@ -227,13 +236,13 @@ fn dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGra
 fn settlement(instance: HostDashboardInstance, key: String) -> ResultReturnPrecheck {
   match read_log(instance: instance) {
     Observed { events: _, ids_joined: _, envelopes: envelopes } => result_return_precheck(
-      node_id: item() as String,
+      identity: item_identity(),
       attempt_key: key,
-      binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: key),
+      binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       envelopes: envelopes,
     )
     Unreadable { step: step, reason: reason } => claim("the log could not be read (" + step + ": " + reason + ")", false) ?? ResultPrecheckSettled {
-      outcome: ResultReturnNoRequest { node_id: item() as String, attempt_key: key, reason: "the log could not be read" },
+      outcome: ResultReturnNoRequest { node_id: item_identity() as String, attempt_key: key, reason: "the log could not be read" },
     }
   }
 }
@@ -251,7 +260,7 @@ test fn an_automatic_dispatch_that_declares_no_leaf_fails_closed_and_opens_nothi
                Unreadable { step: step2, reason: reason2 } =>
                  claim("the ledger could not be read to prove the refusal wrote nothing (" + step2 + ": " + reason2 + ")", false)
              }
-          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                RequestBindingAbsent => claim("no request record was written: a launch that could not open its claim left no attempt behind", true)
                RequestBindingRead { binding: _ } => claim("a request record was written although the claim was refused -- the launch half-committed", false)
                RequestBindingUnreadable { reason: reason } =>
@@ -275,7 +284,7 @@ test fn an_automatic_dispatch_that_declares_its_leaf_opens_one_claim_and_binds_i
               && claim("the bound id is the event on the ledger, not an id the launch invented",
                    string_contains(s: ids_joined, pattern: claim_id as String))
               && claim("the claim names the leaf the dispatch declared, found: " + first_claimed_grain_words(envelopes: envelopes),
-                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: "AtPath emitter-produces-main-rs 0/0/0"))
+                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: join(["AtPath ", item_identity() as String, " 0/0/0"], "")))
               && claimed_principal_facts(envelopes: envelopes)
           Unreadable { step: step, reason: reason } =>
             claim("the ledger could not be read after the dispatch (" + step + ": " + reason + ")", false)
@@ -352,7 +361,7 @@ fn move_the_head(instance: HostDashboardInstance) -> RoadmapEventId? {
   match issue_command_apply(
     layout: layout,
     command: CreateComment {
-      subject: IssueCommandSubject { node: item(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
+      subject: IssueCommandSubject { identity: item_identity(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
       body: "an unrelated act, appended to move the head between a dispatch and its replay" as NonEmptyStr,
     },
     recorded_at: recorded_at(),
@@ -379,7 +388,7 @@ test fn a_dispatch_replayed_before_its_record_lands_is_answered_with_the_first_c
                  claim("the replay was answered with the first claim's own id, not a new one", (replay_claim as String) == (first_claim as String))
                    && claim("and the replay opened nothing new", !replay_opened)
                    && match attempt_request_binding_create_for_instance(
-                        instance: instance, node_id: item(), attempt_key: attempt_key(),
+                        instance: instance, node_id: item_identity(), attempt_key: attempt_key(),
                         binding: RequestClaimBound { claim: first_claim },
                       ) {
                         RequestBindingCommitted { binding: committed } => match committed {
@@ -431,14 +440,14 @@ test fn an_attempt_under_its_dispatch_claim_owes_its_result_under_that_claim() -
 test fn an_attempt_with_no_claim_still_settles_as_the_logs_silence() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_settled_quiet.XXXXXX", fn(instance) {
     match attempt_request_binding_create_for_instance(
-      instance: instance, node_id: item(), attempt_key: attempt_key(), binding: RequestAutonomous,
+      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: RequestAutonomous,
     ) {
       RequestBindingCommitted { binding: _ } =>
         match settlement(instance: instance, key: attempt_key()) {
           ResultPrecheckSettled { outcome } => match outcome {
             ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason: _ } =>
               claim("the unclaimed attempt settles quiet, naming itself",
-                   node_id == (item() as String) && key == attempt_key())
+                   node_id == (item_identity() as String) && key == attempt_key())
             _ => claim("the unclaimed attempt settled as something else: " + outcome_words(outcome: outcome), false)
           }
           ResultPrecheckOwed { binding: _ } =>
@@ -456,8 +465,8 @@ test fn the_bound_result_authority_is_established_from_the_record_the_dispatch_w
     match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
       RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
         match roadmap_result_authority_of_record(
-          node: item(), attempt: attempt_key(),
-          record: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
+          identity: item_identity(), node: item(), attempt: attempt_key(),
+          record: attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()),
         ) {
           ResultAuthorityEstablished { binding } =>
             claim("the carrier's bound result append derives the claim from the record the dispatch wrote",
@@ -505,7 +514,7 @@ test fn the_cli_declares_the_leaf_it_is_given_and_refuses_a_malformed_one() -> B
   let not_a_number = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/x/0")
   match declared {
     Parsed { grain } => claim("the CLI declares the leaf it was handed",
-         match grain { AtPath { path } => (path.item as String) == (item() as String) _ => false })
+         match grain { AtPath { path } => path.identity == item_identity() _ => false })
           && match undeclared {
                Parsed { grain: un } => claim("an unset declaration is NO leaf declared, which is the guard's to judge",
                     match un { Pathless => true _ => false })
@@ -583,7 +592,7 @@ fn outcome_words(outcome: ResultReturnOutcome) -> String {
 
 fn item_node() -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as RoadmapNodeIdentity,
+    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as MintedIdentity,
     node: item(),
     line: DerivableLine { prs: [1], title: "emitter-produces-main-rs", description: "" },
     carriers: [],
@@ -600,7 +609,7 @@ fn stage_attempt(instance: HostDashboardInstance, key: String, cause: LaunchCaus
     node: item_node(),
     attempt_key: key,
     admission_receipt: "witness-admission-receipt",
-    launch: launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady),
+    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
     binding: AlignmentBinding { attempt_identity: "witness-attempt-" + key, fingerprint: "witness-fingerprint" },
     request: LaunchAutonomous { grain: grain },
     process_fingerprint: "witness-process-fingerprint" as NonEmptyStr,
@@ -633,9 +642,9 @@ fn stage_ready_scenario_judgement(key: String, body: fn(HostDashboardInstance) -
 }
 
 fn stage_worktree_head(instance: HostDashboardInstance, key: String) -> Bool {
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key)
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
   let _made = shell.Mkdir.Parents(path: worktree as FilePath)
-  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item(), attempt_key: key),
+  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
     argv => BeltExecStep { step: "scratch-attempt-state-prepare", command: argv })
   match belt_exec_steps(steps: concat([
     BeltExecStep { step: "scratch-worktree-init", command: HostExecArgv { program: "git", args: ["init", "--quiet", worktree] } },
@@ -653,7 +662,7 @@ fn stage_worktree_head(instance: HostDashboardInstance, key: String) -> Bool {
 }
 
 fn attempt_record(instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> String? {
-  match attempt_state_read_at(instance: instance, node: item() as String, attempt_key: key, member: member) {
+  match attempt_state_read_at(instance: instance, node: item_identity() as String, attempt_key: key, member: member) {
     FilesystemReadSucceeded { content } => Present { value: content }
     FilesystemReadRefused { error: _ } => none
   }
@@ -668,7 +677,7 @@ fn absent_record_claim(what: String, instance: HostDashboardInstance, key: Strin
 
 fn attempt_resources_absent(instance: HostDashboardInstance, key: String) -> Bool {
   match attempt_state_listing(
-    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
     what: "the refused attempt's state directory",
   ) {
     AttemptStateListingRead { entries } =>
@@ -713,7 +722,7 @@ test fn an_identical_replay_through_the_commit_is_answered_with_the_original_cla
                 RequestClaimBound { claim: replay_claim } =>
                   claim("the replay answered with the first claim's own id", (replay_claim as String) == (first_claim as String))
                     && claim("the record still binds that one claim",
-                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                            RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                            _ => false
                          })
@@ -761,7 +770,7 @@ test fn a_replay_declaring_a_different_leaf_under_the_same_attempt_identity_is_r
                      Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                    })
                 && claim("and the attempt still binds the claim its own first dispatch opened",
-                   match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                   match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                      RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                      _ => false
                    })
@@ -802,7 +811,7 @@ test fn a_replay_answering_a_different_cause_under_the_same_attempt_identity_is_
                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                  })
               && claim("and the attempt still binds the first claim, not a second one",
-                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                    RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                    _ => false
                  })
@@ -819,7 +828,7 @@ test fn a_replay_answering_a_different_cause_under_the_same_attempt_identity_is_
 test fn a_historical_autonomous_binding_cannot_authorize_a_new_unclaimed_dispatch() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_autonomous_replay.XXXXXX", fn(instance) {
     match attempt_request_binding_create_for_instance(
-      instance: instance, node_id: item(), attempt_key: attempt_key(), binding: RequestAutonomous,
+      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: RequestAutonomous,
     ) {
       RequestBindingCommitted { binding: _ } =>
         match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
@@ -835,7 +844,7 @@ test fn a_historical_autonomous_binding_cannot_authorize_a_new_unclaimed_dispatc
                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                  })
               && claim("and the attempt's record still says what it said -- the refusal rewrites no history",
-                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                    RequestBindingRead { binding: RequestAutonomous } => true
                    _ => false
                  })
@@ -901,7 +910,7 @@ test fn the_production_route_recovers_an_interrupted_claim_commit_with_the_origi
                    Absent => false
                  })
             && claim("and the record it wrote binds the claim the interrupted attempt appended, not a new one",
-               match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: other_attempt_key()) {
+               match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: other_attempt_key()) {
                  RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (appended as String)
                  _ => false
                })
@@ -942,7 +951,7 @@ fn crash_window(instance: HostDashboardInstance) -> RoadmapEventId? {
         none
       } else {
         match attempt_append_log_host_create(
-          instance: instance, node: item() as String, attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+          instance: instance, node: item_identity() as String, attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
         ) {
           AttemptAppendLogCreated { path: _, created_mode: _ } =>
             match attempt_record(instance: instance, key: other_attempt_key(), member: AttemptRequestBindingFile) {
@@ -959,7 +968,7 @@ fn crash_window(instance: HostDashboardInstance) -> RoadmapEventId? {
 fn worker_log_text(instance: HostDashboardInstance) -> String? {
   let read = Filesystem.Read(
     path: attempt_log_member_text(
-      instance: instance, node_id: item(), attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+      instance: instance, node_id: item_identity(), attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
     ),
   )
   match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
@@ -970,7 +979,7 @@ fn worker_log_text(instance: HostDashboardInstance) -> String? {
 
 fn attempt_resources_present(instance: HostDashboardInstance, key: String) -> Bool {
   match attempt_state_listing(
-    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
     what: "the staged attempt's state directory",
   ) {
     AttemptStateListingRead { entries } =>
@@ -1005,7 +1014,7 @@ test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything
       layout: roadmap_event_carrier_layout_for_instance(instance: instance),
       command: AssignIssue {
         subject: IssueCommandSubject {
-          node: item(), author: assignment_principal(),
+          identity: item_identity(), author: assignment_principal(),
           operation: "assign-witness-claim" as NonEmptyStr, expected: none,
         },
         assignee: assignment_principal(), return_to: assignment_principal(), grain: declared_leaf_grain(),
@@ -1015,7 +1024,7 @@ test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything
       CarrierClosed { result: EventAppended { id: assigned, published_as: _ }, close: _ } =>
         match attempt_request_binding_create_for_instance(
           instance: instance,
-          node_id: item(),
+          node_id: item_identity(),
           attempt_key: attempt_key(),
           binding: RequestClaimBound { claim: assigned },
         ) {
@@ -1072,7 +1081,7 @@ test fn the_timer_resumes_an_established_attempt_under_its_original_binding() ->
     match stage_attempt(instance: instance, key: attempt_key(), cause: Operator, grain: declared_leaf_grain()) {
       AttemptStateInitializationFailed { step, detail } =>
         claim("the fresh dispatch refused at " + step + ": " + detail + " -- the resume cannot be judged without it", false)
-      AttemptStateInitialized => match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+      AttemptStateInitialized => match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
         RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
           match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
             AttemptStateInitializationFailed { step, detail } =>
@@ -1081,7 +1090,7 @@ test fn the_timer_resumes_an_established_attempt_under_its_original_binding() ->
             AttemptStateInitialized =>
               claim("the resume was admitted: a continuation brings no leaf to declare and needs none", true)
                 && claim("and it is served the SAME claim the fresh dispatch opened, not a second one",
-                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                        RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (bound as String)
                        RequestBindingRead { binding: other } =>
                          claim("the resume rewrote the binding to " + binding_words(binding: other), false)
@@ -1106,7 +1115,7 @@ test fn the_timer_resumes_an_established_attempt_under_its_original_binding() ->
 
 fn resume_route(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> BeltSpawnOutcome {
   let attempt = DispatchAttempt { instance: instance, node: item_node(), attempt_key: key }
-  let launch = launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady)
+  let launch = launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady)
   match fx_prepared_launch(
     requested: attempt,
     launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
@@ -1114,13 +1123,13 @@ fn resume_route(instance: HostDashboardInstance, cause: LaunchCause, grain: Clai
     model: ProviderAccountDefaultModel,
   ) {
     none => SpawnFailed {
-      node_id: item() as String, step: "fixture-preparation",
+      node_id: item_identity() as String, step: "fixture-preparation",
       detail: "the fixture launch was not prepared, so the resume cannot be judged at all",
       provider: "codex", launch: launch,
     }
     Present { value: prepared } => belt_actuate_spawn_exec_modeled(
       probed_at: recorded_at(),
-      workdir: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key),
+      workdir: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       admission_receipt: "witness-admission-receipt",
       provider_wire_label: "codex",
       launch: launch,
@@ -1176,7 +1185,7 @@ test fn a_resume_declaring_a_leaf_the_attempt_never_owned_is_refused_on_the_real
                        Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                      })
                 && claim("and the attempt still binds the claim its own dispatch opened -- the check wrote nothing",
-                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                        RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
                        RequestBindingRead { binding: other } =>
                          claim("the refused resume rewrote the binding to " + binding_words(binding: other), false)
@@ -1268,7 +1277,7 @@ fn fresh_dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: Cl
     instance: instance,
     node: item_node(),
     probed_at: recorded_at(),
-    launch: launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady),
+    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
     request: LaunchAutonomous { grain: grain },
     executor: ExecutorDefault,
   )
@@ -1285,14 +1294,14 @@ fn standing_word(s: FirstAttemptStanding) -> String {
 }
 
 fn first_attempt_unminted(instance: HostDashboardInstance) -> Bool {
-  match attempt_identity_first_standing_for_instance(instance: instance, node_id: item() as String) {
+  match attempt_identity_first_standing_for_instance(instance: instance, node_id: item_identity() as String) {
     FirstAttemptUnminted => true
     other => claim("the refused launch left the item's first attempt " + standing_word(s: other), false)
   }
 }
 
 fn binding_is_absent(instance: HostDashboardInstance, key: String) -> Bool {
-  match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: key) {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) {
     RequestBindingAbsent => true
     RequestBindingRead { binding: binding } =>
       claim("the refused launch left a request record on the attempt: " + binding_words(binding: binding), false)
@@ -1373,9 +1382,9 @@ test fn a_resume_declaring_a_leaf_is_answered_by_its_request_record_bound_absent
     else if !stage_worktree_head(instance: instance, key: unreadable_record_attempt_key()) { false }
     else {
       let _planted = attempt_state_create_new_at(
-        instance: instance, node: item() as String, attempt_key: unreadable_record_attempt_key(),
+        instance: instance, node: item_identity() as String, attempt_key: unreadable_record_attempt_key(),
         member: AttemptRequestBindingFile, content: "the witness wrote bytes that are not a binding")
-      match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: unreadable_record_attempt_key()) {
+      match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
         RequestBindingUnreadable { reason } =>
           match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
             bound_outcome =>
@@ -1404,11 +1413,11 @@ test fn a_resume_declaring_a_leaf_is_answered_by_its_request_record_bound_absent
                                        Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                                      })
                                 && claim("and the three records are as they were: bound, absent and unreadable",
-                                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                                        RequestBindingRead { binding: RequestClaimBound { claim: _ } } =>
-                                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: no_record_attempt_key()) {
+                                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: no_record_attempt_key()) {
                                            RequestBindingAbsent =>
-                                             match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: unreadable_record_attempt_key()) {
+                                             match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
                                                RequestBindingUnreadable { reason: _ } => true
                                                other => claim("the planted record changed under the refused resume: " + binding_or_not(read: other), false)
                                              }
@@ -1470,20 +1479,20 @@ fn lineage_repo(instance: HostDashboardInstance, key: String) -> Bool {
          "-c", "user.email=witness@gunbc.invalid", "-c", "user.name=witness",
          "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "--no-verify", "-m", "the lineage's base",
        ])
-    && lineage_git(instance: instance, args: ["update-ref", "refs/heads/" + dispatch_branch_name(node_id: item(), attempt_key: key), "HEAD"])
+    && lineage_git(instance: instance, args: ["update-ref", "refs/heads/" + dispatch_branch_name(node_id: item_identity(), attempt_key: key), "HEAD"])
 }
 
 fn lineage_worktree(instance: HostDashboardInstance, key: String) -> Bool {
   let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_worktree_root(instance: instance) as FilePath)
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key)
-  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item(), attempt_key: key),
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
+  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
     argv => BeltExecStep { step: "lineage-attempt-state-prepare", command: argv })
   match belt_exec_steps(steps: concat([
     BeltExecStep {
       step: "lineage-worktree-add",
       command: HostExecArgv { program: "git", args: [
         "-C", instance.repo_root as String, "worktree", "add", "--force", "--quiet",
-        worktree, dispatch_branch_name(node_id: item(), attempt_key: key),
+        worktree, dispatch_branch_name(node_id: item_identity(), attempt_key: key),
       ] },
     },
   ], provision), workdir: instance.repo_root as String) {
@@ -1525,7 +1534,7 @@ fn lineage_records(instance: HostDashboardInstance, key: String) -> Bool {
 
 fn lineage_admission_receipt(instance: HostDashboardInstance, key: String) -> Bool {
   match attempt_state_write_at(
-    instance: instance, node: item() as String, attempt_key: key, member: AttemptEnvironmentAdmission,
+    instance: instance, node: item_identity() as String, attempt_key: key, member: AttemptEnvironmentAdmission,
     content: dispatch_environment_admission_json(admission: EnvironmentAdmitted {
       receipts: [],
       validation_summary: "the witness lineage's environment was admitted",
@@ -1539,8 +1548,8 @@ fn lineage_admission_receipt(instance: HostDashboardInstance, key: String) -> Bo
 
 fn lineage_commit_record(instance: HostDashboardInstance, key: String) -> Bool {
   match belt_commit_outcome_persist(
-    instance: instance, node_id: item() as String, attempt_key: key,
-    outcome: CommitSkipped { node_id: item() as String, reason: "the witness lineage's worker handed in no change" },
+    instance: instance, node_id: item_identity() as String, attempt_key: key,
+    outcome: CommitSkipped { node_id: item_identity() as String, reason: "the witness lineage's worker handed in no change" },
   ) {
     CommitSkipped { node_id: _, reason: _ } => true
     CommitFailed { node_id: _, detail: detail } =>
@@ -1552,7 +1561,7 @@ fn lineage_commit_record(instance: HostDashboardInstance, key: String) -> Bool {
 fn lineage_current_pointer(instance: HostDashboardInstance, key: String) -> Bool {
   match belt_exec_steps(steps: [BeltExecStep {
     step: "lineage-current-pointer",
-    command: attempt_current_pointer_argv_for_instance(instance: instance, node_id: item(), attempt_key: key),
+    command: attempt_current_pointer_argv_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
   }], workdir: instance.repo_root as String) {
     ExecStepsOk => true
     ExecStepFailed { step, detail } => claim("the prior attempt's current-attempt pointer could not be published at " + step + ": " + detail, false)
@@ -1562,7 +1571,7 @@ fn lineage_current_pointer(instance: HostDashboardInstance, key: String) -> Bool
 fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, worker_stream: String) -> PriorLineage {
   let _parent = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance) as FilePath)
   let _slots = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as FilePath)
-  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: item(), minted_at: recorded_at()) {
+  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: item_identity(), minted_at: recorded_at()) {
     DispatchAttemptMinted { attempt_key: key, ordinal: _ } =>
       if !lineage_repo(instance: instance, key: key) {
         LineageRefused { detail: "the prior attempt's dispatch ref could not be planted in the instance's repo" }
@@ -1571,18 +1580,18 @@ fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, 
       } else if !lineage_records(instance: instance, key: key) {
         LineageRefused { detail: "the prior attempt's own records could not be staged" }
       } else if worker_stream != "" && Filesystem.Write(
-            path: attempt_log_member_text(instance: instance, node_id: item(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+            path: attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
             content: worker_stream).success {
         if reap_worktree {
           let _gone = shell.Remove.RecursiveForce(
-            path: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key) as FilePath)
+            path: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as FilePath)
           LineageSeeded { key: key }
         } else {
           LineageSeeded { key: key }
         }
       } else if worker_stream != "" {
         if Filesystem.Write(
-            path: attempt_log_member_text(instance: instance, node_id: item(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+            path: attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
             content: worker_stream).success {
           LineageSeeded { key: key }
         } else {
@@ -1590,11 +1599,11 @@ fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, 
         }
       } else if reap_worktree {
         let _gone = shell.Remove.RecursiveForce(
-          path: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key) as FilePath)
+          path: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as FilePath)
         LineageSeeded { key: key }
       } else {
         match attempt_append_log_host_create(
-          instance: instance, node: item() as String, attempt_key: key, member: AttemptWorkerEvents) {
+          instance: instance, node: item_identity() as String, attempt_key: key, member: AttemptWorkerEvents) {
           AttemptAppendLogCreated { path: _, created_mode: _ } => LineageSeeded { key: key }
           AttemptAppendLogAlreadyExists { path: _ } => LineageSeeded { key: key }
           _ => LineageRefused { detail: "the prior attempt's worker event log could not be created" }
@@ -1606,7 +1615,7 @@ fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, 
 }
 
 fn lineage_decision_word(instance: HostDashboardInstance) -> String {
-  belt_continuation_decision_word(decision: belt_continuation_decision_for_instance(instance: instance, node_id: item()))
+  belt_continuation_decision_word(decision: belt_continuation_decision_for_instance(instance: instance, node_id: item_identity()))
 }
 
 fn identity_ordinals_listed(instance: HostDashboardInstance) -> String? {
@@ -1649,7 +1658,7 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
                                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                                  })
                             && claim("and the prior attempt's request record is as its own dispatch left it",
-                                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: prior) {
+                                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: prior) {
                                    RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
                                    other => claim("the refused launch changed the prior attempt's record: " + binding_or_not(read: other), false)
                                  })

@@ -5,6 +5,7 @@ import std.optional { Present, Absent }
 import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
 import std.content_hash { content_hash_atom }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, ClaimGrain, Pathless }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_submission {
   CandidateHandoffState, HandoffAwaitingWorker, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
   HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration,
@@ -41,6 +42,8 @@ import gunbc.roadmap.roadmap_attempt_request_record {
 
 fn cs_node() -> RoadmapNodeId { "settlement-leaf-node" as RoadmapNodeId }
 
+fn cs_identity() -> MintedIdentity { "rn_FIXTURE_SETTLEMENT_LEAF" as MintedIdentity }
+
 fn cs_principal(subject: String) -> EventPrincipal {
   EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
 }
@@ -51,12 +54,12 @@ fn cs_fabric() -> EventPrincipal {
   EventPrincipalAuthenticated { ref: fabric_workflow_principal }
 }
 
-fn cs_ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: node, author: author, parent: parent, kind: kind, recorded_at: at })
+fn cs_ev(identity: MintedIdentity, kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { identity: identity, author: author, parent: parent, kind: kind, recorded_at: at })
 }
 
-fn cs_claim(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cs_ev(node: node, kind: Claimed { assignee: cs_fabric(), return_to: cs_alice(), grain: Pathless }, parent: parent, author: cs_fabric(), at: at)
+fn cs_claim(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cs_ev(identity: identity, kind: Claimed { assignee: cs_fabric(), return_to: cs_alice(), grain: Pathless }, parent: parent, author: cs_fabric(), at: at)
 }
 
 fn cs_published_outcome() -> AttemptResultOutcome {
@@ -68,12 +71,12 @@ fn cs_failed_outcome() -> AttemptResultOutcome {
 }
 
 fn cs_binding(claim: RoadmapEventId, attempt: String) -> RoadmapResultBinding {
-  RoadmapResultBinding { node: cs_node(), attempt: attempt as NonEmptyStr, claim: claim }
+  RoadmapResultBinding { identity: cs_identity(), attempt: attempt as NonEmptyStr, claim: claim }
 }
 
 fn cs_receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: cs_node(),
+    identity: cs_identity(),
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_claim_settlement_witness" as NonEmptyStr,
@@ -90,7 +93,7 @@ fn cs_receipt() -> RoadmapAcceptanceReceipt {
 }
 
 fn cs_acceptance_ev(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cs_ev(node: cs_node(), kind: AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: NoPullRequest }, parent: parent, author: cs_alice(), at: at)
+  cs_ev(identity: cs_identity(), kind: AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: NoPullRequest }, parent: parent, author: cs_alice(), at: at)
 }
 
 fn settled_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
@@ -163,11 +166,11 @@ fn unestablished_missing_ancestors(envs: List<RoadmapEventEnvelope>, claim: Road
 fn is_true(answer: Bool?) -> Bool { match answer { Present { value: v } => v  Absent => false } }
 fn is_false(answer: Bool?) -> Bool { match answer { Present { value: v } => v == false  Absent => false } }
 
-fn pinned_claim_bytes() -> String { "{\"id\": \"ceecbdd885ce6c27\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"\", \"kind\": \"claimed\", \"recorded_at\": \"2026-11-04T20:14:56Z\", \"assignee\": \"principal:gunbc/workflows/fabric\", \"return_to\": \"principal:google-oidc/accounts/116084671989231734979\"}}" }
-fn pinned_acceptance_bytes() -> String { "{\"id\": \"084a64b7bfdae746\", \"event\": {\"schema\": \"roadmap-event/v3\", \"node\": \"shell-dag-codex-app-server-trip-script\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"ceecbdd885ce6c27\", \"kind\": \"acceptance_recorded\", \"recorded_at\": \"2026-12-06T06:12:48Z\", \"receipt\": {\"node\": \"shell-dag-codex-app-server-trip-script\", \"criteria_digest\": \"5e2763a5a1498909\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.shell.shell_dag_codex_app_server_trip_script_witness\", \"witness_fn\": \"trip_surface_carries_no_stdio_sentinel\", \"executed_on\": \"2026-12-06\", \"red_kind\": \"probe\", \"red_at\": \"373b3310c3f5cb665ab296b5a661844e81845b14\", \"red_base\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"green_at\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"probe_ref\": \"red-control/shell-dag-codex-app-server-trip-script\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452177741\", \"further_artifacts\": [\"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452560447\", \"dag/gunbc/codex_app_server_press.dag\", \"dag/test/claim/shell/shell_dag_codex_app_server_trip_script_witness.dag\"]}, \"accepted_by\": \"principal:google-oidc/accounts/116084671989231734979\", \"accepted_on\": \"2026-12-06\"}, \"pr_url\": \"https://github.com/gunb-ai/gunbc/pull/12973\", \"head_sha\": \"1862911dac14c9c5d4f8a46dec99079c9cdeab2d\"}}" }
+fn pinned_claim_bytes() -> String { "{\"id\": \"f83c6e700487bac4\", \"event\": {\"schema\": \"roadmap-event/v3\", \"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"\", \"kind\": \"claimed\", \"recorded_at\": \"2026-11-04T20:14:56Z\", \"assignee\": \"principal:gunbc/workflows/fabric\", \"return_to\": \"principal:google-oidc/accounts/116084671989231734979\"}}" }
+fn pinned_acceptance_bytes() -> String { "{\"id\": \"0b893b50bc4e5f3a\", \"event\": {\"schema\": \"roadmap-event/v3\", \"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"f83c6e700487bac4\", \"kind\": \"acceptance_recorded\", \"recorded_at\": \"2026-12-06T06:12:48Z\", \"receipt\": {\"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"criteria_digest\": \"5e2763a5a1498909\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.shell.shell_dag_codex_app_server_trip_script_witness\", \"witness_fn\": \"trip_surface_carries_no_stdio_sentinel\", \"executed_on\": \"2026-12-06\", \"red_kind\": \"probe\", \"red_at\": \"373b3310c3f5cb665ab296b5a661844e81845b14\", \"red_base\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"green_at\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"probe_ref\": \"red-control/shell-dag-codex-app-server-trip-script\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452177741\", \"further_artifacts\": [\"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452560447\", \"dag/gunbc/codex_app_server_press.dag\", \"dag/test/claim/shell/shell_dag_codex_app_server_trip_script_witness.dag\"]}, \"accepted_by\": \"principal:google-oidc/accounts/116084671989231734979\", \"accepted_on\": \"2026-12-06\"}, \"pr_url\": \"https://github.com/gunb-ai/gunbc/pull/12973\", \"head_sha\": \"1862911dac14c9c5d4f8a46dec99079c9cdeab2d\"}}" }
 
 test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
   let outcome = cs_published_outcome()
   let history = [c1]
@@ -183,7 +186,7 @@ test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> B
 }
 
 test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
   let outcome = cs_published_outcome()
   let event = roadmap_result_returned_event(binding: binding, outcome: outcome, author: cs_fabric(), parent: Present { value: c1.id }, recorded_at: "2026-12-10T10:00:00Z")
@@ -210,18 +213,18 @@ test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -
 }
 
 test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let first_attempt = "attempt-bbb-001"
   let second_attempt = "attempt-ccc-002"
   let first_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: first_attempt as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   let second_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: second_attempt as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
     parent: Present { value: first_result.id },
     author: cs_fabric(),
@@ -251,9 +254,9 @@ test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
 }
 
 test fn a_claim_without_a_result_is_not_settled() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let progress = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Progress { note: "the worker is in its first turn" as NonEmptyStr },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -273,7 +276,7 @@ test fn a_claim_without_a_result_is_not_settled() -> Bool {
 }
 
 test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let history = [c1, acc]
   closed_by(envs: history, claim: c1.id, expected: acc.id)
@@ -282,9 +285,9 @@ test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool 
 }
 
 test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-jjj-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -328,10 +331,10 @@ fn closed_by_retirement_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEve
 }
 
 test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-kkk-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: acc.id },
     author: cs_fabric(),
@@ -344,10 +347,10 @@ test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> B
 }
 
 test fn a_release_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let rel = cs_ev(node: cs_node(), kind: Released, parent: Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
+  let rel = cs_ev(identity: cs_identity(), kind: Released, parent: Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-lll-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: rel.id },
     author: cs_fabric(),
@@ -358,16 +361,16 @@ test fn a_release_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool 
 }
 
 test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let ret = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Retired { reason: "the product area was retired" as NonEmptyStr },
     parent: Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let late_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-mmm-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: ret.id },
     author: cs_fabric(),
@@ -378,10 +381,10 @@ test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bo
 }
 
 test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-nnn-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: c2.id },
     author: cs_fabric(),
@@ -398,8 +401,8 @@ test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Boo
       match roadmap_event_decode(text: pinned_acceptance_bytes()) {
         RoadmapEventUndecodable { reason: _ } => false
         RoadmapEventDecoded { envelope: acceptance_env } =>
-          (claim_env.id as String) == "ceecbdd885ce6c27"
-            && (acceptance_env.id as String) == "084a64b7bfdae746"
+          (claim_env.id as String) == "f83c6e700487bac4"
+            && (acceptance_env.id as String) == "0b893b50bc4e5f3a"
             && closed_by(envs: [claim_env, acceptance_env], claim: claim_env.id, expected: acceptance_env.id)
             && closed_by(envs: [acceptance_env, claim_env], claim: claim_env.id, expected: acceptance_env.id)
       }
@@ -427,9 +430,9 @@ test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
     AttemptResultTerminal { outcome: _ } => false
     AttemptResultUnstatable { reason: _ } => false
   }
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let still_owed = match result_return_precheck(
-    node_id: cs_node() as String,
+    identity: cs_identity(),
     attempt_key: "attempt-pending-001",
     binding: RequestBindingRead { binding: RequestClaimBound { claim: c1.id } },
     envelopes: [c1],
@@ -449,7 +452,7 @@ test fn a_yielded_attempt_is_pending_not_a_fabricated_handback() -> Bool {
 }
 
 test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let attempt_key = "attempt-ddd-001"
   let outcome = cs_published_outcome()
   let before = is_false(claim_is_settled(envs: [c1], claim: c1.id))
@@ -460,7 +463,7 @@ test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool
     ResultReturnRefused { step: _, reason: _ } => false
   }
   let result_event = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: roadmap_result_kind_for(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome),
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -479,9 +482,9 @@ test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool
 }
 
 test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-eee-001" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -498,9 +501,9 @@ test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
 }
 
 test fn a_handed_back_result_settles_the_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned {
       attempt: "attempt-fff-001" as NonEmptyStr,
       claim: c1.id,
@@ -521,9 +524,9 @@ test fn a_handed_back_result_settles_the_claim() -> Bool {
 }
 
 test fn a_released_claim_is_closed_not_open() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: c1.id },
     author: cs_alice(),
@@ -544,9 +547,9 @@ test fn a_released_claim_is_closed_not_open() -> Bool {
 }
 
 test fn a_retired_claim_is_closed_not_open() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Retired { reason: "operator retired the work item" as NonEmptyStr },
     parent: Present { value: c1.id },
     author: cs_alice(),
@@ -567,9 +570,9 @@ test fn a_retired_claim_is_closed_not_open() -> Bool {
 }
 
 test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let h = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: HandedBack { reason: "worker declared blocked" as NonEmptyStr },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -581,10 +584,10 @@ test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
 }
 
 test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
   let r = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: c2.id },
     author: cs_alice(),
@@ -596,10 +599,10 @@ test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
 }
 
 test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
   let r = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: c2.id },
     author: cs_alice(),
@@ -611,16 +614,16 @@ test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
 }
 
 test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-ggg-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
     parent: Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   let r2 = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-hhh-002" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
     parent: Present { value: r1.id },
     author: cs_fabric(),
@@ -633,16 +636,16 @@ test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
 }
 
 test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let prog = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Progress { note: "a second branch of the same claim" as NonEmptyStr },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -653,9 +656,9 @@ test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
 }
 
 test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
-  let orphan = cs_claim(node: cs_node(), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let orphan = cs_claim(identity: cs_identity(), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: orphan.id },
     author: cs_alice(),
@@ -665,10 +668,10 @@ test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
 }
 
 test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let ghost = "ffffffffffffffff" as RoadmapEventId
   let r = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: ResultReturned { attempt: "attempt-iii-001" as NonEmptyStr, claim: ghost, outcome: cs_published_outcome() },
     parent: Present { value: c1.id },
     author: cs_fabric(),
@@ -680,14 +683,14 @@ test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
 
 test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
   let prog = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Progress { note: "no claim at all here" as NonEmptyStr },
     parent: none,
     author: cs_fabric(),
     at: "2026-12-10T09:00:00Z",
   )
   let rel = cs_ev(
-    node: cs_node(),
+    identity: cs_identity(),
     kind: Released,
     parent: Present { value: prog.id },
     author: cs_alice(),
@@ -697,9 +700,9 @@ test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
 }
 
 test fn an_autonomous_attempt_has_no_claim_to_settle() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   match result_return_precheck(
-    node_id: cs_node() as String,
+    identity: cs_identity(),
     attempt_key: "attempt-autonomous-001",
     binding: RequestBindingRead { binding: RequestAutonomous },
     envelopes: [c1],

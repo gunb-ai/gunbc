@@ -2,7 +2,8 @@ module test.claim.roadmap.roadmap_pre_merge_acceptance_witness
 
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_acceptance_line_acceptance_receipt }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { roadmap_acceptance_line_acceptance_receipt }
 import gunbc.principal_projection { principal_ref_parse_label, PrincipalRef }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read,
@@ -28,7 +29,7 @@ import test.claim.roadmap.roadmap_event_carrier_fixture {
 }
 import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 import test.claim.roadmap.roadmap_red_control_tree_witness {
-  line_spelling, pair_members, pair_url, pair_head,
+  line_spelling, pair_members, pair_url, pair_head, tree_identity,
 }
 import std.algebra { string_contains }
 import std.optional { Optional, Present, Absent }
@@ -36,6 +37,8 @@ import std.optional { Optional, Present, Absent }
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn ledger_node() -> String { "tree-node" }
+
+fn ledger_identity() -> MintedIdentity { tree_identity() }
 
 fn accepted_line() -> String { line_spelling(observation: pair_members()) }
 
@@ -102,7 +105,7 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
     Absent => claim("the fixture line or its pull-request pair was refused", false)
     Present { value: choice } => {
       let appended = roadmap_acceptance_command_over(
-        layout: layout, author_ref: author, node: ledger_node(), choice: choice)
+        layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
       match appended {
         AcceptanceCommandRefused { step, reason, closes: _ } =>
           claim("the acceptance was refused at " + step + ": " + reason, false)
@@ -121,11 +124,11 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                      (p.commit as String) != "" && !((p.commit as String) == "0000000000000000000000000000000000000000")
                        && !string_contains(s: p.commit as String, pattern: " "))
           }
-          let history = roadmap_events_read(layout: layout, node: ledger_node() as NonEmptyStr as RoadmapNodeId)
+          let history = roadmap_events_read(layout: layout, identity: ledger_identity())
           match history.result {
-            EventsReadRefused { node: _, step, reason } =>
+            EventsReadRefused { identity: _, step, reason } =>
               claim("the ledger could not be read back after the append, at " + step + ": " + reason, false)
-            EventsRead { node: _, envelopes } => {
+            EventsRead { identity: _, envelopes } => {
               let standing = roadmap_node_standing(envs: envelopes)
               let accepted = match standing {
                 NodeAccepted { by: _, receipt: _ } => claim(
@@ -139,13 +142,13 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
                        Absent => true
                        Present { value: _ } => false
                      })
-              let report = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), event_id: event_id)
+              let report = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: event_id)
               let reads_landed = claim("the read-back says the event IS on the durable branch, and names it",
                 string_contains(s: report, pattern: "IS on the checkout of")
                   && string_contains(s: report, pattern: "refs/heads/roadmap-events"))
                 && claim("the read-back names the tip the remote states, so the claim can be checked",
                      string_contains(s: report, pattern: "the tip the REMOTE states"))
-              let missing = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), event_id: "0000000000000000")
+              let missing = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: "0000000000000000")
               let reads_absent = claim("an event the ledger does not hold is refused in words, and the words tell the reader to check the branch and not the checkout",
                 !string_contains(s: missing, pattern: "IS on the checkout of")
                   && string_contains(s: missing, pattern: "is not on the checkout of")
@@ -175,8 +178,8 @@ fn replay_witness(layout: RoadmapEventCarrierLayout) -> Bool {
   match acceptance_choice() {
       Absent => claim("the fixture line or its pull-request pair was refused", false)
       Present { value: choice } => {
-        let first = roadmap_acceptance_command_over(layout: layout, author_ref: author, node: ledger_node(), choice: choice)
-        let second = roadmap_acceptance_command_over(layout: layout, author_ref: author, node: ledger_node(), choice: choice)
+        let first = roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
+        let second = roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
         match first {
           AcceptanceCommandRefused { step, reason, closes: _ } =>
             claim("the first acceptance was refused at " + step + ": " + reason, false)
@@ -188,11 +191,11 @@ fn replay_witness(layout: RoadmapEventCarrierLayout) -> Bool {
             AcceptanceAppended { id: _, published_as: _, closes: _ } =>
               claim("the retry APPENDED a second event — the ledger is not append-only against a replay", false)
             AcceptanceAlreadyPresent { id: b, closes: _ } => {
-              let history = roadmap_events_read(layout: layout, node: ledger_node() as NonEmptyStr as RoadmapNodeId)
+              let history = roadmap_events_read(layout: layout, identity: ledger_identity())
               let one_event = match history.result {
-                EventsRead { node: _, envelopes } => claim(
+                EventsRead { identity: _, envelopes } => claim(
                   "the retry wrote no second event: the ledger still holds exactly one", count(envelopes) == 1)
-                EventsReadRefused { node: _, step: _, reason: _ } => claim("the ledger could not be read back", false)
+                EventsReadRefused { identity: _, step: _, reason: _ } => claim("the ledger could not be read back", false)
               }
               claim("the retry answers the FIRST recording, by its id", (a as String) == (b as String)) && one_event
             }
