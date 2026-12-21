@@ -416,3 +416,32 @@ test fn a_chained_shadowing_initializer_keeps_the_parameter_wired() -> Bool {
     Absent => false
   }
 }
+
+fn params_in_order(names: List<String>, wanted: List<String>) -> Bool {
+  match names {
+    Empty => match wanted { Empty => true  Cons { head: _, tail: _ } => false }
+    Cons { head: h, tail: rest } =>
+      match wanted {
+        Empty => false
+        Cons { head: w, tail: wtail } => if h == w { params_in_order(names: rest, wanted: wtail) } else { false }
+      }
+  }
+}
+
+test fn the_parameter_liveness_rule_drops_underscore_prefixed_and_duplicate_labels_and_keeps_declared_order() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_param_liveness_rule") {
+    Present { value: d } =>
+      let names = param_names(decl: d)
+      params_in_order(names: names, wanted: ["seed", "kept", "tail"])
+        && !has_name(names: names, wanted: "_dropped")
+        && !has_name(names: names, wanted: "Element")
+        && !has_name(names: names, wanted: "Tail")
+        && (length(xs: names) == 3)
+        && (length(xs: dead_wire_names(decl: d)) == 2)
+        && has_name(names: dead_wire_names(decl: d), wanted: "kept")
+        && has_name(names: dead_wire_names(decl: d), wanted: "tail")
+        && !has_name(names: dead_wire_names(decl: d), wanted: "seed")
+    Absent => false
+  }
+}
