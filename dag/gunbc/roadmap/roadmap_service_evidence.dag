@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_service_evidence
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_observe_at }
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import extdeps.filesystem.filesystem_io {
@@ -84,7 +85,7 @@ fn names_attempt(recorded: NonEmptyStr, attempt_key: String) -> Bool {
 
 fn service_evidence_bind_attempt(
   instance_id: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   launch: FilesystemFileObservation,
 ) -> AttemptBindingOutcome {
@@ -171,8 +172,8 @@ fn service_evidence_inputs_for_attempt(instance: HostDashboardInstance, binding:
       Absent => SessionPlacementUnreadable { unit: "unknown (the held worker census could not be read)", detail: "the attempt's held worker census could not be read; its placement is reported unreadable rather than under a guessed ordinal" }
       Present { value: ord } => session_placement_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String, ordinal: ord)
     } },
-    metering: MeteringRead { observation: metering_observe_for_attempt(instance: instance, node_id: binding.node_id as RoadmapNodeId, attempt_key: binding.attempt_key as String) },
-    result_returned: result_returned_input(read: result_returned_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String)),
+    metering: MeteringRead { observation: metering_observe_for_attempt(instance: instance, node_id: binding.node_id as MintedIdentity, attempt_key: binding.attempt_key as String) },
+    result_returned: result_returned_input(read: result_returned_observe_for_attempt(instance: instance, node_id: binding.node_id, attempt_key: binding.attempt_key as String)),
   }
 }
 
@@ -623,7 +624,7 @@ type ServiceEvidenceObservation
   | ServiceEvidenceAttemptUnlaunched
   | ServiceEvidenceRefused { reason: String }
 
-fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptBindingOutcome {
+fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> AttemptBindingOutcome {
   service_evidence_bind_attempt(
     instance_id: instance.instance_id as String,
     node_id: node_id as String,
@@ -632,7 +633,7 @@ fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id
   )
 }
 
-fn service_evidence_binding_defect(instance_id: String, node_id: String, attempt_key: String, launch_revision: String, binding: AttemptBindingOutcome) -> String? {
+fn service_evidence_binding_defect(instance_id: String, node_id: MintedIdentity, attempt_key: String, launch_revision: String, binding: AttemptBindingOutcome) -> String? {
   match binding {
     AttemptUnlaunched => Present { value: "the attempt the pinned evidence names has no launch record" }
     AttemptBindingRefused { reason } => Present { value: join(["the attempt's launch record cannot bind the pinned evidence: ", reason], "") }
@@ -648,7 +649,7 @@ fn service_evidence_snapshot_binding_defect(snapshot: ServiceEvidenceSnapshot, b
   service_evidence_binding_defect(instance_id: snapshot.instance_id, node_id: snapshot.node_id, attempt_key: snapshot.attempt_key, launch_revision: snapshot.launch_revision, binding: binding)
 }
 
-fn service_evidence_observe_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> ServiceEvidenceObservation {
+fn service_evidence_observe_for_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> ServiceEvidenceObservation {
   match service_evidence_binding_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptUnlaunched => ServiceEvidenceAttemptUnlaunched
     AttemptBindingRefused { reason } => ServiceEvidenceRefused { reason: reason }
@@ -706,11 +707,11 @@ fn service_evidence_entry_json(x: ServiceEvidenceEntry) -> JsonValue {
 
 data service_evidence_receipt_schema: String = "service-evidence-receipt/v2"
 
-fn service_evidence_wire_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> String {
+fn service_evidence_wire_of(instance_id: String, node_id: MintedIdentity, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> String {
   serialize_json(v: service_evidence_wire_json_of(instance_id: instance_id, node_id: node_id, attempt_key: attempt_key, revision_hex: revision_hex, entries: entries))
 }
 
-fn service_evidence_wire_json_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> JsonValue {
+fn service_evidence_wire_json_of(instance_id: String, node_id: MintedIdentity, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> JsonValue {
   json_object([
     json_kv(key: "schema", value: json_string(s: service_evidence_receipt_schema)),
     json_kv(key: "instance_id", value: json_string(s: instance_id)),
@@ -782,7 +783,7 @@ type ServiceEvidenceSnapshot sole_constructor {
   wire: String
   digest: String
   instance_id: String
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   launch_revision: String
   fields: List<ServiceEvidenceSnapshotField>
@@ -1017,7 +1018,7 @@ fn service_evidence_snapshot_decode(wire: String) -> ServiceEvidenceSnapshotDeco
   service_evidence_snapshot_decode_bound(wire: wire, node_id: none, attempt_key: none)
 }
 
-fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attempt_key: String?) -> ServiceEvidenceSnapshotDecode {
+fn service_evidence_snapshot_decode_bound(wire: String, node_id: MintedIdentity?, attempt_key: String?) -> ServiceEvidenceSnapshotDecode {
   match parse_json_document(s: wire) {
     JsonDocumentUnreadable { gap: _ } => SnapshotInvalid { reason: "the service evidence snapshot is not a JSON document" }
     JsonDocumentParsed { value: v } => {

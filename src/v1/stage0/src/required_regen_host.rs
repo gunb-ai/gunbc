@@ -26,6 +26,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+
+use crate::extdeps_linux_cgroup_v2_memory::cgroup_memory_diagnostic_render;
 use std::time::Instant;
 
 use super::workspace_root;
@@ -367,7 +369,7 @@ fn emitted_tree_packages(
         args: &[(Option<String>, ModelValue)],
     ) -> Result<T, String> {
         let value = v1_interpreter::with_active_context(ctx, || {
-            v1_interpreter::run_in_context_with_args(ctx, name, args)
+            v1_interpreter::evaluate_entry(ctx, name, args)
         })
         .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
         let wire = super::value_to_wire_json(&value, ctx)
@@ -1115,87 +1117,28 @@ pub(crate) fn boundary_outcome_from_declared_partition(
     )
 }
 
-/// `memory.stat` keys the diagnostic prints: the anonymous/file split and the swap-relevant lines.
-/// A key the kernel does not report is printed `absent`, never defaulted.
-const CGROUP_DIAGNOSTIC_STAT_KEYS: &[&str] = &[
-    "anon",
-    "file",
-    "kernel",
-    "slab",
-    "shmem",
-    "file_mapped",
-    "file_dirty",
-    "file_writeback",
-    "swapcached",
-    "inactive_anon",
-    "active_anon",
-    "inactive_file",
-    "active_file",
-    "unevictable",
-];
-
-fn cgroup_stat_field(stat_body: &str, key: &str) -> String {
-    stat_body
-        .lines()
-        .find_map(|line| {
-            let mut parts = line.split_whitespace();
-            match (parts.next(), parts.next()) {
-                (Some(name), Some(value)) if name == key => Some(value.to_string()),
-                _ => None,
-            }
-        })
-        .unwrap_or_else(|| "absent".to_string())
-}
-
-/// The effective limits of one cgroup directory, as one bracketed group.
-fn cgroup_limits_group(dir: &Path) -> String {
-    format!(
-        "{}[memory.max={} memory.high={} memory.swap.max={}]",
-        dir.display(),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.max"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.high"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.swap.max"),
-    )
-}
-
-/// The diagnostic line for the cgroup at `dir`, under `mount_root`. Pure over the filesystem it is
-/// pointed at, so the fixture test drives it over a temporary tree. Limits are printed for `dir`
-/// and then for each ancestor up to and including the first one whose `memory.max` or `memory.high`
-/// is not `max` (the first level that can bind or throttle), or the mount root.
+/// The diagnostic line for the cgroup at `dir`, under `mount_root`.
+///
+/// NOTHING ABOUT THE LINE IS DECIDED HERE. Which files it prints, in what order, what a missing or
+/// unreadable file is marked as, which directories the limit chain covers and where that chain stops
+/// -- the first ancestor above `dir` that can bind or throttle, or the mount root -- is
+/// `extdeps.linux.cgroup_v2_memory` `cgroup_memory_diagnostic_render`'s rule, and the one host read
+/// is `memory_governor::cgroup_file_read`. This function supplies those two things and the identity
+/// of the walked leaf; the executed control on the rendered text is
+/// `test.claim.cgroup_v2_memory_events_files`, which drives the rule over a fixture read.
 fn cgroup_memory_diagnostic_line(dir: &Path, mount_root: &Path, phase: &str, pid: u32) -> String {
-    let stat_body = crate::memory_governor::cgroup_file_or_absent(dir, "memory.stat");
-    let stat = CGROUP_DIAGNOSTIC_STAT_KEYS
-        .iter()
-        .map(|key| format!("{key}={}", cgroup_stat_field(&stat_body, key)))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let events = crate::memory_governor::cgroup_file_or_absent(dir, "memory.events")
-        .lines()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut limits = vec![cgroup_limits_group(dir)];
-    let mut level = dir.parent();
-    while let Some(ancestor) = level {
-        if !ancestor.starts_with(mount_root) {
-            break;
-        }
-        limits.push(cgroup_limits_group(ancestor));
-        let binds = |file: &str| {
-            let value = crate::memory_governor::cgroup_file_or_absent(ancestor, file);
-            value != "max" && value != "absent"
-        };
-        if binds("memory.max") || binds("memory.high") || ancestor == mount_root {
-            break;
-        }
-        level = ancestor.parent();
-    }
-    format!(
-        "required-regen: cgroup-diag phase={phase} pid={pid} cgroup={} memory.current={} memory.peak={} memory.swap.current={} memory.events={events} memory.stat[{stat}] limits={}",
-        dir.display(),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.current"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.peak"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.swap.current"),
-        limits.join(" > "),
+    let read_at = |directory: String, name: String| {
+        Rc::new(crate::memory_governor::cgroup_file_read(
+            Path::new(&directory),
+            &name,
+        ))
+    };
+    cgroup_memory_diagnostic_render(
+        phase.to_string(),
+        pid as i64,
+        dir.to_string_lossy().to_string(),
+        mount_root.to_string_lossy().to_string(),
+        read_at,
     )
 }
 

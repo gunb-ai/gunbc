@@ -189,22 +189,25 @@ pub(crate) fn acquire(
         if wt_slot.is_none() {
             wt_slot = try_take(dir, &wt_prefix, worktree_cap)?;
         }
-        if wt_slot.is_some() {
-            if let Some(host) = try_take(dir, "host", host_cap)? {
-                if last_report.is_some() {
-                    report(&format!(
-                        "{verb}: local client slot taken after {} s; dispatching",
-                        started.elapsed().as_secs()
-                    ));
+        if let Some(worktree_slot) = wt_slot.take() {
+            match try_take(dir, "host", host_cap)? {
+                Some(host) => {
+                    if last_report.is_some() {
+                        report(&format!(
+                            "{verb}: local client slot taken after {} s; dispatching",
+                            started.elapsed().as_secs()
+                        ));
+                    }
+                    if let Some((p, _)) = &waiting {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    return Ok(ClientSlots {
+                        _worktree: worktree_slot,
+                        _host: host,
+                        _waiting: waiting.map(|(_, f)| f),
+                    });
                 }
-                if let Some((p, _)) = &waiting {
-                    let _ = std::fs::remove_file(p);
-                }
-                return Ok(ClientSlots {
-                    _worktree: wt_slot.expect("checked above"),
-                    _host: host,
-                    _waiting: waiting.map(|(_, f)| f),
-                });
+                None => wt_slot = Some(worktree_slot),
             }
         }
         if waiting.is_none() {
@@ -264,6 +267,508 @@ pub(crate) fn admit_remote_client(verb: &str) -> Result<Option<ClientSlots>, Str
             dir.display()
         )
     })
+}
+
+/// Repository-owned command bindings name their declaration. The retained seed projects its
+/// repository path with the same layout lookup used for demand acquisition.
+pub(crate) fn bootstrap_declaration_entry(module: &str) -> String {
+    super::source_layout_lookup::module_storage_relative(module).unwrap_or_else(|cause| {
+        eprintln!("REFUSED: no repository source path for bootstrap module `{module}`: {cause}");
+        std::process::exit(2);
+    })
+}
+
+pub(crate) fn bootstrap_invocation_receipt_path(receipt_root: &str) -> Result<PathBuf, String> {
+    static INVOCATION_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::create_dir_all(receipt_root).map_err(|error| {
+        format!("could not create bootstrap receipt root `{receipt_root}`: {error}")
+    })?;
+    let sequence = INVOCATION_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Ok(Path::new(receipt_root).join(format!("receipt-{}-{sequence}", std::process::id())))
+}
+
+/// Where a `.dag`-backed CLI verb's program is resolved from: the realization of
+/// `gunbc.cli_dispatch_surface::CliBootstrapSourceOrigin`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BootstrapSourceOrigin {
+    CallerWorktree,
+    RunningBinary,
+}
+
+/// Table/data-driven specification for a `.dag`-backed CLI verb (`build`, `converge`, or
+/// default remote execution).
+pub struct DagVerbSpec<'a> {
+    pub origin: BootstrapSourceOrigin,
+    pub source_roots: &'a [String],
+    pub entry_path: &'a str,
+    pub declaration_module: &'a str,
+    pub declaration_name: &'a str,
+    pub public_operands: Vec<(String, String)>,
+    pub receipt_parameter: &'a str,
+    pub receipt_root: &'a str,
+}
+
+const REMOTE_BUILD_CLIENT_MODULE: &str = "gunbc.compute.remote_build_client";
+const REMOTE_BUILD_CLIENT_ENTRY_DECL: &str = "remote_build_operator_cli_entry";
+const REMOTE_BUILD_RECEIPT_ROOT: &str = ".gunbc-remote-receipts";
+const REMOTE_BUILD_IDENTITY_ENV: &str = "GUNBC_REMOTE_BUILD_IDENTITY_FILE";
+const REMOTE_BUILD_IDENTITY_HOME_REL: &str = ".ssh/gunbc-remote-build";
+
+pub fn run_bootstrap_dag_operation(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    execute_dag_verb(DagVerbSpec {
+        origin: BootstrapSourceOrigin::CallerWorktree,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    })
+}
+
+pub fn run_bootstrap_dag_operation_from_running_binary(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    execute_dag_verb(DagVerbSpec {
+        origin: BootstrapSourceOrigin::RunningBinary,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    })
+}
+
+fn exit_without_teardown(status: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    unsafe { libc::_exit(status) }
+}
+
+pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
+    let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
+        eprintln!(
+            "REFUSED: no seed build identity was bound before dispatch, so a bootstrap receipt could not name the seed that ran it"
+        );
+        std::process::exit(2);
+    };
+    if spec.source_roots.is_empty()
+        || spec.entry_path.is_empty()
+        || spec.declaration_module.is_empty()
+    {
+        eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
+        std::process::exit(2);
+    }
+    let _remote_client_slots = if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
+        match admit_remote_client("gunbc remote") {
+            Ok(slots) => slots,
+            Err(why) => {
+                eprintln!("gunbc remote: REFUSED: {why}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
+    let receipt_path = match bootstrap_invocation_receipt_path(spec.receipt_root) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("REFUSED: {error}");
+            std::process::exit(1);
+        }
+    };
+    let receipt_path = receipt_path.to_string_lossy().into_owned();
+    spec.public_operands
+        .push((spec.receipt_parameter.to_string(), receipt_path.clone()));
+    let qualified_declaration = format!("{}.{}", spec.declaration_module, spec.declaration_name);
+    let store = match super::resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            eprintln!(
+                "REFUSED: bootstrap operation at `{}`: {cause}",
+                spec.entry_path
+            );
+            std::process::exit(cause.exit_status());
+        }
+    };
+    let loaded = match spec.origin {
+        BootstrapSourceOrigin::CallerWorktree => {
+            if let Err(cause) = super::bind_process_workspace_root(spec.source_roots) {
+                eprintln!(
+                    "REFUSED: bootstrap operation at `{}`: {cause}",
+                    spec.entry_path
+                );
+                std::process::exit(2);
+            }
+            super::load_entry_for_functions(
+                &super::EntrySession::per_entry(spec.source_roots),
+                super::ProgramEntry::Path(spec.entry_path),
+                std::slice::from_ref(&qualified_declaration),
+                crate::v1_interpreter::ExecutionMode::Wet,
+                store.as_deref(),
+                None,
+            )
+        }
+        BootstrapSourceOrigin::RunningBinary => {
+            let (repo, slice) = match super::running_binary_source_slice(
+                seed_identity,
+                spec.source_roots,
+            ) {
+                Ok(found) => found,
+                Err(cause) => {
+                    eprintln!(
+                            "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
+                             binary's sources and could not read them: {cause}. Nothing was resolved or \
+                             sent"
+                        );
+                    std::process::exit(2);
+                }
+            };
+            super::load_entry_from_binary_slice(
+                &repo,
+                &slice,
+                spec.source_roots,
+                spec.entry_path,
+                std::slice::from_ref(&qualified_declaration),
+                crate::v1_interpreter::ExecutionMode::Wet,
+                store.as_deref(),
+            )
+        }
+    };
+    let (graph, ctx) = match loaded {
+        Ok((graph, ctx, _subject)) => (graph, ctx),
+        Err(cause) => {
+            let what = match cause {
+                super::LoadEntryRefusal::Resolve(_) => "resolve failed",
+                super::LoadEntryRefusal::Store(_) | super::LoadEntryRefusal::WrongAccount(_) => {
+                    "refused"
+                }
+            };
+            eprintln!(
+                "REFUSED: bootstrap operation {what} at `{}`: {cause}",
+                spec.entry_path
+            );
+            std::process::exit(cause.exit_status());
+        }
+    };
+    let terminal = match super::run_named_function(
+        &ctx,
+        &qualified_declaration,
+        &spec.public_operands,
+    ) {
+        Ok(value) => super::classify_exit(&value, &ctx),
+        Err(super::NamedFunctionRefusal::FunctionAbsent) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
+            eprintln!(
+                "REFUSED: bound bootstrap declaration `{qualified_declaration}` \
+                 is absent from `{}`",
+                spec.entry_path
+            );
+            exit_without_teardown(1);
+        }
+        Err(super::NamedFunctionRefusal::ArgumentRefused(cause)) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
+            eprintln!(
+                "REFUSED: bootstrap operation `{qualified_declaration}` refused its modeled \
+                 bindings: {cause}"
+            );
+            exit_without_teardown(2);
+        }
+        Err(super::NamedFunctionRefusal::EvaluationFailed(error)) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
+            eprintln!(
+                "REFUSED: bootstrap operation `{qualified_declaration}` evaluation failed: {error:?}"
+            );
+            exit_without_teardown(1);
+        }
+    };
+    std::mem::forget(ctx);
+    std::mem::forget(graph);
+    let receipt = match std::fs::read_to_string(&receipt_path) {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            eprintln!("REFUSED: bootstrap operation receipt `{receipt_path}` unreadable: {error}");
+            exit_without_teardown(1);
+        }
+    };
+    print!("{receipt}");
+    if !receipt.ends_with('\n') {
+        println!();
+    }
+    match terminal {
+        super::ExitClass::Success => {
+            eprintln!(
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
+                 declaration={}.{} \
+                 class=BootstrapSuccessorOperation terminal=ExitSuccess",
+                spec.entry_path, spec.declaration_module, spec.declaration_name
+            );
+            exit_without_teardown(0);
+        }
+        super::ExitClass::Failure { code, reason } => {
+            let status = if code == 0 { 1 } else { code };
+            eprintln!(
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
+                 declaration={}.{} \
+                 class=BootstrapSuccessorOperation terminal=ExitFailure({status}){}",
+                spec.entry_path,
+                spec.declaration_module,
+                spec.declaration_name,
+                reason
+                    .map(|text| format!(" reason={text}"))
+                    .unwrap_or_default()
+            );
+            exit_without_teardown(status);
+        }
+        super::ExitClass::NotProcessExit { type_name } => {
+            eprintln!(
+                "REFUSED: bootstrap declaration `{}.{}` \
+                 returned `{type_name}`, not ProcessExit",
+                spec.declaration_module, spec.declaration_name
+            );
+            exit_without_teardown(2);
+        }
+    }
+}
+
+/// Outcome of attempting to serve a request on a remote-build serving host first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteDispatchOutcome {
+    /// Remote served the request (or refused a malformed caller pattern): exit with `status`.
+    Completed { status: i32 },
+    /// Remote is down or unavailable from this environment: fall back to local execution.
+    Unavailable { reason: String },
+}
+
+/// Resolve the remote-build SSH identity file path from `env`, matching
+/// `gunbc.compute.remote_build_client::remote_build_client_identity_file_of`.
+pub(crate) fn remote_identity_file_from_env(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    if let Some(named) = env(REMOTE_BUILD_IDENTITY_ENV) {
+        let trimmed = named.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    let home = env("HOME")?;
+    let trimmed = home.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed).join(REMOTE_BUILD_IDENTITY_HOME_REL))
+    }
+}
+
+/// Attempt to run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving
+/// host in-process. When remote is unavailable (missing SSH identity key, unstageable binary
+/// slice, or no remote serving host reachable/available), returns `RemoteDispatchOutcome::Unavailable`
+/// so the caller falls back to local execution.
+pub fn try_remote_dag_operation(operation: &str, target: &str) -> RemoteDispatchOutcome {
+    let env = |name: &str| std::env::var(name).ok();
+    let Some(identity_path) = remote_identity_file_from_env(&env) else {
+        return RemoteDispatchOutcome::Unavailable {
+            reason: "no remote-build SSH identity path is configured".to_string(),
+        };
+    };
+    if !identity_path.is_file() {
+        return RemoteDispatchOutcome::Unavailable {
+            reason: format!(
+                "remote-build SSH identity file {} is not present",
+                identity_path.display()
+            ),
+        };
+    }
+    let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
+        return RemoteDispatchOutcome::Unavailable {
+            reason: "no seed build identity bound".to_string(),
+        };
+    };
+    let _remote_client_slots = match admit_remote_client("gunbc test (remote)") {
+        Ok(slots) => slots,
+        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+    };
+    let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
+        Ok(path) => path.to_string_lossy().into_owned(),
+        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+    };
+    let source_roots = ["dag".to_string(), "src/v2".to_string()];
+    let Ok(entry_path) =
+        super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
+    else {
+        return RemoteDispatchOutcome::Unavailable {
+            reason: format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"),
+        };
+    };
+    let qualified_declaration =
+        format!("{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}");
+    let store = match super::resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            return RemoteDispatchOutcome::Unavailable {
+                reason: cause.to_string(),
+            }
+        }
+    };
+    let (repo, slice) = match super::running_binary_source_slice(seed_identity, &source_roots) {
+        Ok(found) => found,
+        Err(reason) => return RemoteDispatchOutcome::Unavailable { reason },
+    };
+    let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
+        &repo,
+        &slice,
+        &source_roots,
+        &entry_path,
+        std::slice::from_ref(&qualified_declaration),
+        crate::v1_interpreter::ExecutionMode::Wet,
+        store.as_deref(),
+    ) {
+        Ok(loaded) => loaded,
+        Err(cause) => {
+            return RemoteDispatchOutcome::Unavailable {
+                reason: cause.to_string(),
+            }
+        }
+    };
+    let operands = vec![
+        ("operation".to_string(), operation.to_string()),
+        ("target".to_string(), target.to_string()),
+        ("identity_file".to_string(), String::new()),
+        ("host".to_string(), String::new()),
+        ("isolation".to_string(), String::new()),
+        ("wait_bound".to_string(), String::new()),
+        ("receipt_path".to_string(), receipt_path.clone()),
+    ];
+    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &operands) {
+        Ok(value) => super::classify_exit(&value, &ctx),
+        Err(err) => {
+            std::mem::forget(ctx);
+            std::mem::forget(graph);
+            return RemoteDispatchOutcome::Unavailable {
+                reason: format!("{err:?}"),
+            };
+        }
+    };
+    std::mem::forget(ctx);
+    std::mem::forget(graph);
+    let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+    match terminal {
+        super::ExitClass::Success => {
+            if !receipt.is_empty() {
+                print!("{receipt}");
+                if !receipt.ends_with('\n') {
+                    println!();
+                }
+            }
+            RemoteDispatchOutcome::Completed { status: 0 }
+        }
+        super::ExitClass::Failure { code, reason } => {
+            let status = if code == 0 { 1 } else { code };
+            let reason_text = reason.unwrap_or_default();
+            let pattern_refused = reason_text.contains("the pattern is refused")
+                || reason_text.contains("entry must be a .dag file")
+                || receipt.contains("\"refused_at\":\"arguments\"");
+            let unserved = receipt.contains("\"served\":false")
+                || receipt.contains("\"served\": false")
+                || reason_text.contains("nothing was sent:")
+                || reason_text.contains("the walk stopped:");
+            if status == 2 && unserved && !pattern_refused {
+                return RemoteDispatchOutcome::Unavailable {
+                    reason: if reason_text.is_empty() {
+                        "remote serving host did not serve the request".to_string()
+                    } else {
+                        reason_text
+                    },
+                };
+            }
+            if !receipt.is_empty() {
+                print!("{receipt}");
+                if !receipt.ends_with('\n') {
+                    println!();
+                }
+            }
+            if !reason_text.is_empty() {
+                eprintln!("{reason_text}");
+            }
+            RemoteDispatchOutcome::Completed { status }
+        }
+        super::ExitClass::NotProcessExit { type_name } => RemoteDispatchOutcome::Unavailable {
+            reason: format!("remote client returned {type_name}, not ProcessExit"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod bootstrap_operation_launcher_tests {
+    use super::{bootstrap_invocation_receipt_path, remote_identity_file_from_env};
+
+    #[test]
+    fn concurrent_threads_receive_distinct_paths_and_each_path_carries_process_identity() {
+        let root =
+            std::env::temp_dir().join(format!("gunbc-bootstrap-path-test-{}", std::process::id()));
+        let root_text = root.to_string_lossy().into_owned();
+        let left = std::thread::spawn({
+            let root_text = root_text.clone();
+            move || bootstrap_invocation_receipt_path(&root_text).unwrap()
+        });
+        let right = std::thread::spawn({
+            let root_text = root_text.clone();
+            move || bootstrap_invocation_receipt_path(&root_text).unwrap()
+        });
+        let left = left.join().unwrap();
+        let right = right.join().unwrap();
+        let process_component = format!("receipt-{}-", std::process::id());
+        assert!(left
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(&process_component)));
+        assert!(right
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(&process_component)));
+        assert_ne!(left, right);
+        assert_ne!(
+            left.with_extension("artifact"),
+            right.with_extension("artifact")
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn remote_identity_file_resolves_override_or_home_and_none_when_unset() {
+        assert_eq!(remote_identity_file_from_env(&|_| None), None);
+        assert_eq!(
+            remote_identity_file_from_env(&|k| (k == "HOME").then(|| "/home/u".to_string())),
+            Some(std::path::PathBuf::from("/home/u/.ssh/gunbc-remote-build"))
+        );
+        assert_eq!(
+            remote_identity_file_from_env(&|k| match k {
+                "GUNBC_REMOTE_BUILD_IDENTITY_FILE" => Some("/custom/key".to_string()),
+                "HOME" => Some("/home/u".to_string()),
+                _ => None,
+            }),
+            Some(std::path::PathBuf::from("/custom/key"))
+        );
+    }
 }
 
 #[cfg(test)]

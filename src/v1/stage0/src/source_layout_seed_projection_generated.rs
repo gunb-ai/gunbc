@@ -66,7 +66,7 @@ pub const LAYOUT_IDENTIFIER_CONTINUE_CODE_POINT_RANGES: [LayoutCharRange; 4] = [
 ];
 
 pub fn layout_root_is_governed(candidate: &str) -> bool {
-    LAYOUT_GOVERNED_ROOTS.iter().any(|root| *root == candidate)
+    LAYOUT_GOVERNED_ROOTS.contains(&candidate)
 }
 
 pub fn layout_namespace_root_for(namespace: &str) -> Option<&'static LayoutRoot> {

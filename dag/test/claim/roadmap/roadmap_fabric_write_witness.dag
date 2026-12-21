@@ -15,6 +15,8 @@ import gunbc.roadmap.roadmap_fabric_write {
   fabric_acceptance_self_refusal, fabric_acceptance_node_refusal,
 }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_receipt_line }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import test.claim.roadmap.roadmap_acceptance_evidence_witness { sample_receipt }
 
 data fw_key_hex: String = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
@@ -139,40 +141,53 @@ test fn a_node_event_note_names_the_asking_session() -> Bool {
     && fabric_node_event_note(session: "merry-moth-542", text: "  ") == ""
 }
 
-fn fw_acceptance_fields(node: String, receipt_node: String, worker: String, decider: String) -> List<FormField> {
+fn fw_acceptance_fields(node: String, receipt_identity: String, worker: String, decider: String) -> List<FormField> {
   [
     FormField { name: "node", value: node },
-    FormField { name: "receipt_line", value: roadmap_operator_acceptance_receipt_line(receipt: sample_receipt(node: receipt_node)) },
+    FormField { name: "receipt_line", value: roadmap_operator_acceptance_receipt_line(receipt: sample_receipt(identity: receipt_identity)) },
     FormField { name: "worker_session", value: worker },
     FormField { name: "session", value: decider },
   ]
 }
 
+data fw_signed_node: String = "emitter-produces-main-rs"
+
+fn fw_signed_node_identity() -> String {
+  match plan_roadmap_node_identity(node: fw_signed_node as NonEmptyStr as RoadmapNodeId) {
+    Present { value: identity } => identity as String
+    Absent => "rn_unminted_emitter-produces-main-rs"
+  }
+}
+
 test fn an_acceptance_must_accept_the_signed_node() -> Bool {
-  match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: "node-a", receipt_node: "node-a", worker: "w", decider: "m")) {
+  match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: fw_signed_node, receipt_identity: fw_signed_node_identity(), worker: "w", decider: "m")) {
     Absent => true
     Present { value: _ } => false
   }
-    && match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: "node-a", receipt_node: "node-b", worker: "w", decider: "m")) {
-      Present { value: why } => string_contains(s: why, pattern: "the receipt accepts node-b, not the signed node node-a")
+    && match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: fw_signed_node, receipt_identity: "rn_FIXTURE_NODE_B", worker: "w", decider: "m")) {
+      Present { value: why } => string_contains(s: why, pattern: "the receipt accepts rn_FIXTURE_NODE_B, not the signed node emitter-produces-main-rs")
       Absent => false
     }
-    && match fabric_acceptance_node_refusal(fields: [FormField { name: "node", value: "node-a" }, FormField { name: "receipt_line", value: "not json" }]) {
+    && match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: "node-the-plan-never-minted", receipt_identity: "rn_FIXTURE_NODE_B", worker: "w", decider: "m")) {
+      Present { value: why } => string_contains(s: why, pattern: "the plan mints no identity for the signed node node-the-plan-never-minted")
+      Absent => false
+    }
+    && match fabric_acceptance_node_refusal(fields: [FormField { name: "node", value: fw_signed_node }, FormField { name: "receipt_line", value: "not json" }]) {
       Present { value: why } => string_contains(s: why, pattern: "does not parse")
       Absent => false
     }
 }
 
 test fn a_session_cannot_accept_its_own_work() -> Bool {
-  match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_node: "n", worker: "worker-1", decider: "manager-1")) {
+  match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_identity: "rn_FIXTURE_N", worker: "worker-1", decider: "manager-1")) {
     Absent => true
     Present { value: _ } => false
   }
-    && match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_node: "n", worker: "worker-1", decider: "worker-1")) {
+    && match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_identity: "rn_FIXTURE_N", worker: "worker-1", decider: "worker-1")) {
       Present { value: why } => string_contains(s: why, pattern: "cannot accept its own work")
       Absent => false
     }
-    && match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_node: "n", worker: "  ", decider: "manager-1")) {
+    && match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_identity: "rn_FIXTURE_N", worker: "  ", decider: "manager-1")) {
       Present { value: why } => string_contains(s: why, pattern: "names no worker")
       Absent => false
     }

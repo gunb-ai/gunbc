@@ -874,9 +874,7 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     // AN EMPTY PRESENCE SET REFUSES AT PARSE, IT DOES NOT HOLD. `EmittedPathsPresentExpected
                     // { paths: [] }` asserts "every one of nothing was emitted": it is vacuously `Held` on
                     // ANY clean compile, so a fixture author who drops the last path (or leaves the list
-                    // empty) gets a green row that observes nothing -- the empty-observation narrow (the
-                    // same reason `run_required_v2_emission` refuses an empty roster). A presence obligation
-                    // must name at least one body, or there is no subject for the row.
+                    // empty) gets a green row that observes nothing.
                     if paths.is_empty() {
                         return Err(
                             "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that \
@@ -1844,53 +1842,25 @@ fn run_census_check(
             k,
             measure,
         } => {
-            let triples: Vec<CensusRowTriple> = observed_all
-                .iter()
-                .map(|r| {
-                    (
-                        r.diagnostic_class.clone(),
-                        r.subject_name.clone(),
-                        r.blocking,
-                        r.count,
-                    )
-                })
-                .collect();
+            let triples = census_triples(observed_all);
             let sum = census_count(selector, &triples, *measure);
             let detail = format!(
                 "arm=census count measure={measure:?} sum={sum} selector={selector:?} cmp={cmp:?} k={k}"
             );
-            if census_count_holds(sum, cmp, *k) {
-                CheckVerdict::Held { detail }
-            } else {
-                CheckVerdict::DidNotHold { detail }
-            }
+            observed_verdict(census_count_holds(sum, cmp, *k), detail)
         }
         CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b } => {
             // Both sums come off the SAME observed rows: one fold, one fixture, two selectors. The
             // comparator is the existing CensusCmp applied to (sum_a, sum_b) -- Eq means the two
             // selector counts are equal, AtLeast means sel_a is at least sel_b. A NotRunnable census
             // was already refused at the top of this fn, so this arm never sees an empty histogram.
-            let triples: Vec<CensusRowTriple> = observed_all
-                .iter()
-                .map(|r| {
-                    (
-                        r.diagnostic_class.clone(),
-                        r.subject_name.clone(),
-                        r.blocking,
-                        r.count,
-                    )
-                })
-                .collect();
+            let triples = census_triples(observed_all);
             let sum_a = census_count_sum(sel_a, &triples);
             let sum_b = census_count_sum(sel_b, &triples);
             let detail = format!(
                 "arm=census selector_counts_eq sum_a={sum_a} sel_a={sel_a:?} cmp={cmp:?} sum_b={sum_b} sel_b={sel_b:?}"
             );
-            if census_count_holds(sum_a, cmp, sum_b) {
-                CheckVerdict::Held { detail }
-            } else {
-                CheckVerdict::DidNotHold { detail }
-            }
+            observed_verdict(census_count_holds(sum_a, cmp, sum_b), detail)
         }
         CensusPredicate::PrimaryBlockingClass { expected_class } => {
             // The census is read in fold order; the primary is the first row that is blocking. This is
@@ -1909,11 +1879,7 @@ fn run_census_check(
                         "arm=census primary_blocking_class expected={expected_class} first_blocking_class={} subject={}",
                         first.diagnostic_class, first.subject_name
                     );
-                    if held {
-                        CheckVerdict::Held { detail }
-                    } else {
-                        CheckVerdict::DidNotHold { detail }
-                    }
+                    observed_verdict(held, detail)
                 }
             }
         }
@@ -1951,11 +1917,10 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
         "arm=completed_emission completed={} module_count={} emitted_files={} blocking={blocking}",
         facts.completed, facts.module_count, facts.emitted_files
     );
-    if facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0 {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
+    observed_verdict(
+        facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0,
+        detail,
+    )
 }
 
 /// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
@@ -2095,11 +2060,7 @@ fn run_projection_check(
             !sig.ordered_parameter_names.contains(parameter),
         ),
     };
-    if holds {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
+    observed_verdict(holds, detail)
 }
 
 /// THE MODULE COUNT, PINNED, read from the SAME hermetic host fold. It asserts the compile processed
@@ -2127,21 +2088,7 @@ fn run_module_count_check(cmp: &CensusCmp, k: i64, observed: &Observation) -> Ch
         "arm=module_count module_count={} cmp={cmp:?} k={k}",
         facts.module_count
     );
-    if module_count_holds(facts.module_count, cmp, k) {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
-}
-
-/// THE COMPARISON a module-count pin applies, pure over already-read facts so it is unit-testable
-/// without the compiler. `Eq` requires the count to equal `k` exactly — that every module was compiled
-/// (a compiler that dropped one would green on `AtLeast 0` or `> 0`); `AtLeast` requires `>= k`.
-fn module_count_holds(module_count: i64, cmp: &CensusCmp, k: i64) -> bool {
-    match cmp {
-        CensusCmp::Eq => module_count == k,
-        CensusCmp::AtLeast => module_count >= k,
-    }
+    observed_verdict(census_count_holds(facts.module_count, cmp, k), detail)
 }
 
 /// THE SUM a `Count` selector takes over observed census rows, pure over already-extracted triples so
@@ -2277,46 +2224,18 @@ fn run_census_pair_check(
     // if the two operands were byte-identical they are the same observation (the same slot). A side that
     // could not be taken is the runner's typed `CensusPairNotRunnable { side }`, never a verdict that one
     // side answered clean.
-    let rows_a = match observed_a {
-        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
-                side: "a".to_string(),
-                cause: cause.clone(),
-            });
-        }
-    };
-    let rows_b = match observed_b {
-        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
-                side: "b".to_string(),
-                cause: cause.clone(),
-            });
-        }
-    };
-    let triples_a: Vec<(String, String, bool, i64)> = rows_a
-        .iter()
-        .map(|r| {
-            (
-                r.diagnostic_class.clone(),
-                r.subject_name.clone(),
-                r.blocking,
-                r.count,
-            )
+    use super::CompileDiagnosticCensus::{NotRunnable, Observed};
+    let refused = |side: &str, cause: &str| {
+        CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
+            side: side.into(),
+            cause: cause.to_owned(),
         })
-        .collect();
-    let triples_b: Vec<(String, String, bool, i64)> = rows_b
-        .iter()
-        .map(|r| {
-            (
-                r.diagnostic_class.clone(),
-                r.subject_name.clone(),
-                r.blocking,
-                r.count,
-            )
-        })
-        .collect();
+    };
+    let (triples_a, triples_b) = match (observed_a, observed_b) {
+        (NotRunnable(cause), _) => return refused("a", cause),
+        (_, NotRunnable(cause)) => return refused("b", cause),
+        (Observed(a), Observed(b)) => (census_triples(a), census_triples(b)),
+    };
     let held = census_pair_relation_holds(&triples_a, &triples_b, relation);
     let relation_label = match relation {
         CensusPairRelation::HistogramsEqual => "histograms_equal".to_string(),
@@ -2333,25 +2252,33 @@ fn run_census_pair_check(
             format!("count_delta(selector={selector:?}, cmp={cmp:?}, k={k}, measure={measure:?})")
         }
     };
+    let detail = format!(
+        "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
+        census_histogram_map(&triples_a),
+        census_histogram_map(&triples_b)
+    );
+    observed_verdict(held, detail)
+}
+
+fn observed_verdict(held: bool, detail: String) -> CheckVerdict {
     if held {
-        CheckVerdict::Held {
-            detail: format!(
-                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
-                census_histogram_map(&triples_a),
-                census_histogram_map(&triples_b)
-            ),
-        }
+        CheckVerdict::Held { detail }
     } else {
-        // Both histograms printed: a pair row is written and debugged by reading what the two compiles
-        // actually reported against each other, not by guessing the differential.
-        CheckVerdict::DidNotHold {
-            detail: format!(
-                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
-                census_histogram_map(&triples_a),
-                census_histogram_map(&triples_b)
-            ),
-        }
+        CheckVerdict::DidNotHold { detail }
     }
+}
+
+fn census_triples(rows: &[super::CompileDiagnosticCensusRow]) -> Vec<CensusRowTriple> {
+    rows.iter()
+        .map(|r| {
+            (
+                r.diagnostic_class.clone(),
+                r.subject_name.clone(),
+                r.blocking,
+                r.count,
+            )
+        })
+        .collect()
 }
 
 type CensusRowTriple = (String, String, bool, i64);
@@ -2847,6 +2774,25 @@ mod tests {
                 triple("UnresolvedType", "std.gone", 1)
             ]
         ));
+    }
+
+    #[test]
+    fn census_pair_refuses_the_first_unavailable_side() {
+        use crate::cli_run::CompileDiagnosticCensus::{NotRunnable, Observed};
+        let a = NotRunnable("left".into());
+        let b = NotRunnable("right".into());
+        let empty = Observed(vec![]);
+        for (left, right, expected, reason) in [
+            (&a, &empty, "a", "left"),
+            (&empty, &b, "b", "right"),
+            (&a, &b, "a", "left"),
+        ] {
+            assert!(matches!(
+                run_census_pair_check(left, right, &CensusPairRelation::HistogramsEqual),
+                CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable { side, cause })
+                    if side == expected && cause == reason
+            ));
+        }
     }
 
     /// THE RED CONTROL OF THE CENSUS-PAIR ARM. A relation between two compiles must be decided by

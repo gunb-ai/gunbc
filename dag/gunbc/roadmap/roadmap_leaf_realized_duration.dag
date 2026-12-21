@@ -10,7 +10,8 @@ import extdeps.units.iso8601_calendar {
   Iso8601CivilDate, iso8601_civil_from_days, iso8601_floor_div, iso8601_seconds_per_day, iso8601_utc_epoch_seconds,
 }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless, RoadmapNodeId }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless }
 import gunbc.roadmap.roadmap_decomposition { Expansion, WorkDecomposition, piece_member_days }
 import gunbc.roadmap.roadmap_event_log {
   Claimed, NodeAccepted, RoadmapEventDecoded, RoadmapEventEnvelope, RoadmapEventUndecodable,
@@ -90,7 +91,7 @@ type UnreadableClaim {
 }
 type AcceptanceReading = AcceptanceFound { accepted_on: Iso8601CivilDate } | NoAcceptance | AcceptanceReadRefused { refusal: RealizedFoldRefusal }
 
-fn realized_duration_fold(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, lines: List<String>) -> RealizedFold {
+fn realized_duration_fold(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: MintedIdentity, lines: List<String>) -> RealizedFold {
   match decode_all(rest: lines, number: 1, acc: []) {
     LineRefused { line_number: line_number, reason: reason } =>
       Refused { refusal: UndecodableLine { line_number: line_number, reason: reason } }
@@ -114,7 +115,7 @@ fn decode_all(rest: List<String>, number: Int, acc: List<RoadmapEventEnvelope>) 
   }
 }
 
-fn fold_ordered(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, mine: List<RoadmapEventEnvelope>) -> RealizedFold {
+fn fold_ordered(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: MintedIdentity, mine: List<RoadmapEventEnvelope>) -> RealizedFold {
   match read_claims(ordered: mine, seen: [], first: [], unreadable: [], pathless: 0, retired: 0) {
     ClaimReadRefused { refusal: refusal } => Refused { refusal: refusal }
     ClaimsRead { first: first, unreadable: unreadable, pathless: pathless, retired: retired } => match read_acceptance(mine: mine) {
@@ -209,14 +210,14 @@ fn read_acceptance(mine: List<RoadmapEventEnvelope>) -> AcceptanceReading {
   match roadmap_node_standing(envs: mine) {
     NodeAccepted { by: _, receipt: receipt } => match roadmap_acceptance_day(text: receipt.accepted_on as String) {
       Absent => AcceptanceReadRefused { refusal: AcceptanceDayUnreadable {
-        event_id: (receipt.node as String) , accepted_on: receipt.accepted_on as String } }
+        event_id: (receipt.identity as String) , accepted_on: receipt.accepted_on as String } }
       Present { value: day } => AcceptanceFound { accepted_on: day }
     }
     _ => NoAcceptance
   }
 }
 
-fn fold_priced(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: RoadmapNodeId, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, pathless: Int, retired: Int, stamp: Iso8601CivilDate?) -> RealizedFold {
+fn fold_priced(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, item: MintedIdentity, first: List<FirstClaim>, unreadable: List<UnreadableClaim>, pathless: Int, retired: Int, stamp: Iso8601CivilDate?) -> RealizedFold {
   match schedule_with_realized(d: d, e: e, workers: workers, realized: realized_input(first: first, stamp: stamp)) {
     NotScheduled { refusal: refusal } => Refused { refusal: ScheduleRefusedAtRealizedInput { refusal: refusal } }
     Scheduled { answer: answer } => match build_rows(
@@ -345,8 +346,8 @@ fn first_claim_for(first: List<FirstClaim>, path: LeafPath) -> FirstClaim? {
   first_where(first, c => c.key == path_key(p: path))
 }
 
-fn names_item(env: RoadmapEventEnvelope, item: RoadmapNodeId) -> Bool {
-  (env.event.node as String) == (item as String)
+fn names_item(env: RoadmapEventEnvelope, item: MintedIdentity) -> Bool {
+  env.event.identity == item
 }
 
 fn realized_schedule_output(fold: RealizedFold) -> String {

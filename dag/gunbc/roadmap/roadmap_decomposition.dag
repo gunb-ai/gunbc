@@ -1,6 +1,6 @@
 module gunbc.roadmap.roadmap_decomposition
 
-import gunbc.planning.piece { Piece, Tests, TestsThatExist, TestsOwed, Approval }
+import gunbc.planning.piece { Piece, MintedIdentity, Tests, TestsThatExist, TestsOwed, Approval }
 import gunbc.planning.plan { plan }
 import std.types { String, Int, Bool, List, Map }
 import std.integer { nat_to_int }
@@ -42,6 +42,7 @@ type StageDependency {
 
 type WorkDecomposition {
   node: RoadmapNodeId
+  identity: MintedIdentity
   waits_on: List<StageDependency>
   stages: List<WorkStage>
 }
@@ -81,8 +82,8 @@ fn waits(item: String, from_stage: Int, into_stage: Int) -> StageDependency {
   StageDependency { item: nid(s: item), from_stage: from_stage, into_stage: into_stage }
 }
 
-fn decomposition(node: String, waits_on: List<StageDependency>, stages: List<List<WorkPiece>>) -> WorkDecomposition {
-  WorkDecomposition { node: nid(s: node), waits_on: waits_on, stages: stages_of(stages: stages) }
+fn decomposition(node: String, identity: MintedIdentity, waits_on: List<StageDependency>, stages: List<List<WorkPiece>>) -> WorkDecomposition {
+  WorkDecomposition { node: nid(s: node), identity: identity, waits_on: waits_on, stages: stages_of(stages: stages) }
 }
 
 type UnprobedFamily {
@@ -336,7 +337,7 @@ fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPat
   let stage_index: Int = nat_to_int(n: path.stage)
   let piece_index: Int = nat_to_int(n: path.piece)
   let member_index: Int = nat_to_int(n: path.member)
-  let ds = decompositions_in(pieces: pieces, node: path.item)
+  let ds = filter(pieces, d => d.identity == path.identity)
   if count(ds) != 1 {
     false
   } else {
@@ -390,7 +391,7 @@ fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: Ro
     match grain {
       Pathless => Refused { reason: PathlessOnDecomposed { node: node } }
       AtPath { path } =>
-        if path.item != node {
+        if any(ds, d => d.identity != path.identity) {
           Refused { reason: LeafWrongItem { path: path, expected: node } }
         } else if decomposition_has_leaf_path_in(pieces: pieces, path: path) {
           Admitted { grain: grain }
@@ -404,7 +405,7 @@ fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: Ro
 fn roadmap_claimed_grain_refusal_text(reason: ClaimedGrainRefusal) -> String {
   match reason {
     LeafPathUnknown { path } => "the claimed leaf stage/" + to_string(value: nat_to_int(n: path.stage)) + "/" + to_string(value: nat_to_int(n: path.piece)) + "/" + to_string(value: nat_to_int(n: path.member)) + " is not a leaf the item's decomposition has"
-    LeafWrongItem { path, expected } => "the claimed leaf names item '" + (path.item as String) + "' but the claim is being recorded against '" + (expected as String) + "'"
+    LeafWrongItem { path, expected } => "the claimed leaf carries identity '" + (path.identity as String) + "', which is not the identity of '" + (expected as String) + "', the item the claim is being recorded against"
     PathlessOnDecomposed { node } => "the item '" + (node as String) + "' has a decomposition, so its claim must name a leaf (a whole-item claim is refused from the first landing)"
     DecompositionAmbiguous { node, count } => "the item '" + (node as String) + "' has " + to_string(value: count) + " decompositions; a claim is refused until exactly one is declared"
   }
@@ -493,6 +494,7 @@ fn schedule_piece(p: Piece) -> WorkDecomposition {
   })
   WorkDecomposition {
     node: nid(s: p.id as String),
+    identity: p.identity,
     waits_on: map(p.needs, n => waits(item: n as String, from_stage: 0, into_stage: 0)),
     stages: [WorkStage { pieces: [Leaf { label: p.name, days: Absent, evidence: evidence }] }],
   }
@@ -537,12 +539,12 @@ type Expansion
   = Expanded { occurrences: List<Occurrence>, edges: List<OccurrenceEdge>, omitted_composites: List<UnexpandedComposite>, unresolved_waits: List<UnresolvedWait> }
   | ExpansionRejected { cause: ExpansionRefusal }
 
-fn members_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, remaining: Nat, index: Nat, source: OccurrenceCount) -> List<Occurrence> {
+fn members_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, remaining: Nat, index: Nat, source: OccurrenceCount) -> List<Occurrence> {
   match remaining {
     Zero => []
     Succ { prev: k } => concat(
-      [ member_occurrence(item: item, stage: stage, piece: piece, member: index, source: source) ],
-      members_occurrences(item: item, stage: stage, piece: piece, remaining: k, index: Succ { prev: index }, source: source),
+      [ member_occurrence(item: item, identity: identity, stage: stage, piece: piece, member: index, source: source) ],
+      members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: Succ { prev: index }, source: source),
     )
   }
 }
@@ -551,8 +553,8 @@ type OccurrenceBuild
   = OccsBuilt { occurrences: List<Occurrence> }
   | OccsRejected { item: RoadmapNodeId }
 
-fn member_occurrence(item: RoadmapNodeId, stage: Nat, piece: Nat, member: Nat, source: OccurrenceCount) -> Occurrence {
-  Occurrence { path: LeafPath { item: item, stage: stage, piece: piece, member: member }, count_source: source }
+fn member_occurrence(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, member: Nat, source: OccurrenceCount) -> Occurrence {
+  Occurrence { path: LeafPath { identity: identity, stage: stage, piece: piece, member: member }, count_source: source }
 }
 
 fn declared_member_nat(n: Int) -> Optional<Nat> {
@@ -565,13 +567,13 @@ fn declared_member_nat(n: Int) -> Optional<Nat> {
   }
 }
 
-fn piece_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece, findings_count: Nat) -> OccurrenceBuild {
+fn piece_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, p: WorkPiece, findings_count: Nat) -> OccurrenceBuild {
   match p {
-    Leaf { label, days, evidence } => OccsBuilt { occurrences: [ member_occurrence(item: item, stage: stage, piece: piece, member: Zero, source: Declared) ] }
+    Leaf { label, days, evidence } => OccsBuilt { occurrences: [ member_occurrence(item: item, identity: identity, stage: stage, piece: piece, member: Zero, source: Declared) ] }
     Family { label, days, population, owner } => match population_cardinality(p: population) {
-      Unprobed { probe: _ } => OccsBuilt { occurrences: members_occurrences(item: item, stage: stage, piece: piece, remaining: findings_count, index: Zero, source: Assumed) }
+      Unprobed { probe: _ } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: findings_count, index: Zero, source: Assumed) }
       Known { members } => match declared_member_nat(n: members) {
-        Present { value: k } => OccsBuilt { occurrences: members_occurrences(item: item, stage: stage, piece: piece, remaining: k, index: Zero, source: Declared) }
+        Present { value: k } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: Zero, source: Declared) }
         Absent => OccsRejected { item: item }
       }
     }
@@ -581,14 +583,14 @@ fn piece_occurrences(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece, 
   }
 }
 
-fn stage_pieces_occurrences(item: RoadmapNodeId, stage: Nat, pieces: List<WorkPiece>, piece: Nat, findings_count: Nat) -> OccurrenceBuild {
+fn stage_pieces_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, pieces: List<WorkPiece>, piece: Nat, findings_count: Nat) -> OccurrenceBuild {
   match pieces {
     Empty => OccsBuilt { occurrences: [] }
     Cons { head: p, tail: rest } =>
-      match piece_occurrences(item: item, stage: stage, piece: piece, p: p, findings_count: findings_count) {
+      match piece_occurrences(item: item, identity: identity, stage: stage, piece: piece, p: p, findings_count: findings_count) {
         OccsRejected { item: bad } => OccsRejected { item: bad }
         OccsBuilt { occurrences: head_occs } =>
-          match stage_pieces_occurrences(item: item, stage: stage, pieces: rest, piece: Succ { prev: piece }, findings_count: findings_count) {
+          match stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: rest, piece: Succ { prev: piece }, findings_count: findings_count) {
             OccsRejected { item: bad } => OccsRejected { item: bad }
             OccsBuilt { occurrences: tail_occs } => OccsBuilt { occurrences: concat(head_occs, tail_occs) }
           }
@@ -596,18 +598,18 @@ fn stage_pieces_occurrences(item: RoadmapNodeId, stage: Nat, pieces: List<WorkPi
   }
 }
 
-fn stage_occurrences(item: RoadmapNodeId, stage: Nat, st: WorkStage, findings_count: Nat) -> OccurrenceBuild {
-  stage_pieces_occurrences(item: item, stage: stage, pieces: st.pieces, piece: Zero, findings_count: findings_count)
+fn stage_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, st: WorkStage, findings_count: Nat) -> OccurrenceBuild {
+  stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: Zero, findings_count: findings_count)
 }
 
-fn stages_occurrences(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat, findings_count: Nat) -> OccurrenceBuild {
+fn stages_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stages: List<WorkStage>, stage: Nat, findings_count: Nat) -> OccurrenceBuild {
   match stages {
     Empty => OccsBuilt { occurrences: [] }
     Cons { head: st, tail: rest } =>
-      match stage_occurrences(item: item, stage: stage, st: st, findings_count: findings_count) {
+      match stage_occurrences(item: item, identity: identity, stage: stage, st: st, findings_count: findings_count) {
         OccsRejected { item: bad } => OccsRejected { item: bad }
         OccsBuilt { occurrences: head_occs } =>
-          match stages_occurrences(item: item, stages: rest, stage: Succ { prev: stage }, findings_count: findings_count) {
+          match stages_occurrences(item: item, identity: identity, stages: rest, stage: Succ { prev: stage }, findings_count: findings_count) {
             OccsRejected { item: bad } => OccsRejected { item: bad }
             OccsBuilt { occurrences: tail_occs } => OccsBuilt { occurrences: concat(head_occs, tail_occs) }
           }
@@ -616,7 +618,7 @@ fn stages_occurrences(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat, 
 }
 
 fn all_occurrences(d: WorkDecomposition, findings_count: Nat) -> OccurrenceBuild {
-  stages_occurrences(item: d.node, stages: d.stages, stage: Zero, findings_count: findings_count)
+  stages_occurrences(item: d.node, identity: d.identity, stages: d.stages, stage: Zero, findings_count: findings_count)
 }
 
 fn occurrences_by_stage(occs: List<Occurrence>) -> Map<Int, List<Occurrence>> {
@@ -776,33 +778,33 @@ fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: 
   })
 }
 
-fn composite_reports(item: RoadmapNodeId, stages: List<WorkStage>, stage: Nat) -> List<UnexpandedComposite> {
+fn composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stages: List<WorkStage>, stage: Nat) -> List<UnexpandedComposite> {
   match stages {
     Empty => []
     Cons { head: st, tail: rest } => concat(
-      stage_composite_reports(item: item, stage: stage, st: st),
-      composite_reports(item: item, stages: rest, stage: Succ { prev: stage }),
+      stage_composite_reports(item: item, identity: identity, stage: stage, st: st),
+      composite_reports(item: item, identity: identity, stages: rest, stage: Succ { prev: stage }),
     )
   }
 }
 
-fn stage_composite_reports(item: RoadmapNodeId, stage: Nat, st: WorkStage) -> List<UnexpandedComposite> {
-  piece_list_composite_reports(item: item, stage: stage, pieces: st.pieces, piece: Zero)
+fn stage_composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, st: WorkStage) -> List<UnexpandedComposite> {
+  piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: Zero)
 }
 
-fn piece_list_composite_reports(item: RoadmapNodeId, stage: Nat, pieces: List<WorkPiece>, piece: Nat) -> List<UnexpandedComposite> {
+fn piece_list_composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, pieces: List<WorkPiece>, piece: Nat) -> List<UnexpandedComposite> {
   match pieces {
     Empty => []
     Cons { head: p, tail: rest } => concat(
-      piece_composite_report(item: item, stage: stage, piece: piece, p: p),
-      piece_list_composite_reports(item: item, stage: stage, pieces: rest, piece: Succ { prev: piece }),
+      piece_composite_report(item: item, identity: identity, stage: stage, piece: piece, p: p),
+      piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: rest, piece: Succ { prev: piece }),
     )
   }
 }
 
-fn piece_composite_report(item: RoadmapNodeId, stage: Nat, piece: Nat, p: WorkPiece) -> List<UnexpandedComposite> {
+fn piece_composite_report(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, p: WorkPiece) -> List<UnexpandedComposite> {
   match p {
-    Composite { label, stages } => [ UnexpandedComposite { path: LeafPath { item: item, stage: stage, piece: piece, member: Zero }, nested_days: piece_leaf_days(p: p) } ]
+    Composite { label, stages } => [ UnexpandedComposite { path: LeafPath { identity: identity, stage: stage, piece: piece, member: Zero }, nested_days: piece_leaf_days(p: p) } ]
     _ => []
   }
 }
@@ -820,7 +822,7 @@ fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion 
             Expanded {
               occurrences: occs,
               edges: concat(stage_barrier_edges(occs: occs), edges),
-              omitted_composites: composite_reports(item: d.node, stages: d.stages, stage: Zero),
+              omitted_composites: composite_reports(item: d.node, identity: d.identity, stages: d.stages, stage: Zero),
               unresolved_waits: unresolved,
             }
         }

@@ -50,7 +50,6 @@ use crate::v1_compiler_normalize;
 use crate::v1_compiler_parse;
 use crate::v1_compiler_resolve;
 use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
 use crate::v1_std_core::{
     diagnostic_to_message, diagnostic_to_span, empty_intern_table, is_error_diagnostic,
     is_interpreter_blocking_diagnostic, ErrorNode, InternTable, NewlineIndex, Node,
@@ -64,7 +63,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+#[cfg(test)]
+use std::sync::Mutex;
 
 pub fn build_module_path_index(source_roots: &[String]) -> HashMap<String, String> {
     // STEP 0 (census cost): a hit still deep-clones the corpus index; count the materialization.
@@ -936,17 +936,7 @@ pub fn resolve_entry_graph(
     resolve_entry_with_index(&index, entry_file)
 }
 
-type EntryGraph = (
-    Rc<v1_compiler_compile::ResolvedGraph>,
-    Rc<HashMap<String, Rc<NewlineIndex>>>,
-);
-
-// Fixed required-lane readers share successful graphs on one thread. The independent
-// whole-pool comparator never populates this store.
 thread_local! {
-    pub(super) static PROCESS_RESOLVE_STORE: RefCell<HashMap<(Vec<String>, String), EntryGraph>> =
-        RefCell::new(HashMap::new());
-
     // Whole-population operations share one thread-local index per duplicate policy.
 
     // TWO SLOTS, ONE PER POOL SEMANTICS, and the pair is what makes the memo safe rather than
@@ -1184,7 +1174,6 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
 /// 12 GiB `memory.max` on the hosted runner). They are dropped after every claim.
 #[cfg(test)]
 fn release_per_entry_graphs_on_live_pool_thread() {
-    PROCESS_RESOLVE_STORE.with(|s| s.borrow_mut().clear());
     PROCESS_RESOLVE_INDEX.with(|slots| {
         for index in slots.borrow().iter().flat_map(|slot| slot.values()) {
             clear_resolved_graph_memo_for_test(index);
@@ -1332,21 +1321,6 @@ pub fn try_process_shared_index_for_pool(
         s.borrow_mut()[slot].insert(roots_key, idx.clone());
     });
     Ok(idx)
-}
-
-#[cfg(test)]
-pub(crate) fn resolve_required_lane_graph(
-    source_roots: &[String],
-    entry_file: &str,
-) -> Result<EntryGraph, String> {
-    let key = (source_roots.to_vec(), entry_file.to_owned());
-    if let Some(hit) = PROCESS_RESOLVE_STORE.with(|store| store.borrow().get(&key).cloned()) {
-        return Ok(hit);
-    }
-    let entry = demand_acquire::resolve_required_lane_entry(source_roots, entry_file)?;
-    let graph = (entry.graph, entry.source_indices);
-    PROCESS_RESOLVE_STORE.with(|store| store.borrow_mut().insert(key, graph.clone()));
-    Ok(graph)
 }
 
 /// Empty caches over an already-indexed `source_files` map. Recorded as
@@ -1542,39 +1516,34 @@ pub(crate) fn typed_module_content_key(
 /// An override takes precedence. An external executor gets the floor and an
 /// unreadable budget refuses. A declared-only or Darwin budget is degraded.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
-    if let Ok(raw) = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES") {
-        if let Ok(n) = raw.trim().parse::<usize>() {
-            if n > 0 {
-                return Ok((
-                    n.min(TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL),
-                    "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".to_string(),
-                    false,
-                ));
-            }
-            // Zero override is invalid — fall through to derived cap.
-        }
-        // Malformed override — fall through to derived cap (fail-closed).
+    use crate::gunbc_host_memory_policy as policy;
+
+    let requested = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .unwrap_or_default();
+    // Values above the signed DAG range are already above the entry ceiling.
+    let cap = policy::typed_cache_override(i64::try_from(requested).unwrap_or(i64::MAX));
+    if cap > 0 {
+        return Ok((
+            cap as usize,
+            "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".into(),
+            false,
+        ));
     }
     let resolution = crate::memory_governor::read_host_budget_resolution();
     let source_label = resolution.label();
     use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
+    use crate::v1_rt::HostBudgetJoin;
     let (budget_bytes, degraded) = match &resolution {
         HostBudgetResolution::ExternallyBounded { .. } => {
             eprintln!(
                 "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
-            // WRAP STANDING, NOT AN ENV SUBSTITUTE FOR A CGROUP READ. The earlier comment
-            // said a BuildBuddy environment declaration cannot replace a missing observation.
-            // That still holds for bytes: this arm carries no number. What changed is that
-            // wrap already classified the process as ExternallyBoundedExecutor
-            // (`gunbc.compute.unit_bounds`); HostBudget records that standing instead of
-            // panicking HostBudgetUnreadable. CapEntriesExternallyBounded is the floor until
-            // the executor exposes a readable memory.max (`typed_module_cache_externally_bounded_dissolves_on`).
-            // SEED MIRROR of `gunbc.typed_module_cache_capacity` `CapEntriesExternallyBounded`
-            // (not `CapEntries`: that arm is a derived bound from observed/declared bytes).
-            return Ok((TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR, source_label, false));
+            // External containment supplies no byte reading. Use the policy floor.
+            return Ok((policy::typed_cache_floor() as usize, source_label, false));
         }
-        crate::memory_governor::HostBudgetResolution::Unreadable { reason } => {
+        HostBudgetResolution::Local(HostBudgetJoin::Unreadable { reason }) => {
             return Err(format!(
                 "HostBudgetUnreadable: no modeled host memory source answered ({reason}). \
                  The typed-module cache cap bounds the memory used to RESOLVE the corpus, so an \
@@ -1586,20 +1555,17 @@ pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool
                  (dag/gunbc/host/host_budget_source.dag)."
             ));
         }
-        HostBudgetResolution::Resolved {
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
             effective_bytes,
-            observation,
+            source,
             ..
-        } => (*effective_bytes, observation.source.is_degraded()),
-        HostBudgetResolution::DeclaredUnverified {
+        }) => (*effective_bytes, source.is_degraded()),
+        HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified {
             requested_bytes, ..
-        } => (*requested_bytes, true),
+        }) => (*requested_bytes, true),
     };
-    let cap = ((budget_bytes / TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE) as usize).clamp(
-        TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR,
-        TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL,
-    );
-    Ok((cap, source_label, degraded))
+    let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
+    Ok((cap as usize, source_label, degraded))
 }
 
 /// The typed-cache cap for `index`, sampled exactly ONCE for this index's
@@ -1884,7 +1850,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     // this process, so a hit is an in-run judgment.
     if let Some((graph, si, compile_clean_diags)) = index.resolved_graph_memo.borrow().get(&subject)
     {
-        record_required_lane_judged_sources(&sources);
         return Ok((graph.clone(), si.clone(), compile_clean_diags.clone()));
     }
 
@@ -1985,11 +1950,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     let reconcile_started = std::time::Instant::now();
     let (typed, provider_demands) =
         reconcile_with_typed_cache(graph.clone(), source_indices.clone(), global_table, index)?;
-    // `typed` carries the completed per-module typecheck and its diagnostics. Record the
-    // verdict before testing whether it is positive: a blocking diagnostic is stronger
-    // evidence of visibility than a green result. Parse/resolve aborts and a reconcile that
-    // produced no typed result never reach this boundary and are not credited.
-    record_required_lane_judged_sources(&sources);
     // Assembly `other` is derived only when the exclusive reconcile rows fit inside the
     // containing reconcile span. A timing overlap is an attribution refusal, never a
     // saturating clamp to a plausible zero.
@@ -2148,9 +2108,9 @@ pub(crate) fn resolved_graph_from_sources(
     strict_graph_from_resolved_sources(&sources, &result)
 }
 
-/// Apply the strict diagnostic gate and record exactly the sources the compiler judged.
+/// Apply the strict diagnostic gate.
 pub(super) fn strict_graph_from_resolved_sources(
-    sources: &[Rc<v1_compiler_compile::SourceFile>],
+    _sources: &[Rc<v1_compiler_compile::SourceFile>],
     result: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> Result<
     (
@@ -2159,12 +2119,6 @@ pub(super) fn strict_graph_from_resolved_sources(
     ),
     String,
 > {
-    if result.graph.is_some() {
-        // A produced graph is the compile-to-resolved path's completed strict judgment receipt,
-        // whether its diagnostics are positive or negative.
-        record_required_lane_judged_sources(sources);
-    }
-
     let has_errors = result
         .diagnostics
         .iter()
@@ -2212,32 +2166,6 @@ pub(super) fn strict_graph_from_resolved_sources(
     Ok((graph, result.source_indices.clone()))
 }
 
-fn required_lane_judged_module_identities_store() -> &'static Mutex<BTreeSet<String>> {
-    static STORE: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(BTreeSet::new()))
-}
-
-pub(super) fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
-    let mut identities = required_lane_judged_module_identities_store()
-        .lock()
-        .expect("required-lane resolved-module identity store poisoned");
-    for source in sources {
-        if let Some(module_path) = extract_module_path(&source.content) {
-            identities.insert(module_path);
-        }
-    }
-}
-
-#[cfg(test)]
-pub fn required_lane_judged_module_identities() -> Vec<String> {
-    required_lane_judged_module_identities_store()
-        .lock()
-        .expect("required-lane resolved-module identity store poisoned")
-        .iter()
-        .cloned()
-        .collect()
-}
-
 pub fn whole_tree_strict_sources(
     source_roots: &[String],
     exclude_substrings: &[String],
@@ -2263,28 +2191,6 @@ pub fn whole_tree_strict_sources(
     Ok(WholeTreeStrictSources {
         sources: all_sources,
         modules_resolved: total - modules_excluded,
-        modules_excluded,
-    })
-}
-
-pub fn whole_tree_resolved_ctx(
-    source_roots: &[String],
-    exclude_substrings: &[String],
-    execution_mode: v1_interpreter::ExecutionMode,
-) -> Result<WholeTreeCtx, String> {
-    let picked = whole_tree_strict_sources(source_roots, exclude_substrings)?;
-    let modules_resolved = picked.modules_resolved;
-    let modules_excluded = picked.modules_excluded;
-    let (graph, source_indices) = resolved_graph_from_sources(picked.sources)?;
-    Ok(WholeTreeCtx {
-        ctx: v1_interpreter::InterpContext::with_runtime_options(
-            graph.as_ref(),
-            source_indices,
-            execution_mode,
-            None,
-            None,
-        ),
-        modules_resolved,
         modules_excluded,
     })
 }

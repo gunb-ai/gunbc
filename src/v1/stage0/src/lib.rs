@@ -312,6 +312,17 @@ pub mod gunbc_stage0_stage0_partition_package_graph;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_test_admission;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_test_operands;
 #[allow(
     unused_imports,
@@ -324,6 +335,17 @@ pub mod gunbc_test_operands;
     clippy::all
 )]
 pub mod std_compiler_entry;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod std_execution_mode;
 #[allow(
     unused_imports,
     unused_variables,
@@ -909,6 +931,7 @@ pub mod wt_b;
 pub mod wt_common;
 #[macro_use]
 pub mod v1_interpreter_dispatch_generated;
+pub mod citation_site_roster_seed_projection_generated;
 pub mod cli_run;
 pub mod closure_identity;
 pub mod codex_app_server_stdio_session;

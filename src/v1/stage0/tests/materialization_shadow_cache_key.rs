@@ -430,10 +430,6 @@ fn worker_named(scenario: &Scenario, derivation: &str, consumer: &str) -> Worker
         .unwrap_or_else(|| panic!("no worker result line\nstdout:\n{stdout}\nstderr:\n{stderr}"));
     let json = line.rsplit_once(PREFIX).expect("worker marker").1.trim();
     let parsed: WorkerResult = serde_json::from_str(json).expect("parse worker result");
-    eprintln!(
-        "[obs] deriv={derivation} lookup={} comparison={} key={} fresh_answer={} refused={}",
-        parsed.lookup, parsed.comparison, parsed.input_digest, parsed.output_digest, parsed.refused
-    );
     parsed
 }
 

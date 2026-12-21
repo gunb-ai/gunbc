@@ -3,6 +3,7 @@
 
 use self::PrimitiveProjectionAnswer::*;
 use self::ProjectionFidelity::*;
+pub use crate::std_algebra::collection_concat_shape;
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
@@ -37,8 +38,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
-            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
+            v1_rt::string_length(&primitive_identity_slug_prefix()),
+            v1_rt::string_length(&slug),
         )
     }
 }
