@@ -92,11 +92,14 @@ test fn collins_review_json_keeps_every_qualification_of_the_survey() -> Bool {
  let provenance=match json_field(obj:v,key:"provenance") {FieldRead {value:p}=>string_field_starts(v:p,key:"agent",prefix:"operator") && string_field_starts(v:p,key:"activity",prefix:"manual-tape-ruler-and-micrometer-measurement") && string_field_starts(v:p,key:"entity",prefix:"operator-conversation/mt-collins-board-survey-2026-12-21") FieldAbsent=>false FieldMalformed {cause:_}=>false}
  provenance && string_field_starts(v:v,key:"fastening",prefix:"undetermined")
   && string_field_starts(v:v,key:"resolution",prefix:"assumed")
-  && count(array_field(v:v,key:"centre_readings"))==1 && all(array_field(v:v,key:"centre_readings"),c=>int_field_is(v:c,key:"distance_hundredths_mm",n:13000) && int_field_is(v:c,key:"cross_offset_bound_um",n:3000) && string_field_starts(v:c,key:"from",prefix:"MH1") && string_field_starts(v:c,key:"to",prefix:"MH8") && string_field_starts(v:c,key:"projected_axis",prefix:"X") && number_lexemes(vs:array_field(v:c,key:"projected_along_axis_nm"))==["129925768","130005000"])
+  && count(array_field(v:v,key:"centre_readings"))==1 && all(array_field(v:v,key:"centre_readings"),c=>int_field_is(v:c,key:"distance_hundredths_mm",n:13000) && int_field_is(v:c,key:"cross_offset_bound_um",n:3000) && string_field_is(v:c,key:"from",want:"MH1") && string_field_is(v:c,key:"to",want:"MH8") && string_field_is(v:c,key:"projected_axis",want:"X") && number_lexemes(vs:array_field(v:c,key:"projected_along_axis_nm"))==["129925768","130005000"])
   && string_field_starts(v:v,key:"coverage",prefix:"keyhole pads only")
   && count(points)==10 && all(points,p=>string_field_starts(v:p,key:"pair_assignment",prefix:"which reading belongs to which edge was inferred"))
   && count(published)==1 && all(published,p=>int_field_is(v:p,key:"width_minus_envelope_um",n:-4475) && int_field_is(v:p,key:"depth_minus_envelope_um",n:-469))
 }
 fn number_lexemes(vs:List<JsonValue>) -> List<String> {
  flat_map(vs,x=>match x {JsonNumber {lexeme:l}=>[l] JsonArray {elements:_}=>[] JsonObject {members:_}=>[] JsonNull=>[] JsonBool {value:_}=>[] JsonString {value:_}=>[]})
+}
+fn string_field_is(v:JsonValue,key:String,want:String) -> Bool {
+ match json_field_string(obj:v,key:key) {FieldRead {value:x}=>x==want FieldAbsent=>false FieldMalformed {cause:_}=>false}
 }

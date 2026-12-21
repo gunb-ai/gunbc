@@ -257,3 +257,11 @@ test fn a_second_centre_reading_for_the_same_pair_refuses() -> Bool {
     CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
   }
 }
+
+test fn a_second_centre_reading_on_another_pair_refuses() -> Bool {
+  let second = SurveySpan { axis: Axis2X, low: SurveyHoleCentre { hole: CollinsMh8 }, high: SurveyHoleCentre { hole: CollinsMh9 }, reading: MicrometerCentreToCentre { hundredths: 12237, cross_offset_bound_micrometres: 3000 }, assignment: SpanStatedByOperator }
+  match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [second]))) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
+  }
+}
