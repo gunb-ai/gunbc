@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_work_gate_read
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, NonEmptyStr }
 import std.optional { Present, Absent }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_spawn_mode }
@@ -11,6 +12,7 @@ import gunbc.roadmap.roadmap_spawn_mode {
 import gunbc.roadmap.roadmap_operator_order { FirstAttemptNotObserved, OperatorOrderEvidence, GateClockNotRead }
 import gunbc.roadmap.roadmap_operator_order_rows { operator_order_evidence_now, operator_order_rows }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_first_standing_for_instance }
+
 
 fn work_gate_standing_read(instance: HostDashboardInstance, work: WorkStart) -> WorkGateStanding {
   match work_gate_consultation(mode: dashboard_instance_spawn_mode(instance: instance), work: work) {
@@ -54,11 +56,11 @@ fn work_gate_admit_attempt_step(instance: HostDashboardInstance, node_id: NonEmp
   }
 }
 
-fn work_gate_admit_automatic_step(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> AttemptStepAdmission {
+fn work_gate_admit_automatic_step(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> AttemptStepAdmission {
   work_gate_admit_attempt_step(instance: instance, node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr })
 }
 
-fn work_gate_admit_operator_step(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> AttemptStepAdmission {
+fn work_gate_admit_operator_step(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, step: OperatorStepKind, expected_head: String) -> AttemptStepAdmission {
   work_gate_admit_attempt_step(
     instance: instance,
     node_id: node_id as NonEmptyStr,
@@ -67,7 +69,7 @@ fn work_gate_admit_operator_step(instance: HostDashboardInstance, node_id: Strin
   )
 }
 
-fn admitted_attempt_step_mismatch(admitted: AdmittedAttemptStep, instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String? {
+fn admitted_attempt_step_mismatch(admitted: AdmittedAttemptStep, instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> String? {
   if admitted.instance_id != instance.instance_id || (admitted.node_id as String) != node_id || (admitted.attempt_key as String) != attempt_key {
     Present { value: join(["the step's admission was decided for ", admitted.instance_id as String, ":", admitted.node_id as String, "+", admitted.attempt_key as String, ", not for ", instance.instance_id as String, ":", node_id, "+", attempt_key, "; nothing was run"], "") }
   } else {

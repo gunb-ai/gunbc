@@ -7,6 +7,7 @@ import extdeps.shell
 import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_submission { HandoffPublished }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
 import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_directory_text, AttemptDirectoryRoot }
@@ -59,6 +60,8 @@ fn wet_claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn wet_node() -> RoadmapNodeId { wet_node_id as RoadmapNodeId }
 
+fn wet_identity() -> MintedIdentity { "rn_FIXTURE_RESULT_APPEND_WET" as MintedIdentity }
+
 fn wet_principal(subject: String) -> EventPrincipal {
   EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
 }
@@ -69,7 +72,7 @@ fn wet_fabric() -> EventPrincipal {
 
 fn wet_claimed_event() -> RoadmapEvent {
   RoadmapEvent {
-    node: wet_node(),
+    identity: wet_identity(),
     author: wet_fabric(),
     parent: none,
     kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-requester"), grain: Pathless },
@@ -230,8 +233,8 @@ fn judge_result_appends(instance: HostDashboardInstance, layout: RoadmapEventCar
     CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
       wet_claim("could not read log before result-return at " + step + ": " + reason, false)
     CarrierClosed { result: AllEventsRead { envelopes: log_after_claim }, close: _ } => {
-      let road_binding_1 = RoadmapResultBinding { node: wet_node(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
-      let road_binding_2 = RoadmapResultBinding { node: wet_node(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
+      let road_binding_1 = RoadmapResultBinding { identity: wet_identity(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
+      let road_binding_2 = RoadmapResultBinding { identity: wet_identity(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
       let progress_1 = wet_progress_for(attempt_one_key)
       let progress_2 = wet_progress_for(attempt_two_key)
 
@@ -295,8 +298,8 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
         (e.id as String) == (claim_id as String)
           && match e.event.kind { Claimed { assignee: _, return_to: _, grain: _ } => true  _ => false })
 
-      let road_binding_1 = RoadmapResultBinding { node: wet_node(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
-      let road_binding_2 = RoadmapResultBinding { node: wet_node(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
+      let road_binding_1 = RoadmapResultBinding { identity: wet_identity(), attempt: attempt_one_key as NonEmptyStr, claim: claim_id }
+      let road_binding_2 = RoadmapResultBinding { identity: wet_identity(), attempt: attempt_two_key as NonEmptyStr, claim: claim_id }
       let progress_1 = wet_progress_for(attempt_one_key)
       let progress_2 = wet_progress_for(attempt_two_key)
 
@@ -314,13 +317,13 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
       }
 
       let direct_id_1 = match roadmap_bound_result_append(
-        instance: instance, node: wet_node(), attempt: attempt_one_key,
+        instance: instance, identity: wet_identity(), node: wet_node(), attempt: attempt_one_key,
         outcome: wet_outcome_one(), author: wet_fabric(), recorded_at: wet_recorded_at) {
         CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: _ } => id as String
         _ => ""
       }
       let direct_id_2 = match roadmap_bound_result_append(
-        instance: instance, node: wet_node(), attempt: attempt_two_key,
+        instance: instance, identity: wet_identity(), node: wet_node(), attempt: attempt_two_key,
         outcome: wet_outcome_one(), author: wet_fabric(), recorded_at: wet_recorded_at) {
         CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: _ } => id as String
         _ => ""
@@ -371,7 +374,7 @@ fn judge_readback(instance: HostDashboardInstance, layout: RoadmapEventCarrierLa
                 && claim_balance_balances(t: t)
                 && count(ns) == 1
                 && any(ns, n =>
-                  (n.node as String) == wet_node_id
+                  n.identity == wet_identity()
                     && count(n.rows) == 1
                     && any(n.rows, r =>
                       (r.claim as String) == (claim_id as String)

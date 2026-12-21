@@ -1,5 +1,6 @@
 module test.claim.dispatch_attempt_report_surface_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, FilePath, Int, String }
 import std.optional { Present }
@@ -47,7 +48,7 @@ fn surface_publication_subject_at(node: String, key: String, head: String) -> Ro
     node_id: node,
     attempt_key: key,
     repository: gunbc_repository,
-    branch: dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key) as NonEmptyStr,
+    branch: dispatch_branch_name(node_id: node as NonEmptyStr as MintedIdentity, attempt_key: key) as NonEmptyStr,
     expected_base: "main" as NonEmptyStr,
     expected_head: head,
   }
@@ -252,7 +253,7 @@ fn report_repo_seeded(instance: HostDashboardInstance) -> Bool {
 fn report_branch_made(instance: HostDashboardInstance, node: String, key: String) -> Bool {
   report_git(
     instance: instance,
-    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key)],
+    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as MintedIdentity, attempt_key: key)],
   )
 }
 
