@@ -621,15 +621,11 @@ impl RemoteClientUnavailable {
 /// The refusal receipt's one line: the same `served`/`refused_at` keys the remote client writes,
 /// so a reader of `.gunbc-remote-receipts/` reads one shape whichever side refused.
 pub fn remote_client_unavailable_receipt(cause: &RemoteClientUnavailable) -> String {
-    let escape = |text: &str| {
-        text.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n")
-    };
+    let string = |text: &str| serde_json::Value::String(text.to_string()).to_string();
     format!(
-        "{{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":\"{}\",\"detail\":\"{}\"}}\n",
-        cause.word(),
-        escape(&cause.detail())
+        "{{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":{},\"detail\":{}}}\n",
+        string(cause.word()),
+        string(&cause.detail())
     )
 }
 
@@ -783,13 +779,27 @@ mod bootstrap_operation_launcher_tests {
 
     #[test]
     fn the_refusal_receipt_is_one_json_line_in_the_remote_clients_shape() {
-        let line = remote_client_unavailable_receipt(&RemoteClientUnavailable::ClientSlotRefused {
-            detail: "a \"quoted\" slot\nsecond line".to_string(),
-        });
+        let detail = "a \"quoted\" slot\nsecond line\twith a tab\r, a CR and \u{1} a C0 control";
+        let line =
+            remote_client_unavailable_receipt(&RemoteClientUnavailable::IdentityFileAbsent {
+                path: detail.to_string(),
+            });
         assert_eq!(line.matches('\n').count(), 1, "{line}");
-        assert!(line.starts_with("{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":\"client-slot-refused\""), "{line}");
-        assert!(
-            line.contains("a \\\"quoted\\\" slot\\nsecond line"),
+        assert!(line.starts_with("{\"served\":false,\"refused_at\":\"remote-client\",\"cause\":\"identity-file-absent\""), "{line}");
+        let parsed: serde_json::Value =
+            serde_json::from_str(line.trim_end()).expect("the receipt is JSON");
+        assert_eq!(parsed["served"], serde_json::Value::Bool(false), "{line}");
+        assert_eq!(parsed["refused_at"], "remote-client", "{line}");
+        assert_eq!(parsed["cause"], "identity-file-absent", "{line}");
+        assert_eq!(
+            parsed["detail"].as_str(),
+            Some(
+                RemoteClientUnavailable::IdentityFileAbsent {
+                    path: detail.to_string()
+                }
+                .detail()
+                .as_str()
+            ),
             "{line}"
         );
         let words = [
