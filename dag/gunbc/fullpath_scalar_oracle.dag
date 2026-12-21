@@ -359,11 +359,19 @@ fn run13_main() -> CliWireResponse {
         CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
       } else {
         let rows = r13_rows()
+        let rows2 = fold_list(xs: rows, empty: [], cons: fn(acc, r) { if (r.call == "Ok") || (r.call == "Err") { acc } else { list_snoc_item(xs: acc, item: r) } })
         let sides = roster_home_sides(rows: rows, prepared: prepared, lex: lex)
+        let sides2 = roster_home_sides(rows: rows2, prepared: prepared, lex: lex)
         let closures = roster_control_closures()
         let outcome = roster_sweep_text_rows(sides: sides, companions: [], path: subject_file, text: read.content, prepared: prepared, lex: lex, candidates: rows, closures: closures)
+        let outcome2 = roster_sweep_text_rows(sides: sides2, companions: [], path: subject_file, text: read.content, prepared: prepared, lex: lex, candidates: rows2, closures: closures)
         let applied = roster_applied(before: read.content, outcome: outcome)
+        let applied2 = roster_applied(before: read.content, outcome: outcome2)
         let after = match applied {
+          RosterApplyWritten { content: c } => c
+          RosterApplyRefused { reason: r } => concat("[APPLY-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
+        }
+        let after2 = match applied2 {
           RosterApplyWritten { content: c } => c
           RosterApplyRefused { reason: r } => concat("[APPLY-REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
         }
@@ -372,12 +380,22 @@ fn run13_main() -> CliWireResponse {
           RosterRefused { reason: r } => concat("REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
           _ => "EDITED\n"
         }
+        let verdict2 = match outcome2 {
+          RosterClean => "CLEAN\n"
+          RosterRefused { reason: r } => concat("REFUSED ", concat(roster_refusal_text(reason: r), "\n"))
+          _ => "EDITED\n"
+        }
         let h = concat("=== RUN13 ", concat(subject_home, " mechanical qualified-reference conversion ===\n"))
-        let h2 = concat(h, concat("CANDIDATE_ROWS ", concat(num(length(xs: rows)), "\n")))
-        let h3 = concat(h2, concat("VERDICT ", verdict))
-        let h4 = concat(h3, "\n----- BEFORE -----\n")
-        let h5 = concat(h4, concat(read.content, "\n----- AFTER -----\n"))
-        CliWirePrintable { bytes: concat(h5, after), exit: ExitSuccess }
+        let h2 = concat(h, concat("PASS-A ALL-ROWS CANDIDATE_ROWS ", concat(num(length(xs: rows)), "\n")))
+        let h3 = concat(h2, concat("PASS-A VERDICT ", verdict))
+        let h4 = concat(h3, "\n----- BEFORE (unedited subject) -----\n")
+        let h5 = concat(h4, concat(read.content, "\n----- AFTER-A (all rows) -----\n"))
+        let h6 = concat(h5, concat(after, "\n----- PASS-B DIAGNOSTIC: CALL-HEADS-ONLY, excludes Ok/Err constructor heads -----\n"))
+        let h7 = concat(h6, "NOTE: AFTER-B is a DIAGNOSTIC readability sample, NOT a converted std.unicode.scalar: the module is NOT converted until its Ok/Err value-position constructor heads (Ok { value: cp }, Err { .. }) qualify too. It shows what the sweep produces for the 6 true call heads only.\n")
+        let h8 = concat(h7, concat("PASS-B CANDIDATE_ROWS ", concat(num(length(xs: rows2)), "\n")))
+        let h9 = concat(h8, concat("PASS-B VERDICT ", verdict2))
+        let h10 = concat(h9, "\n----- AFTER-B (call-heads-only) -----\n")
+        CliWirePrintable { bytes: concat(h10, after2), exit: ExitSuccess }
       }
     }
   }
