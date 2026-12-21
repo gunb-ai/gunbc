@@ -20020,20 +20020,17 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Bool(b) => Ok(serde_json::Value::Bool(*b)),
             v1_interpreter::Value::Int(n) => Ok(serde_json::json!(*n)),
             v1_interpreter::Value::Float(f) => Ok(serde_json::json!(*f)),
-            Value::Str(s) => {
-                if s.starts_with('[') || s.starts_with('{') {
-                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(s) {
-                        // An inlined JSON string counts at its own depth, and refuses here rather
-                        // than handing the reader a document deeper than it reads.
-                        let _inlined = crate::v1_interpreter::claim_json_nesting(
-                            crate::v1_interpreter::json_container_depth(&parsed),
-                            "",
-                        )?;
-                        return Ok(parsed);
-                    }
-                }
-                Ok(serde_json::Value::String(s.to_string()))
-            }
+            // A STRING IS A STRING. The encoder used to test whether the text began with `[` or
+            // `{`, and if it parsed, hand back the PARSED DOCUMENT instead of the text. That is a
+            // meaning fork in the shared route: for every consumer of this encoder, text silently
+            // stopped being text depending on its first character, and a consumer decoding into a
+            // typed field got `invalid type: map, expected a string` for a value whose declaration
+            // says String. The one convention that wanted the reinterpretation is an authored REST
+            // body spelling its payload as an inlined JSON document; that convention belongs to
+            // the transport that authored it, so it now re-parses at its own read
+            // (`interpreted_transport_body_json` in v1_interpreter.rs), under the same nesting
+            // guard, and nothing else on this route can turn text into structure.
+            v1_interpreter::Value::Str(s) => Ok(serde_json::Value::String(s.to_string())),
             v1_interpreter::Value::List(items) => {
                 let _array = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut arr = Vec::with_capacity(items.len());
