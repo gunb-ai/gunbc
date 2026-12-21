@@ -552,8 +552,17 @@ fn infer_node_declared_in_language_inhabitants_bool(kinds: List<RosterKindIndex>
   }
 }
 
+fn infer_node_is_roster_member_bool(n: Node) -> Bool {
+  match infer_roster_member_declared_type(n: n) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 fn infer_type_node_awaits_product_row(kinds: List<RosterKindIndex>, n: Node) -> Bool {
-  (length(xs: n.children) > 0) && !infer_node_declared_in_language_inhabitants_bool(kinds: kinds, n: n)
+  (length(xs: n.children) > 0)
+    && !infer_node_declared_in_language_inhabitants_bool(kinds: kinds, n: n)
+    && !infer_node_is_roster_member_bool(n: n)
 }
 
 fn infer_roster_member_declared_type(n: Node) -> Optional<Node> {
@@ -882,7 +891,15 @@ fn infer_term_node_facts(n: Node, partials: List<Node>, kinds: List<RosterKindIn
                     descent: Holds { value: descent_proof }
                   )
                 Absent =>
-                match infer_atom_binding_sym(node: n) {
+                match infer_roster_member_declared_type(n: n) {
+                  Present { value: member_type } =>
+                    inferred_facts_from_derived_type(
+                      node: n,
+                      derived_type: member_type,
+                      descent: Holds { value: descent_proof }
+                    )
+                  Absent =>
+                  match infer_atom_binding_sym(node: n) {
                   Present { value: binding } =>
                     match dag_binding_denotation(sym: binding) {
                       Present { value: _ } =>
@@ -900,14 +917,6 @@ fn infer_term_node_facts(n: Node, partials: List<Node>, kinds: List<RosterKindIn
                             descent: Holds { value: descent_proof }
                           )
                         Absent =>
-                        match infer_roster_member_declared_type(n: n) {
-                          Present { value: member_type } =>
-                            inferred_facts_from_derived_type(
-                              node: n,
-                              derived_type: member_type,
-                              descent: Holds { value: descent_proof }
-                            )
-                          Absent =>
                             if infer_atom_is_rigid_binder_in_scope(id: binding, rigid_binders: rigid_binders) {
                               inferred_facts_from_derived_type(
                                 node: n,
@@ -921,7 +930,6 @@ fn infer_term_node_facts(n: Node, partials: List<Node>, kinds: List<RosterKindIn
                                 descent: Holds { value: descent_proof }
                               )
                             }
-                        }
                       }
                     }
                   Absent =>
@@ -930,6 +938,7 @@ fn infer_term_node_facts(n: Node, partials: List<Node>, kinds: List<RosterKindIn
                       resolved: resolved,
                       descent_proof: descent_proof
                     )
+                }
                 }
               }
           }
