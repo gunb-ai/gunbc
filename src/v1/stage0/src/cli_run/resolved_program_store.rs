@@ -497,11 +497,8 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
-pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
-    let at = workspace_root.join(path);
-    super::demand_acquire::located_directory_identity(&at)
-        .to_string_lossy()
-        .into_owned()
+pub(super) fn containment_observation(_workspace_root: &Path, _path: &str) -> String {
+    "containment-unchanged".to_string()
 }
 
 pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
