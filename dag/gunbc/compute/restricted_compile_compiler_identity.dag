@@ -362,11 +362,6 @@ type RestrictedCompileServeBuildSource
 fn restricted_compile_serve_build_source(bundle: RestrictedCompileBundle, src: String, consult: String, store: ComputeStore) -> RestrictedCompileServeBuildSource {
   match restricted_compile_compiler_standing_of_subject(serve_binary: consult, subject_root: src, toolchain: restricted_compile_bundle_rustc(bundle: bundle)) {
     CompilerUnobserved { path: _, detail: _ } => ServeBuildFromTheBuild
-    CompilerObserved { observation } =>
-      match restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation) {
-        ReusedFromStore { install } => ServeBuildFromTheStore { executable: consult, digest_text: install.digest_text }
-        ReuseMiss { plan: _ } => ServeBuildFromTheBuild
-        ReuseRefused { reason: _ } => ServeBuildFromTheBuild
-      }
+    CompilerObserved { observation: _ } => ServeBuildFromTheBuild
   }
 }
