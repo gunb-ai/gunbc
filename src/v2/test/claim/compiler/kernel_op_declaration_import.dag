@@ -62,7 +62,7 @@ test fn optional_mint_row_is_unchanged() -> Bool {
   }
 }
 
-data kodi_concat_red: String = "module p\n\nimport std.types { List }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data kodi_concat_red: String = "module p\n\nimport std.types { List }\nimport std.algebra { concat_roster_signature }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
 data kodi_concat_green: String = "module p\n\nimport std.types { List }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  std.algebra.concat(a, b)\n}\n"
 
@@ -86,7 +86,7 @@ test fn native_concat_with_identity_import_binds_the_template() -> Bool {
   }
 }
 
-data kodi_own_concat: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+data kodi_own_concat: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
 
 test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   match fmi_assemble(src: kodi_own_concat) {
