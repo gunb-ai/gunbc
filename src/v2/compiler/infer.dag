@@ -57,7 +57,7 @@ import std.optional {
   optional_present
 }
 import v2.std.qualified_name { DeclarationDenotation, QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
-import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection, positional_payload_field_name }
+import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, node_arrow_declared_type_node_optional, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection, positional_payload_field_name }
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
@@ -1643,7 +1643,7 @@ fn infer_established_value_type_optional(ret: Node) -> Optional<Node> {
 }
 
 fn infer_arrow_declared_return_type(arrow: Node) -> Optional<Node> {
-  match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
+  match node_arrow_declared_type_node_optional(arrow: arrow) {
     Absent => Absent
     Present { value: ret } =>
       match infer_atom_binding_sym(node: ret) {
@@ -1666,7 +1666,7 @@ fn infer_application_result_type(
   match infer_arrow_declared_return_type(arrow: arrow) {
     Present { value: kernel } => Present { value: kernel }
     Absent =>
-      match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
+      match node_arrow_declared_type_node_optional(arrow: arrow) {
         Absent => Absent
         Present { value: ret } =>
           match ret.kind {
@@ -3961,7 +3961,7 @@ fn infer_algebra_field_codomain_result(field_type: Node, carrier: Node, operand_
       match infer_operator_arrow(operator: op) {
         Absent => AlgebraFieldRowMalformed { cause: ^algebra_field_type_not_an_arrow }
         Present { value: arrow } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
+          match node_arrow_declared_type_node_optional(arrow: arrow) {
             Absent => AlgebraFieldRowMalformed { cause: ^algebra_field_type_not_an_arrow }
             Present { value: codomain } =>
               match infer_algebra_field_declared_arity(arrow: arrow) {
@@ -5684,7 +5684,7 @@ fn infer_expected_return_seed(site: InferJudgedSite, entries: Map<Node, List<Inf
           match infer_application_callee_arrow_with_facts(node: application, entries: entries) {
             Absent => infer_no_type_variable_instances()
             Present { value: arrow } =>
-              match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
+              match node_arrow_declared_type_node_optional(arrow: arrow) {
                 Absent => infer_no_type_variable_instances()
                 Present { value: returned } =>
                   if inhabitance_node_mentions_type_variable(n: returned, type_variables: type_params) {
