@@ -179,10 +179,10 @@ pub enum Commands {
         #[arg(long)]
         eval_step_standing: bool,
         /// Run here instead of on a remote-build serving host. Without it, //test/claim
-        /// targets run remotely, and when no remote host can be asked the request
-        /// refuses, typed, with its receipt: nothing runs here instead. Also local:
-        /// --wet, --record, a run under GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT
-        /// (a served or deployed unit), or GUNBC_TEST_ROUTE=local.
+        /// targets run remotely by default and refuse when remote does not serve them;
+        /// nothing runs here in their place. Also local: --wet, --record, a run under
+        /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
+        /// or GUNBC_TEST_ROUTE=local.
         #[arg(long)]
         local: bool,
         /// Pin a //test/claim request to one remote-build host. The remote client reads

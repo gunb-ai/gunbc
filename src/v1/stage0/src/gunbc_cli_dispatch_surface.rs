@@ -952,7 +952,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "local".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run remotely, and when no remote host can be asked the request".to_string(), "refuses, typed, with its receipt: nothing runs here instead. Also local:".to_string(), "--wet, --record, a run under GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT".to_string(), "(a served or deployed unit), or GUNBC_TEST_ROUTE=local.".to_string()]),
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run remotely by default and refuse when remote does not serve them;".to_string(), "nothing runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: cli_remote_build_host_option_field(),
