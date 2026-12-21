@@ -40,12 +40,15 @@ type MeasuredMountPoint {
 }
 type MeasuredOutlineEdge {letter:NonEmptyStr,place:NonEmptyStr,axis:NonEmptyStr,low_nm:Int,high_nm:Int}
 type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer}
-type StandardFeatureStanding = CorrespondenceJudgedByOperatorDespiteUnexplainedOffset
+type StandardFeatureStanding = CorrespondenceInferredDespiteUnexplainedOffset
+type StandardFeatureLabelStanding = LabelRowOrderInferredFromPhotograph
+type StandardFeaturePlacement = OffsetFromEachSurveyedWall
 type StandardFeatureCorrespondence {
  label:NonEmptyStr,feature:NonEmptyStr,source:ExternalAuthority,standing:StandardFeatureStanding,
+ label_standing:StandardFeatureLabelStanding,placement:StandardFeaturePlacement,
  from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
 }
-type StandardSpacingCheck {from:NonEmptyStr,to:NonEmptyStr,method:NonEmptyStr,reading_um:Int,reference_um:Int}
+type StandardSpacingCheck {from:NonEmptyStr,to:NonEmptyStr,method:NonEmptyStr,reading_um:Int,reference_um:Int,observed_hole_diameter_um:Int,reference_hole_diameter_um:Int}
 type MeasuredCentreReading {from:NonEmptyStr,to:NonEmptyStr,along_axis:NonEmptyStr,distance_hundredths_mm:Nat,cross_offset_bound_um:Nat,projected_low_nm:Int,projected_high_nm:Int}
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
@@ -190,14 +193,18 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"standard_features",value:json_array(elements:map(r.standard_features,f=>json_object(members:[
  json_kv(key:"label",value:json_string(s:f.label)),json_kv(key:"feature",value:json_string(s:f.feature)),
  json_kv(key:"source",value:json_string(s:uri_wire(uri:f.source.uri) as String)),
- json_kv(key:"standing",value:json_string(s:match f.standing {CorrespondenceJudgedByOperatorDespiteUnexplainedOffset=>"judged by the operator: hole size, spacing proportions and cutout width agree, while the measured spacings sit 0.8 to 1.1 mm short of the reference for a reason not established; positions are the reference placed on the surveyed cutout, not measured"})),
+ json_kv(key:"standing",value:json_string(s:match f.standing {CorrespondenceInferredDespiteUnexplainedOffset=>"inferred by the assistant at the operator's request, the operator having declined further measurement: the observed hole diameter, the spacing proportions and the cutout width agree with the reference, while the spacing readings do not reconcile with it under the recalled contact method; positions are the reference placed on the surveyed cutout, not measured"})),
+ json_kv(key:"label_assignment",value:json_string(s:match f.label_standing {LabelRowOrderInferredFromPhotograph=>"which label sits nearest the cutout floor was read from a photograph; the spacing readings are symmetric and cannot confirm it"})),
+ json_kv(key:"placement",value:json_string(s:match f.placement {OffsetFromEachSurveyedWall=>"each column is placed at the reference offset outside its own surveyed wall, so the columns' separation follows the surveyed cutout width rather than the reference width"})),
  json_kv(key:"from_left_nm",value:json_array(elements:[json_int(n:f.from_left_low_nm),json_int(n:f.from_left_high_nm)])),
  json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:f.from_front_low_nm),json_int(n:f.from_front_high_nm)]))
  ])))),
  json_kv(key:"standard_spacing_checks",value:json_array(elements:map(r.standard_spacing,c=>json_object(members:[
  json_kv(key:"from",value:json_string(s:c.from)),json_kv(key:"to",value:json_string(s:c.to)),json_kv(key:"method",value:json_string(s:c.method)),
  json_kv(key:"reading_um",value:json_int(n:c.reading_um)),json_kv(key:"reference_um",value:json_int(n:c.reference_um)),
- json_kv(key:"reading_minus_reference_um",value:json_int(n:c.reading_um-c.reference_um))
+ json_kv(key:"observed_hole_diameter_um",value:json_int(n:c.observed_hole_diameter_um)),json_kv(key:"reference_hole_diameter_um",value:json_int(n:c.reference_hole_diameter_um)),
+ json_kv(key:"reading_minus_reference_um",value:json_int(n:c.reading_um-c.reference_um)),
+ json_kv(key:"if_recalled_outer_contact_centre_minus_reference_um",value:json_int(n:c.reading_um-c.observed_hole_diameter_um-c.reference_um))
  ])))),
  json_kv(key:"published_extents",value:json_array(elements:map(r.published,x=>json_object(members:[
  json_kv(key:"source",value:json_string(s:uri_wire(uri:x.source.uri) as String)),

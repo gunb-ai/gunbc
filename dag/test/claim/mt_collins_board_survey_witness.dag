@@ -16,7 +16,7 @@ import product.printed_chassis.mt_collins_board_survey {
   survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles, SurveyCentreDistanceInfeasible, SurveyCentreReadingNotPositive, SurveyCentreReadingsRepeated,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
-  guide_correspondence, guide_spacing_checks, collins_ocp_guide_spacing_2026_12_21, collins_board_frame,
+  guide_correspondence, guide_spacing_checks, collins_ocp_guide_spacing_2026_12_21, collins_ocp_guide_hole_diameter_2026_12_21, collins_board_frame,
 }
 import product.printed_chassis.cassette_profiles { mt_collins_profile }
 import extdeps.standards.ocp_nic_3_0 { ocp_nic_3_sff_straddle_guide_reference }
@@ -278,7 +278,10 @@ test fn the_ocp_guide_holes_sit_on_the_surveyed_cutout_and_on_the_board() -> Boo
 }
 
 test fn the_guide_spacing_readings_report_their_shortfall_against_the_reference() -> Bool {
-  map(guide_spacing_checks(g: ocp_nic_3_sff_straddle_guide_reference, readings: collins_ocp_guide_spacing_2026_12_21.value), c => c.reading_um - c.reference_um) == [-760, -760, -760, -800, -1100]
+  let cs = guide_spacing_checks(g: ocp_nic_3_sff_straddle_guide_reference, readings: collins_ocp_guide_spacing_2026_12_21.value, observed_diameter: collins_ocp_guide_hole_diameter_2026_12_21.value)
+  map(cs, c => c.reading_um - c.reference_um) == [-760, -760, -760, -800, -1100]
+    && map(cs, c => c.reading_um - c.observed_hole_diameter_um - c.reference_um) == [-2760, -2760, -2760, -2800, -3100]
+    && all(cs, c => c.observed_hole_diameter_um == 2000 && c.reference_hole_diameter_um == 2000)
 }
 
 test fn a_second_centre_reading_on_another_pair_refuses() -> Bool {

@@ -16,7 +16,7 @@ import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.standards.ocp_nic_3_0 { OcpNic3BaseboardGuideReference, ocp_nic_3_0_cad_0v91_authority }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceJudgedByOperatorDespiteUnexplainedOffset, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
+import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceInferredDespiteUnexplainedOffset, LabelRowOrderInferredFromPhotograph, OffsetFromEachSurveyedWall, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -625,6 +625,11 @@ data collins_ocp_guide_spacing_2026_12_21: RecordedFact<List<GuideSpacingReading
   ],
 }
 
+data collins_ocp_guide_hole_diameter_2026_12_21: RecordedFact<LengthReading> = RecordedFact {
+  id: "mt-collins-ocp-guide-hole-diameter-2026-12-21",
+  value: RulerMillimetres { millimetres: 2 },
+}
+
 fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
 
 fn row_offset_um(g: OcpNic3BaseboardGuideReference, row: Int) -> Int? {
@@ -663,7 +668,7 @@ fn guide_reference_distance_um(g: OcpNic3BaseboardGuideReference, from: NonEmpty
   }
 }
 
-fn guide_spacing_checks(g: OcpNic3BaseboardGuideReference, readings: List<GuideSpacingReading>) -> List<StandardSpacingCheck> {
+fn guide_spacing_checks(g: OcpNic3BaseboardGuideReference, readings: List<GuideSpacingReading>, observed_diameter: LengthReading) -> List<StandardSpacingCheck> {
   flat_map(readings, r => match guide_reference_distance_um(g: g, from: r.from, to: r.to) {
     Absent => []
     Present { value: d } => [StandardSpacingCheck {
@@ -671,6 +676,8 @@ fn guide_spacing_checks(g: OcpNic3BaseboardGuideReference, readings: List<GuideS
       method: match r.method { OuterEdgeToOuterEdgeAsRecalled => "outer edge to outer edge, as the operator recalls it" },
       reading_um: reading_nanometres(r: r.reading) / 1000,
       reference_um: d,
+      observed_hole_diameter_um: reading_nanometres(r: observed_diameter) / 1000,
+      reference_hole_diameter_um: um(m: g.guide_hole_diameter),
     }]
   })
 }
@@ -689,7 +696,8 @@ fn guide_correspondence(edges: List<SurveyedEdge>, g: OcpNic3BaseboardGuideRefer
             let shift = match h.column { GuideColumnTongue => 0 - um(m: g.guide_hole_offset_from_wall) GuideColumnIo => um(m: g.guide_hole_offset_from_wall) }
             [StandardFeatureCorrespondence {
               label: h.label, feature: "OCP NIC 3.0 SFF straddle-mount card-guide hole",
-              source: ocp_nic_3_0_cad_0v91_authority, standing: CorrespondenceJudgedByOperatorDespiteUnexplainedOffset,
+              source: ocp_nic_3_0_cad_0v91_authority, standing: CorrespondenceInferredDespiteUnexplainedOffset,
+              label_standing: LabelRowOrderInferredFromPhotograph, placement: OffsetFromEachSurveyedWall,
               from_left_low_nm: wall.low_nm + shift * 1000, from_left_high_nm: wall.high_nm + shift * 1000,
               from_front_low_nm: e.low_nm + y * 1000, from_front_high_nm: e.high_nm + y * 1000,
             }]
