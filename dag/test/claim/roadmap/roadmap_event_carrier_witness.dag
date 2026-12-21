@@ -9,6 +9,8 @@ import gunbc.roadmap.roadmap_event_carrier {
   roadmap_event_carrier_layout, roadmap_event_node_dir, roadmap_event_file_relative, roadmap_event_push_refspec, roadmap_event_commit_message,
   roadmap_events_branch, roadmap_events_decode_reads, EventFileRead, EventFileContent, EventFileUnreadable, RoadmapEventsRead, EventsRead, EventsReadRefused,
   RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, roadmap_all_events_of_reads,
+  NodeEventsListed, NodeEventsListRefused, roadmap_projection_of_snapshot,
+  StandingsAtHead, StandingsAtHeadUnobserved,
   CarrierExecOk, CarrierExecFailed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
   carrier_snapshot_close_of, carrier_snapshot_close_failure, carrier_snapshot_close_failures, carrier_report_with_snapshot_close,
   roadmap_event_parent_admitted,
@@ -18,6 +20,41 @@ import gunbc.roadmap.roadmap_event_log { Progress, roadmap_history_unordered_rea
 import gunbc.roadmap.roadmap_event_cli { roadmap_event_record_exit, roadmap_event_record_unordered_refusal }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.roadmap.roadmap_event_log { roadmap_event_wire_text }
+
+test fn both_projections_consume_the_same_node_events_and_head() -> Bool {
+  let node = "projection-one-read" as NonEmptyStr as RoadmapNodeId
+  let event = self_claimed(node: node, author: "author", at: "2026-12-20T01:00:00Z")
+  let snapshot = NodeEventsListed { reads: [EventsRead { node: node, envelopes: [event] }] }
+  let result = roadmap_projection_of_snapshot(head: CarrierExecOk { stdout: "abc\n" }, snapshot: snapshot)
+  let missing = roadmap_projection_of_snapshot(head: CarrierExecFailed { exit_code: 1, stderr: "missing" }, snapshot: snapshot)
+  match result.at_head {
+    StandingsAtHeadUnobserved { step: _, reason: _ } => false
+    StandingsAtHead { head, rows } =>
+      head == "abc" && map(rows, r => r.node_id) == [node as String]
+        && result.events == (AllEventsRead { envelopes: [event] })
+        && missing.events == result.events
+        && match missing.at_head {
+          StandingsAtHeadUnobserved { step, reason: _ } => step == "head"
+          _ => false
+        }
+  }
+}
+
+test fn both_projections_refuse_unreadable_rows_and_distinguish_an_empty_snapshot() -> Bool {
+  let node = "projection-one-read" as NonEmptyStr as RoadmapNodeId
+  let head = CarrierExecOk { stdout: "abc" }
+  let refused = roadmap_projection_of_snapshot(head: head, snapshot: NodeEventsListed {
+    reads: [EventsReadRefused { node: node, step: "decode", reason: "damaged" }],
+  })
+  let unavailable = roadmap_projection_of_snapshot(head: head, snapshot: NodeEventsListRefused { reason: "denied" })
+  let empty = roadmap_projection_of_snapshot(head: head, snapshot: NodeEventsListed { reads: [] })
+  refused.events == (AllEventsReadRefused { step: "node projection-one-read decode", reason: "damaged" })
+    && refused.at_head == (StandingsAtHeadUnobserved { step: "fold", reason: "node projection-one-read decode: damaged" })
+    && unavailable.events == (AllEventsReadRefused { step: "list", reason: "denied" })
+    && unavailable.at_head == (StandingsAtHeadUnobserved { step: "fold", reason: "denied" })
+    && empty.events == (AllEventsRead { envelopes: [] })
+    && empty.at_head == (StandingsAtHead { head: "abc" as NonEmptyStr, rows: [] })
+}
 
 fn self_claimed(node: RoadmapNodeId, author: String, at: String) -> RoadmapEventEnvelope {
   let ref = PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: author as NonEmptyStr }

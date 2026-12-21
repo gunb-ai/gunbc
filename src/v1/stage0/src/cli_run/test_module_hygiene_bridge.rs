@@ -78,13 +78,16 @@ fn repo_relative(path: &Path, ws: &Path) -> String {
 
 fn resolve_hygiene_ctx(source_roots: &[String]) -> Result<InterpContext, String> {
     let entry = hygiene_entry_file();
-    let (graph, indices) = super::resolve_required_lane_graph(source_roots, &entry)
-        .map_err(|e| format!("test_module_hygiene resolve: {e}"))?;
-    Ok(super::make_eval_context(
-        &graph,
-        indices,
+    let (_graph, ctx, _subject) = super::load_entry_for_functions(
+        &super::EntrySession::per_entry(source_roots),
+        super::ProgramEntry::Path(&entry),
+        &["expand_explicit_pairs_or_refuse"],
         ExecutionMode::Hermetic,
-    ))
+        None,
+        None,
+    )
+    .map_err(|e| format!("test_module_hygiene resolve: {e}"))?;
+    Ok(ctx)
 }
 
 pub(crate) fn enumerate_entry_test_fns(entry_path: &str) -> Result<Vec<String>, String> {
@@ -134,9 +137,8 @@ pub(crate) fn expand_explicit_entries(
         Some("inputs".to_string()),
         v1_interpreter::list_value(inputs),
     )];
-    let result =
-        v1_interpreter::run_in_context_with_args(&ctx, "expand_explicit_pairs_or_refuse", &args)
-            .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
+    let result = v1_interpreter::evaluate_entry(&ctx, "expand_explicit_pairs_or_refuse", &args)
+        .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
     match &result {
         Value::Variant {
             type_name,
@@ -281,8 +283,7 @@ fn plain_only() -> Bool {
                     "_verdict_diagnostic",
                 ),
             ] {
-                let result =
-                    v1_interpreter::run_in_context_with_args(&ctx, projection, &args).unwrap();
+                let result = v1_interpreter::evaluate_entry(&ctx, projection, &args).unwrap();
                 let Value::Str(name) = &result else {
                     panic!("{projection} must return a string");
                 };

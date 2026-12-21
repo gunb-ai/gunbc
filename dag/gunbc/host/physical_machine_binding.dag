@@ -32,6 +32,11 @@ type PhysicalMachineBinding sole_constructor {
   control: BmcControlStanding?
 }
 
+type PhysicalMachineEnrolledHost {
+  enrollment: HostEnrollmentIntent
+  allocated: UnitKeyStanding?
+}
+
 type PhysicalMachineFleetAxis {
   enrollment: HostEnrollmentIntent
   allocation: PhysicalMachineAllocationStanding
@@ -59,7 +64,7 @@ fn physical_machine_admission(
   host: HostIdentity,
   unit_standing: UnitKeyStanding,
   current_subject: MachineIntakeSubject?,
-  fleet: HostEnrollmentIntent?,
+  fleet: PhysicalMachineEnrolledHost?,
   control: BmcControlStanding?,
 ) -> PhysicalMachineAdmission {
   match unit_standing {
@@ -83,17 +88,17 @@ fn physical_machine_fleet(
   unit: UnitKey,
   host: HostIdentity,
   subject: MachineIntakeSubject,
-  fleet: HostEnrollmentIntent?,
+  fleet: PhysicalMachineEnrolledHost?,
   control: BmcControlStanding?,
 ) -> PhysicalMachineAdmission {
   match fleet {
     Absent => physical_machine_axis3(unit: unit, subject: subject, fleet: Absent, control: control)
-    Present { value: enrollment } =>
-      match (host_identity_eq(a: host, b: enrollment.host)) {
-        true => physical_machine_allocation(unit: unit, subject: subject, control: control, enrollment: enrollment)
+    Present { value: enrolled } =>
+      match (host_identity_eq(a: host, b: enrolled.enrollment.host)) {
+        true => physical_machine_allocation(unit: unit, subject: subject, control: control, enrolled: enrolled)
         false =>
           PhysicalMachineRefused {
-            cause: PhysicalMachineHostEnrollmentMismatch { supplied_host: host, enrollment_host: enrollment.host }
+            cause: PhysicalMachineHostEnrollmentMismatch { supplied_host: host, enrollment_host: enrolled.enrollment.host }
           }
       }
   }
@@ -103,9 +108,10 @@ fn physical_machine_allocation(
   unit: UnitKey,
   subject: MachineIntakeSubject,
   control: BmcControlStanding?,
-  enrollment: HostEnrollmentIntent,
+  enrolled: PhysicalMachineEnrolledHost,
 ) -> PhysicalMachineAdmission {
-  match resolve_host_unit(backing: enrollment.backing) {
+  let enrollment = enrolled.enrollment
+  match resolve_host_unit(backing: enrollment.backing, unit_standing: enrolled.allocated) {
     HostUnitNotOwned => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationNotOwned }
     HostUnitRefused { cause } => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationRefused { cause } }
     HostUnitUnobserved { trigger } =>

@@ -13,9 +13,12 @@ import extdeps.github.expressions {
 }
 import gunbc.parse_verdict_publish {
   materialization_audit_publish_if, materialization_default_branch_ref,
+  materialization_audit_publish_guard, parse_verdict_publish_save_guard_if,
   parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded,
   parse_verdict_publish_cache_key, parse_verdict_publish_step_name, parse_verdict_save_step_name,
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
+  parse_verdict_digest_trusted_output, parse_verdict_digest_trusted_value,
+  parse_verdict_walk_step_id,
 }
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
 import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts, bash_build_assign, bash_build_word_cmdsubst, bash_build_word_lit, bash_build_command_with_words, bash_build_negation }
@@ -77,7 +80,7 @@ fn guard_value_under(tree: Expression, event: String, branch_ref: String) -> Str
 }
 
 fn save_guard() -> String {
-  match parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()) {
+  match parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()) {
     UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
       match c { Present { value: v } => v, Absent => "" }
     RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
@@ -279,11 +282,23 @@ fn producer_self_outcome(scenario: SaveRunScenario) -> String {
   else { if scenario.identity_producer == "stale" { "success" } else { "success" } }
 }
 
+fn digest_step_result_outcome(digest_field: String) -> String {
+  if digest_field == "failure" { "failure" } else { "success" }
+}
+
+fn digest_trusted_output(scenario: SaveRunScenario) -> String {
+  if scenario.digest == "success" { "1" } else { "" }
+}
+
+fn modelled_population_digest(scenario: SaveRunScenario) -> String {
+  if scenario.digest == "failure" { "" } else { "abc-def" }
+}
+
 fn bound_outcome(b: CompilerGateBoundStep, scenario: SaveRunScenario) -> String {
   let id = step_id_of(step: b.step)
   if id == emitted_subject_v2_native_cli_step_id { producer_self_outcome(scenario: scenario) }
   else {
-    if id == parse_verdict_digest_step_id { scenario.digest }
+    if id == parse_verdict_digest_step_id { digest_step_result_outcome(digest_field: scenario.digest) }
     else {
       if b.step_name == parse_verdict_publish_step_name { walk_effective_outcome(scenario: scenario) }
       else { if b.step_name == compiler_gate_build_step_name { scenario.seed_build } else { "success" } }
@@ -355,29 +370,39 @@ fn trust_fingerprint(pre: List<CompilerGateBoundStep>) -> String {
 }
 
 fn real_save_step_if_text() -> String {
-  step_if_of(step: parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()))
+  step_if_of(step: parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()))
 }
 
 fn shipped_save_runs_over(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
   success_so_far_over(pre: pre, scenario: scenario)
     && (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
+    && (walk_effective_outcome(scenario: scenario) == "success")
+    && (digest_trusted_output(scenario: scenario) == "1")
 }
 
 fn proposed_save_runs(pre: List<CompilerGateBoundStep>, scenario: SaveRunScenario, event: String, branch_ref: String) -> Bool {
   (guard_value_under(tree: audit_guard_tree(), event: event, branch_ref: branch_ref) == "true")
     && (success_so_far_over(pre: pre, scenario: scenario))
     && (walk_effective_outcome(scenario: scenario) == "success")
-    && (scenario.digest == "success")
+    && (modelled_population_digest(scenario: scenario) != "")
 }
 
 fn digest_outcome_of(population_complete: Bool, mask_present: Bool) -> String {
   if population_complete { "success" }
-  else { if mask_present { "success" } else { "failure" } }
+  else { if mask_present { "masked-incomplete" } else { "failure" } }
 }
 
-test fn the_save_guard_is_the_serialized_schedule_main_tree() -> Bool {
-  let s = serialize_expression(expression: audit_guard_tree())
-  (s == save_guard()) && (s == materialization_audit_publish_if())
+test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
+  let gate = parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard())
+  (gate == save_guard())
+    && (gate != materialization_audit_publish_if())
+    && string_contains(s: gate, pattern: "github.event_name == 'schedule'")
+    && string_contains(s: gate, pattern: "refs/heads/main")
+    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
+    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
+    && string_contains(s: gate, pattern: parse_verdict_digest_step_id)
+    && string_contains(s: gate, pattern: parse_verdict_digest_trusted_output)
+    && string_contains(s: gate, pattern: join(["== '", parse_verdict_digest_trusted_value, "'"], ""))
 }
 
 test fn the_guard_authorizes_for_the_clock_on_main() -> Bool {
@@ -399,7 +424,7 @@ test fn the_publishing_key_is_the_consuming_key() -> Bool {
 test fn the_publish_pair_steps_do_not_carry_continue_on_error() -> Bool {
   let g = materialization_audit_publish_if()
   step_continue_on_error_absent(step: parse_verdict_publish_walk_step_guarded(if_value: g))
-    && step_continue_on_error_absent(step: parse_verdict_publish_save_step_guarded(if_value: g))
+    && step_continue_on_error_absent(step: parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()))
 }
 
 fn step_name_of(step: Step) -> String {
@@ -411,13 +436,15 @@ fn step_name_of(step: Step) -> String {
   }
 }
 
-test fn the_publish_pair_is_bound_to_the_one_guard() -> Bool {
+test fn the_walk_carries_the_scope_guard_and_the_save_states_its_trust() -> Bool {
   let g = materialization_audit_publish_if()
   let walk = parse_verdict_publish_walk_step_guarded(if_value: g)
-  let save = parse_verdict_publish_save_step_guarded(if_value: g)
+  let save = parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard())
   (step_if_of(step: walk) == g)
-    && (step_if_of(step: save) == g)
-    && (serialize_expression(expression: audit_guard_tree()) == step_if_of(step: walk))
+    && (step_if_of(step: save) == parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard()))
+    && (step_if_of(step: walk) != step_if_of(step: save))
+    && string_contains(s: step_if_of(step: save), pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
+    && (step_id_of(step: walk) == parse_verdict_walk_step_id)
     && (step_name_of(step: walk) == parse_verdict_publish_step_name)
     && (step_name_of(step: save) == parse_verdict_save_step_name())
 }
@@ -493,11 +520,14 @@ fn pull_request_tolerant_save_guard_tree() -> Expression {
   }
 }
 
-test fn w_RED_walk_and_save_publish_guards_are_built_from_one_value_builder_level() -> Bool {
+test fn w_RED_the_save_guard_is_a_superset_of_the_walk_guard_not_equal_to_it() -> Bool {
   let g = materialization_audit_publish_if()
   let walk_if = step_if_of(step: parse_verdict_publish_walk_step_guarded(if_value: g))
-  let save_if = step_if_of(step: parse_verdict_publish_save_step_guarded(if_value: g))
-  (walk_if == g) && (save_if == g) && (walk_if == save_if)
+  let save_if = step_if_of(step: parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()))
+  (walk_if == g)
+    && (save_if == parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard()))
+    && (walk_if != save_if)
+    && string_contains(s: save_if, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
     && carries_no_status_function_call(text: walk_if)
     && carries_no_status_function_call(text: save_if)
     && (guard_value_under(tree: audit_guard_tree(), event: github_event_name_pull_request, branch_ref: materialization_default_branch_ref) == "true") == false
@@ -554,10 +584,10 @@ test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
     && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "reused")
 }
 
-test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() -> Bool {
+test fn the_skipped_walk_no_longer_saves_through_the_assembled_job() -> Bool {
   let pre = audit_trust_prefix()
   let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", digest: "success", seed_build: "success" }
-  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+  (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
@@ -589,18 +619,19 @@ test fn the_stale_identity_is_accepted_by_the_parser_and_the_consumer_only_catch
     && (consumer_standing_roundtrip(stamped_compiler: "B", reader_compiler: "B", base_identity: Present { value: "B" }, module_path: "mod", recorded_digest: "d", current_source_digest: "MOVED") == "digest-unseen")
 }
 
-test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> Bool {
+test fn an_incomplete_population_never_saves_under_the_masked_digest_step() -> Bool {
   let pre = audit_trust_prefix()
   let masked = digest_outcome_of(population_complete: false, mask_present: true)
   let unmasked = digest_outcome_of(population_complete: false, mask_present: false)
   let sc_masked = SaveRunScenario { walk: "success", identity_producer: "success", digest: masked, seed_build: "success" }
   let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", digest: unmasked, seed_build: "success" }
-  (masked == "success")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
+  (masked == "masked-incomplete")
+    && ((digest_trusted_output(scenario: sc_masked) == "1") == false)
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
     && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (unmasked == "failure")
-    && (shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
-    && (proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
+    && ((shipped_save_runs_over(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
+    && ((proposed_save_runs(pre: pre, scenario: sc_unmasked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)) == false)
 }
 
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
@@ -660,8 +691,9 @@ test fn the_trust_fingerprint_distinguishes_planted_prefixes() -> Bool {
   let fp = trust_fingerprint(pre: pre)
   let save_if = real_save_step_if_text()
   (
-    (save_if == materialization_audit_publish_if())
-    && (save_if == save_guard())
+    (save_if == save_guard())
+    && (save_if == parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard()))
+    && (save_if != materialization_audit_publish_if())
     && (save_if != serialize_expression(expression: audit_guard_mutant_tree()))
     && (string_contains(s: fp, pattern: parse_verdict_publish_step_name))
     && (string_contains(s: fp, pattern: parse_verdict_digest_step_id))

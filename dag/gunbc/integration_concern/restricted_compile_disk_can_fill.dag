@@ -9,14 +9,14 @@ import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHo
 data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
   identity: "restricted_compile_disk_can_fill",
   kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
+    model: decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_compile_consumption_write"),
     requirement: "a full disk stops new builds before they start and never corrupts a record",
     standing: RequirementEstablished {
       by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_start_rule_operator_approved_2026_12_01") },
     },
   },
   affected: FreeSemigroup {
-    head: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
+    head: decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_compile_consumption_write"),
     tail: [],
   },
   question: "Disk space is not enforced per build, so a build or the service can fill the disk. Accepted with the plan for butch (2026-12-01), and for srv3 and srv4 with the same sandbox and start checks (2026-12-04). What limits it: Records are written as new versions through compare-and-set, so a failed write leaves the previous version whole; a build is admitted only while every file system it writes to has the approved free-space floor (a limit row, never below its least) free.",
@@ -41,10 +41,10 @@ data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
     ],
   },
   disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write") },
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_compile_consumption_write") },
     preserve: [
       PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
+        holder: decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_compile_consumption_write"),
         control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_consumption_written_by_compare_and_set") },
         statement: "the consumption record is written only as a new compare-and-set version, never overwritten in place",
       },

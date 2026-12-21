@@ -25,6 +25,10 @@ fn hex64(c: String) -> String {
 }
 
 fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
+  subject_req_composed(tree: tree, revision: revision, environment: environment, composition: "e")
+}
+
+fn subject_req_composed(tree: String, revision: String, environment: String, composition: String) -> ArtifactRequest? {
   match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
     Absent => none
     Present { value: t } =>
@@ -33,7 +37,11 @@ fn subject_req(tree: String, revision: String, environment: String) -> ArtifactR
         Present { value: r } =>
           match sha256_hex_digest(hex: hex64(c: environment)) {
             Absent => none
-            Present { value: e } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e } }
+            Present { value: e } =>
+              match sha256_hex_digest(hex: hex64(c: composition)) {
+                Absent => none
+                Present { value: c } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e, composition: c } }
+              }
           }
       }
   }
@@ -86,8 +94,9 @@ test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_ex
       let other_tree = read_word(store: store, req: subject_req(tree: "d", revision: "b", environment: "c"), expected: subject)
       let other_revision = read_word(store: store, req: subject_req(tree: "a", revision: "d", environment: "c"), expected: subject)
       let other_environment = read_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "d"), expected: subject)
+      let other_composition = read_word(store: store, req: subject_req_composed(tree: "a", revision: "b", environment: "c", composition: "d"), expected: subject)
       before == "absent" && committed == "committed" && again == "found"
-        && other_tree == "absent" && other_revision == "absent" && other_environment == "absent"
+        && other_tree == "absent" && other_revision == "absent" && other_environment == "absent" && other_composition == "absent"
     }
   }
   let removed = shell.Remove.RecursiveForce(path: root_path)

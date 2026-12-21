@@ -1,8 +1,8 @@
 module v2.test.claim.reference_derived_graph_witness
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length }
+import std.algebra { Cons, Empty, FreeMonoid, collection_concat_shape, fold_list, length }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { Int, List }
+import std.types { Bool, Int, List }
 import v2.extdeps.languages.dag { dag_grammar_atom, dag_named_edge, dag_surface_edge, dag_surface_edge_label }
 import v2.compiler.normalized_tree { no_record_declarations, no_resource_declarations }
 import v2.compiler.reference_site_collector { collect_module_reference_sites }
@@ -60,7 +60,7 @@ data rd_population_paths: List<String> = [
 ]
 
 fn rd_is_importer(path: String) -> Bool {
-  length(xs: rd_importer_paths |> filter(p => p == path)) != 0
+  fold_list(xs: rd_importer_paths, empty: false, cons: fn(acc, p) { acc || (p == path) })
 }
 
 fn rd_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
@@ -169,8 +169,12 @@ fn rd_edge_count(
   path: String,
   target_module: String
 ) -> Int {
-  length(
-    xs: edges |> filter(e => e.path == path && e.target_module == target_module)
+  fold_list(
+    xs: edges,
+    empty: 0,
+    cons: fn(acc, e) {
+      if (e.path == path) && (e.target_module == target_module) { acc + 1 } else { acc }
+    }
   )
 }
 

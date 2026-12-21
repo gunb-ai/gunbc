@@ -1,6 +1,7 @@
 module test.claim.resolved_program_store_seed_copy_witness
 
 import std.types { Bool, String }
+import gunbc.resolved_program_store_root { resolved_program_service_leaf, resolved_program_store_leaf }
 import std.measure { byte_size }
 import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -24,4 +25,11 @@ test fn the_seed_carries_the_modeled_entry_budget_verbatim() -> Bool {
   let model_says = materialization_store_resolved_program_budget_policy
     == byte_size(count: resolved_program_entry_budget_bytes)
   read.success && seed_says && model_says
+}
+
+test fn the_seed_reads_only_the_declared_store_and_service_names() -> Bool {
+  let read = Filesystem.Read(path: resolved_program_store_source_path)
+  read.success
+    && string_contains(s: read.content, pattern: join(["const STORE_LEAF: &str = \"", resolved_program_store_leaf as String, "\";"], ""))
+    && string_contains(s: read.content, pattern: join(["const SERVICE_LEAF: &str = \"", resolved_program_service_leaf as String, "\";"], ""))
 }
