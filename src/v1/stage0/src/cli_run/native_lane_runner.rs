@@ -4174,18 +4174,7 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
     Ok(())
 }
 
-const PARSE_COMPILER_TOKENIZE_ENTRY: &str = "src/v2/compiler/tokenize.dag";
-const PARSE_COMPILER_PARSE_ENTRY: &str = "src/v2/compiler/parse.dag";
-const PARSE_COMPILER_SCHEMA_ENTRY: &str = "dag/gunbc/parse_verdict_schema.dag";
 const PARSE_COMPILER_RUNTIME_CRATE: &str = "src/v1/stage0_runtime";
-
-fn parse_compiler_identity_entries() -> [&'static str; 3] {
-    [
-        PARSE_COMPILER_TOKENIZE_ENTRY,
-        PARSE_COMPILER_PARSE_ENTRY,
-        PARSE_COMPILER_SCHEMA_ENTRY,
-    ]
-}
 
 fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
     use sha2::Digest;
@@ -4300,8 +4289,16 @@ fn parse_compiler_identity_digest(
 ) -> Result<String, String> {
     use crate::source_layout_seed_projection_generated::layout_module_name_for_storage_path;
     use sha2::Digest;
-    let sources =
-        parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
+    let identity_entries =
+        crate::v1_compiler_emitted_workspace::emitted_workspace_parse_compiler_identity_entries();
+    let sources = parse_compiler_import_sources(
+        workspace,
+        source_roots,
+        &identity_entries
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    )?;
     let mut hasher = sha2::Sha256::new();
     for (rel, bytes) in &sources {
         feed_identity_file(&mut hasher, rel, bytes);
