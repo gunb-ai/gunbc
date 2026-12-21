@@ -1850,42 +1850,42 @@ mod key_algebra_tests {
             "the orphan manifest is removed"
         );
     }
-}
 
-#[test]
-fn a_containment_observation_holding_a_space_round_trips_through_the_manifest() {
-    let ws = Scratch::new("containment-holding-a-space");
-    let spaced = "with space";
-    let rel = format!("{spaced}/pkg/x.dag");
-    std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
-        .expect("a corpus directory to enumerate");
-    std::fs::write(
-        ws.0.join(spaced).join("pkg").join("x.dag"),
-        "module tc.x;\n",
-    )
-    .expect("a module file");
-    let scope = scope(&ws.0, "gunbc", &["run_entry"]);
-    let recorded = vec![ObservedFact {
-        kind: "contain".to_string(),
-        observation: containment_observation(&ws.0, &rel),
-        path: rel.clone(),
-    }];
-    assert!(
-        recorded[0].observation.contains(' '),
-        "the fixture is only worth having if the observation is a directory path holding a space, \
-             got {:?}",
-        recorded[0].observation
-    );
-    let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
-        .expect("a manifest the store writes is one the store can read back");
-    assert_eq!(
-        parsed, recorded,
-        "the fact that comes back is the fact that went in"
-    );
-    assert!(
-        manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
-        "the warm load re-observes the same directory the cold acquisition recorded"
-    );
+    #[test]
+    fn a_containment_observation_holding_a_space_round_trips_through_the_manifest() {
+        let ws = Scratch::new("containment-holding-a-space");
+        let spaced = "with space";
+        let rel = format!("{spaced}/pkg/x.dag");
+        std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
+            .expect("a corpus directory to enumerate");
+        std::fs::write(
+            ws.0.join(spaced).join("pkg").join("x.dag"),
+            "module tc.x;\n",
+        )
+        .expect("a module file");
+        let scope = scope(&ws.0, "gunbc", &["run_entry"]);
+        let recorded = vec![ObservedFact {
+            kind: "contain".to_string(),
+            observation: containment_observation(&ws.0, &rel),
+            path: rel.clone(),
+        }];
+        assert!(
+            recorded[0].observation.contains(' '),
+            "the fixture is only worth having if the observation is a directory path holding a space, \
+                 got {:?}",
+            recorded[0].observation
+        );
+        let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
+            .expect("a manifest the store writes is one the store can read back");
+        assert_eq!(
+            parsed, recorded,
+            "the fact that comes back is the fact that went in"
+        );
+        assert!(
+            manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
+            "the warm load re-observes the same directory the cold acquisition recorded"
+        );
+    }
 }
 
 #[cfg(test)]

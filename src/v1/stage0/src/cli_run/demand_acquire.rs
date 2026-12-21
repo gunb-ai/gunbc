@@ -3815,40 +3815,6 @@ mod tests {
             "the run settle must not take the census its resolve never reads"
         );
     }
-}
-
-#[cfg(test)]
-mod sc267_admission_twin_tests {
-    use super::admission_on_walker_failure;
-
-    // RED twin for the imports-only fallback (loader hardening, node
-    // namespace-reference-derived-closure). A walker failure must refuse the resolve,
-    // located by file and cause -- never narrow the program to imports only. At base the
-    // seam answers Ok (the historical fallback), so this test is RED at base and GREEN at
-    // the head that deletes the fallback. v1 unit tests run on no required CI lane: this
-    // is executed evidence at the PR head, not an enrolled guard.
-    #[test]
-    fn walker_failure_refuses_located_never_narrows_to_imports() {
-        let outcome = admission_on_walker_failure(
-            "bail.demo: unsupported binder syntax parameter (declared parameter carries no name)",
-            "bail.demo",
-        );
-        let Err(refusal) = outcome else {
-            panic!("a failed reference walk must refuse the resolve, not admit imports only");
-        };
-        let text = match refusal {
-            super::ResolveFailure::Diagnostics(text)
-            | super::ResolveFailure::Infrastructure(text) => text,
-        };
-        assert!(
-            text.contains("bail.demo"),
-            "refusal must name the file, got: {text}"
-        );
-        assert!(
-            text.contains("unsupported binder syntax parameter"),
-            "refusal must carry the walker cause, got: {text}"
-        );
-    }
 
     #[test]
     fn a_refused_containment_is_a_recorded_fact_and_its_reverse_transition_is_visible() {
@@ -3882,7 +3848,7 @@ mod sc267_admission_twin_tests {
              frame holds {:?}",
             reads.facts
         );
-        let rel = spelled.first().expect("one containment fact").clone();
+        let rel = spelled.first().copied().expect("one containment fact");
         assert!(
             rel.ends_with("x.dag"),
             "the containment fact is recorded at the module the decision was about, got {rel}"
@@ -3915,7 +3881,6 @@ mod sc267_admission_twin_tests {
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&outside);
     }
-
     #[test]
     fn the_custom_census_retains_the_spelling_the_containment_route_admits_in_either_root_order() {
         let base = fixture_dir();
@@ -3943,8 +3908,9 @@ mod sc267_admission_twin_tests {
             .into_owned();
 
         for roots in [&[ra.clone(), rb.clone()], &[rb.clone(), ra.clone()]] {
-            let census = super::custom_root_module_census_under(roots, CustomRootDuplicate::Refuse)
-                .expect(
+            let census =
+                super::custom_root_module_census_under(roots, super::CustomRootDuplicate::Refuse)
+                    .expect(
                     "one module spelled twice, two spellings of one file, is one census in either \
                      root order",
                 );
@@ -3960,7 +3926,6 @@ mod sc267_admission_twin_tests {
         }
         let _ = fs::remove_dir_all(&base);
     }
-
     #[test]
     fn the_receipt_a_run_writes_holds_only_the_kinds_its_consumer_reads() {
         let base = fixture_dir();
@@ -4019,5 +3984,39 @@ mod sc267_admission_twin_tests {
             frame.facts
         );
         let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod sc267_admission_twin_tests {
+    use super::admission_on_walker_failure;
+
+    // RED twin for the imports-only fallback (loader hardening, node
+    // namespace-reference-derived-closure). A walker failure must refuse the resolve,
+    // located by file and cause -- never narrow the program to imports only. At base the
+    // seam answers Ok (the historical fallback), so this test is RED at base and GREEN at
+    // the head that deletes the fallback. v1 unit tests run on no required CI lane: this
+    // is executed evidence at the PR head, not an enrolled guard.
+    #[test]
+    fn walker_failure_refuses_located_never_narrows_to_imports() {
+        let outcome = admission_on_walker_failure(
+            "bail.demo: unsupported binder syntax parameter (declared parameter carries no name)",
+            "bail.demo",
+        );
+        let Err(refusal) = outcome else {
+            panic!("a failed reference walk must refuse the resolve, not admit imports only");
+        };
+        let text = match refusal {
+            super::ResolveFailure::Diagnostics(text)
+            | super::ResolveFailure::Infrastructure(text) => text,
+        };
+        assert!(
+            text.contains("bail.demo"),
+            "refusal must name the file, got: {text}"
+        );
+        assert!(
+            text.contains("unsupported binder syntax parameter"),
+            "refusal must carry the walker cause, got: {text}"
+        );
     }
 }
