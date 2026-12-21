@@ -26,7 +26,7 @@ use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 pub use crate::std_list::first_where;
 pub use crate::std_measure::{byte_size, byte_size_count, ByteSize};
-pub use crate::std_nat::{nat_to_decimal_string, Nat};
+pub use crate::std_nat::{nat_range_inclusive, nat_to_decimal_string, Nat};
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
@@ -966,6 +966,56 @@ pub fn cgroup_swap_snapshot(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupLiveMemoryCounts {
+    pub current: Option<i64>,
+    pub peak: Option<i64>,
+}
+
+pub fn cgroup_live_memory_counts(
+    dir: String,
+    read: impl Fn(String) -> Rc<CgroupFileRead> + Clone,
+) -> Rc<CgroupLiveMemoryCounts> {
+    {
+        let current = match (*cgroup_read_count(
+            read.clone(),
+            dir.clone(),
+            cgroup_memory_interface_file_name(CgroupMemoryInterfaceFile::MemoryCurrent),
+        ))
+        .clone()
+        {
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRead {
+                value: v,
+                ..
+            } => Some(v.clone()),
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRefused {
+                refusal: _,
+                ..
+            } => std::option::Option::None,
+        };
+        let peak = match (*cgroup_read_count(
+            read.clone(),
+            dir.clone(),
+            cgroup_memory_interface_file_name(CgroupMemoryInterfaceFile::MemoryPeak),
+        ))
+        .clone()
+        {
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRead {
+                value: v,
+                ..
+            } => Some(v.clone()),
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRefused {
+                refusal: _,
+                ..
+            } => std::option::Option::None,
+        };
+        Rc::new(CgroupLiveMemoryCounts {
+            current: current.clone(),
+            peak: peak.clone(),
+        })
+    }
+}
+
 pub fn cgroup_memory_stat_keys() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
@@ -1050,6 +1100,250 @@ pub fn cgroup_memory_limits_group(
         " memory.swap.max=".to_string(),
         cgroup_limit_display(read("memory.swap.max".to_string())),
         "]".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn cgroup_memory_observation_group(
+    read: impl Fn(String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    Rc::new(vec![
+        "memory.current=".to_string(),
+        cgroup_limit_display(read("memory.current".to_string())),
+        " memory.peak=".to_string(),
+        cgroup_limit_display(read("memory.peak".to_string())),
+        " memory.swap.current=".to_string(),
+        cgroup_limit_display(read("memory.swap.current".to_string())),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn cgroup_memory_events_group(read: impl Fn(String) -> Rc<CgroupFileRead> + Clone) -> String {
+    {
+        let body = cgroup_limit_display(read("memory.events".to_string()));
+        Rc::new(vec![
+            "memory.events=".to_string(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for line in Rc::new(
+                    body.clone()
+                        .split(&"\n".to_string())
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if (line.clone() != "".to_string()) {
+                        __result.push(line);
+                    }
+                }
+                __result
+            })
+            .join(&" ".to_string()),
+        ])
+        .join(&"".to_string())
+    }
+}
+
+pub fn cgroup_memory_stat_group(read: impl Fn(String) -> Rc<CgroupFileRead> + Clone) -> String {
+    {
+        let body = cgroup_limit_display(read("memory.stat".to_string()));
+        Rc::new(vec![
+            "memory.stat[".to_string(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for key in cgroup_memory_stat_keys().iter().cloned() {
+                    __result.push(
+                        Rc::new(vec![
+                            key.clone(),
+                            "=".to_string(),
+                            cgroup_memory_stat_field(body.clone(), key.clone()),
+                        ])
+                        .join(&"".to_string()),
+                    );
+                }
+                __result
+            })
+            .join(&" ".to_string()),
+            "]".to_string(),
+        ])
+        .join(&"".to_string())
+    }
+}
+
+pub fn cgroup_parent_dir(path: String) -> String {
+    {
+        let parts = Rc::new({
+            let mut __result = Vec::new();
+            for p in Rc::new(
+                path.clone()
+                    .split(&"/".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                if (p.clone() != "".to_string()) {
+                    __result.push(p);
+                }
+            }
+            __result
+        });
+        if ((parts.clone().len() as i64) <= 1) {
+            "/".to_string()
+        } else {
+            Rc::new(vec![
+                "/".to_string(),
+                Rc::new(v1_rt::list_take(
+                    &parts.clone(),
+                    v1_rt::int_sub((parts.clone().len() as i64), 1),
+                ))
+                .join(&"/".to_string()),
+            ])
+            .join(&"".to_string())
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupAncestorChainFold {
+    pub chain: Rc<Vec<NonEmptyStr>>,
+    pub current: NonEmptyStr,
+    pub stopped: bool,
+}
+
+pub fn cgroup_ancestor_chain(dir: String, mount_root: String) -> Rc<Vec<String>> {
+    crate::std_nat::nat_range_inclusive(
+        1,
+        (Rc::new(
+            dir.clone()
+                .split(&"/".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .len() as i64),
+    )
+    .iter()
+    .cloned()
+    .fold(
+        Rc::new(CgroupAncestorChainFold {
+            chain: Rc::new(vec![]),
+            current: dir.clone(),
+            stopped: false,
+        }),
+        |acc: Rc<CgroupAncestorChainFold>, step: i64| {
+            if acc.stopped.clone() {
+                acc.clone()
+            } else {
+                {
+                    let pushed = v1_rt::rc_list_push(acc.chain.clone(), acc.current.clone());
+                    if (acc.current.clone() == mount_root.clone()) {
+                        Rc::new(CgroupAncestorChainFold {
+                            chain: pushed.clone(),
+                            current: acc.current.clone(),
+                            stopped: true,
+                        })
+                    } else {
+                        {
+                            let next = cgroup_parent_dir(acc.current.clone());
+                            Rc::new(CgroupAncestorChainFold {
+                                chain: pushed.clone(),
+                                current: next.clone(),
+                                stopped: ((next.clone() == "/".to_string())
+                                    || !v1_rt::starts_with(next.clone(), mount_root.clone())),
+                            })
+                        }
+                    }
+                }
+            }
+        },
+    )
+    .chain
+    .clone()
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupLimitsFold {
+    pub rendered: Rc<Vec<String>>,
+    pub stopped: bool,
+}
+
+pub fn cgroup_level_binds(
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+    dir: String,
+) -> bool {
+    {
+        let maximum = cgroup_limit_display(read(dir.clone(), "memory.max".to_string()));
+        let high = cgroup_limit_display(read(dir.clone(), "memory.high".to_string()));
+        (((maximum.clone() != "max".to_string()) && (maximum.clone() != "absent".to_string()))
+            || ((high.clone() != "max".to_string()) && (high.clone() != "absent".to_string())))
+    }
+}
+
+pub fn cgroup_binding_limits_group(
+    levels: Rc<Vec<String>>,
+    mount_root: String,
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    levels
+        .iter()
+        .cloned()
+        .fold(
+            Rc::new(CgroupLimitsFold {
+                rendered: Rc::new(vec![]),
+                stopped: false,
+            }),
+            |acc: Rc<CgroupLimitsFold>, level: String| {
+                if acc.stopped.clone() {
+                    acc.clone()
+                } else {
+                    {
+                        let rendered = cgroup_memory_limits_group(level.clone(), |name| {
+                            read(level.clone(), name)
+                        });
+                        Rc::new(CgroupLimitsFold {
+                            rendered: v1_rt::rc_list_push(acc.rendered.clone(), rendered.clone()),
+                            stopped: (((acc.rendered.clone().len() as i64) > 0)
+                                && ((level.clone() == mount_root.clone())
+                                    || cgroup_level_binds(read.clone(), level.clone()))),
+                        })
+                    }
+                }
+            },
+        )
+        .rendered
+        .clone()
+        .join(&" > ".to_string())
+}
+
+pub fn cgroup_memory_diagnostic_render(
+    phase: String,
+    pid: Nat,
+    dir: String,
+    mount_root: String,
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    Rc::new(vec![
+        "required-regen: cgroup-diag phase=".to_string(),
+        phase.clone(),
+        " pid=".to_string(),
+        crate::std_nat::nat_to_decimal_string(pid),
+        " cgroup=".to_string(),
+        dir.clone(),
+        " ".to_string(),
+        cgroup_memory_observation_group(|name| read(dir.clone(), name)),
+        " ".to_string(),
+        cgroup_memory_events_group(|name| read(dir.clone(), name)),
+        " ".to_string(),
+        cgroup_memory_stat_group(|name| read(dir.clone(), name)),
+        " limits=".to_string(),
+        cgroup_binding_limits_group(
+            cgroup_ancestor_chain(dir.clone(), mount_root.clone()),
+            mount_root.clone(),
+            read.clone(),
+        ),
     ])
     .join(&"".to_string())
 }

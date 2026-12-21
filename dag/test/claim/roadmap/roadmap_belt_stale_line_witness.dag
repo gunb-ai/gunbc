@@ -7,7 +7,7 @@ import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
 import gunbc.scm.intake { IntakeRevision, GitIntakeRevision }
 import gunbc.scm.repository_envelope { RepositoryEnvelope }
 import gunbc.scm.squash_merge { SquashMergeBaseRefused, SquashMergeConflicted, SquashMergeRootMissing, SquashMergeRootIsAuthoredSource, SquashMergeRootIsSemanticNode, SquashMergeResultLocatorCollision, SquashMergeAllocatorInvalid, SquashMergeSourceUnrecoverable, squash_merge, SquashMerged }
-import gunbc.roadmap.roadmap_belt_commit { belt_candidate_commit_message, belt_candidate_commit_subject, CandidateCommitSubject }
+import gunbc.roadmap.roadmap_belt_commit { belt_candidate_commit_message, belt_candidate_commit_subject, CandidateCommitSubjectHeld, CandidateCommitSubjectRefused, NotACandidateCommit, CandidateCommitSubject }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_line_standing, LineClean, IntegratesStale, LineStandingUnderivable,
   belt_line_integrated_sources, LineSourcesRead, LineSourcesUnreadable,
@@ -130,15 +130,22 @@ test fn the_publish_base_is_the_deepest_intake_the_heads_tree_contains() -> Bool
 }
 
 test fn the_candidate_message_reads_back_its_attempt_and_nothing_else() -> Bool {
-  let round_trip = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "shell-dag-ci-fmt-gate-line", attempt_key: "2e3b67b4c3e38701") as String) {
-    Present { value: subject } => subject.node_id == "shell-dag-ci-fmt-gate-line" && subject.attempt_key == "2e3b67b4c3e38701"
-    Absent => false
+  let round_trip = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "rn_SHELLDAGCIFMTGATELINE", attempt_key: "2e3b67b4c3e38701") as String) {
+    CandidateCommitSubjectHeld { subject } => (subject.node_id as String) == "rn_SHELLDAGCIFMTGATELINE" && subject.attempt_key == "2e3b67b4c3e38701"
+    CandidateCommitSubjectRefused { detail: _ } => false
+    NotACandidateCommit => false
   }
   let foreign = match belt_candidate_commit_subject(message: "integrate 2ccf4dc into shell-typed-invocation") {
-    Present { value: _ } => false
-    Absent => true
+    NotACandidateCommit => true
+    CandidateCommitSubjectHeld { subject: _ } => false
+    CandidateCommitSubjectRefused { detail: _ } => false
   }
-  round_trip && foreign
+  let name_keyed = match belt_candidate_commit_subject(message: belt_candidate_commit_message(node_id: "shell-dag-ci-fmt-gate-line", attempt_key: "2e3b67b4c3e38701") as String) {
+    CandidateCommitSubjectRefused { detail } => string_contains(s: detail, pattern: "shell-dag-ci-fmt-gate-line")
+    CandidateCommitSubjectHeld { subject: _ } => false
+    NotACandidateCommit => false
+  }
+  round_trip && foreign && name_keyed
 }
 
 fn publish_entry(path: String, text: String) -> CorpusManifestEntry {

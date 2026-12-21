@@ -68,7 +68,7 @@ mod tests {
                 .expect("clock before unix epoch")
                 .as_nanos()
         );
-        let dir = std::env::temp_dir().join(unique);
+        let dir = workspace_root().join("target").join(unique);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
     }

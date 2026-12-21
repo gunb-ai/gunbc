@@ -17,13 +17,14 @@ import gunbc.witness.roadmap_cutover {
   cutover_module_scaffold_is_bound, module_files_are_deletable, rows_are_a_closed_inventory,
 }
 import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceEvent, RoadmapAcceptanceReceipt,
+  RoadmapAcceptanceEvent, RoadmapAcceptanceReceipt,
   AcceptanceRecorded, RedObservedOnMain, RedControlExecuted, HandbackDelivered,
 }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
-  roadmap_migration_retirement_ids, roadmap_migration_retirement_authority,
+  RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
+  roadmap_migration_retirement_authority,
   roadmap_migration_acceptance_identities, roadmap_acceptance_migration_identity,
   roadmap_cutover_string_lists_agree,
 }
@@ -33,7 +34,7 @@ import gunbc.roadmap.roadmap_operator_acceptance {
 }
 import gunbc.roadmap.roadmap_cutover_cli {
   RoadmapCutoverPrecheck, PrecheckAdmitted, PrecheckRefused,
-  roadmap_cutover_precheck_decide, roadmap_cutover_precheck_document,
+  roadmap_cutover_precheck_decide, roadmap_cutover_precheck_document, roadmap_cutover_retirement_roster,
   RoadmapCutoverMigrationGate, GateAdmitted, GateRefused,
   roadmap_cutover_migration_gate_decide_retirement, roadmap_cutover_migration_gate_decide_acceptance,
   roadmap_cutover_roster_lines_are_a_roster,
@@ -112,9 +113,9 @@ test fn a_dissolution_condition_naming_no_route_family_is_rejected() -> Bool {
   !string_contains(s: dissolution_description(condition: hollow), pattern: "gunbc.instrument_targets")
 }
 
-fn precheck_receipt(node: String, digest: String) -> RoadmapAcceptanceReceipt {
+fn precheck_receipt(identity: String, digest: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
+    identity: identity as NonEmptyStr as MintedIdentity,
     criteria_digest: Fnv1a64Structural { digest: digest as Fnv1a64StructuralDigestHex },
     red_control: RedControlExecuted {
       witness_module: "test/claim/roadmap/roadmap_cutover_witness" as NonEmptyStr,
@@ -130,12 +131,12 @@ fn precheck_receipt(node: String, digest: String) -> RoadmapAcceptanceReceipt {
   }
 }
 
-fn precheck_events(node: String, digest: String) -> List<RoadmapAcceptanceEvent> {
-  [AcceptanceRecorded { receipt: precheck_receipt(node: node, digest: digest) }]
+fn precheck_events(identity: String, digest: String) -> List<RoadmapAcceptanceEvent> {
+  [AcceptanceRecorded { receipt: precheck_receipt(identity: identity, digest: digest) }]
 }
 
-fn precheck_retired(ids: List<String>) -> RoadmapRetiredNodeIds {
-  RetiredNodeIdsLoaded { ids: map(ids, i => i as NonEmptyStr as RoadmapNodeId) }
+fn precheck_retired(ids: List<String>) -> RoadmapRetiredIdentities {
+  RetiredIdentitiesLoaded { identities: map(ids, i => i as NonEmptyStr as MintedIdentity) }
 }
 
 fn refusals_text(refusals: List<String>) -> String {
@@ -160,12 +161,12 @@ test fn a_log_holding_none_of_the_migrations_facts_admits_the_attempt() -> Bool 
   is_admitted(roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: roadmap_migration_acceptance_identities()))
 }
 
 test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() -> Bool {
-  let roster = roadmap_migration_retirement_ids()
+  let roster = roadmap_cutover_retirement_roster()
   let live = fold(roster, init: "", f: fn(acc, n) { if acc != "" { acc } else { n } })
   let decision = roadmap_cutover_precheck_decide(
     retired: precheck_retired([live]),
@@ -174,7 +175,7 @@ test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() ->
     accept_roster: roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
   let names_it = count(filter(refusals, r => string_contains(s: r, pattern: live))) == 1
-  let names_authority = match roadmap_migration_retirement_authority(node: live) {
+  let names_authority = match roadmap_migration_retirement_authority(identity: live as NonEmptyStr as MintedIdentity) {
     Present { value: a } => count(filter(refusals, r => string_contains(s: r, pattern: a as String))) == 1
     Absent => false
   }
@@ -186,9 +187,9 @@ test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() ->
 
 test fn an_unreadable_retired_set_is_never_an_empty_retired_set() -> Bool {
   let decision = roadmap_cutover_precheck_decide(
-    retired: RetiredNodeIdsRefused { detail: "carrier-unreadable-for-retired-claim" as NonEmptyStr },
+    retired: RetiredIdentitiesRefused { detail: "carrier-unreadable-for-retired-claim" as NonEmptyStr },
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
   (count(refusals) == 1)
@@ -200,7 +201,7 @@ test fn an_unreadable_acceptance_history_is_never_an_empty_history() -> Bool {
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoadRefused {
       detail: "carrier-unreadable-for-acceptance-claim" },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
   (count(refusals) == 1)
@@ -208,15 +209,15 @@ test fn an_unreadable_acceptance_history_is_never_an_empty_history() -> Bool {
 }
 
 test fn an_acceptance_already_recorded_refuses_naming_its_identity() -> Bool {
-  let receipt = precheck_receipt(node: "entry-graph-union-construction", digest: "0123456789abcdef")
-  let events = precheck_events(node: "entry-graph-union-construction", digest: "0123456789abcdef")
+  let receipt = precheck_receipt(identity: "rn_FIXTURE_PRECHECK_RECORDED", digest: "0123456789abcdef")
+  let events = precheck_events(identity: "rn_FIXTURE_PRECHECK_RECORDED", digest: "0123456789abcdef")
   let identity = roadmap_acceptance_migration_identity(e: AcceptanceRecorded { receipt: receipt })
   let closed_set = roadmap_migration_acceptance_identities()
   let widened = concat([identity], closed_set)
   let refused = refusals_of(roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoaded { events: events },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: widened))
   (count(widened) == count(closed_set) + 1)
     && (count(refused) == 1)
@@ -226,20 +227,20 @@ test fn an_acceptance_already_recorded_refuses_naming_its_identity() -> Bool {
 test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool {
   let other = roadmap_acceptance_migration_identity(
     e: AcceptanceRecorded {
-      receipt: precheck_receipt(node: "a-node-the-migration-does-not-touch", digest: "fedcba9876543210") })
+      receipt: precheck_receipt(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") })
   let closed_set = roadmap_migration_acceptance_identities()
   let outside = count(filter(closed_set, i => i == other)) == 0
   let unrelated = is_admitted(roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoaded {
-      events: precheck_events(node: "a-node-the-migration-does-not-touch", digest: "fedcba9876543210") },
-    retire_roster: roadmap_migration_retirement_ids(),
+      events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: closed_set))
   let mirrored = refusals_of(roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoaded {
-      events: precheck_events(node: "a-node-the-migration-does-not-touch", digest: "fedcba9876543210") },
-    retire_roster: roadmap_migration_retirement_ids(),
+      events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: concat([other], closed_set)))
   outside
     && unrelated
@@ -248,7 +249,7 @@ test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool
     && string_contains(s: refusals_text(mirrored), pattern: other)
     && (other != roadmap_acceptance_migration_identity(
       e: AcceptanceRecorded {
-        receipt: precheck_receipt(node: "a-node-the-migration-does-not-touch", digest: "0123456789abcdef") }))
+        receipt: precheck_receipt(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "0123456789abcdef") }))
 }
 
 test fn an_empty_migration_roster_refuses_instead_of_skipping_the_step() -> Bool {
@@ -260,7 +261,7 @@ test fn an_empty_migration_roster_refuses_instead_of_skipping_the_step() -> Bool
   let empty_accept = refusals_of(roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: [] as List<String>))
   (count(empty_retire) == 1)
     && string_contains(s: refusals_text(empty_retire), pattern: "EMPTY retirement roster")
@@ -274,8 +275,8 @@ test fn the_report_names_every_roster_node_only_when_the_attempt_is_admitted() -
   let refused = roadmap_cutover_precheck_document(
     decision: PrecheckRefused { refusals: ["the log refused this read"] })
   let every_node_listed = count(filter(
-    roadmap_migration_retirement_ids(),
-    n => string_contains(s: admitted, pattern: n))) == count(roadmap_migration_retirement_ids())
+    roadmap_cutover_retirement_roster(),
+    n => string_contains(s: admitted, pattern: n))) == count(roadmap_cutover_retirement_roster())
   every_node_listed
     && string_contains(s: admitted, pattern: "ACCEPTANCE CLOSED SET:")
     && string_contains(s: refused, pattern: "REFUSED")
@@ -294,13 +295,20 @@ fn admitted_report() -> String {
   roadmap_cutover_precheck_document(decision: roadmap_cutover_precheck_decide(
     retired: precheck_retired(ids: []),
     history: RoadmapAcceptanceEventHistoryLoaded { events: [] },
-    retire_roster: roadmap_migration_retirement_ids(),
+    retire_roster: roadmap_cutover_retirement_roster(),
     accept_roster: roadmap_migration_acceptance_identities()))
 }
 
 fn refused_report() -> String {
   roadmap_cutover_precheck_document(decision: PrecheckRefused {
     refusals: ["the log answered a retirement already live"] })
+}
+
+fn rostered_identity() -> String {
+  match roadmap_cutover_retirement_roster().first() {
+    Present { value: head } => head
+    Absent => ""
+  }
 }
 
 fn gate_detail(gate: RoadmapCutoverMigrationGate) -> String {
@@ -319,22 +327,22 @@ fn gate_admits(gate: RoadmapCutoverMigrationGate) -> Bool {
 
 test fn a_migration_write_without_a_precheck_report_is_refused_naming_its_node() -> Bool {
   let gate = roadmap_cutover_migration_gate_decide_retirement(
-    node: "shell-dag-ci-heal-regen-invoke",
+    node: rostered_identity(),
     report_text: Absent,
-    roster_lines: Present { value: roadmap_migration_retirement_ids() },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
+    model_roster: roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: "shell-dag-ci-heal-regen-invoke")
+    && string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
     && string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
 }
 
 test fn a_report_that_refused_never_admits_a_migration_write() -> Bool {
   let text = refused_report()
   let retired = roadmap_cutover_migration_gate_decide_retirement(
-    node: "shell-dag-ci-heal-regen-invoke",
+    node: rostered_identity(),
     report_text: Present { value: text },
-    roster_lines: Present { value: roadmap_migration_retirement_ids() },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
+    model_roster: roadmap_cutover_retirement_roster())
   let identity = match roadmap_migration_acceptance_identities().first() {
     Present { value: i } => i
     Absent => "nothing-in-the-closed-set"
@@ -347,7 +355,7 @@ test fn a_report_that_refused_never_admits_a_migration_write() -> Bool {
 
 test fn the_admitted_report_admits_every_node_the_model_rosters() -> Bool {
   let text = admitted_report()
-  let roster = roadmap_migration_retirement_ids()
+  let roster = roadmap_cutover_retirement_roster()
   count(filter(
     roster,
     n => !gate_admits(gate: roadmap_cutover_migration_gate_decide_retirement(
@@ -360,17 +368,17 @@ test fn a_retirement_the_admitted_roster_does_not_name_is_refused() -> Bool {
   let gate = roadmap_cutover_migration_gate_decide_retirement(
     node: "a-node-the-model-never-rostered",
     report_text: Present { value: admitted_report() },
-    roster_lines: Present { value: roadmap_migration_retirement_ids() },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
+    model_roster: roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
     && string_contains(s: gate_detail(gate: gate), pattern: "does not name it")
 }
 
 test fn a_roster_the_model_does_not_hold_is_refused_wholesale() -> Bool {
-  let roster = roadmap_migration_retirement_ids()
+  let roster = roadmap_cutover_retirement_roster()
   let foreign = concat(roster, ["not-a-model-node"])
   let gate = roadmap_cutover_migration_gate_decide_retirement(
-    node: "shell-dag-ci-heal-regen-invoke",
+    node: rostered_identity(),
     report_text: Present { value: admitted_report() },
     roster_lines: Present { value: foreign },
     model_roster: roster)
@@ -380,18 +388,18 @@ test fn a_roster_the_model_does_not_hold_is_refused_wholesale() -> Bool {
 
 test fn a_roster_of_blank_or_multi_token_lines_is_refused_as_not_a_roster() -> Bool {
   let gate = roadmap_cutover_migration_gate_decide_retirement(
-    node: "shell-dag-ci-heal-regen-invoke",
+    node: rostered_identity(),
     report_text: Present { value: admitted_report() },
-    roster_lines: Present { value: ["", "two tokens here", "shell-dag-ci-heal-regen-invoke"] },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: ["", "two tokens here", rostered_identity()] },
+    model_roster: roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
     && string_contains(s: gate_detail(gate: gate), pattern: "not a roster")
     && !roadmap_cutover_roster_lines_are_a_roster(lines: ["", "two tokens"])
-    && roadmap_cutover_roster_lines_are_a_roster(lines: roadmap_migration_retirement_ids())
+    && roadmap_cutover_roster_lines_are_a_roster(lines: roadmap_cutover_retirement_roster())
 }
 
 test fn roster_agreement_is_line_for_line() -> Bool {
-  let roster = roadmap_migration_retirement_ids()
+  let roster = roadmap_cutover_retirement_roster()
   roadmap_cutover_string_lists_agree(left: roster, right: roster)
     && roadmap_cutover_string_lists_agree(left: ["entry-graph-union-construction"],
                                           right: ["entry-graph-union-construction"])
@@ -459,10 +467,10 @@ test fn prose_alone_never_admits_a_migration_write() -> Bool {
     "ROADMAP EVENT-LOG CUTOVER — PRE-WRITE PRECHECK\n",
     "ADMITTED — none of the migration's own facts is live yet; the appends may run\n"], "")
   let retired = roadmap_cutover_migration_gate_decide_retirement(
-    node: "shell-dag-ci-heal-regen-invoke",
+    node: rostered_identity(),
     report_text: Present { value: prose },
-    roster_lines: Present { value: roadmap_migration_retirement_ids() },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
+    model_roster: roadmap_cutover_retirement_roster())
   let closed_set = roadmap_migration_acceptance_identities()
   let identity = match closed_set.first() {
     Present { value: i } => i
@@ -477,13 +485,14 @@ test fn prose_alone_never_admits_a_migration_write() -> Bool {
 
 test fn a_document_that_is_not_a_precheck_report_is_refused_as_unreadable() -> Bool {
   let gate = roadmap_cutover_migration_gate_decide_retirement(
-    node: "entry-graph-union-construction",
+    node: rostered_identity(),
     report_text: Present { value: "the migration is admitted, trust me\n" },
-    roster_lines: Present { value: roadmap_migration_retirement_ids() },
-    model_roster: roadmap_migration_retirement_ids())
+    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
+    model_roster: roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
     && string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
-    && string_contains(s: gate_detail(gate: gate), pattern: "entry-graph-union-construction")
+    && rostered_identity() != ""
+    && string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
 }
 
 fn roster_missing_its_first_name(model: List<String>) -> List<String> {
@@ -508,7 +517,7 @@ fn roster_with_its_first_name_twice(model: List<String>) -> List<String> {
 }
 
 test fn the_migration_verifier_refuses_a_retirement_dropped_from_the_supplied_roster() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   let omitted = match model.first() {
     Absent => ""
     Present { value: head } => head
@@ -521,7 +530,7 @@ test fn the_migration_verifier_refuses_a_retirement_dropped_from_the_supplied_ro
 }
 
 test fn the_migration_verifier_refuses_a_roster_name_the_model_does_not_retire() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   let refusals = roadmap_migration_roster_refusals(
     supplied: concat(model, ["node-the-model-does-not-retire"]), model_roster: model)
   count(refusals) == 1
@@ -529,14 +538,14 @@ test fn the_migration_verifier_refuses_a_roster_name_the_model_does_not_retire()
 }
 
 test fn the_migration_verifier_refuses_a_roster_name_repeated() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   let refusals = roadmap_migration_roster_refusals(
     supplied: roster_with_its_first_name_twice(model), model_roster: model)
   count(refusals) == 1 && any(refusals, r => string_contains(s: r, pattern: "twice"))
 }
 
 test fn the_migration_verifier_refuses_a_roster_that_is_the_models_reordered() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   let refusals = roadmap_migration_roster_refusals(
     supplied: roster_with_its_first_name_last(model), model_roster: model)
   count(refusals) == 1
@@ -544,7 +553,7 @@ test fn the_migration_verifier_refuses_a_roster_that_is_the_models_reordered() -
 }
 
 test fn the_migration_verifier_admits_the_roster_the_model_holds() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   count(roadmap_migration_roster_refusals(supplied: model, model_roster: model)) == 0
 }
 
@@ -556,7 +565,7 @@ fn roster_with_a_blank_after_the_first_name(model: List<String>) -> List<String>
 }
 
 test fn the_migration_verifier_refuses_a_retired_roster_with_an_empty_entry() -> Bool {
-  let model = roadmap_migration_retirement_ids()
+  let model = roadmap_cutover_retirement_roster()
   let refusals = roadmap_migration_roster_refusals(
     supplied: roster_with_a_blank_after_the_first_name(model), model_roster: model)
   count(refusals) == 1

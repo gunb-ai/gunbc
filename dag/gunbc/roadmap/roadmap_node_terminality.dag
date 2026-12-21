@@ -5,6 +5,8 @@ import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEvent
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_carrier { roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, EventsRead, EventsReadRefused }
 import gunbc.roadmap.roadmap_event_log { event_principal_label, roadmap_issue_state, roadmap_standing_is_retired, NodeRetired }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 
@@ -15,13 +17,19 @@ type BeltNodeLineageTerminal
   | LineageTerminalUnreadable { reason: String }
 
 fn belt_node_lineage_terminal_read(instance: HostDashboardInstance, node_id: String, history: RoadmapAcceptanceEventHistoryLoad) -> BeltNodeLineageTerminal {
-  let node = node_id as NonEmptyStr as RoadmapNodeId
-  match roadmap_operator_node_closed(node: node, history: history) {
+  match plan_roadmap_node_identity(node: node_id as NonEmptyStr as RoadmapNodeId) {
+    Absent => LineageTerminalUnreadable { reason: join(["the plan mints no identity for node '", node_id, "', so its event lane cannot be named"], "") }
+    Present { value: identity } => belt_node_lineage_terminal_read_of(instance: instance, identity: identity, history: history)
+  }
+}
+
+fn belt_node_lineage_terminal_read_of(instance: HostDashboardInstance, identity: MintedIdentity, history: RoadmapAcceptanceEventHistoryLoad) -> BeltNodeLineageTerminal {
+  match roadmap_operator_node_closed(identity: identity, history: history) {
     AcceptanceFound => LineageTerminal { why: "the node is closed (a live acceptance receipt names it)" }
     ClosedStatusUnreadable { reason: r } => LineageTerminalUnreadable { reason: join(["acceptance history: ", r as String], "") }
     AcceptanceAbsent =>
-      match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: node) {
-        CarrierClosed { result: EventsRead { node: _, envelopes: envs }, close: _ } => {
+      match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), identity: identity) {
+        CarrierClosed { result: EventsRead { identity: _, envelopes: envs }, close: _ } => {
           let standing = roadmap_issue_state(envs: envs).standing
           if roadmap_standing_is_retired(standing: standing) {
             match standing {
@@ -32,7 +40,7 @@ fn belt_node_lineage_terminal_read(instance: HostDashboardInstance, node_id: Str
             LineageOpen
           }
         }
-        CarrierClosed { result: EventsReadRefused { node: _, step: st, reason: r }, close: _ } =>
+        CarrierClosed { result: EventsReadRefused { identity: _, step: st, reason: r }, close: _ } =>
           LineageTerminalUnreadable { reason: join(["event log ", st, ": ", r], "") }
       }
   }
