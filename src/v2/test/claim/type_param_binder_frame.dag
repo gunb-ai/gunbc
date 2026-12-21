@@ -772,3 +772,38 @@ test fn tpb_generic_nullary_coproduct_classifies_as_nullary() -> Bool {
   count(tpb_generic_member(o: tpb_type_decl_nullary_tag())) == 1
     && fold(tpb_generic_member(o: tpb_type_decl_nullary_tag()), init: true, f: fn(acc, m) { acc && tpb_member_is_nullary_enum(m: m) })
 }
+
+fn tpb_kinded_self_reference() -> Outcome<ResolvedTree> {
+  tpb_assemble(src: "module p\n\ntype Quantity\n  = Time\n  | Length\n\ntype Measure<Q: Quantity, S, M> {\n  count: M\n}\n\nfn measure_count<Q: Quantity, S, M>(m: Measure<Q, S, M>) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_kinded_param_in_its_own_parameter_type_resolves_to_its_binder() -> Bool {
+  tpb_accepts(o: tpb_kinded_self_reference())
+    && tpb_type_param_rosters(o: tpb_kinded_self_reference()) == [[^Q, ^S, ^M]]
+}
+
+fn tpb_kinded_param_shadowing_module_type() -> Outcome<ResolvedTree> {
+  tpb_assemble(src: "module p\n\ntype Quantity\n  = Time\n  | Length\n\ntype Resolution\n  = Static\n  | Pointer\n\nfn width_of<Resolution: Quantity>(x: Int) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_kinded_param_shadowing_a_module_level_type_refuses() -> Bool {
+  tpb_refuses_with(o: tpb_kinded_param_shadowing_module_type(), reason: ^resolve_reason_type_parameter_shadows_visible_name)
+}
+
+fn tpb_kind_names_a_value_declaration() -> Outcome<ResolvedTree> {
+  tpb_assemble(src: "module p\n\ndata limit: Int = 7\n\nfn f<T: limit>(x: T) -> T {\n  x\n}\n")
+}
+
+test fn tpb_kind_naming_a_value_declaration_refuses() -> Bool {
+  let o = tpb_kind_names_a_value_declaration()
+  !tpb_accepts(o: o)
+}
+
+fn tpb_param_collides_with_a_value_declaration() -> Outcome<ResolvedTree> {
+  tpb_assemble(src: "module p\n\ndata limit: Int = 7\n\nfn f<limit>(x: Int) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_non_unbound_inner_refusal_keeps_its_own_reason() -> Bool {
+  let o = tpb_param_collides_with_a_value_declaration()
+  !tpb_accepts(o: o) && !tpb_refuses_with(o: o, reason: ^resolve_reason_type_parameter_shadows_visible_name)
+}
