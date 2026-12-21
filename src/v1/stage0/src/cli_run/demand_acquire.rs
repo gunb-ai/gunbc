@@ -1271,30 +1271,7 @@ enum CustomRootPopulation {
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
-    if existing == candidate {
-        return true;
-    }
-    if super::same_canonical_file(existing, candidate) {
-        return true;
-    }
-    let ws = workspace_root();
-    let a = workspace_anchored(&ws, Path::new(existing));
-    let b = workspace_anchored(&ws, Path::new(candidate));
-    if a.file_name() != b.file_name()
-        || a.file_name()
-            != Some(std::ffi::OsStr::new(
-                super::derived_row_roster::ROSTER_BASENAME,
-            ))
-    {
-        return false;
-    }
-    if a.exists() || b.exists() {
-        return false;
-    }
-    let dir = |p: &Path| {
-        std::fs::canonicalize(p.parent().unwrap_or(p)).unwrap_or_else(|_| p.to_path_buf())
-    };
-    dir(&a) == dir(&b)
+    super::same_canonical_file(existing, candidate)
 }
 
 fn custom_root_census_walk(
