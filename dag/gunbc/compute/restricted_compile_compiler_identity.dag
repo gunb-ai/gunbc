@@ -289,8 +289,11 @@ fn restricted_compile_serve_binary_reuse(
               executable_output_id: output_native_compiler_executable,
               diagnostics_output_id: output_native_compiler_build_diagnostics,
             } }
-            LocalStoreProbeUnavailable { root_path, cause } =>
-              ReuseRefused { reason: restricted_compile_store_probe_unavailable_text(root_path: root_path, cause: compute_store_unavailable_detail(c: cause)) }
+            LocalStoreProbeUnavailable { root_path: _, cause: _ } => ReuseMiss { plan: RestrictedCompileServeBinaryCommitPlan {
+              addressed: a,
+              executable_output_id: output_native_compiler_executable,
+              diagnostics_output_id: output_native_compiler_build_diagnostics,
+            } }
             LocalStoreProbed { binding: _, lookup, parts } =>
               restricted_compile_serve_binary_reuse_of_lookup(addressed: a, state: restricted_compile_reuse_lookup_of(l: lookup, parts: parts))
           }
