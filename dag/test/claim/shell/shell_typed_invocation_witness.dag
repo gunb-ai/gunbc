@@ -309,13 +309,13 @@ test fn usb_gadget_teardown_walks_detach_unlink_then_five_rmdirs_inside_the_gadg
 data prepared_op_bypass_probe_source: String = "module probe.prepared_op_bypass\nimport extdeps.linux.usb_gadget { ConfigfsPreparedOp, ConfigfsPreparedLinkFunction, ConfigfsOpCommand, configfs_prepared_realization }\n\ndata probe_bypass_prepared: ConfigfsPreparedOp = ConfigfsPreparedOp {\n  disposition: ConfigfsPreparedLinkFunction {\n    gadget_dir: \"/sys/kernel/config/usb_gadget/gunbcvm\",\n    function: \"mass_storage.0\",\n    configuration: \"c.1\",\n  },\n}\n\nfn probe_bypass_run(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {\n  configfs_prepared_realization(op: op)\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op_to_the_realization() -> ProcessExit {
-  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe.prepared_op_bypass", source: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
+  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
 }
 
 data direct_mint_call_probe_source: String = "module probe.direct_mint_call\nimport extdeps.linux.usb_gadget { UsbGadget, MassStorageLun, ConfigfsMkdir, ConfigfsStaging, configfs_op_prepared }\n\nfn unadmitted_direct_mint() -> ConfigfsStaging {\n  configfs_op_prepared(\n    gadget: UsbGadget {\n      config_root: \"/sys/kernel/config/usb_gadget\",\n      name: \"a/b\",\n      id_vendor: \"0x1d6b\",\n      id_product: \"0x0104\",\n      manufacturer: \"gunbc\",\n      product: \"gunbc-virtual-media\",\n      serial: \"srv4-0001\",\n      config_label: \"c.1\",\n      lun: MassStorageLun {\n        backing_device: \"/dev/nbd0\",\n        cdrom: false,\n        read_only: true,\n        removable: true,\n      },\n      udc: \"1e6a0000.usb-vhub:p3\",\n    },\n    op: ConfigfsMkdir { path: \"/sys/kernel/config/usb_gadget/a/b\" },\n  )\n}\n"
 
 test fn foreign_module_cannot_call_the_prepared_mint_directly() -> ProcessExit {
-  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe.direct_mint_call", source: direct_mint_call_probe_source)), classes: ["ConstructorCallAdmissionRefused"], k: 1)
+  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: direct_mint_call_probe_source)), classes: ["ConstructorCallAdmissionRefused"], k: 1)
 }
 
 test fn gadget_name_segment_law_refuses_slash_and_stages_the_estate_name_ready_on_the_production_route() -> Bool {

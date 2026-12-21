@@ -392,24 +392,24 @@ data canonical_apply_source: String = "module probe_canonical_apply\nimport gunb
 data spec_to_production_apply_source: String = "module probe_spec_to_production_apply\nimport gunbc.live_deploy.apply { live_deploy_apply_with_access }\nimport gunbc.live_deploy.desired { deployment_spec_srv1 }\nimport gunbc.live_deploy.candidate_identity { CandidateRelease }\nimport gunbc.ci.ci_deploy_access { DeployAccess }\nimport gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }\nfn hand(c: CandidateRelease, a: DeployAccess) -> Bool { let r = live_deploy_apply_with_access(spec: deployment_spec_srv1(), access: a, approval: RouteHoldsNoApproval { route: \"probe\" }, candidate: c)\n true }\n"
 
 test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> ProcessExit {
-  rows_all(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_spec_to_production_apply", source: spec_to_production_apply_source)), rows: [
-    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_spec_to_production_apply", source: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
-    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_spec_to_production_apply", source: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
+  rows_all(rows: [
+    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
+    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
   ])
 }
 
 test fn an_altered_spec_is_refused_at_the_assessor_seal() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_forged_deploy_routes", source: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject: "assess_and_admit_rostered", k: 1)
+  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", k: 1)
 }
 
 test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> ProcessExit {
-  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_canonical_apply", source: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
+  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
 }
 
 test fn no_outside_module_can_mint_a_warrant() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_forged_deploy_routes", source: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject: "warrant_live_deploy_apply", k: 1)
+  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", k: 1)
 }
 
 test fn no_outside_module_can_write_a_warrant_literal() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe_forged_deploy_routes", source: forged_deploy_routes_source)), diagnostic_class: "SoleConstructorViolation", subject: "AdmittedLiveDeployApply", k: 1)
+  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", k: 1)
 }
