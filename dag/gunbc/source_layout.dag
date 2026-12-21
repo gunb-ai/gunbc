@@ -47,6 +47,12 @@ type LayoutCharRange {
   last_code_point: Int
 }
 
+data layout_storage_extension: String = ".dag"
+
+data layout_namespace_separator: String = "."
+
+data layout_path_separator: String = "/"
+
 fn layout_identifier_start_code_point_ranges() -> List<LayoutCharRange> {
   [
     LayoutCharRange { first_code_point: 65, last_code_point: 90 },
@@ -72,7 +78,7 @@ fn layout_char_is_identifier_continue(c: Char) -> Bool {
 }
 
 fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
-  match std.host_text.string_split_on(s: name, delimiter: ".") {
+  match std.host_text.string_split_on(s: name, delimiter: layout_namespace_separator) {
     Empty => false
     Cons { head: first, tail: rest } =>
       layout_name_segment_is_identifier(segment: first)
@@ -82,23 +88,23 @@ fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
 
 fn layout_module_storage_path(module: String) -> Optional<String> {
   let namespaces = layout_namespace_roots() |> map(r => r.namespace)
-  if !contains(module, ".") || namespaces |> any(n => n == module) || !layout_module_name_is_dotted_identifiers(name: module) {
+  if !contains(module, layout_namespace_separator) || namespaces |> any(n => n == module) || !layout_module_name_is_dotted_identifiers(name: module) {
     Absent
   } else {
-    let owning = filter(layout_namespace_roots(), r => starts_with(s: module, prefix: concat(r.namespace, ".")))
+    let owning = filter(layout_namespace_roots(), r => starts_with(s: module, prefix: concat(r.namespace, layout_namespace_separator)))
     match owning.first() {
-      Absent => Present { value: concat(layout_tree_directory(tree: layout_default_tree()), concat("/", concat(replace(s: module, from: ".", to: "/"), ".dag"))) }
+      Absent => Present { value: concat(layout_tree_directory(tree: layout_default_tree()), concat(layout_path_separator, concat(replace(s: module, from: layout_namespace_separator, to: layout_path_separator), layout_storage_extension))) }
       Present { value: r } => Present { value: concat(
         layout_tree_directory(tree: r.tree),
         concat(
-          "/",
+          layout_path_separator,
           concat(
             replace(
               s: if r.elides_namespace { substring(s: module, start: string_length(s: r.namespace) + 1, end: string_length(s: module)) } else { module },
-              from: ".",
-              to: "/"
+              from: layout_namespace_separator,
+              to: layout_path_separator
             ),
-            ".dag"
+            layout_storage_extension
           )
         )
       ) }
@@ -107,15 +113,15 @@ fn layout_module_storage_path(module: String) -> Optional<String> {
 }
 
 fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
-  if !ends_with(s: path, suffix: ".dag") {
+  if !ends_with(s: path, suffix: layout_storage_extension) {
     Absent
   } else {
-    let stem = substring(s: path, start: 0, end: string_length(s: path) - string_length(s: ".dag"))
+    let stem = substring(s: path, start: 0, end: string_length(s: path) - string_length(s: layout_storage_extension))
     let rests = flat_map(layout_governed_roots(), d => match strip_storage_dir(stem: stem, dir: d) {
       Present { value: rest } => [rest]
       Absent => []
     })
-    let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(".", dotted_of(rest))))))
+    let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(layout_namespace_separator, dotted_of(rest))))))
     let agreeing = filter(candidates, n => match layout_module_storage_path(module: n) {
       Present { value: p } => p == path
       Absent => false
@@ -128,7 +134,7 @@ fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
 }
 
 fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
-  let prefix = concat(dir, "/")
+  let prefix = concat(dir, layout_path_separator)
   if starts_with(s: stem, prefix: prefix) {
     Present { value: substring(s: stem, start: string_length(s: prefix), end: string_length(s: stem)) }
   } else {
@@ -137,7 +143,7 @@ fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
 }
 
 fn dotted_of(relative: String) -> String {
-  replace(s: relative, from: "/", to: ".")
+  replace(s: relative, from: layout_path_separator, to: layout_namespace_separator)
 }
 
 fn layout_governed_roots() -> List<String> {
@@ -151,7 +157,7 @@ type LayoutDerivedRoster {
 }
 
 fn layout_row_directory_of(row_namespace: String) -> String {
-  replace(s: row_namespace, from: ".", to: "/")
+  replace(s: row_namespace, from: layout_namespace_separator, to: layout_path_separator)
 }
 
 fn layout_roster_module_of(row_namespace: String) -> String {
@@ -159,7 +165,7 @@ fn layout_roster_module_of(row_namespace: String) -> String {
 }
 
 fn layout_roster_declaration_of(row_namespace: String) -> String {
-  let last_segment = fold(std.host_text.string_split_on(s: row_namespace, delimiter: "."), init: "", f: fn(_, segment) { segment })
+  let last_segment = fold(std.host_text.string_split_on(s: row_namespace, delimiter: layout_namespace_separator), init: "", f: fn(_, segment) { segment })
   concat(last_segment, "_roster")
 }
 

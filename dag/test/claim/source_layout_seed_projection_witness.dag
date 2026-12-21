@@ -20,18 +20,23 @@ import gunbc.source_layout {
   layout_governed_roots,
   layout_identifier_continue_code_point_ranges,
   layout_identifier_start_code_point_ranges,
+  layout_module_name_for_storage_path,
   layout_module_storage_path,
   layout_name_segment_is_identifier,
   layout_namespace_roots,
+  layout_namespace_separator,
+  layout_path_separator,
   layout_roster_declaration_of,
   layout_roster_module_of,
   layout_row_directory_of,
+  layout_storage_extension,
   layout_tree_directory,
 }
 import gunbc.source_layout_seed_projection_emit {
   char_range_section,
   default_tree_section,
   governed_roots_section,
+  module_path_reader_section,
   namespace_root_const_definition,
   namespace_root_const_name,
   namespace_root_section,
@@ -151,6 +156,34 @@ fn every_code_point_in(ranges: List<LayoutCharRange>, text: String) -> Bool {
 
 fn no_code_point_in(ranges: List<LayoutCharRange>, text: String) -> Bool {
   all(code_points_of(text: text), cp => !layout_code_point_is_in_ranges(cp: cp, ranges: ranges))
+}
+
+fn forward_answers(module: String, path: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Present { value: answered } => answered == path
+    Absent => false
+  }
+}
+
+fn inverse_answers(path: String, module: String) -> Bool {
+  match layout_module_name_for_storage_path(path: path) {
+    Present { value: answered } => answered == module
+    Absent => false
+  }
+}
+
+fn forward_refuses(module: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn inverse_refuses(path: String) -> Bool {
+  match layout_module_name_for_storage_path(path: path) {
+    Absent => true
+    Present { value: _ } => false
+  }
 }
 
 test fn the_projection_is_the_seed_file_the_layout_owns() -> Bool {
@@ -354,4 +387,51 @@ test fn each_identifier_reader_delegates_to_its_own_projected_class() -> Bool {
       pattern: "layout_code_point_is_in_ranges(code_point, &LAYOUT_IDENTIFIER_CONTINUE_CODE_POINT_RANGES)"
     )
     && !string_contains(s: reader_section(), pattern: "first_code_point: 65")
+}
+
+
+test fn the_module_name_round_trip_is_emitted_over_the_authoritys_own_words() -> Bool {
+  let section = module_path_reader_section()
+  string_contains(s: section, pattern: "pub fn layout_module_storage_path(module: &str) -> Option<String> \{\n")
+    && string_contains(
+      s: section,
+      pattern: "pub fn layout_module_name_for_storage_path(path: &str) -> Option<String> \{\n"
+    )
+    && string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_STORAGE_EXTENSION: &str = ", concat(quoted(value: layout_storage_extension), ";\n\n")
+      )
+    )
+    && string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_NAMESPACE_SEPARATOR: &str = ",
+        concat(quoted(value: layout_namespace_separator), ";\n\n")
+      )
+    )
+    && string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_PATH_SEPARATOR: &str = ", concat(quoted(value: layout_path_separator), ";\n\n")
+      )
+    )
+    && !string_contains(s: section, pattern: "\"src/v2\"")
+    && !string_contains(s: section, pattern: "\"dag\"")
+    && !string_contains(s: section, pattern: "pub const LAYOUT_DEFAULT_TREE_DIRECTORY")
+}
+
+test fn the_layout_round_trips_the_paths_the_seed_reads_and_refuses_the_rest() -> Bool {
+  forward_answers(module: "v2.compiler.tokenize", path: "src/v2/compiler/tokenize.dag")
+    && inverse_answers(path: "src/v2/compiler/tokenize.dag", module: "v2.compiler.tokenize")
+    && forward_answers(module: "gunbc.parse_verdict_schema", path: "dag/gunbc/parse_verdict_schema.dag")
+    && inverse_answers(path: "dag/gunbc/parse_verdict_schema.dag", module: "gunbc.parse_verdict_schema")
+    && forward_refuses(module: "v2")
+    && forward_refuses(module: "")
+    && forward_refuses(module: "gunbc.1x")
+    && forward_refuses(module: "/../../../dag/gunbc/source_layout.dag")
+    && inverse_refuses(path: "dag/x.dag")
+    && inverse_refuses(path: "dag/")
+    && inverse_refuses(path: "/../../../dag/gunbc/source_layout.dag")
+    && inverse_refuses(path: "src/v2/compiler/tokenize.rs")
 }

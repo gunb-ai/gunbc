@@ -4195,26 +4195,6 @@ fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-/// Module `a.b.c` is stored at `<root(a)>/b/c.dag` (`gunbc.source_layout`: `v2` under `src/v2`,
-/// every other top-level namespace under `dag/`), so the name is read from the path, never from
-/// the file's text. Its one consumer is `parse_compiler_import_sources` below, which names the
-/// module a declared `import` line points at from the path alone.
-pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
-    let (prefix, rest) = match rel.strip_prefix("src/v2/") {
-        Some(rest) => (Some("v2"), rest),
-        None => (None, rel.strip_prefix("dag/")?),
-    };
-    let stem = rest.strip_suffix(".dag")?;
-    if stem.is_empty() {
-        return None;
-    }
-    let dotted = stem.replace('/', ".");
-    Some(match prefix {
-        Some(p) => format!("{p}.{dotted}"),
-        None => dotted,
-    })
-}
-
 fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(), String> {
     let root = workspace.join(PARSE_COMPILER_RUNTIME_CRATE);
     if !root.is_dir() {
@@ -4318,6 +4298,7 @@ fn parse_compiler_identity_digest(
     emitted: Option<&super::EmittedWorkspace>,
     rustc_identity: &str,
 ) -> Result<String, String> {
+    use crate::source_layout_seed_projection_generated::layout_module_name_for_storage_path;
     use sha2::Digest;
     let sources =
         parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
@@ -4325,7 +4306,7 @@ fn parse_compiler_identity_digest(
     for (rel, bytes) in &sources {
         feed_identity_file(&mut hasher, rel, bytes);
         if let Some(emitted) = emitted {
-            let Some(module_name) = dag_module_name_from_path(rel) else {
+            let Some(module_name) = layout_module_name_for_storage_path(rel) else {
                 return Err(format!(
                     "V2-NATIVE REFUSAL cause=IdentityUnknown: {rel} is outside the source layout"
                 ));
