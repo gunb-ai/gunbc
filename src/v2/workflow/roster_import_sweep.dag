@@ -2616,12 +2616,23 @@ fn roster_dry_run_group_report_in(table: List<RosterHeadRow>, bare: List<String>
 type RosterDryRunFile
   = DryRunParsed { path: String, heads: List<String> }
   | DryRunUnreadable { path: String }
-  | DryRunUnparseable { path: String }
+  | DryRunRefused { path: String, reason: RosterRefusalReason }
 
-fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Optional<List<String>> {
+type RosterKindRead
+  = RosterKindSites { sites: FreeMonoid<ScopedReferenceSite> }
+  | RosterKindRefused { reason: RosterRefusalReason }
+
+fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterKindRead {
   match roster_kind_sites(text: text, prepared: prepared, lex: lex) {
-    Absent => Absent
-    Present { value: sites } => Present { value: fold_list(xs: sites, empty: [], cons: fn(acc, st) {
+    RosterKindRefused { reason: reason } => RosterKindRefused { reason: reason }
+    RosterKindSites { sites: sites } => RosterKindSites { sites: sites }
+  }
+}
+
+fn roster_free_heads_of(kind_read: RosterKindRead) -> Optional<List<String>> {
+  match kind_read {
+    RosterKindRefused { reason: _ } => Absent
+    RosterKindSites { sites: sites } => Present { value: fold_list(xs: sites, empty: [], cons: fn(acc, st) {
       match st.position {
         ValuePosition =>
           match st.head {
@@ -2637,9 +2648,14 @@ fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedL
 }
 
 fn roster_dry_run_verdict_of_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterDryRunFile {
-  match roster_free_heads_opt(text: text, prepared: prepared, lex: lex) {
-    Absent => DryRunUnparseable { path: path }
-    Present { value: heads } => DryRunParsed { path: path, heads: heads }
+  let kind_read = roster_free_heads_opt(text: text, prepared: prepared, lex: lex)
+  match kind_read {
+    RosterKindRefused { reason: reason } => DryRunRefused { path: path, reason: reason }
+    RosterKindSites { sites: _ } =>
+      match roster_free_heads_of(kind_read: kind_read) {
+        Absent => DryRunParsed { path: path, heads: [] }
+        Present { value: heads } => DryRunParsed { path: path, heads: heads }
+      }
   }
 }
 
@@ -2654,7 +2670,7 @@ fn roster_dry_run_report_verdicts(files: List<RosterDryRunFile>) -> String {
     match f {
       DryRunParsed { path: _, heads: _ } => acc
       DryRunUnreadable { path: path } => acc + "  DRYRUN-REFUSE unreadable " + path + "\n"
-      DryRunUnparseable { path: path } => acc + "  DRYRUN-REFUSE unparseable " + path + "\n"
+      DryRunRefused { path: path, reason: reason } => acc + "  DRYRUN-REFUSE " + roster_refusal_text(reason: reason) + " " + path + "\n"
     }
   })
   let refused_count = fold_list(xs: files, empty: 0, cons: fn(n, f) {
@@ -2734,16 +2750,16 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
     "CONTROL-FAIL dry-run-grouping: the rowless spelling empty_map not grouped as NO_HOME\n"
   } else if !string_contains(s: ambig_report, pattern: "AMBIGUOUS dup_head rows=2") {
     "CONTROL-FAIL dry-run-grouping: two rows on one spelling not reported AMBIGUOUS\n"
-  } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE unparseable control/dry_bad.dag") {
-    "CONTROL-FAIL dry-run-grouping: an unparseable file did not produce a located refusal\n"
+  } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE normalize-refused") || !string_contains(s: fc_report, pattern: "control/dry_bad.dag") {
+    "CONTROL-FAIL dry-run-grouping: a stage-refused file did not produce a located refusal\n"
   } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE unreadable control/dry_missing.dag") {
     "CONTROL-FAIL dry-run-grouping: an unreadable file did not produce a located refusal\n"
   } else if !string_contains(s: fc_report, pattern: "refused=2") {
     "CONTROL-FAIL dry-run-grouping: the two bad files were not counted as refused\n"
   } else if !string_contains(s: only_bad_report, pattern: "refused=1") {
-    "CONTROL-FAIL dry-run-grouping: a lone unparseable file did not refuse (would pass vacuously as zero heads)\n"
+    "CONTROL-FAIL dry-run-grouping: a lone stage-refused file did not refuse (would pass vacuously as zero heads)\n"
   } else if string_contains(s: only_bad_report, pattern: "refused=0") {
-    "CONTROL-FAIL dry-run-grouping: a lone unparseable file was reported refused=0 (silent zero heads)\n"
+    "CONTROL-FAIL dry-run-grouping: a lone stage-refused file was reported refused=0 (silent zero heads)\n"
   } else if !string_contains(s: only_empty_report, pattern: "refused=0") {
     "CONTROL-FAIL dry-run-grouping: a legitimate zero-free-head file was wrongly refused\n"
   } else if string_contains(s: only_empty_report, pattern: "DRYRUN-REFUSE") {
@@ -3928,18 +3944,18 @@ fn roster_kind_value_row() -> RosterHeadRow {
   RosterHeadRow { call: "chars", key: "chars", import_name: "chars", home: qualified_name_from_dotted_string(dotted: "std.host_text"), labels: [], head: KeepHead }
 }
 
-fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Optional<FreeMonoid<ScopedReferenceSite>> {
+fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterKindRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: "control/kind.dag"), prepared: lex) {
-    Rejected { diagnostics: _ } => Absent
+    Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => Absent
+        Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
         Accepted { value: artifact, diagnostics: _ } =>
           let parsed_spans = parse_artifact_span_index(artifact: artifact)
           match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parsed_spans) {
-            Rejected { diagnostics: _ } => Absent
+            Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
             Accepted { value: scoped, diagnostics: _ } =>
-              Present { value: collect_scoped_module_reference_sites(root: scoped.tree.root, imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites }
+              RosterKindSites { sites: collect_scoped_module_reference_sites(root: scoped.tree.root, imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites }
           }
       }
   }
@@ -3947,8 +3963,8 @@ fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRu
 
 fn roster_kind_control(sides: List<RosterHomeSide>, name: String, text: String, row: RosterHeadRow, expected: Int, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match roster_kind_sites(text: text, prepared: prepared, lex: lex) {
-    Absent => "CONTROL-FAIL " + name + ": the specimen did not normalize\n"
-    Present { value: sites } =>
+    RosterKindRefused { reason: reason } => "CONTROL-FAIL " + name + ": the specimen was refused before sites: " + roster_refusal_text(reason: reason) + "\n"
+    RosterKindSites { sites: sites } =>
       let wanted = fold_list(xs: sites, empty: 0, cons: fn(n, st) {
         if roster_spelling_is(qn: st.site.spelling, call: row.call) && roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: false) { n + 1 } else { n }
       })
@@ -5362,12 +5378,17 @@ fn roster_qualify_expect_refusal(name: String, before: String, needle: String, s
 }
 
 fn roster_qualify_head_list_control(name: String, text: String, spelling: String, want_free: Bool, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_free_heads_opt(text: text, prepared: prepared, lex: lex) {
-    Absent => "CONTROL-FAIL " + name + ": the specimen did not normalize\n"
-    Present { value: heads } =>
-      let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
-      if mentioned == want_free { "" } else {
-        if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+  let kind_read = roster_free_heads_opt(text: text, prepared: prepared, lex: lex)
+  match kind_read {
+    RosterKindRefused { reason: reason } => "CONTROL-FAIL " + name + ": the specimen was refused before sites: " + roster_refusal_text(reason: reason) + "\n"
+    RosterKindSites { sites: _ } =>
+      match roster_free_heads_of(kind_read: kind_read) {
+        Absent => "CONTROL-FAIL " + name + ": sites present but the free-head population was absent\n"
+        Present { value: heads } =>
+          let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
+          if mentioned == want_free { "" } else {
+            if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+          }
       }
   }
 }

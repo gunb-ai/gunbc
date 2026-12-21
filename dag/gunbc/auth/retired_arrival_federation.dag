@@ -1,0 +1,59 @@
+module gunbc.auth.retired_arrival_federation
+
+import std.types { List, NonEmptyStr, String }
+import std.decl_ref { decl_ref }
+import std.dissolution { unbound_dissolution }
+import std.roster_frontier { FrontierRow, frontier_row_decl }
+import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
+import extdeps.dns.domain_name { DnsLabel }
+import product.host_identity { HostIdentity }
+import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id_of_name }
+import gunbc.auth.arrival_federation_pair {
+  arrival_lane_wif_pool_id_named, arrival_lane_wif_provider_id_named,
+  arrival_lane_service_account_named, arrival_lane_environment_named,
+}
+import gunbc.fleet.fleet_host_identity { operator_host_021171 }
+
+type RetiredArrivalResources {
+  retired_name: DnsLabel
+  successor: HostIdentity
+  secret_id: NonEmptyStr
+  wif_pool_id: NonEmptyStr
+  wif_provider_id: NonEmptyStr
+  service_account: ServiceAccountEmail
+  environment: NonEmptyStr
+}
+
+data retired_arrival_lane: NonEmptyStr = "arrival"
+
+fn retired_arrival_resources(retired_name: DnsLabel, successor: HostIdentity) -> RetiredArrivalResources {
+  RetiredArrivalResources {
+    retired_name: retired_name,
+    successor: successor,
+    secret_id: bmc_admin_secret_id_of_name(name: retired_name),
+    wif_pool_id: arrival_lane_wif_pool_id_named(base: retired_name as String, lane: retired_arrival_lane),
+    wif_provider_id: arrival_lane_wif_provider_id_named(base: retired_name as String, lane: retired_arrival_lane),
+    service_account: arrival_lane_service_account_named(base: retired_name as String, lane: retired_arrival_lane),
+    environment: arrival_lane_environment_named(base: retired_name as String, lane: retired_arrival_lane),
+  }
+}
+
+data host_021171_retired_arrival_resources: RetiredArrivalResources = retired_arrival_resources(
+  retired_name: "srv15" as DnsLabel,
+  successor: operator_host_021171,
+)
+
+data retired_arrival_resources_roster: List<RetiredArrivalResources> = [host_021171_retired_arrival_resources]
+
+data retired_arrival_resource_prune_frontier: List<FrontierRow> = [
+  frontier_row_decl(
+    ref: decl_ref(
+      module_path: "gunbc.auth.retired_arrival_federation",
+      decl_name: "retired_arrival_resources_roster",
+    ),
+    reason: "the rename of a host identity leaves the resources created under the retired name standing and unused: the BMC admin secret, the arrival workload identity pool, its OIDC provider, the arrival service account and the arrival GitHub environment. The converge effect vocabulary is AddPolicyCells and CreateProvider only, so no modeled route deletes them; they are rostered here as the prune's population and nothing converges, grants or reads them",
+    dissolution: unbound_dissolution(
+      description: "a gcp_iam_converge prune arm keyed on modeled-before-not-modeled-now, covering all five kinds (Secret Manager secret, workload identity pool, workload identity provider, service account, GitHub deployment environment), with typed read-back that each is absent; this roster is then its first population and is deleted once the prune's receipt shows every row absent",
+    ),
+  )
+]

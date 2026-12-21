@@ -1,9 +1,12 @@
 module gunbc.host.memory_cgroup_binding
 
 import gunbc.host.memory_policy {
-  memory_bind_check, BindControllerMissing, BindTreeReadOnly, BindMachineUnknown,
-  BindAtOrAboveMachine, BindUsageUnknown, BindAtOrBelowUsage, BindInRange,
+  CgroupBindRequest, CgroupBindRequested, CgroupBindRequestUnreadable,
+  CgroupBindRefusalCause, CgroupBindDecision,
+  BindNotRequested, BindApplicable, BindRefused, BindUnnecessaryLimitAlreadyBinds,
+  decide_binding, binding_cause_text, binding_refusal_text, binding_note,
 }
+import std.optional { Present, Absent }
 import std.types { NonEmptyStr, String, Bool }
 import std.measure { ByteSize, byte_size_count }
 import std.disposition { Disposition, Terminal }
@@ -19,101 +22,37 @@ data memory_cgroup_binding_authority_disposition: Disposition = Terminal {
   reason: "Single authority for the decision to CREATE the memory bound this process runs under, which is the question gunbc.host.host_budget_source cannot ask. That module answers what limit is OBSERVED and refuses when none is; this one answers whether an executor holding no limit may bind itself one before it begins. The two are strictly ordered and must not be conflated: binding happens first and supplies no number to anybody, and every consumer afterwards still reads its budget through host_budget_source's ordinary cgroup read. A bind that succeeded is therefore invisible except as an observation that now exists."
 }
 
-type CgroupBindRequest
-  = CgroupBindRequested { bound: ByteSize }
-  | CgroupBindRequestUnreadable { raw: String }
-
-fn cgroup_bind_request_is_unreadable(r: CgroupBindRequest) -> Bool {
+fn cgroup_bind_request_is_unreadable(r: CgroupBindRequest<ByteSize>) -> Bool {
   match r {
     CgroupBindRequested { bound: _ } => false
     CgroupBindRequestUnreadable { raw: _ } => true
   }
 }
 
-type CgroupBindRefusalCause
-  = MemoryControllerUnavailable
-  | CgroupTreeNotWritable
-  | RequestNotBelowMachineMemory { requested: ByteSize, machine: ByteSize }
-  | MachineMemoryUnreadable
-  | RequestUnreadable { raw: String }
-  | RequestNotAboveCurrentUsage { requested: ByteSize, current: ByteSize }
-  | CurrentUsageUnreadable
-
-type CgroupBindDecision
-  = BindNotRequested
-  | BindUnnecessaryLimitAlreadyBinds { source: HostBudgetSource }
-  | BindApplicable { bound: ByteSize }
-  | BindRefused { cause: CgroupBindRefusalCause }
-
 fn cgroup_bind_decision(
-  request: CgroupBindRequest?,
+  request: CgroupBindRequest<ByteSize>?,
   existing: HostBudgetObservation?,
   machine_memory: ByteSize?,
   current_usage: ByteSize?,
   memory_controller_available: Bool,
   cgroup_tree_writable: Bool
-) -> CgroupBindDecision {
-  match request {
-    Absent => BindNotRequested
-    Present { value: requested } =>
-      match requested {
-        CgroupBindRequestUnreadable { raw: raw } =>
-          BindRefused { cause: RequestUnreadable { raw: raw } }
-        CgroupBindRequested { bound: bound } =>
-          match existing {
-            Present { value: observed } =>
-              match observed {
-                HostBudgetObserved { source: source, bytes: _ } =>
-                  if host_budget_source_bounds_this_process(s: source) {
-                    BindUnnecessaryLimitAlreadyBinds { source: source }
-                  } else {
-                    cgroup_bind_mechanism_decision(
-                      bound: bound,
-                      machine_memory: machine_memory,
-                      current_usage: current_usage,
-                      memory_controller_available: memory_controller_available,
-                      cgroup_tree_writable: cgroup_tree_writable
-                    )
-                  }
-              }
-            Absent =>
-              cgroup_bind_mechanism_decision(
-                bound: bound,
-                machine_memory: machine_memory,
-                current_usage: current_usage,
-                memory_controller_available: memory_controller_available,
-                cgroup_tree_writable: cgroup_tree_writable
-              )
-          }
-      }
+) -> CgroupBindDecision<ByteSize, HostBudgetSource> {
+  let source: HostBudgetSource? = match existing {
+    Absent => Absent
+    Present { value: observed } => match observed {
+      HostBudgetObserved { source: s, bytes: _ } => Present { value: s }
+    }
   }
+  let bounds: fn(HostBudgetSource) -> Bool = fn(s) { host_budget_source_bounds_this_process(s: s) }
+  let smaller: fn(ByteSize, ByteSize) -> Bool = fn(a, b) { byte_size_count(b: a) < byte_size_count(b: b) }
+  decide_binding(
+    request: request, existing: source, machine_memory: machine_memory, current_usage: current_usage,
+    memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable,
+    bounds_process: bounds, less: smaller
+  )
 }
 
-fn cgroup_bind_mechanism_decision(
-  bound: ByteSize,
-  machine_memory: ByteSize?,
-  current_usage: ByteSize?,
-  memory_controller_available: Bool,
-  cgroup_tree_writable: Bool
-) -> CgroupBindDecision {
-  match memory_bind_check(
-    bound: bound, machine_memory: machine_memory, current_usage: current_usage,
-    less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b),
-    memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable
-  ) {
-    BindControllerMissing => BindRefused { cause: MemoryControllerUnavailable }
-    BindTreeReadOnly => BindRefused { cause: CgroupTreeNotWritable }
-    BindMachineUnknown => BindRefused { cause: MachineMemoryUnreadable }
-    BindAtOrAboveMachine { machine: m } =>
-      BindRefused { cause: RequestNotBelowMachineMemory { requested: bound, machine: m } }
-    BindUsageUnknown => BindRefused { cause: CurrentUsageUnreadable }
-    BindAtOrBelowUsage { current: u } =>
-      BindRefused { cause: RequestNotAboveCurrentUsage { requested: bound, current: u } }
-    BindInRange => BindApplicable { bound: bound }
-  }
-}
-
-fn cgroup_bind_decision_refuses(d: CgroupBindDecision) -> Bool {
+fn cgroup_bind_decision_refuses(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> Bool {
   match d {
     BindNotRequested => false
     BindUnnecessaryLimitAlreadyBinds { source: _ } => false
@@ -122,7 +61,7 @@ fn cgroup_bind_decision_refuses(d: CgroupBindDecision) -> Bool {
   }
 }
 
-fn cgroup_bind_decision_writes(d: CgroupBindDecision) -> Bool {
+fn cgroup_bind_decision_writes(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> Bool {
   match d {
     BindNotRequested => false
     BindUnnecessaryLimitAlreadyBinds { source: _ } => false
@@ -131,78 +70,14 @@ fn cgroup_bind_decision_writes(d: CgroupBindDecision) -> Bool {
   }
 }
 
-fn cgroup_bind_refusal_cause_text(c: CgroupBindRefusalCause) -> NonEmptyStr {
-  match c {
-    MemoryControllerUnavailable =>
-      "the memory controller is not available in this cgroup2 tree, so no memory.max can be written here; the executor cannot give itself an enforceable limit and must not proceed as though it had one"
-    CgroupTreeNotWritable =>
-      "the cgroup2 tree is not writable by this process, so the requested bound cannot be created; a bound that cannot be written is not a bound and this run has none"
-    RequestNotBelowMachineMemory { requested: requested, machine: machine } =>
-      concat(
-        "the requested memory bound is not strictly below this machine's memory (requested ",
-        concat(
-          to_string(byte_size_count(b: requested)),
-          concat(
-            " bytes, machine ",
-            concat(
-              to_string(byte_size_count(b: machine)),
-              " bytes), so the limit could never be reached and would bound nothing while being cited as a bound; size the executor larger than the bound rather than raising the bound to the executor"
-            )
-          )
-        )
-      ) as NonEmptyStr
-    MachineMemoryUnreadable =>
-      "this machine's memory is unreadable, so whether the requested bound could bind at all is UNKNOWN; refuse rather than write a limit that may be a decoration"
-    RequestUnreadable { raw: raw } =>
-      concat(
-        "a memory bound was REQUESTED and cannot be read as a byte count (",
-        concat(
-          raw,
-          "); a request that cannot be understood is refused rather than treated as no request, because proceeding unbounded is precisely what the operator asked not to happen"
-        )
-      ) as NonEmptyStr
-    RequestNotAboveCurrentUsage { requested: requested, current: current } =>
-      concat(
-        "the requested memory bound is not above what this process ALREADY holds (requested ",
-        concat(
-          to_string(byte_size_count(b: requested)),
-          concat(
-            " bytes, currently resident ",
-            concat(
-              to_string(byte_size_count(b: current)),
-              " bytes), so writing it would kill the run at the moment it takes effect, before any later admission check could report anything; this says nothing about whether the bound is large enough for the work, only that it is not instantly fatal"
-            )
-          )
-        )
-      ) as NonEmptyStr
-    CurrentUsageUnreadable =>
-      "this process's own resident size is unreadable, so whether the requested bound would be instantly fatal is UNKNOWN; refuse rather than write a limit that may kill the run before it can diagnose anything"
-  }
+fn cgroup_bind_refusal_cause_text(c: CgroupBindRefusalCause<ByteSize>) -> NonEmptyStr {
+  binding_cause_text(c: c, decimal: b => to_string(byte_size_count(b: b)))
 }
 
-fn cgroup_bind_decision_refusal_text(d: CgroupBindDecision) -> String {
-  match d {
-    BindNotRequested => ""
-    BindUnnecessaryLimitAlreadyBinds { source: _ } => ""
-    BindApplicable { bound: _ } => ""
-    BindRefused { cause: cause } =>
-      concat("MemoryCgroupBindRefused: ", cgroup_bind_refusal_cause_text(c: cause) as String)
-  }
+fn cgroup_bind_decision_refusal_text(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> String {
+  binding_refusal_text(d: d, decimal: b => to_string(byte_size_count(b: b)))
 }
 
-fn cgroup_bind_decision_note(d: CgroupBindDecision) -> String {
-  match d {
-    BindNotRequested => "memory-cgroup-bind: not requested"
-    BindUnnecessaryLimitAlreadyBinds { source: source } =>
-      concat(
-        "memory-cgroup-bind: unnecessary, a limit already binds this process: ",
-        host_budget_source_label(s: source) as String
-      )
-    BindApplicable { bound: bound } =>
-      concat(
-        "memory-cgroup-bind: applying memory.max=",
-        to_string(byte_size_count(b: bound))
-      )
-    BindRefused { cause: cause } => cgroup_bind_decision_refusal_text(d: d)
-  }
+fn cgroup_bind_decision_note(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> String {
+  binding_note(d: d, decimal: b => to_string(byte_size_count(b: b)), label: s => host_budget_source_label(s: s) as String)
 }
