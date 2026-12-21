@@ -1,6 +1,9 @@
 module test.claim.native_product_wire_witness
 
 import extdeps.github.actions { github_event_name_env, github_event_name_merge_group }
+import extdeps.external_authority { FactCitation }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.rustfmt { rustfmt_max_width, rustfmt_max_width_documented_default }
 import gunbc.native_product_wire_emit {
   native_product_wire_generated_rust, expected_native_product_wire_generated_rs
 }
@@ -78,4 +81,84 @@ test fn no_authority_word_survives_a_renamed_rendering() -> Bool {
 
 test fn a_renamed_authority_changes_the_expected_bytes() -> Bool {
   rendering_everything_as(word: renamed_word()) != expected_rust()
+}
+
+fn cache_source_path() -> String {
+  "src/v1/stage0/src/cli_run/native_product_cache.rs"
+}
+
+fn lane_runner_source_path() -> String {
+  "src/v1/stage0/src/cli_run/native_lane_runner.rs"
+}
+
+fn seed_files_that_held_the_publication_words() -> List<String> {
+  [
+    "src/v1/stage0/src/cli_run/native_product_cache.rs",
+    "src/v1/stage0/src/cli_run/native_lane_runner.rs"
+  ]
+}
+
+fn forbidden_hand_words() -> List<String> {
+  [
+    "merge_group",
+    "GITHUB_EVENT_NAME",
+    "native-product",
+    "emitted-compiler-store",
+    "native-product-manifest.json",
+    "gunbc-native-product",
+    "committed-this-run",
+    "emitted-compiler-restore-entry.json",
+    "restore_native_product_store"
+  ]
+}
+
+fn quoted(word: String) -> String {
+  concat(concat("\"", word), "\"")
+}
+
+fn file_source(path: String) -> String {
+  let read = Filesystem.Read(path: path, expect: ExpectSuccess)
+  if read.success { read.content } else { "" }
+}
+
+fn wrapped_declaration(name: String, value: String) -> String {
+  concat(concat(concat(concat("pub(crate) const ", name), ": &str =\n    \""), value), "\";\n")
+}
+
+test fn the_seed_reads_the_publication_words_from_the_projection() -> Bool {
+  let cache = file_source(path: cache_source_path())
+  let lane = file_source(path: lane_runner_source_path())
+  string_contains(s: cache, pattern: "native_product_wire_generated::NATIVE_PRODUCT_PUBLICATION_EVENT")
+    && string_contains(s: cache, pattern: "event_may_publish(")
+    && string_contains(s: lane, pattern: "native_product_wire_generated::")
+    && string_contains(s: lane, pattern: "event_may_publish(")
+    && !string_contains(s: cache, pattern: "merge_group")
+    && !string_contains(s: lane, pattern: "merge_group")
+}
+
+test fn the_seed_has_no_hand_spelling_of_a_publication_word() -> Bool {
+  seed_files_that_held_the_publication_words() |> all(path =>
+    forbidden_hand_words() |> all(word => !string_contains(s: file_source(path: path), pattern: quoted(word: word)))
+  )
+}
+
+fn renders_in_the_form_the_width_demands(rendering: String, name: String, value: String) -> Bool {
+  if string_length(s: declaration(name: name, value: value)) > rustfmt_max_width {
+    string_contains(s: rendering, pattern: wrapped_declaration(name: name, value: value))
+  } else {
+    string_contains(s: rendering, pattern: declaration(name: name, value: value))
+  }
+}
+
+test fn every_projected_constant_renders_within_the_rustfmt_width() -> Bool {
+  let rendering = expected_rust()
+  projections() |> all(p =>
+    renders_in_the_form_the_width_demands(rendering: rendering, name: p.name, value: p.value)
+  )
+}
+
+test fn the_rustfmt_width_is_cited_to_its_documentation() -> Bool {
+  let citation: FactCitation = rustfmt_max_width_documented_default
+  string_contains(s: citation.fact.decl_name, pattern: "rustfmt_max_width")
+    && citation.fact.module_path == "extdeps.tools.rustfmt"
 }

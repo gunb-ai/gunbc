@@ -2,7 +2,8 @@ module gunbc.native_product_wire_emit
 
 import extdeps.github.actions { github_event_name_env, github_event_name_merge_group }
 import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
-import std.types { String }
+import extdeps.tools.rustfmt { rustfmt_max_width }
+import std.types { Int, String }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { NativeProductWireGeneratedRsArtifact }
 import gunbc.native_product_shared_transfer {
@@ -12,10 +13,13 @@ import gunbc.native_product_shared_transfer {
 }
 
 fn rust_pub_str_const(name: String, value: String) -> String {
-  concat(
-    concat(concat("pub(crate) const ", name), ": &str = \""),
-    concat(escape_rust_cooked_string_literal_body(s: value), "\";\n"),
-  )
+  let quoted = concat(concat("\"", escape_rust_cooked_string_literal_body(s: value)), "\";")
+  let prefix = concat(concat("pub(crate) const ", name), ": &str = ")
+  if string_length(s: concat(prefix, quoted)) > rustfmt_max_width {
+    concat(concat(concat("pub(crate) const ", name), ": &str =\n    "), concat(quoted, "\n"))
+  } else {
+    concat(concat(prefix, quoted), "\n")
+  }
 }
 
 fn native_product_wire_generated_rust(
