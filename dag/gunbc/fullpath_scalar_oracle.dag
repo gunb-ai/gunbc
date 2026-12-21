@@ -349,6 +349,26 @@ fn r13_rows() -> List<RosterHeadRow> {
   list_map(xs: r13_rows_spec, f: fn(r) { r13_head_row(spec: r) })
 }
 
+
+fn run13setup_main() -> CliWireResponse {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CliWirePrintable { bytes: "grammar-unprepared\n", exit: ExitSuccess }
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let read = Filesystem.Read(path: subject_file)
+      if !read.success {
+        CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
+      } else {
+        let rows = r13_rows()
+        let sides = roster_home_sides(rows: rows, prepared: prepared, lex: lex)
+        let closures = roster_control_closures()
+        let note = concat("SETUP-OK sides=", concat(num(length(xs: sides)), concat(" closures=", concat(num(length(xs: closures)), concat(" subject_len=", concat(num(string_length(s: read.content)), "\n"))))))
+        CliWirePrintable { bytes: concat("=== RUN13setup (no sweep) ===\n", note), exit: ExitSuccess }
+      }
+    }
+  }
+}
+
 fn run13_main() -> CliWireResponse {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => CliWirePrintable { bytes: "grammar-unprepared\n", exit: ExitSuccess }
