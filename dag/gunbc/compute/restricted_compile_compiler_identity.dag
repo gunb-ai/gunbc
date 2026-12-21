@@ -34,7 +34,10 @@ import extdeps.rust.target_triple { render_rust_target_triple }
 import std.algebra { trim }
 import v2.compiler.compile { required_compile_lens_roster, required_lens_roster_digest_text }
 import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
-import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
+import v2.compiler.self_host.generation {
+  PreMaterializationIdentity, SourceClosureAxisDigest, SourceClosureAxisRefused, SourceClosureRoster,
+  sha256_digest_text, source_closure_axis_digest
+}
 
 type RestrictedCompileCompilerObservation sole_constructor {
   subject_identity_text: String
@@ -128,18 +131,23 @@ fn restricted_compile_compiler_generation(
 ) -> RestrictedCompileCompilerFold {
   match render_rust_target_triple(triple: bundle.triple) {
     Absent => FoldRefused { reason: "the approved bundle's triple names no Rust target, so the compiler generation cannot be folded" }
-    Present { value: target } => Folded {
-      generation: PreMaterializationIdentity {
-        producer_compiler: sha256_digest_text(text: observed.subject_identity_text),
-        source_closure: sha256_digest_text(text: join([observed.subject_identity_text, "|", observed.toolchain_identity_text], "")),
-        target_model: sha256_digest_text(text: target as String),
-        toolchain: sha256_digest_text(text: observed.toolchain_identity_text),
-        build_configuration: sha256_digest_text(text: restricted_compile_serve_binary_build_configuration_text(bundle: bundle)),
-        required_lens_contract: contract_axis_of_roster_material(
-          material: required_lens_roster_digest_text(lenses: required_compile_lens_roster())
-        )
+    Present { value: target } =>
+      match source_closure_axis_digest(roster: SourceClosureRoster { members: [] }) {
+        SourceClosureAxisRefused { verdict: _ } =>
+          FoldRefused { reason: "the serve-binary source-closure roster was refused, so the compiler generation cannot be folded" }
+        SourceClosureAxisDigest { digest: source_closure } => Folded {
+          generation: PreMaterializationIdentity {
+            producer_compiler: sha256_digest_text(text: observed.subject_identity_text),
+            source_closure: source_closure,
+            target_model: sha256_digest_text(text: target as String),
+            toolchain: sha256_digest_text(text: observed.toolchain_identity_text),
+            build_configuration: sha256_digest_text(text: restricted_compile_serve_binary_build_configuration_text(bundle: bundle)),
+            required_lens_contract: contract_axis_of_roster_material(
+              material: required_lens_roster_digest_text(lenses: required_compile_lens_roster())
+            )
+          }
+        }
       }
-    }
   }
 }
 
