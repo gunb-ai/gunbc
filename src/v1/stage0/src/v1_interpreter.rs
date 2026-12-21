@@ -18079,7 +18079,7 @@ mod key_retention_call_entry_tests {
                 .to_path_buf();
         }
         let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(
             &roots,
             root.join(fixture_rel)
                 .to_str()
@@ -18256,7 +18256,7 @@ mod key_retention_call_entry_tests {
                 .to_path_buf();
         }
         let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(
             &roots,
             root.join("dag/test/fixture/generic_key_retention.dag")
                 .to_str()
@@ -18397,7 +18397,7 @@ mod key_retention_call_entry_tests {
                 .to_path_buf();
         }
         let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(
             &roots,
             root.join(fixture_rel)
                 .to_str()
