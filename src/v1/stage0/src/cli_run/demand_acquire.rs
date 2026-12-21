@@ -2274,8 +2274,8 @@ mod tests {
     impl RosterCorpus {
         fn create(_stem: &str) -> Self {
             let dir = fixture_dir();
-            let row_rel = crate::cli_run::derived_row_roster::ROW_DIR_REL;
-            let row_dir = dir.join(row_rel);
+            let row_rel = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.row_dir_rel;
+            let row_dir = dir.join(super::LAYOUT_DEFAULT_TREE_DIRECTORY).join(row_rel);
             fs::create_dir_all(&row_dir).expect("a row directory under the custom root");
             let ledger = repo_root().join("dag").join(row_rel);
             let mut entries: Vec<PathBuf> = fs::read_dir(&ledger)
@@ -2315,8 +2315,8 @@ mod tests {
 
     #[test]
     fn a_derived_roster_row_directory_behind_a_link_is_not_located_through_its_parent() {
-        let row_rel = crate::cli_run::derived_row_roster::ROW_DIR_REL;
-        let name = crate::cli_run::derived_row_roster::ROSTER_MODULE;
+        let row_rel = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.row_dir_rel;
+        let name = crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module;
         let ws = fixture_dir();
         let escaped = fixture_dir();
         let ledger = repo_root().join("dag").join(row_rel);
@@ -2377,7 +2377,7 @@ mod tests {
                      and repeating the root is not a second declaration of it",
         );
         assert!(
-            census.contains_key(crate::cli_run::derived_row_roster::ROSTER_MODULE),
+            census.contains_key(crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module),
             "the census carries the derived roster the custom root's row directory contributes"
         );
     }
@@ -2403,7 +2403,7 @@ mod tests {
                 )
                     });
             assert!(
-                census.contains_key(crate::cli_run::derived_row_roster::ROSTER_MODULE),
+                census.contains_key(crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module),
                 "{roots:?}: the roster contributed through either spelling is the same module"
             );
         }
