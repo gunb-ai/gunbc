@@ -13,6 +13,36 @@ pub use crate::extdeps_linux_cgroup_v2_memory::{
     CgroupMemorySnapshot, CgroupMemorySnapshotReading, CgroupSwapSnapshot,
     CgroupSwapSnapshotReading,
 };
+use crate::gunbc_host_host_budget_resolution::HostBudgetCgroupReading::HostBudgetCgroupObserved;
+use crate::gunbc_host_host_budget_resolution::HostBudgetObservation::*;
+use crate::gunbc_host_host_budget_resolution::HostBudgetResolution::*;
+use crate::gunbc_host_host_budget_resolution::HostBudgetSource::{
+    BudgetSourceCgroupMemoryHigh, BudgetSourceCgroupMemoryMax,
+    BudgetSourceCgroupV1HierarchicalMemoryLimit, BudgetSourceDarwinPhysicalMemory,
+};
+use crate::gunbc_host_host_budget_resolution::HostBudgetV1Reading::{
+    HostBudgetV1Observed, HostBudgetV1Unlimited, HostBudgetV1Unparseable,
+};
+pub use crate::gunbc_host_host_budget_resolution::{
+    host_budget_join, host_budget_resolution_bytes, host_budget_resolution_label,
+    host_budget_source_bounds_this_process, host_budget_source_is_degraded,
+    host_budget_with_external_executor, HostBudgetCgroupReading, HostBudgetObservation,
+    HostBudgetResolution, HostBudgetSource, HostBudgetV1Reading,
+};
+use crate::gunbc_host_memory_cgroup_binding::CgroupBindDecision::{
+    BindApplicable, BindNotRequested, BindRefused, BindUnnecessaryLimitAlreadyBinds,
+};
+use crate::gunbc_host_memory_cgroup_binding::CgroupBindRefusalCause::{
+    CgroupTreeNotWritable, MemoryControllerUnavailable, RequestNotAboveCurrentUsage,
+    RequestNotBelowMachineMemory, RequestUnreadable,
+};
+use crate::gunbc_host_memory_cgroup_binding::CgroupBindRequest::{
+    CgroupBindRequestUnreadable, CgroupBindRequested,
+};
+pub use crate::gunbc_host_memory_cgroup_binding::{
+    cgroup_bind_decision, cgroup_bind_decision_note, cgroup_bind_decision_refusal_diagnostic,
+    CgroupBindDecision, CgroupBindRefusalCause, CgroupBindRequest,
+};
 pub use crate::gunbc_host_memory_policy::{
     compile_budget_sufficient, foreign_demand_projection, memory_bind_check, stall_is_page_thrash,
     stall_window_open,
@@ -26,6 +56,9 @@ use crate::gunbc_test_operands::TestOperandFoldRefusal::{
 };
 pub use crate::gunbc_test_operands::{
     test_operand_refusal_rendered, test_operand_set_form_refusal_rendered, TestOperandFoldRefusal,
+};
+pub use crate::gunbc_typed_module_cache_capacity::{
+    typed_module_cache_entry_cap, typed_module_cache_entry_cap_with_override,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};

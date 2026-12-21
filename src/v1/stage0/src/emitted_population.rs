@@ -38,8 +38,11 @@
 // src/gunbc_cli_dispatch_generated.rs
 // src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
+// src/gunbc_compute_user_work_standing.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
+// src/gunbc_host_host_budget_resolution.rs
+// src/gunbc_host_memory_cgroup_binding.rs
 // src/gunbc_host_memory_policy.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
@@ -58,6 +61,7 @@
 // src/gunbc_structural_realization_bindings.rs
 // src/gunbc_test_admission.rs
 // src/gunbc_test_operands.rs
+// src/gunbc_typed_module_cache_capacity.rs
 // src/lib.rs
 // src/main.rs
 // src/shared_codec_impls.rs
