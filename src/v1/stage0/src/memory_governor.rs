@@ -36,50 +36,6 @@ use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
-/// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
-/// move toward its authority row. Joined by `test.claim.seed_mirror_constant_lens_witness`.
-///
-/// IT IS NOT A BUDGET SOURCE — the distinction `read_host_budget_bytes` erased until 2026-08-30.
-/// It declares what THIS fleet configures its own self-hosted runner slots to, true of nothing
-/// else. Capping a host-shared MemAvailable reading at it made a claim about an unmeasured third
-/// party's executor; on BuildBuddy (whose slot exposes no cgroup limit file) the resulting budget
-/// got `main_wet` SIGKILLed at rc=137 with no diagnostic. A declared constant may bound a
-/// refusal, never stand in for a reading. Remaining uses: fixtures about the fleet's own slots.
-/// Authority: `gunbc.host.host_budget_source` the `host_budget_declared_slot_is_not_a_reading_note` annotation.
-pub const DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES: u64 = 26843545600;
-
-/// SEED MIRROR of `gunbc.runner.runner_slot_allocation` `gunbc_floor_minimum_viable_armed_budget`
-/// — SCAFFOLD (gunbc.design_argument::self_hosting seed-retained HAND-RUST; doomed/success witness receipts in that module):
-/// arm-time floor refusal when the governor budget is below the measured minimum viable
-/// footprint, else a crowded slot with a genuinely low cgroup limit starts a doomed ~30min walk
-/// (runs 29834380839, 29845210061). Its witnesses were taken when an uncapped host could still
-/// be admitted on a low MemAvailable reading; that arm is gone (such a host refuses outright),
-/// so it now guards a small but READABLE bound — a tight cgroup limit or a low operator override.
-/// dissolve-on: v2 emit of stage0 host-budget constants from `gunbc.runner.runner_slot_allocation`
-/// (self-host frontier row for `memory_governor` cgroup-budget readers); re-measure when
-/// bright-seal #6999 fill-deferral cuts mature index residency.
-pub const DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES: u64 = 12884901888;
-
-#[cfg(test)]
-/// Fail-fast refusal when a floor walk's armed budget is provably below the measured
-/// minimum viable footprint.
-///
-/// - `Some(diagnostic)` — `budget` is known and strictly below the declaration.
-/// - `None` — `budget` is `None` (unreadable; refusal does not fire — the governor
-///   already logs its budget source on stderr) **or** budget is at/above the threshold.
-pub fn floor_budget_below_minimum_footprint(budget: Option<u64>) -> Option<String> {
-    let budget = budget?;
-    if budget < DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES {
-        Some(format!(
-            "FloorBudgetBelowMinimumFootprint: armed budget={budget} bytes < minimum viable {} bytes (gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget; doomed witnesses 29834380839, 29845210061) — requeue on a less-crowded runner (fail-fast, not a doomed walk)",
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES
-        ))
-    } else {
-        None
-    }
-}
-
 /// THE IDENTITY A WHOLE-ROOT COMPILE IS ADMITTED UNDER — the seed realization of
 /// `gunbc.whole_corpus_compile_admission` `WholeCorpusCompileRootIdentity`. Repository, primary
 /// root and ORDERED dependency pools, compared verbatim: a spelling that differs is a different
@@ -803,7 +759,9 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
 ///
 /// WHAT IS AND IS NOT CLAIMED. The mechanism is read from source. It is NOT established that this
 /// has occurred on any host, and it is NOT the desired-row substitution it superficially resembles:
-/// the runtime path does not pass `DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES`, and the budget resolver
+/// the runtime path passes no value sourced from the fleet's declared slot ceiling
+/// (`gunbc.runner.runner_slot_desired` field `memory_high`, whose hand copy in this seed is deleted),
+/// and the budget resolver
 /// limits an environment request by the observed bound where one is readable. Conflating the two
 /// would attach this defect to the wrong change and leave it unowned when that change lands.
 ///
@@ -1312,29 +1270,6 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
 mod tests {
     use super::*;
 
-    #[test]
-    fn floor_budget_below_minimum_footprint_refuses_doomed_class() {
-        let doomed = floor_budget_below_minimum_footprint(Some(6_987_137_024));
-        assert!(doomed.is_some());
-        assert!(
-            doomed.unwrap().contains("FloorBudgetBelowMinimumFootprint"),
-            "typed refusal variant"
-        );
-        assert!(floor_budget_below_minimum_footprint(Some(
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES
-        ))
-        .is_none());
-        assert!(floor_budget_below_minimum_footprint(Some(
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES - 1
-        ))
-        .is_some());
-        assert!(floor_budget_below_minimum_footprint(None).is_none());
-        assert!(
-            floor_budget_below_minimum_footprint(Some(DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES))
-                .is_none()
-        );
-    }
-
     /// THE DISCRIMINATING RED for the 2026-08-30 BuildBuddy SIGKILL: every observation absent
     /// — what that runner presents, `/proc/self/cgroup` reading `0::/` with no `memory.max` or
     /// `memory.high` anywhere under `/sys/fs/cgroup` — must refuse and carry NO number. Before
@@ -1747,20 +1682,6 @@ mod tests {
             WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand { .. }
         ));
         assert!(whole_corpus_compile_refusal_diagnostic(&old_effective_slot).is_some());
-
-        // THE DECLARED ROW NOW ADMITS, AND THAT IS A STATEMENT ABOUT A DESIRED CONFIGURATION
-        // RATHER THAN ABOUT ANY HOST. `DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES` mirrors
-        // `gunbc.runner.runner_slot_allocation`'s desired row, which moved to 25 GiB; 25 GiB clears the
-        // 16 GiB measured demand, so the admission flips from refusal to admission BY POLICY.
-        //
-        // THE THRESHOLD IS NOT TOUCHED. Lowering it to keep the old assertion green would be
-        // choosing a rule to preserve an answer, which is the reverse of an oracle.
-        //
-        // WHAT THIS DOES NOT ESTABLISH: that any host can honour it. No fleet member carries this
-        // limit -- the control above is the live figure -- so a run admitted on this basis would
-        // still meet the old effective ceiling.
-        let declared_slot = admit(Some(DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES), &public_root());
-        assert!(whole_corpus_compile_refusal_diagnostic(&declared_slot).is_none());
     }
 
     /// Positive control and its one-byte-below red, at the public root's own row.
