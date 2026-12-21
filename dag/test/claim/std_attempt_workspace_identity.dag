@@ -49,23 +49,37 @@ import std.attempt_workspace_identity {
   workspace_writer_generation,
   workspace_fence_admits_successor
 }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_count_at_key,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_located_blocking_eq,
+  rows_all,
+  selector_all_blocking,
+  single_module_fixture
 }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+fn attempt_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
+}
 
-fn admitted_attempt(subject: String) -> WorkspaceAttempt? {
-  match workspace_attempt_of(subject: subject) {
-    WorkspaceAttemptAdmitted { attempt: a } => Present { value: a }
-    WorkspaceAttemptRefused { subject: _, cause: _ } => none
-  }
+fn attempt_blocking_total(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: attempt_fixture(source),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: k,
+    measure: measure_occurrences())
+}
+
+fn attempt_refused_at(source: String, parameter: String) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: attempt_fixture(source),
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: join(["direct call argument for parameter '", parameter, "'"], ""),
+    k: 1)
 }
 
 fn admitted_key(subject: String, slot: String) -> WorkspaceKey? {
@@ -351,32 +365,12 @@ data confusion_source: String = "module probe_workspace_identity_confusion\nimpo
 
 data control_source: String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
 
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data an_identity_handed_where_another_is_expected_is_refused_by_the_compiler: CompileFixtureRow =
+  rows_all([
+    attempt_blocking_total(confusion_source, 3),
+    attempt_refused_at(confusion_source, "a"),
+    attempt_refused_at(confusion_source, "k"),
+    attempt_refused_at(confusion_source, "attempt")])
 
-fn refused_at_parameter(source: String, parameter: String) -> Int {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => census_count_at_key(
-      rows: rows,
-      diagnostic_class: "DeclaredTypeNotInhabited",
-      subject_name: join(["direct call argument for parameter '", parameter, "'"], ""),
-      blocking: true
-    )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-test fn an_identity_handed_where_another_is_expected_is_refused_by_the_compiler() -> Bool {
-  blocking_total(source: confusion_source) == 3
-    && refused_at_parameter(source: confusion_source, parameter: "a") == 1
-    && refused_at_parameter(source: confusion_source, parameter: "k") == 1
-    && refused_at_parameter(source: confusion_source, parameter: "attempt") == 1
-}
-
-test fn the_identities_in_their_own_places_compile() -> Bool {
-  blocking_total(source: control_source) == 0
-}
+test data the_identities_in_their_own_places_compile: CompileFixtureRow =
+  attempt_blocking_total(control_source, 0)
