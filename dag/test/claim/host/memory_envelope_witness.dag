@@ -28,8 +28,8 @@ import gunbc.host.memory_policy {
 }
 import std.types { Bool, Int, NonEmptyStr, String }
 import std.optional { Present, Absent }
-import std.measure { byte_size }
-import gunbc.host.host_budget_source { BudgetSourceCgroupMemoryMax }
+import std.measure { ByteSize, byte_size }
+import gunbc.host.host_budget_source { HostBudgetSource, BudgetSourceCgroupMemoryMax }
 import gunbc.host.memory_envelope {
   memory_envelope_decision,
   memory_envelope_verdict,
@@ -76,7 +76,7 @@ fn decided_not_required(d: MemoryEnvelopeDecision) -> Bool {
   }
 }
 
-fn an_existing_bind() -> CgroupBindDecision {
+fn an_existing_bind() -> CgroupBindDecision<ByteSize, HostBudgetSource> {
   BindUnnecessaryLimitAlreadyBinds { source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup/system.slice/actions-runner@srv4-15.service" as NonEmptyStr } }
 }
 

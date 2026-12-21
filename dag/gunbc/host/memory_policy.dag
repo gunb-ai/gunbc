@@ -75,8 +75,6 @@ fn typed_cache_from_bytes(budget_bytes: Int) -> Int {
   if entries < typed_cache_floor() { typed_cache_floor() } else { typed_cache_override(entries: entries) }
 }
 
-// Machine byte counts stay in the caller's representation. The seed uses u64
-// and the interpreted model uses ByteSize. Both take the same refusal branches.
 type CgroupBindRequest<A>
   = CgroupBindRequested { bound: A }
   | CgroupBindRequestUnreadable { raw: String }
@@ -301,9 +299,6 @@ fn memory_envelope_violated(oom_kills_delta: Int, swap_current: Int?, swap_peak_
   oom || swap
 }
 
-// A projection can be absent, unreadable or present without a matching row.
-// Resolve those cases before inspecting the budget. R retains the caller's
-// native row collection. A is an exact byte count, never a floating point value.
 type DemandProjection<R>
   = NotDeclared
   | Unreadable { location: String, reason: String }
