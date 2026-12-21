@@ -7,12 +7,12 @@ import std.optional { Present, Absent }
 import std.list { first_where }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits_for_host, restricted_compile_request_footprint }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
-import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16, remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17 }
+import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_john_tok_measuring_window_five_seats_operator_ruled_2026_12_19, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
-import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom, user_work_serving_door_residency }
 
 type RunnerSlotCpuQuota
   = CpuQuotaResolved { threads: HardwareThreadCount }
@@ -129,8 +129,8 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
   },
   RuledBuildPoolReservation {
     host: operator_host_c7692b,
-    ruling: remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
-    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    ruling: remote_build_john_tok_measuring_window_five_seats_operator_ruled_2026_12_19.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } },
     overcommit: PoolWithinTenantCaps,
   },
 ]
@@ -146,11 +146,12 @@ fn ruled_seats_driven_pool(host: HostIdentity, seats: Nat) -> ByteSize {
 }
 
 fn ruled_restricted_seats_pool(host: HostIdentity, seats: Nat) -> ByteSize {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: host) {
     Absent => byte_size(0)
     Present { value: limits } => {
       let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
-      measure_add(a: byte_size(count: nat_mul(a: byte_size_count(b: footprint), b: seats)), b: user_work_serving_census_headroom)
+      let probes = nat_mul(a: byte_size_count(b: user_work_serving_door_residency), b: remote_build_probe_slots_for_host(host: host))
+      measure_add(a: byte_size(count: nat_mul(a: byte_size_count(b: footprint), b: seats) + probes), b: user_work_serving_census_headroom)
     }
   }
 }

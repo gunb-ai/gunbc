@@ -16,8 +16,25 @@
     dead_code,  // 2
 )]
 
+use crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::{
+    CgroupCountRead, CgroupCountRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::{
+    CgroupFileAbsent, CgroupFileBody, CgroupFileIOFailed,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupMemorySnapshotReading::{
+    CgroupMemorySnapshotRead, CgroupMemorySnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupSwapSnapshotReading::{
+    CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_limit_display, cgroup_memory_snapshot, cgroup_read_count, cgroup_swap_snapshot,
+    CgroupFileRead, CgroupMemoryReadRefusal, CgroupMemorySnapshot, CgroupSwapSnapshot,
+};
 use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
 /// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
@@ -44,6 +61,7 @@ pub const DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES: u64 = 26843545600;
 /// bright-seal #6999 fill-deferral cuts mature index residency.
 pub const DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES: u64 = 12884901888;
 
+#[cfg(test)]
 /// Fail-fast refusal when a floor walk's armed budget is provably below the measured
 /// minimum viable footprint.
 ///
@@ -666,6 +684,7 @@ impl HostBudgetResolution {
         }
     }
 
+    #[cfg(test)]
     /// Degraded is a question about a SOURCE. An unreadable budget has no source, and the
     /// only honest answer is that there is nothing to grade — callers refuse instead.
     pub fn degraded_source(&self) -> Option<bool> {
@@ -709,25 +728,11 @@ pub fn resolve_host_budget(
     cgroup_v1_limit: Option<(String, CgroupV1MemoryLimitValue)>,
     darwin_physical: Option<u64>,
 ) -> HostBudgetResolution {
-    let v1 = cgroup_v1_limit.map(|(dir, v)| {
-        (
-            dir,
-            match v {
-                CgroupV1MemoryLimitValue::Limited(bytes) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Limited(bytes)
-                }
-                CgroupV1MemoryLimitValue::Unlimited => crate::v1_rt::HostBudgetCgroupV1::Unlimited,
-                CgroupV1MemoryLimitValue::Unparseable(body) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Unparseable(body)
-                }
-            },
-        )
-    });
     typed_budget(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
-        v1,
+        cgroup_v1_limit,
         darwin_physical,
     ))
 }
@@ -768,13 +773,13 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
         .and_then(|s| s.trim().parse::<u64>().ok());
     let cgroup_high = crate::v1_rt::host_budget_tightest_cgroup("memory.high");
     let cgroup_max = crate::v1_rt::host_budget_tightest_cgroup("memory.max");
-    let joined = typed_budget(crate::v1_rt::resolve_host_budget_join(
+    let joined = resolve_host_budget(
         env_override,
         cgroup_high,
         cgroup_max,
         crate::v1_rt::host_budget_cgroup_v1(),
         crate::v1_rt::host_budget_darwin_physical(),
-    ));
+    );
     host_budget_with_external_executor(
         joined,
         &crate::cli_run::user_work_scope::user_work_scope_standing(),
@@ -844,6 +849,7 @@ pub fn leaf_cgroup_dir() -> Option<PathBuf> {
     Some(Path::new("/sys/fs/cgroup").join(rel))
 }
 
+#[cfg(test)]
 /// The cgroup-v1 memory controller's directory for this process: the `cgroup` mount whose super
 /// options carry `memory` (proc_pid_mountinfo(5): field 4 is the mount's root within the
 /// hierarchy, field 5 the mount point, then optional fields up to `-`, fstype, source, super
@@ -855,80 +861,62 @@ pub fn cgroup_v1_memory_dir(self_cg: &str, mountinfo: &str) -> Option<PathBuf> {
     crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo).map(PathBuf::from)
 }
 
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_unlimited_bytes`: the kernel's
-/// PAGE_COUNTER_MAX (LONG_MAX / PAGE_SIZE) reported in bytes, so the sentinel follows the page size.
-pub fn cgroup_v1_unlimited_bytes(page_size: u64) -> u64 {
-    crate::v1_rt::host_budget_cgroup_v1_unlimited_bytes(page_size)
-}
+// Retain the runtime's distinction between unlimited and unreadable through the budget join.
+pub use crate::v1_rt::{
+    host_budget_cgroup_v1_from_stat as cgroup_v1_hierarchical_limit_from_stat,
+    host_budget_cgroup_v1_under as cgroup_v1_hierarchical_limit_under,
+    host_budget_cgroup_v1_unlimited_bytes as cgroup_v1_unlimited_bytes,
+    HostBudgetCgroupV1 as CgroupV1MemoryLimitValue,
+};
 
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `CgroupV1MemoryLimitValue`: three states, because
-/// "no limit" and "could not read the limit" have opposite consequences for the budget.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupV1MemoryLimitValue {
-    Limited(u64),
-    Unlimited,
-    Unparseable(String),
-}
-
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_hierarchical_memory_limit`.
-pub fn cgroup_v1_hierarchical_limit_from_stat(
-    memory_stat: &str,
-    page_size: u64,
-) -> CgroupV1MemoryLimitValue {
-    cgroup_v1_value(crate::v1_rt::host_budget_cgroup_v1_from_stat(
-        memory_stat,
-        page_size,
-    ))
-}
-
-fn cgroup_v1_value(value: crate::v1_rt::HostBudgetCgroupV1) -> CgroupV1MemoryLimitValue {
-    match value {
-        crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-            CgroupV1MemoryLimitValue::Limited(bytes)
-        }
-        crate::v1_rt::HostBudgetCgroupV1::Unlimited => CgroupV1MemoryLimitValue::Unlimited,
-        crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-            CgroupV1MemoryLimitValue::Unparseable(body)
-        }
+pub fn cgroup_file_read(dir: &Path, name: &str) -> CgroupFileRead {
+    match std::fs::read_to_string(dir.join(name)) {
+        Ok(body) => CgroupFileBody {
+            body: body.trim().to_string(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => CgroupFileAbsent,
+        Err(error) => CgroupFileIOFailed {
+            kind: format!("{:?}", error.kind()),
+            cause: error.to_string(),
+        },
     }
-}
-
-/// The v1 reading over supplied procfs content and a filesystem root (`/` in production, a
-/// fixture directory in tests), so the real route — locate, read, parse — runs under test.
-/// `None` only when no v1 memory hierarchy holds this process; once one does, an unreadable
-/// `memory.stat` is `Unparseable`, never absent, because it may hide the tightest bound.
-pub fn cgroup_v1_hierarchical_limit_under(
-    fs_root: &Path,
-    self_cg: &str,
-    mountinfo: &str,
-    page_size: u64,
-) -> Option<(String, CgroupV1MemoryLimitValue)> {
-    crate::v1_rt::host_budget_cgroup_v1_under(fs_root, self_cg, mountinfo, page_size)
-        .map(|(dir, value)| (dir, cgroup_v1_value(value)))
 }
 
 pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-}
-
-/// One cgroup control file as text for an observation line: the trimmed content, `absent` when the
-/// file does not exist, `unreadable(<kind>)` for any other failure. Unlike `read_cgroup_raw`, which
-/// folds both failures into `None`, this keeps them apart so a printed line never defaults a
-/// missing file to a number.
-pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
-    match std::fs::read_to_string(dir.join(file)) {
-        Ok(body) => body.trim().to_string(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "absent".to_string(),
-        Err(error) => format!("unreadable({:?})", error.kind()),
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_read_count(
+        read_one,
+        dir.to_string_lossy().to_string(),
+        file.to_string(),
+    );
+    match (*read).clone() {
+        CgroupCountRead { value: v } => Some(v as u64),
+        CgroupCountRefused { refusal: _ } => None,
     }
 }
 
-pub fn read_cgroup_raw(dir: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .map(|s| s.trim().to_string())
+pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
+    cgroup_limit_display(Rc::new(cgroup_file_read(dir, file)))
+}
+
+pub fn read_cgroup_memory(
+    dir: &Path,
+) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    match (*read).clone() {
+        CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
+        CgroupMemorySnapshotRefused { refusal: r } => Err(r),
+    }
+}
+
+pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    match (*read).clone() {
+        CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
+        CgroupSwapSnapshotRefused { refusal: r } => Err(r),
+    }
 }
 
 /// Total physical RAM in bytes from Darwin's `sysctl` MIB `hw.memsize`.
@@ -1173,9 +1161,13 @@ pub fn machine_memory_total_bytes() -> Option<u64> {
 
 /// Whether the cgroup2 tree root lists the `memory` controller.
 fn cgroup_memory_controller_available() -> bool {
-    std::fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
-        .map(|s| s.split_whitespace().any(|c| c == "memory"))
-        .unwrap_or(false)
+    match cgroup_file_read(Path::new("/sys/fs/cgroup"), "cgroup.controllers") {
+        CgroupFileBody { body } => body
+            .split_whitespace()
+            .any(|controller| controller == "memory"),
+        CgroupFileAbsent => false,
+        CgroupFileIOFailed { kind: _, cause: _ } => false,
+    }
 }
 
 /// Whether this process may create the child group this bind would use, and whether THIS call is
@@ -1463,7 +1455,7 @@ mod tests {
     }
 
     /// Darwin's physical-memory read stays a source and stays DEGRADED, and it is the only
-    /// arm that is both. It is reachable only where `darwin_physical_memory_bytes` answers,
+    /// arm that is both. It is reachable only where the Darwin probe answers,
     /// i.e. only on a kernel with no cgroups — so a host-shared reading can serve as the
     /// budget exactly where no private bound could have been expressed, and nowhere else.
     #[test]
@@ -1562,7 +1554,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(
             matches!(&v1, Some((_, CgroupV1MemoryLimitValue::Unlimited))),
-            "{v1:?}"
+            "the kernel sentinel must be classified as unlimited"
         );
         assert!(matches!(
             resolve_host_budget(None, None, None, v1, None),
@@ -1570,13 +1562,13 @@ mod tests {
         ));
         assert_eq!(cgroup_v1_unlimited_bytes(4096), 9_223_372_036_854_771_712);
         assert_eq!(cgroup_v1_unlimited_bytes(65536), 9_223_372_036_854_710_272);
-        assert_eq!(
+        assert!(matches!(
             cgroup_v1_hierarchical_limit_from_stat(
                 "hierarchical_memory_limit 9223372036854644736",
                 65536
             ),
             CgroupV1MemoryLimitValue::Limited(9_223_372_036_854_644_736)
-        );
+        ));
     }
 
     /// THE RED for the collapse review 74325 found: a malformed or missing v1 limit is NOT "no
@@ -1593,7 +1585,7 @@ mod tests {
             let v = cgroup_v1_hierarchical_limit_from_stat(stat, 4096);
             assert!(
                 matches!(v, CgroupV1MemoryLimitValue::Unparseable(_)),
-                "{stat}: {v:?}"
+                "expected an unparseable limit for {stat:?}"
             );
             let r = resolve_host_budget(
                 None,

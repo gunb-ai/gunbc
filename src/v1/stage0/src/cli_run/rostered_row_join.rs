@@ -272,6 +272,19 @@ fn rostered_identities(
         .map(|(_, spelling)| spelling.as_str())
         .collect();
     for spelling in spellings {
+        // The parser records prefixes of a field chain too. Count only
+        // a complete path naming a data declaration in that exact module.
+        if let Some((home, member)) = spelling.rsplit_once('.') {
+            if index_get(index, home).is_some_and(|target| {
+                target
+                    .data_decl_types
+                    .iter()
+                    .any(|(name, _)| name == member)
+            }) {
+                identities.insert((home.to_owned(), member.to_owned()));
+            }
+            continue;
+        }
         let mut homes: BTreeSet<String> = BTreeSet::new();
         if record.declared.contains(spelling) {
             homes.insert(record.module_path.clone());
@@ -537,7 +550,7 @@ fn join_row_files_to_roster_members(
 
 /// THE DECLARED POPULATION, READ FROM THE PARSE THE SWEEP ALREADY RAN.
 ///
-/// The same population `coproduct_reflection::data_decl_type_rows` produces -- one row per
+/// One row per
 /// top-level `data` declaration of every module the pool's module-path index names, with its
 /// declared-type spelling -- but read from the sweep's records instead of parsing every pool file
 /// a second time, single-threaded, right after the sweep parsed them all (70 s on merge-queue run
@@ -626,7 +639,18 @@ pub fn run_rostered_row_join(index: &DeclarationIndex) -> Result<JoinReport, Str
     let mut by_type: BTreeMap<&str, Vec<&crate::coproduct_reflection::DataDeclTypeRow>> =
         BTreeMap::new();
     for row in population.rows.iter() {
-        by_type.entry(row.type_name.as_str()).or_default().push(row);
+        // Only the ledger's own qualified row type belongs to its bucket.
+        // A homonym in another module must stay separate.
+        let mut key = row.type_name.as_str();
+        if let Some((owner, name)) = key.rsplit_once('.') {
+            if super::derived_row_roster::DERIVED_ROW_ROSTERS
+                .iter()
+                .any(|r| r.row_module == owner && r.row_type == name)
+            {
+                key = name;
+            }
+        }
+        by_type.entry(key).or_default().push(row);
     }
 
     for enrolled in ENROLLED_ROW_TYPES.iter() {
