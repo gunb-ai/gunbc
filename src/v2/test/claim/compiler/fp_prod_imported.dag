@@ -1,0 +1,26 @@
+module v2.test.claim.compiler.fp_prod_imported
+
+import std.algebra { Cons, Empty, FreeMonoid, list_map }
+import std.types { Bool }
+import v2.extdeps.languages.dag { dag_value_expression_projection }
+import v2.std.compilers.target_model { TargetBoolLiteralShape }
+
+fn fppi_sink(form: TargetBoolLiteralShape) -> Bool {
+  true
+}
+
+test fn prod_imported_field_in_argument_position_grounds_holds() -> Bool {
+  fppi_sink(form: dag_value_expression_projection().bool_literal_form)
+}
+
+test fn prod_imported_field_in_closure_grounds_holds() -> Bool {
+  match list_map(xs: [true, false], f: fn(b) { fppi_sink(form: dag_value_expression_projection().bool_literal_form) && b }) {
+    Cons { head: h, tail: _ } => h
+    Empty => false
+  }
+}
+
+test fn prod_imported_field_through_let_grounds_holds() -> Bool {
+  let form = dag_value_expression_projection().bool_literal_form
+  fppi_sink(form: form) && fppi_sink(form: form)
+}

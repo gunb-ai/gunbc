@@ -1,0 +1,26 @@
+module v2.test.claim.compiler.fp_pair_xmodule_primitive
+
+import std.algebra { Cons, Empty, list_map }
+import std.types { Bool, String }
+import v2.test.fixture.fp_pair_callee_x { get_x }
+
+test fn xmodule_argument_position_grounds_holds() -> Bool {
+  match list_map(xs: get_x(x: true).items, f: fn(t) { t.name }) {
+    Cons { head: h, tail: _ } => h == "a.b"
+    Empty => false
+  }
+}
+
+test fn xmodule_field_compare_grounds_holds() -> Bool {
+  match list_map(xs: get_x(x: true).items, f: fn(t) { t.flag == true }) {
+    Cons { head: h, tail: _ } => h
+    Empty => false
+  }
+}
+
+test fn xmodule_receiver_field_access_grounds_holds() -> Bool {
+  match get_x(x: true).items {
+    Cons { head: _, tail: _ } => true
+    Empty => false
+  }
+}
