@@ -2730,14 +2730,19 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
-    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
-        std::collections::BTreeSet::new();
+    // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
+    // precedence level and never deduplicates discoveries by physical file, so a nearer config
+    // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
+    // across occurrences would fold the nearer occurrence away and mint one digest for two
+    // different effective configs (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer
+    // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
+    // The set is per occurrence, where it keeps THAT occurrence's include chain finite.
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
             collect_discovered_cargo_config(
                 &home.join(name),
                 &format!("cargo-home/{name}"),
-                &mut seen,
+                &mut std::collections::BTreeSet::new(),
                 &mut entries,
             )?;
         }
@@ -2760,7 +2765,7 @@ fn discovered_cargo_config_digest_at(
             collect_discovered_cargo_config(
                 &cursor.join(".cargo").join(name),
                 &format!("ancestor-{depth}/.cargo/{name}"),
-                &mut seen,
+                &mut std::collections::BTreeSet::new(),
                 &mut entries,
             )?;
         }
@@ -3714,9 +3719,9 @@ mod tests {
     fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
         let scratch = build_probe_scratch("r5-prec");
         let home = scratch.join("home");
-        std::fs::create_dir_all(home.join(".cargo")).expect("home .cargo");
+        std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
-            home.join(".cargo/config.toml"),
+            home.join("config.toml"),
             "[profile.release]\nopt-level = 0\n",
         )
         .expect("home config");
@@ -3728,11 +3733,8 @@ mod tests {
         .expect("ancestor config");
         let build = scratch.join("build");
         std::fs::create_dir_all(build.join(".cargo")).expect("build .cargo");
-        std::os::unix::fs::symlink(
-            home.join(".cargo/config.toml"),
-            build.join(".cargo/config.toml"),
-        )
-        .expect("nearer config symlinks to the home file");
+        std::os::unix::fs::symlink(home.join("config.toml"), build.join(".cargo/config.toml"))
+            .expect("nearer config symlinks to the home file");
         let with_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
             .expect("the nearer symlink is a discovered config; the key must mint");
         std::fs::remove_file(build.join(".cargo/config.toml")).expect("remove nearer");
