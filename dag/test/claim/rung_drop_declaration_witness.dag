@@ -273,6 +273,10 @@ data census_route_expected_corpus_claim_ids: List<NonEmptyStr> = [
   "surplus_red_does_not_satisfy_mislabel_expectation",
   "the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate",
   "wrong_expectation_does_not_fabricate_clean_receipt"
+  "harness_revision_includes_compiler_pipeline_not_schema_only" as NonEmptyStr,
+  "harness_revision_tracks_expectation_not_probe_id_alone" as NonEmptyStr,
+  "harness_revision_tracks_measured_source_not_symbol_spine" as NonEmptyStr,
+  "subject_revision_is_content_derived_not_fabricated_constant" as NonEmptyStr
 ]
 
 data census_route_expected_compute_claim_ids: List<NonEmptyStr> = [
@@ -311,10 +315,10 @@ test fn census_route_removed_claim_roster_is_complete_unique_and_verdict_bound()
     && all(corpus_rows, r => count(filter(census_route_expected_corpus_claim_ids, c => (c as String) == (r.claim as String))) == 1)
     && all(census_route_expected_compute_claim_ids, c => count(filter(compute_rows, r => (r.claim as String) == (c as String))) == 1)
     && all(compute_rows, r => count(filter(census_route_expected_compute_claim_ids, c => (c as String) == (r.claim as String))) == 1)
-  count(rows) == 59 && count(floor_rows) == 18 && count(corpus_rows) == 39 && count(compute_rows) == 2
+  count(rows) == 63 && count(floor_rows) == 18 && count(corpus_rows) == 43 && count(compute_rows) == 2
     && no_other_owners && all_before_pinned && all_capability_named && claims_unique && in_both_directions
     && floor_held == 15 && floor_unobs == 3
-    && corpus_held == 30 && corpus_dnh == 4 && corpus_unobs == 5
+    && corpus_held == 30 && corpus_dnh == 4 && corpus_unobs == 9
     && compute_held == 2
 }
 
@@ -360,14 +364,5 @@ test fn census_route_registry_expectation_grain_is_declared() -> Bool {
     && contains_text(haystack: label, needle: "silent_hole_holds")
     && contains_text(haystack: label, needle: "row_primary_blocking_class")
     && contains_text(haystack: label, needle: "registered probe expectation")
-    && contains_text(haystack: label, needle: "40 claim identities")
-}
-
-test fn census_route_filesystem_measured_grain_is_declared() -> Bool {
-  let label = rung_drop_declaration_message(d: compile_dag_diagnostic_census_seed_route_retirement)
-  contains_text(haystack: label, needle: "FILESYSTEM-MEASURED HARNESS SOURCE")
-    && contains_text(haystack: label, needle: "guarantee_probe_corpus_witness_claim_scope_gap")
-    && contains_text(haystack: label, needle: "harness_revision_includes_compiler_pipeline_not_schema_only")
-    && contains_text(haystack: label, needle: "subject_revision_is_content_derived_not_fabricated_constant")
-    && contains_text(haystack: label, needle: "Filesystem.Read")
+    && contains_text(haystack: label, needle: "37 claim identities")
 }

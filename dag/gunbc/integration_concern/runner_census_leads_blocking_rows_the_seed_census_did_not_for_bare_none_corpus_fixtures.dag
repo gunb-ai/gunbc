@@ -1,0 +1,36 @@
+module gunbc.integration_concern.runner_census_leads_blocking_rows_the_seed_census_did_not_for_bare_none_corpus_fixtures
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data runner_census_leads_blocking_rows_the_seed_census_did_not_for_bare_none_corpus_fixtures: IntegrationConcern = IntegrationConcern {
+  identity: "runner_census_leads_blocking_rows_the_seed_census_did_not_for_bare_none_corpus_fixtures",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "single_module_fixture"),
+    requirement: "the runner census produced by single_module_fixture(inline_fixture_module(...)) over the bare_none corpus fixtures must place the same blocking diagnostic rows in the same order as the pre-delete seed census (compile_dag_diagnostic_census over the same source) for those fixtures: on the bare_none_scalar, bare_none_green and bare_none_wall_boundary fixtures the runner census leads with a blocking DeclaredTypeNotInhabited row that the seed census did not produce, so a port judged on the FIRST blocking diagnostic sees a different class than the original did, and a green-control port sees rows where the original saw none",
+    standing: RequirementUnestablished { decided_by: "compiler-guarantee owner, after side-chat review of #18353" },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "test.claim.guarantee_probe_corpus_witness", decl_name: "bare_none_scalar_red_refuses_blocking_field_admission"),
+    tail: [
+      decl_ref(module_path: "test.claim.guarantee_probe_corpus_witness", decl_name: "bare_none_green_control_has_zero_diagnostics"),
+      decl_ref(module_path: "test.claim.guarantee_probe_corpus_witness", decl_name: "bare_none_generic_parameter_field_is_outside_the_wall_boundary"),
+      decl_ref(module_path: "test.claim.guarantee_probe_corpus_witness", decl_name: "bare_none_red_does_not_satisfy_green_expectation"),
+      decl_ref(module_path: "gunbc.guarantee_probe_corpus", decl_name: "probe_observation_from_census"),
+    ],
+  },
+  question: "Should the runner census for an inline single-module fixture reproduce the seed census's blocking rows exactly for these fixtures -- in particular, should DeclaredTypeNotInhabited fire on the bare_none green and wall-boundary fixtures where the seed census found no blocking row -- or is the runner census the corrected observation and the seed-route verdicts were the defect?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "0b911f7286bc4bd82cf8e1aaad0eae2557be574a",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.guarantee_probe_corpus_witness", decl_name: "bare_none_green_control_has_zero_diagnostics") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "single_module_fixture") }],
+      },
+      account: "Observed on the L3 half A batch 6 local legs at revision 0b911f7286b (host boot 70eb3b4b-97d2-400a-906e-d78e66ea4e9a; logs /home/briansrls/.worktrees/gunbc/sharp-cat-865-lane/logs/local-b6r5-guarantee_probe_corpus_witness.out): bare_none_green_control_has_zero_diagnostics, bare_none_generic_parameter_field_is_outside_the_wall_boundary and bare_none_red_does_not_satisfy_green_expectation DID-NOT-HOLD at the head exactly as they DID-NOT-HOLD pre-delete (before-leg log remote-beforeF6-guarantee_probe_corpus_witness.out at revision 63754172e72ffb0671896cf0f870b2eaf3643d6f), while bare_none_scalar_red_refuses_blocking_field_admission flipped from DID-NOT-HOLD pre-delete to HELD at the head: the runner census for that fixture has the expected BareNoneNotAdmittedByFieldType row as its first blocking diagnostic with occurrence count 1, while the seed census led with a different blocking class. The ports judge the original predicates faithfully (row_primary_blocking_class plus the original count comparators), so the divergence is in the two censuses, not in the ports.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

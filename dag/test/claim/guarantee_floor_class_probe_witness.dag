@@ -155,20 +155,32 @@ data cardinality_seam_green_source: String = "module probe_floor_cs_green\ntype 
 data cardinality_seam_call_arg_control_source: String = "module probe_floor_cs_callarg\ntype Level { id: String, parent: Level? }\nfn use_level(l: Level) -> String { l.id }\nfn probe(l: Level) -> String { use_level(l: l.parent) }\n"
 
 test data floor_generic_instantiation_type_argument_refuses: CompileFixtureRow =
-row_classes_eq(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_hole_source)),
+        expected_class: "TypeMismatch" as NonEmptyStr,
+      ),
+    row_classes_eq(
     fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_hole_source)),
     classes: ["TypeMismatch"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_generic_instantiation_monomorphic_control_refuses: CompileFixtureRow =
-row_classes_eq(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_monomorphic_source)),
+        expected_class: "TypeMismatch" as NonEmptyStr,
+      ),
+    row_classes_eq(
     fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_monomorphic_source)),
     classes: ["TypeMismatch"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_generic_instantiation_green_control_is_clean: CompileFixtureRow =
   row_count(
@@ -180,20 +192,32 @@ test data floor_generic_instantiation_green_control_is_clean: CompileFixtureRow 
   )
 
 test data floor_field_through_generics_type_variable_refuses: CompileFixtureRow =
-row_classes_at_least(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_hole_source)),
+        expected_class: "InternalError" as NonEmptyStr,
+      ),
+    row_classes_at_least(
     fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_hole_source)),
     classes: ["InternalError"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_field_through_generics_declared_record_control_refuses: CompileFixtureRow =
-row_classes_eq(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_record_source)),
+        expected_class: "InternalError" as NonEmptyStr,
+      ),
+    row_classes_eq(
     fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_record_source)),
     classes: ["InternalError"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_field_through_generics_green_control_is_clean: CompileFixtureRow =
   row_count(
@@ -222,12 +246,18 @@ test data floor_exhaustiveness_on_a_type_variable_scrutinee_is_still_silent: Com
   ])
 
 test data floor_record_completeness_missing_field_refuses_blocking: CompileFixtureRow =
-row_classes_eq(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: record_completeness_red_source)),
+        expected_class: "MissingField" as NonEmptyStr,
+      ),
+    row_classes_eq(
     fixture: single_module_fixture(inline_fixture_module(content: record_completeness_red_source)),
     classes: ["MissingField"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_record_completeness_green_control_is_clean: CompileFixtureRow =
   row_count(
@@ -256,12 +286,18 @@ test data floor_parse_list_separator_omission_is_still_silent: CompileFixtureRow
   ])
 
 test data floor_parse_list_separator_doubled_separator_control_refuses: CompileFixtureRow =
-row_classes_eq(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_double_source)),
+        expected_class: "ParseError" as NonEmptyStr,
+      ),
+    row_classes_eq(
     fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_double_source)),
     classes: ["ParseError"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
 
 test data floor_parse_list_separator_green_control_is_clean: CompileFixtureRow =
   row_count(
@@ -299,9 +335,15 @@ test data floor_cardinality_seam_green_control_is_clean: CompileFixtureRow =
   )
 
 test data floor_cardinality_seam_call_argument_refuses_proving_harness_is_live: CompileFixtureRow =
-row_classes_at_least(
+  rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
+        expected_class: "DeclaredTypeNotInhabited" as NonEmptyStr,
+      ),
+    row_classes_at_least(
     fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
     classes: ["DeclaredTypeNotInhabited"],
     severity: severity_blocking(),
     k: 1,
-  )
+  ),
+  ])
