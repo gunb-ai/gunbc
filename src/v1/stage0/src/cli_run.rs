@@ -7847,6 +7847,7 @@ impl WitnessRuntimeCause {
             }
             E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
+            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
             E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
@@ -21323,9 +21324,13 @@ pub(crate) fn prepared_subject_exclusion_row_for<'a>(
 
 /// THE PREPARED GRAPH KEEPS WHAT EVALUATION READS, NOT WHAT TYPECHECKING NEEDED ON THE WAY.
 ///
-/// `TypedModule.type_env_cache`, `TypedModule.interface`, and `TypedModule.occurrence_transport`
-/// are frontend/typecheck-time carriers: their consumers run during parse, occurrence resolution,
-/// and importer typechecking, and no reader of a `LoadedProgram` (`InterpContext`) touches them.
+/// `TypedModule.type_env_cache`, `TypedModule.interface`, `TypedModule.occurrence_transport`, and
+/// every field of `TypedModule.type_env` but its `module_path` are frontend/typecheck-time
+/// carriers: their consumers run during parse, occurrence resolution, and importer typechecking,
+/// and no reader of a `LoadedProgram` (`InterpContext`) touches them. A module's type environment
+/// points at the types of every module it imports, so it was most of a stored program's bytes and
+/// most of its decode; the one evaluator read of it, the coproduct fallback in
+/// `v1_interpreter::resolve_coproduct_type_node`, is replaced by a located refusal.
 fn prepared_graph_without_typecheck_caches(
     graph: &Rc<v1_compiler_compile::ResolvedGraph>,
 ) -> Rc<v1_compiler_compile::ResolvedGraph> {
@@ -21347,6 +21352,10 @@ fn prepared_graph_without_typecheck_caches(
                     cache: empty_cache.clone(),
                 }),
                 occurrence_transport: None,
+                type_env: Rc::new(crate::v1_compiler_infer_env::TypeEnv {
+                    module_path: m.type_env.module_path.clone(),
+                    ..(*empty_env).clone()
+                }),
                 ..(**m).clone()
             })
         })
