@@ -1858,11 +1858,8 @@ mod key_algebra_tests {
         let rel = format!("{spaced}/pkg/x.dag");
         std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
             .expect("a corpus directory to enumerate");
-        std::fs::write(
-            ws.0.join(spaced).join("pkg").join("x.dag"),
-            "module tc.x;\n",
-        )
-        .expect("a module file");
+        std::fs::write(ws.0.join(spaced).join("pkg").join("x.dag"), "module tc.x\n")
+            .expect("a module file");
         let scope = scope(&ws.0, "gunbc", &["run_entry"]);
         let recorded = vec![ObservedFact {
             kind: "contain".to_string(),

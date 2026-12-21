@@ -1332,7 +1332,14 @@ fn custom_root_census_walk(
             if !acquired.is_derived() {
                 read_set_record_consumed(&rel, &content);
             }
-            let Some(name) = extract_module_path(&content) else {
+            // A custom-root file is reached by name (`read_layout_module` and `keyed_module_sources`
+            // both `get` the census with the caller's name), so the census may only key a file whose
+            // header IS a name: `extract_module_path` returns the header line's whole remainder, and a
+            // header that is not a name would be filed under a key no reader can ask for -- invisible
+            // rather than refused. The name rule is the layout's own, not a second predicate.
+            let Some(name) = extract_module_path(&content).filter(|declared| {
+                super::source_layout_lookup::module_name_is_wellformed(declared)
+            }) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
@@ -3820,7 +3827,7 @@ mod tests {
     fn a_refused_containment_is_a_recorded_fact_and_its_reverse_transition_is_visible() {
         let ws = fixture_dir();
         let outside = fixture_dir();
-        fs::write(outside.join("x.dag"), "module tc.x;\n").expect("a module outside the roots");
+        fs::write(outside.join("x.dag"), "module tc.x\n").expect("a module outside the roots");
         let governed_dir = ws.join("dag").join("pkg");
         fs::create_dir_all(governed_dir.parent().expect("the tree above the corpus"))
             .expect("the tree above the corpus");
@@ -3876,7 +3883,7 @@ mod tests {
         let _ = fs::remove_file(&governed_dir);
         let _ = fs::remove_dir_all(&governed_dir);
         fs::create_dir_all(&governed_dir).expect("the directory is retargeted inside dag");
-        fs::write(governed_dir.join("x.dag"), "module tc.x;\n").expect("a module inside dag");
+        fs::write(governed_dir.join("x.dag"), "module tc.x\n").expect("a module inside dag");
         let (admitted, fresh) =
             super::with_read_facts(|| super::under_source_roots(&[inside.clone()], &candidate));
         assert!(
@@ -3905,7 +3912,7 @@ mod tests {
         fs::create_dir_all(&a).expect("root A");
         fs::create_dir_all(&b).expect("root B");
         fs::create_dir_all(&outside).expect("the corpus neither root holds");
-        fs::write(outside.join("p.dag"), "module tc.p;\n").expect("the module the alias spells");
+        fs::write(outside.join("p.dag"), "module tc.p\n").expect("the module the alias spells");
         std::os::unix::fs::symlink("../outside/p.dag", b.join("p.dag"))
             .expect("B/p.dag is a second spelling of the one file outside holds");
         std::os::unix::fs::symlink("../outside", a.join("sub"))
@@ -3941,9 +3948,10 @@ mod tests {
                 .next()
                 .unwrap_or_else(|| panic!("no census entry at all for {roots:?}"));
             assert_eq!(
-                key.trim_end_matches(';').trim(),
+                key.as_str(),
                 "tc.p",
-                "the single entry is the module this fixture declares, got {key}"
+                "the census keys the module by its NAME, the bare name a reader asks with; not by a \
+                 slice of the header text"
             );
             assert!(
                 held.path.ends_with("B/p.dag"),
@@ -3961,8 +3969,8 @@ mod tests {
         let b = base.join("B");
         fs::create_dir_all(&a).expect("root A");
         fs::create_dir_all(&b).expect("root B");
-        fs::write(a.join("p.dag"), "module tc.p;\n").expect("the module under A");
-        fs::write(b.join("p.dag"), "module tc.p;\n").expect("a different file declaring it too");
+        fs::write(a.join("p.dag"), "module tc.p\n").expect("the module under A");
+        fs::write(b.join("p.dag"), "module tc.p\n").expect("a different file declaring it too");
         let ra = base
             .strip_prefix(repo_root())
             .expect("the fixture is inside the workspace")
@@ -3993,10 +4001,77 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
     #[test]
+    fn a_custom_root_file_whose_header_is_not_a_name_is_never_censused_under_a_key_no_reader_can_ask_for(
+    ) {
+        let base = fixture_dir();
+        let root = base.join("custom");
+        fs::create_dir_all(crate::cli_run::claim_root_of(&root.to_string_lossy()))
+            .expect("a claim root under the custom root");
+        fs::write(
+            crate::cli_run::claim_root_of(&root.to_string_lossy()).join("malformed.dag"),
+            "module tc.p;\n",
+        )
+        .expect("a file whose module header carries a terminator the language does not have");
+        let rel_root = base
+            .strip_prefix(repo_root())
+            .expect("the fixture is inside the workspace")
+            .join("custom")
+            .to_string_lossy()
+            .into_owned();
+        let roots = [rel_root.clone()];
+
+        let census = super::custom_root_module_census_under(
+            &roots,
+            super::CustomRootDuplicate::Refuse,
+        )
+        .expect(
+            "a custom root whose only file declares no proper header is an empty census, not a \
+                     census holding a key nobody can ask for",
+        );
+        assert!(
+            census.is_empty(),
+            "a header that is not a name declares no module, so the root contributes nothing; the \
+             census holds {census:?}"
+        );
+        assert!(
+            census
+                .keys()
+                .all(|k| crate::cli_run::source_layout_lookup::module_name_is_wellformed(k)),
+            "every key the census mints is a module name a reader could ask with; the census holds \
+             {census:?}"
+        );
+        assert!(
+            !census.contains_key("tc.p"),
+            "the malformed file is not admitted under the name it only almost spells: {census:?}"
+        );
+        assert!(
+            !census.contains_key("tc.p;"),
+            "nor under the header's raw text, which no reader can spell: {census:?}"
+        );
+
+        let error = super::custom_root_census_walk(
+            &roots,
+            super::CustomRootDuplicate::Refuse,
+            super::CustomRootPopulation::ClaimSources,
+        )
+        .expect_err("under a claim root the same file is refused, not silently skipped");
+        assert!(
+            error.contains("malformed.dag"),
+            "the refusal names the file it refuses, got {error}"
+        );
+        assert!(
+            error.contains("declares no module"),
+            "the answer is the missing-header cause, the same one a headerless file gets, because a \
+             header that is not a name declares no module; got {error}"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn the_receipt_a_run_writes_holds_only_the_kinds_its_consumer_reads() {
         let base = fixture_dir();
         fs::create_dir_all(base.join("pkg")).expect("a corpus directory");
-        fs::write(base.join("pkg").join("x.dag"), "module tc.x;\n").expect("a module file");
+        fs::write(base.join("pkg").join("x.dag"), "module tc.x\n").expect("a module file");
         let out = base.join("receipt").to_string_lossy().into_owned();
         let file_rel = base
             .strip_prefix(repo_root())

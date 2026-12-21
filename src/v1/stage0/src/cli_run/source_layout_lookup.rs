@@ -28,15 +28,12 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
             "a module name is a nonempty dotted sequence of identifier segments".to_string(),
         );
     }
-    let segments: Vec<&str> = module.split('.').collect();
-    if segments
-        .iter()
-        .any(|s| !module_name_segment_is_identifier(s))
-    {
+    if !module_name_is_wellformed(module) {
         return Err(
             "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)".to_string(),
         );
     }
+    let segments: Vec<&str> = module.split('.').collect();
     if segments.len() == 1 {
         return Err(format!(
             "the namespace {module} is a directory of its tree and has no file of its own"
@@ -59,6 +56,19 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
             segments.join("/")
         )),
     }
+}
+
+/// THE ONE definition of a well-formed module name: a nonempty dotted sequence of identifier
+/// segments. `module_storage_relative` applies it before the storage rules (a name also needs a
+/// file of its own, so at least two segments), and the custom-root census applies it alone when it
+/// mints a map key -- a custom root is addressed by name, not by layout path, so a single-segment
+/// name is admissible there and not as a stored file. Both callers reach the rule through this one
+/// body; the identifier test below is its only character rule.
+pub(crate) fn module_name_is_wellformed(module: &str) -> bool {
+    !module.is_empty()
+        && module
+            .split('.')
+            .all(|segment| module_name_segment_is_identifier(segment))
 }
 
 fn module_name_segment_is_identifier(segment: &str) -> bool {
