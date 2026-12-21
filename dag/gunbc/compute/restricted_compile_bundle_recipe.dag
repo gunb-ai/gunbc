@@ -112,10 +112,17 @@ fn restricted_compile_bundle_fetch_commands(root: String, repository: String, re
   ]
 }
 
+data restricted_compile_bundle_tool_components: List<NonEmptyStr> = ["clippy-preview", "rustfmt-preview"]
+
+fn restricted_compile_bundle_components(rust_target: NonEmptyStr) -> List<NonEmptyStr> {
+  concat(["rustc", "cargo", rust_dist_std_component(target: rust_target)], restricted_compile_bundle_tool_components)
+}
+
 fn restricted_compile_bundle_assemble_commands(root: String, parts: RestrictedCompileBundleRecipeReadyParts) -> List<ArgvCommand> {
   let bd = rcb_bundle_dir(root: root, recipe: parts)
   let rust = concat(bd, "/rust")
-  [
+  let components = restricted_compile_bundle_components(rust_target: parts.rust_target as NonEmptyStr)
+  concat(concat([
     cargo_vendor_command(manifest_path: concat(rcb_source_dir(root: root), "/Cargo.toml"), output_dir: rcb_vendor_dir(root: root), cargo_home: rcb_vendor_home(root: root)),
     tar_create_reproducible_command(archive: rcb_crates_archive(root: root), from_directory: rcb_vendor_dir(root: root)),
     mkdir_parents_command(path: concat(bd, "/vendor")),
@@ -123,16 +130,14 @@ fn restricted_compile_bundle_assemble_commands(root: String, parts: RestrictedCo
     rust_standalone_install_components_command(
       unpacked_dir: join([rcb_unpacked_dist_dir(root: root), "/", rust_dist_unpacked_dir_name(version: "1.93.0", target: parts.rust_target as NonEmptyStr) as String], ""),
       prefix: rust,
-      components: ["rustc", "cargo", rust_dist_std_component(target: parts.rust_target as NonEmptyStr)],
+      components: components,
     ),
     rm_recursive_force_command(path: concat(rust, "/share/doc")),
     rm_force_command(path: concat(rust, "/lib/rustlib/uninstall.sh")),
     rm_force_command(path: concat(rust, "/lib/rustlib/install.log")),
-    rm_force_command(path: concat(rust, "/lib/rustlib/manifest-rustc")),
-    rm_force_command(path: concat(rust, "/lib/rustlib/manifest-cargo")),
-    rm_force_command(path: join([rust, "/lib/rustlib/manifest-", rust_dist_std_component(target: parts.rust_target as NonEmptyStr) as String], "")),
+  ], map(components, c => rm_force_command(path: join([rust, "/lib/rustlib/manifest-", c as String], "")))), [
     tar_extract_command(archive: rcb_crates_archive(root: root), into_directory: concat(bd, "/vendor"), strip_components: 0, existing_directories: TarOverwriteDir),
-  ]
+  ])
 }
 
 fn restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts) -> NonEmptyStr {
