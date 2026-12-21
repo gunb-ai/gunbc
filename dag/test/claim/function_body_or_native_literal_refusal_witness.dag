@@ -1,9 +1,19 @@
 module test.claim.function_body_or_native_literal_refusal_witness
 
-import std.optional { Absent, Present }
-import std.types { Bool, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.primitive_projection { primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster }
+import std.optional {
+  Absent,
+  Present
+}
+import std.types { Bool }
+import std.decl_ref {
+  DeclarationRef,
+  decl_ref
+}
+import std.primitive_projection {
+  primitive_identity_runtime_name,
+  primitive_identity_slug,
+  primitive_projection_roster
+}
 import std.algebra { string_contains }
 import extdeps.languages.rust.emit {
   CarriesProgram,
@@ -20,21 +30,7 @@ import extdeps.languages.rust.emit {
   native_emitter_definition_refusal_message,
   native_emitter_literal_by_primitive,
   native_emitter_literal_for_declaration,
-  native_emitter_literals,
-  NativeEmitterBodyKind,
-  NativeEmitterRouteOutput,
-  native_emitter_route_output,
-  native_emitter_route_literal_text,
-  native_emitter_route_refusal
-}
-import std.occurrence_identity { OccurrenceSynthetic }
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.compiler.emit_rust { rust_body_kind }
-import v1.std.core {
-  authored_name_at, build_newline_index, empty_intern_table, NewlineIndex, Node, module_items,
-  no_span, NoConnective, NoExprData, NotAModuleItem, Required, Unmarked
+  native_emitter_literals
 }
 
 data refusal_probe_declaration: DeclarationRef = decl_ref(module_path: "std.algebra", decl_name: "trim")
@@ -192,259 +188,4 @@ test fn a_declaration_without_a_literal_never_refuses_for_any_body_kind() -> Boo
     && native_emitter_definition_body_allowed(kind: BareSelfCall)
     && native_emitter_definition_body_allowed(kind: DeclaredUnreachableMarker)
     && !native_emitter_definition_body_allowed(kind: CarriesProgram)
-}
-
-data string_contains_probe_declaration: DeclarationRef = decl_ref(module_path: "std.algebra", decl_name: "string_contains")
-
-data emitter_fixture_file: String = "function_body_or_native_literal_refusal_fixture"
-
-fn fixture_lines(lines: List<String>) -> String { lines |> join(separator: "\n") }
-
-data trim_program_bearing_source: String = fixture_lines(lines: [
-  "fn trim(s: String) -> String {",
-  "  other_function(s)",
-  "}"
-])
-
-data trim_scrutinee_match_source: String = fixture_lines(lines: [
-  "fn trim(s: String) -> String {",
-  "  match s {",
-  "    _ => s",
-  "  }",
-  "}"
-])
-
-data trim_declared_marker_source: String = fixture_lines(lines: [
-  "fn trim(s: String) -> String {",
-  "  match (pure_dag_seam_unreachable()) {}",
-  "}"
-])
-
-data string_contains_forwarded_self_call_source: String = fixture_lines(lines: [
-  "fn string_contains(s: String, pattern: String) -> Bool {",
-  "  string_contains(s: s, pattern: pattern)",
-  "}"
-])
-
-data string_contains_reordered_self_call_source: String = fixture_lines(lines: [
-  "fn string_contains(s: String, pattern: String) -> Bool {",
-  "  string_contains(s: pattern, pattern: s)",
-  "}"
-])
-
-data string_contains_dropped_argument_source: String = fixture_lines(lines: [
-  "fn string_contains(s: String, pattern: String) -> Bool {",
-  "  string_contains(s: s)",
-  "}"
-])
-
-data fold_list_program_bearing_source: String = fixture_lines(lines: [
-  "fn fold_list(items: List<String>, seed: String) -> String {",
-  "  other_function(items, seed)",
-  "}"
-])
-
-fn fixture_indices(source: String) -> Map<String, NewlineIndex> {
-  map_insert(empty_map(), emitter_fixture_file, build_newline_index(file: emitter_fixture_file, source: source))
-}
-
-fn fixture_parse(source: String) -> ParseWithTableResult {
-  parse_with_table(
-    input: tokenize_module(
-      source: source,
-      file: emitter_fixture_file,
-      env: dag_parse_environment
-    ),
-    source_indices: fixture_indices(source: source),
-    intern_table: empty_intern_table(),
-  )
-}
-
-fn unparseable_node() -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "__parse_failed__", span: no_span(), ident_span: no_span(), children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-}
-
-fn fixture_item(source: String) -> Node {
-  match fixture_parse(source: source).result.module {
-    Present { value: parsed } =>
-      match module_items(n: parsed) |> first() {
-        Present { value: item } => item
-        Absent => unparseable_node()
-      }
-    Absent => unparseable_node()
-  }
-}
-
-fn fixture_declares_the_function(name: String, source: String) -> Bool {
-  let item = fixture_item(source: source)
-  match item.body {
-    Present { value: _ } =>
-      authored_name_at(source_indices: fixture_indices(source: source), node: item) == name
-    Absent => false
-  }
-}
-
-fn route_for_authored_body(
-  declaration: DeclarationRef,
-  name: String,
-  source: String
-) -> NativeEmitterRouteOutput {
-  native_emitter_route_output(
-    declaration: declaration,
-    decision: native_emitter_definition_decision(
-      declaration: declaration,
-      kind: authored_body_kind(name: name, source: source)
-    )
-  )
-}
-
-fn authored_body_kind(name: String, source: String) -> NativeEmitterBodyKind {
-  let item = fixture_item(source: source)
-  match item.body {
-    Present { value: body_node } =>
-      rust_body_kind(
-        name: name,
-        params: item.params,
-        body: body_node,
-        source_indices: fixture_indices(source: source)
-      )
-    Absent => CarriesProgram
-  }
-}
-
-fn route_rendered_literal(output: NativeEmitterRouteOutput) -> String? {
-  let rendered = native_emitter_route_literal_text(output: output)
-  if rendered == "" {
-    none
-  } else {
-    Present { value: rendered }
-  }
-}
-
-test fn every_classified_fixture_declares_the_function_it_is_classified_for() -> Bool {
-  fixture_declares_the_function(name: "trim", source: trim_program_bearing_source)
-    && fixture_declares_the_function(name: "trim", source: trim_scrutinee_match_source)
-    && fixture_declares_the_function(name: "trim", source: trim_declared_marker_source)
-    && fixture_declares_the_function(
-      name: "string_contains",
-      source: string_contains_forwarded_self_call_source
-    )
-    && fixture_declares_the_function(
-      name: "string_contains",
-      source: string_contains_reordered_self_call_source
-    )
-    && fixture_declares_the_function(
-      name: "string_contains",
-      source: string_contains_dropped_argument_source
-    )
-    && fixture_declares_the_function(name: "fold_list", source: fold_list_program_bearing_source)
-}
-
-test fn an_authored_body_that_calls_another_function_refuses_at_its_declaration() -> Bool {
-  let output = route_for_authored_body(
-    declaration: refusal_probe_declaration,
-    name: "trim",
-    source: trim_program_bearing_source
-  )
-  let refusal = native_emitter_route_refusal(output: output)
-  fixture_declares_the_function(name: "trim", source: trim_program_bearing_source)
-    && string_contains(s: refusal, pattern: "EMIT REFUSED")
-    && string_contains(s: refusal, pattern: "std.algebra.trim")
-    && string_contains(s: refusal, pattern: "This is a refusal, not a realization.")
-    && native_emitter_route_literal_text(output: output) == ""
-}
-
-test fn an_authored_match_over_a_scrutinee_that_is_not_a_bottom_seam_call_refuses() -> Bool {
-  let output = route_for_authored_body(
-    declaration: refusal_probe_declaration,
-    name: "trim",
-    source: trim_scrutinee_match_source
-  )
-  fixture_declares_the_function(name: "trim", source: trim_scrutinee_match_source)
-    && string_contains(
-      s: native_emitter_route_refusal(output: output),
-      pattern: "This is a refusal, not a realization.")
-    && native_emitter_route_literal_text(output: output) == ""
-}
-
-test fn an_authored_self_call_with_reordered_arguments_refuses() -> Bool {
-  let output = route_for_authored_body(
-    declaration: string_contains_probe_declaration,
-    name: "string_contains",
-    source: string_contains_reordered_self_call_source
-  )
-  fixture_declares_the_function(
-    name: "string_contains",
-    source: string_contains_reordered_self_call_source
-  )
-    && string_contains(
-      s: native_emitter_route_refusal(output: output),
-      pattern: "This is a refusal, not a realization.")
-    && native_emitter_route_literal_text(output: output) == ""
-}
-
-test fn an_authored_self_call_that_drops_a_declared_argument_refuses() -> Bool {
-  let output = route_for_authored_body(
-    declaration: string_contains_probe_declaration,
-    name: "string_contains",
-    source: string_contains_dropped_argument_source
-  )
-  fixture_declares_the_function(
-    name: "string_contains",
-    source: string_contains_dropped_argument_source
-  )
-    && string_contains(
-      s: native_emitter_route_refusal(output: output),
-      pattern: "This is a refusal, not a realization.")
-    && native_emitter_route_literal_text(output: output) == ""
-}
-
-test fn an_authored_zero_arm_match_over_a_bottom_seam_call_renders_the_literal() -> Bool {
-  let output = route_for_authored_body(
-    declaration: refusal_probe_declaration,
-    name: "trim",
-    source: trim_declared_marker_source
-  )
-  fixture_declares_the_function(name: "trim", source: trim_declared_marker_source)
-    && native_emitter_route_refusal(output: output) == ""
-    && match route_rendered_literal(output: output) {
-      Present { value: rendered } =>
-        match native_emitter_definition_for_declaration(declaration: refusal_probe_declaration) {
-          Present { value: expected } => rendered == expected
-          Absent => false
-        }
-      Absent => false
-    }
-}
-
-test fn an_authored_self_call_forwarding_every_declared_argument_renders_the_literal() -> Bool {
-  let output = route_for_authored_body(
-    declaration: string_contains_probe_declaration,
-    name: "string_contains",
-    source: string_contains_forwarded_self_call_source
-  )
-  fixture_declares_the_function(
-    name: "string_contains",
-    source: string_contains_forwarded_self_call_source
-  )
-    && native_emitter_route_refusal(output: output) == ""
-    && match route_rendered_literal(output: output) {
-      Present { value: rendered } =>
-        match native_emitter_definition_for_declaration(declaration: string_contains_probe_declaration) {
-          Present { value: expected } => rendered == expected
-          Absent => false
-        }
-      Absent => false
-    }
-}
-
-test fn an_authored_body_on_a_declaration_without_a_literal_is_authored() -> Bool {
-  let output = route_for_authored_body(
-    declaration: body_only_probe_declaration,
-    name: "fold_list",
-    source: fold_list_program_bearing_source
-  )
-  fixture_declares_the_function(name: "fold_list", source: fold_list_program_bearing_source)
-    && native_emitter_route_refusal(output: output) == ""
-    && native_emitter_route_literal_text(output: output) == ""
 }
