@@ -16,9 +16,6 @@
     dead_code,  // 2
 )]
 
-use crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::{
-    CgroupCountRead, CgroupCountRefused,
-};
 use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::{
     CgroupFileAbsent, CgroupFileBody, CgroupFileIOFailed,
 };
@@ -29,8 +26,13 @@ use crate::extdeps_linux_cgroup_v2_memory::CgroupSwapSnapshotReading::{
     CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
 };
 use crate::extdeps_linux_cgroup_v2_memory::{
-    cgroup_limit_display, cgroup_memory_snapshot, cgroup_read_count, cgroup_swap_snapshot,
-    CgroupFileRead, CgroupMemoryReadRefusal, CgroupMemorySnapshot, CgroupSwapSnapshot,
+    cgroup_limit_display, cgroup_memory_snapshot, cgroup_swap_snapshot, CgroupFileRead,
+    CgroupMemoryReadRefusal, CgroupMemorySnapshot, CgroupSwapSnapshot,
+};
+#[cfg(test)]
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_read_count,
+    CgroupCountResult::{CgroupCountRead, CgroupCountRefused},
 };
 use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
@@ -751,28 +753,11 @@ pub fn cgroup_file_read(dir: &Path, name: &str) -> CgroupFileRead {
     }
 }
 
-pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
-    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_read_count(
-        read_one,
-        dir.to_string_lossy().to_string(),
-        file.to_string(),
-    );
-    match (*read).clone() {
-        CgroupCountRead { value: v } => Some(v as u64),
-        CgroupCountRefused { refusal: _ } => None,
-    }
-}
-
-pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
-    cgroup_limit_display(Rc::new(cgroup_file_read(dir, file)))
-}
-
 pub fn read_cgroup_memory(
     dir: &Path,
 ) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
         CgroupMemorySnapshotRefused { refusal: r } => Err(r),
@@ -781,7 +766,7 @@ pub fn read_cgroup_memory(
 
 pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
         CgroupSwapSnapshotRefused { refusal: r } => Err(r),
@@ -1140,7 +1125,8 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
     // READ THE LIMIT BACK. A write that returned Ok is not proof the kernel took the value: the
     // claim being published is that this process now runs under `bound`, and only the file says
     // so.
-    if read_cgroup_u64(&leaf, "memory.max") != Some(bound) {
+    let read_back = |name: String| Rc::new(cgroup_file_read(&leaf, &name));
+    if cgroup_limit_display(read_back("memory.max".to_string())) != bound.to_string() {
         cgroup_leaf_remove_if_created(&leaf, created);
         return CgroupBindDecision::Refused {
             cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
@@ -1460,8 +1446,19 @@ mod tests {
         let self_cg = "0::/runner.slice/job\n";
         let mountinfo = "30 1 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n";
         let max_dir = tightest_cgroup_dir_under(self_cg, &root, "memory.max").unwrap();
-        let max =
-            read_cgroup_u64(&max_dir, "memory.max").map(|v| (max_dir.display().to_string(), v));
+        let read_max = |name: String| Rc::new(cgroup_file_read(&max_dir, &name));
+        let max = match (*cgroup_read_count(
+            read_max,
+            max_dir.to_string_lossy().to_string(),
+            "memory.max".to_string(),
+        ))
+        .clone()
+        {
+            CgroupCountRead { value } => {
+                Some((max_dir.to_string_lossy().to_string(), value as u64))
+            }
+            CgroupCountRefused { refusal: _ } => None,
+        };
         assert_eq!(cgroup_v1_memory_dir(self_cg, mountinfo), None);
         let _ = std::fs::remove_dir_all(&root);
         let r = resolve_host_budget(None, None, max, None, None);
