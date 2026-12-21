@@ -250,7 +250,7 @@ mod equivalence {
             source_indices: result.source_indices.clone(),
             // Distinct per fixture: the fragment memo is keyed by it, and a shared spelling would
             // let one fixture's fragments answer another's scopes.
-            subject_digest: format!("rank-view-fixture-{}", sources.len()),
+            subject_digest: format!("rank-view-fixture-{}", sources[0].0),
             modules_resolved: sources.len(),
             modules_excluded: 0,
             full_inventory: Vec::new(),
@@ -319,7 +319,7 @@ mod equivalence {
     /// records an ambiguous name that is NOT. A corpus cannot exercise the census by reading the
     /// name, because reading it is precisely what trips the wall instead.
     ///
-    /// Hence this shape: the entry reads `a_only` and `b_only`, which pulls both modules into the
+    /// Qualify both sibling references because bare lookup follows containment. This brings both into the
     /// REFERENCE closure — outside the authored region — while `shared_name`, declared by both, is
     /// never read. The winner is therefore unauthored, the fold's `Some((held, false, _))` arm
     /// fires, and both claimants are recorded with no refusal.
@@ -328,8 +328,8 @@ mod equivalence {
             (
                 "workspace/src/amb_entry.dag",
                 "module fx.amb_entry\n\
-                 fn amb_entry() -> Bool { a_only() }\n\
-                 fn amb_entry_two() -> Bool { b_only() }\n",
+                 fn amb_entry() -> Bool { fx.amb_a.a_only() }\n\
+                 fn amb_entry_two() -> Bool { fx.amb_b.b_only() }\n",
             ),
             (
                 "workspace/src/amb_a.dag",

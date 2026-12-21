@@ -9,7 +9,6 @@
 #![allow(
     clippy::disallowed_macros,  // 7
     dead_code,  // 4
-    unused_imports,  // 0 -- pre-existing
 )]
 // cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
 // under it -- the same cascade this commit removed at the crate root, one level down.
@@ -17,6 +16,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,52 +44,7 @@
 )]
 
 use super::*;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
+use std::sync::OnceLock;
 
 /// Project the `witness_layer_roots` `List<String>` literal out of the ci_layer_roots authority.
 pub(crate) fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
@@ -106,6 +61,7 @@ pub(crate) fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
 // host-side source parse), together with WITNESS_EXCLUSION_CLASSIFICATIONS above; the
 // scaffold classification is carried at the model authority in
 // `gunbc.roster_registry.roster_registry_visibility_note`.
+#[cfg(test)]
 pub(crate) fn witness_exclusion_rows_from_module_source(
     module_rel_path: &str,
     content: &str,
@@ -208,14 +164,6 @@ pub(crate) fn witness_exclusion_rows_from_module_source(
     panic!("exclusion frontier reader: no `data {data_name}` def in {module_rel_path}")
 }
 
-/// Project the discovery-exclusion patterns out of the typed frontier rows.
-pub(crate) fn witness_exclusion_substrings_from_source(content: &str) -> Vec<String> {
-    witness_exclusion_rows_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content)
-        .into_iter()
-        .map(|r| r.pattern)
-        .collect()
-}
-
 /// The witness layer roots, read live from the single .dag authority and memoized.
 ///
 /// VISIBILITY WIDENED `pub(crate)` -> `pub` by the cli-run cut, and the reason is a gunbc.design_argument::single_authority one
@@ -232,27 +180,12 @@ pub fn witness_layer_roots() -> Vec<String> {
         .clone()
 }
 
-/// Floor discovery path exclusions — single authority `gunbc.ci.ci_layer_roots.witness_exclusion_substrings`.
-pub fn witness_exclusion_substrings() -> Vec<String> {
-    static EXCLUDES: OnceLock<Vec<String>> = OnceLock::new();
-    EXCLUDES
-        .get_or_init(
-            || witness_exclusion_substrings_from_source(ci_layer_roots_authority_content()),
-        )
-        .clone()
-}
-
+#[cfg(test)]
 pub(crate) fn witness_admission_manifest_key(entry: &str, function: &str) -> String {
     format!("{entry}::{function}")
 }
 
-/// INTERIM hand-Rust scaffold (`CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting).
-///
-/// Fail-closed in BOTH directions (gunbc.design_argument::fail_closed): every occurrence of a recognized row head either
-/// parses to a key, is a verified definition or non-literal pass-through site, or PANICS with
-/// its location — a mis-parse stops the line and never silently excuses an orphan; and a
-/// consumer expressed in an unrecognized form yields NO key, so its deferred row surfaces as
-/// a loud orphan rather than being absorbed.
+#[cfg(test)]
 pub(crate) fn witness_admission_entry_function_keys_from_source(
     source_label: &str,
     content: &str,
@@ -271,6 +204,7 @@ pub(crate) fn witness_admission_entry_function_keys_from_source(
     witness_admission_keys_for_heads(source_label, content, &heads)
 }
 
+#[cfg(test)]
 fn witness_admission_keys_for_heads(
     source_label: &str,
     content: &str,
@@ -387,45 +321,7 @@ fn witness_admission_keys_for_heads(
     keys
 }
 
-pub fn witness_admission_explicit_consumer_keys() -> Vec<String> {
-    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        let mut keys = witness_admission_entry_function_keys_from_source(
-            "dag/gunbc/ci/ci_layer_roots.dag",
-            ci_layer_roots_authority_content(),
-        );
-        let wet =
-            std::fs::read_to_string(workspace_root().join(WET_RECEIPT_ENROLLMENT_AUTHORITY_REL))
-                .unwrap_or_else(|e| {
-                    panic!(
-                        "witness admission: failed to read {}: {e}",
-                        WET_RECEIPT_ENROLLMENT_AUTHORITY_REL
-                    )
-                });
-        for key in witness_admission_entry_function_keys_from_source(
-            WET_RECEIPT_ENROLLMENT_AUTHORITY_REL,
-            &wet,
-        ) {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in explicit_witness_admission_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        for key in commit_roster_witness_claim_keys().iter().cloned() {
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-        keys.sort();
-        keys
-    })
-    .clone()
-}
-
+#[cfg(test)]
 /// The occurrence's terminal outcome as a stable receipt token.
 ///
 /// EXHAUSTIVE ON PURPOSE -- there is no `_` arm. A new `ClaimOutcome` variant must fail to

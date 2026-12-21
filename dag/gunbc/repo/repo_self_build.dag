@@ -4,7 +4,7 @@ import std.types { String, List, NonEmptyStr }
 import gunbc.stage0.stage0_crate_partition_emit { generated_partition_crate_rows_as_declared }
 import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial, repo_self_warning_denial_rustflags }
 import extdeps.rust.cargo_build { cargo_clippy_command }
-import extdeps.exec.command { argv_words }
+import extdeps.exec.command { ArgvCommand, argv_words }
 import v2.std.node { Node }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.workflow.bash_emit { bash_emit_stmts }
@@ -80,13 +80,14 @@ fn repo_self_slice_cost_control_command() -> String {
 }
 
 fn repo_self_clippy_command() -> String {
-  join(
-    argv_words(
-      command: cargo_clippy_command(extra_args: ["--all-targets"], lint_args: repo_self_warning_denial)
-    ),
-    " "
-  )
+  join(argv_words(command: repo_self_clippy_argv(realization: [])), " ")
 }
+
+fn repo_self_clippy_argv(realization: List<String>) -> ArgvCommand {
+  cargo_clippy_command(extra_args: concat(repo_self_clippy_targets, realization), lint_args: repo_self_warning_denial)
+}
+
+data repo_self_clippy_targets: List<String> = ["--all-targets"]
 
 fn repo_self_build_partition_crate_packages() -> List<String> {
   generated_partition_crate_rows_as_declared() |> map(row => row.package_name)

@@ -1,8 +1,8 @@
 module gunbc.serving.strata_parked_tier
 
 import std.measure { byte_size, ByteSize, byte_size_count }
-import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, serving_reading_bytes_or_zero, srv4_strata_parked_budget, srv4_host_free_disk, srv3_strata_parked_budget, srv3_host_free_disk }
-import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured, srv3_layout, srv4_layout }
+import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, serving_reading_bytes_or_zero }
+import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured }
 import gunbc.serving.serving_warm_admission { ServingWarmAdmission, WarmAdmit, WarmRungUnread, WarmRungRefused }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
@@ -60,9 +60,9 @@ fn strata_refusal_text(r: StrataRungRefusal) -> NonEmptyStr {
 fn strata_refusal_cites(r: StrataRungRefusal) -> NonEmptyStr {
   match r {
     BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as NonEmptyStr
-    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory (srv4_strata_parked_budget / srv3_strata_parked_budget)" as NonEmptyStr
+    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as NonEmptyStr
     FreeSpaceUnread { detail: _ } => "df on the host" as NonEmptyStr
-    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading (srv4_host_free_disk / srv3_host_free_disk), gunbc.serving.serving_host_memory" as NonEmptyStr
+    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading, gunbc.serving.serving_host_memory" as NonEmptyStr
     ModelNotImmutable => "extdeps.strata.session_file module summary" as NonEmptyStr
     EngineBuildChanged => "extdeps.strata.session_file SessionFileIdentity" as NonEmptyStr
     LayoutRefused { detail: _ } => "gunbc.serving.serving_layout (the layout's own refusal; there is no active-slot figure to read)" as NonEmptyStr
@@ -103,18 +103,6 @@ fn strata_slot_file_admissible(active_slots: Nat, budget: ServingMemoryReading, 
   }
 }
 
-data srv4_strata_restore_guard: StrataRestoreGuard = StrataRestoreGuard {
-  model_immutable: SafetyEstablished { evidence: "a release directory (/opt/gunbc-serving/srv4-daily) replaced only by a deployment that also changes the build, so the model file a slot was saved against does not move under it" as NonEmptyStr },
-  engine_build_matches: SafetyAssumed { reason: "taken from the same release the engine runs (406c9de18cef); a replaced release changes the build and strands every save, so it is a bet re-checked on deploy, not re-read on the live host" as NonEmptyStr },
-  cites: "extdeps.strata.session_file; /opt/gunbc-serving/srv4-daily release 406c9de18cef (a replaced release changes the build and strands every saved file: re-check on deploy)" as NonEmptyStr
-}
-
-data srv3_strata_restore_guard: StrataRestoreGuard = StrataRestoreGuard {
-  model_immutable: SafetyEstablished { evidence: "the model file under /home/ubuntu/strata-test is replaced only when strata-pool.service is redeployed, which also changes the build" as NonEmptyStr },
-  engine_build_matches: SafetyAssumed { reason: "taken from the hand-run build (strata-rkllama-build-c5fd1fe15c3e); it matches until the host swaps the engine, so it is a bet re-checked on the host's next engine change, not re-read" as NonEmptyStr },
-  cites: "extdeps.strata.session_file; /home/ubuntu/strata-test under strata-pool.service, build /home/ubuntu/strata-test/strata-rkllama-build-c5fd1fe15c3e (hand-run: re-check on the host's next engine change)" as NonEmptyStr
-}
-
 type StrataReplicaVerdict {
   group: NonEmptyStr
   admissibility: ServingRungAdmissibility
@@ -138,14 +126,6 @@ fn strata_replica_verdict_for(l: ServingLayoutResult, budget: ServingMemoryReadi
       cites: strata_refusal_cites(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr })
     }
   }
-}
-
-fn srv4_strata_rung_admissible() -> ServingRungAdmissibility {
-  strata_replica_verdict_for(l: srv4_layout, budget: srv4_strata_parked_budget, free: srv4_host_free_disk, guard: srv4_strata_restore_guard, group: "gunbc-srv4-daily-engine" as NonEmptyStr)
-}
-
-fn srv3_strata_rung_admissible() -> ServingRungAdmissibility {
-  strata_replica_verdict_for(l: srv3_layout, budget: srv3_strata_parked_budget, free: srv3_host_free_disk, guard: srv3_strata_restore_guard, group: "strata-pool" as NonEmptyStr)
 }
 
 fn strata_warm_admission(v: ServingRungAdmissibility) -> ServingWarmAdmission {

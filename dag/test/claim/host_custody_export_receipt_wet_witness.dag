@@ -1,9 +1,9 @@
 module test.claim.host_custody_export_receipt_wet_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 
 import std.types { Bool, String, NonEmptyStr, FilePath, List }
 import std.algebra { trim }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
@@ -186,7 +186,7 @@ test fn the_real_take_accepts_the_production_export_publication() -> Bool {
   let row = fx_pairing_row(path: path, reader: reader, publisher: publisher)
   let host = match row.host_scope {
     CustodyOnlyOnHost { host: h } => h
-    CustodyAnyRunnerHost => "srv2" as HostIdentity
+    CustodyAnyRunnerHost => operator_host_srv2
   }
   let material = "paired-custody-material\n"
   let version = "projects/gunbai-secrets/secrets/cursor-api-key-harness/versions/1" as SmResolvedVersionIdentity

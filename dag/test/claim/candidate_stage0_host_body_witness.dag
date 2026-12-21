@@ -85,8 +85,110 @@ test data w_candidate_renders_the_run_verb_delegation_test: CompileFixtureRow =
   row_with_emitted_text(
     fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
     emitted_file: "src/main.rs",
-    includes: ["entry.as_deref(),"],
-    excludes: ["REFUSED: generated candidate has no retained CLI host body for run"]
+    includes: [
+      "fn run_verb(",
+      "gunbc_cli_dispatch_host_generated::run_verb_host_body(\n            self,\n            source_roots,\n            functions,\n            entry,\n            args,\n        )"
+    ],
+    excludes: [
+      "REFUSED: generated candidate has no retained CLI host body for run",
+      "super::run_verb("
+    ]
+  )
+
+test data w_candidate_renders_the_run_verb_host_boundary_function_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
+    includes: [
+      "pub fn run_verb_host_body(",
+      "    host: &RetainedCliHost,",
+      "    source_roots: Vec<String>,",
+      "    functions: Vec<String>,",
+      "    entry: Option<String>,",
+      "    args: Vec<String>,",
+      ") -> ! {",
+      "    super::run_verb(",
+      "        &source_roots,",
+      "        &functions,",
+      "        entry.as_deref(),",
+      "        host.dry_run,",
+      "        &args,",
+      "    )",
+      "    .apply()"
+    ],
+    excludes: [
+      "REFUSED: run_verb host body slot names a field the run row does not bind",
+      "REFUSED: run_verb host body has no argument form for field type",
+      "REFUSED: host boundary template has no renderer",
+      "self.dry_run,"
+    ]
+  )
+
+test data w_candidate_renders_the_compiler_identity_delegation_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "fn compiler_identity_verb(",
+      "gunbc_cli_dispatch_host_generated::compiler_identity_verb_host_body(\n            self,\n            subject_root,\n            toolchain,\n        )"
+    ],
+    excludes: [
+      "REFUSED: generated candidate has no retained CLI host body for compiler-identity",
+      "v1_compiler::cli_run::compiler_identity_for_subject("
+    ]
+  )
+
+test data w_candidate_renders_the_compiler_identity_host_boundary_function_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
+    includes: [
+      "pub fn compiler_identity_verb_host_body(",
+      "_host: &RetainedCliHost",
+      "subject_root: String",
+      "toolchain: String",
+      ") -> ! {",
+      "    match v1_compiler::cli_run::compiler_identity_for_subject(\n        std::path::Path::new(&subject_root),\n        &toolchain,\n    ) {\n        Ok(value) => {\n            println!(\"\{value}\");\n            std::process::exit(0);\n        }\n        Err(cause) => {\n            eprintln!(\"REFUSED: \{cause}\");\n            std::process::exit(2);\n        }\n    }"
+    ],
+    excludes: [
+      "REFUSED: identity verb host body slot names a field the row does not bind",
+      "REFUSED: identity verb host body has no argument form for field type",
+      "REFUSED: identity verb host body has no derivation for method",
+      "REFUSED: identity verb host body has no print form for method"
+    ]
+  )
+
+test data w_candidate_renders_the_build_slice_identity_delegation_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "fn build_slice_identity_verb(",
+      "gunbc_cli_dispatch_host_generated::build_slice_identity_verb_host_body(\n            self,\n            checkout,\n        )"
+    ],
+    excludes: [
+      "REFUSED: generated candidate has no retained CLI host body for build-slice-identity",
+      "v1_compiler::cli_run::target_invocation_host::build_slice_identity_report("
+    ]
+  )
+
+test data w_candidate_renders_the_build_slice_identity_host_boundary_function_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
+    includes: [
+      "pub fn build_slice_identity_verb_host_body(",
+      "_host: &RetainedCliHost",
+      "checkout: String",
+      ") -> ! {",
+      "    match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(\n        std::path::Path::new(&checkout),\n    ) {\n        Ok(value) => {\n            print!(\"\{value}\");\n            std::process::exit(0);\n        }\n        Err(cause) => {\n            eprintln!(\"REFUSED: \{cause}\");\n            std::process::exit(2);\n        }\n    }"
+    ],
+    excludes: [
+      "REFUSED: identity verb host body slot names a field the row does not bind",
+      "REFUSED: identity verb host body has no argument form for field type",
+      "REFUSED: identity verb host body has no derivation for method",
+      "REFUSED: identity verb host body has no print form for method"
+    ]
   )
 
 test data w_candidate_qualifies_the_diagnostic_span_helpers_test: CompileFixtureRow =

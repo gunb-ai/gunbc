@@ -1669,7 +1669,7 @@ fn resolve_kernel_type_reading(identity: Symbol, path: QualifiedName, declared_h
           } else if dag_kernel_kernel_row_declares(row: row, path: path) {
             match dag_kernel_type_binding_optional(sym: identity) {
               Present { value: canonical } => KernelTypeBinding { canonical: canonical }
-              Absent => KernelTypeBinding { canonical: identity }
+              Absent => NotAKernelTypeReading
             }
           } else if dag_kernel_root_spelling_matches_row(row: row, path: path) {
             match dag_kernel_type_binding_optional(sym: identity) {
@@ -4084,6 +4084,7 @@ fn resolve_where_predicate_set(ctx: ResolveContext, set: Node) -> ResolveNodeWal
 }
 
 fn resolve_where_refinement_clause(ctx: ResolveContext, n: Node) -> ResolveNodeWalk {
+  let predicate_ctx = resolve_ctx_with_reference_category(ctx: ctx, category: LexicalValueOccurrence)
   child_walk_node(n: n, w: fold(n.children, init: child_walk_init(), f: fn(acc, e) {
     child_walk_step(
       w: acc,
@@ -4091,7 +4092,7 @@ fn resolve_where_refinement_clause(ctx: ResolveContext, n: Node) -> ResolveNodeW
       r: match e.label {
         Authored { name: sym } =>
           if sym == ^grammar_production_captured_node_projection {
-            resolve_where_predicate_set(ctx: ctx, set: e.target)
+            resolve_where_predicate_set(ctx: predicate_ctx, set: e.target)
           } else {
         ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
           }
@@ -4507,7 +4508,7 @@ type ResolveRequirementScan {
 }
 
 fn resolve_requirement_member_refusal_optional(index: SymbolIndex, members: List<Edge>) -> Optional<Diagnostic> {
-  fold(members, init: ResolveRequirementScan { seen: Empty, refusal: optional_absent() }, f: fn(acc, e) {
+  let scan = fold(members, init: ResolveRequirementScan { seen: Empty, refusal: optional_absent() }, f: fn(acc, e) {
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
@@ -4523,7 +4524,8 @@ fn resolve_requirement_member_refusal_optional(index: SymbolIndex, members: List
             }
         }
     }
-  }).refusal
+  })
+  scan.refusal
 }
 
 fn resolve_requirement_diagnostic(reason: Symbol, n: Node) -> Diagnostic {

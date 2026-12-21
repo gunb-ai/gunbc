@@ -1,9 +1,10 @@
 module test.claim.roadmap.roadmap_program_view_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Int, String, Bool, List, NonEmptyStr }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapNodeIdentity, RoadmapAcceptanceReceipt,
-  roadmap_criteria_digest,
+  RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapAcceptanceReceipt,
+  roadmap_criteria_digest, roadmap_node_minted_identity,
   WorkItemDispatch, NotDispatchable, Dispatchable, ManualAcceptance, PrsMerged,
 }
 import gunbc.roadmap.roadmap_status {
@@ -40,7 +41,7 @@ fn fx_node_custom(
   sized: Bool,
 ) -> RoadmapNode {
   RoadmapNode {
-    identity: concat("fx_", id) as RoadmapNodeIdentity,
+    identity: concat("fx_", id) as MintedIdentity,
     node: id as RoadmapNodeId,
     line: TicketLine { ticket: fx_ticket(headline: headline) },
     carriers: [],
@@ -57,7 +58,7 @@ fn fx_node_custom(
 
 fn fx_node(id: String, bound: Bool, sized: Bool) -> RoadmapNode {
   RoadmapNode {
-    identity: concat("fx_", id) as RoadmapNodeIdentity,
+    identity: concat("fx_", id) as MintedIdentity,
     node: id as RoadmapNodeId,
     line: TicketLine { ticket: fx_ticket(headline: concat("Fixture: ", id)) },
     carriers: [],
@@ -74,7 +75,7 @@ fn fx_node(id: String, bound: Bool, sized: Bool) -> RoadmapNode {
 
 fn fx_pr_node(id: String) -> RoadmapNode {
   RoadmapNode {
-    identity: concat("fx_", id) as RoadmapNodeIdentity,
+    identity: concat("fx_", id) as MintedIdentity,
     node: id as RoadmapNodeId,
     line: DerivableLine { prs: [9999], title: concat("Fixture merged-PR node: ", id), description: "merged but never accepted" },
     carriers: [],
@@ -138,7 +139,7 @@ fn fx_fronts() -> List<ConvergenceFrontSpec> {
 
 fn fx_receipt_for(n: RoadmapNode) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: n.node,
+    identity: roadmap_node_minted_identity(rn: n),
     criteria_digest: roadmap_criteria_digest(t: fx_ticket(headline: concat("Fixture: ", n.node as String))),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_program_view_witness" as NonEmptyStr,
@@ -260,7 +261,7 @@ test fn witness_red_misspelled_identities_refuse_with_located_causes() -> Bool {
         FinishLineNodeUnresolved { line_key, node } =>
           line_key == "compiler-fixed-point" && (node as String) == "fline-typo"
         FrontGateUnresolved { front_key: _, gate: _ } => false
-        DuplicateAcceptanceReceipt { node: _ } => false
+        DuplicateAcceptanceReceipt { identity: _ } => false
         DuplicateProgramNodeId { node: _ } => false
       })
     ProgramViewDerived { view: _ } => false
@@ -271,7 +272,7 @@ test fn witness_red_misspelled_identities_refuse_with_located_causes() -> Bool {
         FrontGateUnresolved { front_key, gate } =>
           front_key == "v2-generation" && (gate as String) == "fd-typo"
         FinishLineNodeUnresolved { line_key: _, node: _ } => false
-        DuplicateAcceptanceReceipt { node: _ } => false
+        DuplicateAcceptanceReceipt { identity: _ } => false
         DuplicateProgramNodeId { node: _ } => false
       })
     ProgramViewDerived { view: _ } => false
@@ -293,7 +294,7 @@ test fn witness_red_duplicate_receipts_refuse_projection() -> Bool {
     ProgramViewRefused { causes } =>
       count(causes) == 1
         && all(causes, c => match c {
-          DuplicateAcceptanceReceipt { node } => (node as String) == "fa"
+          DuplicateAcceptanceReceipt { identity } => (identity as String) == "fx_fa"
           FinishLineNodeUnresolved { line_key: _, node: _ } => false
           FrontGateUnresolved { front_key: _, gate: _ } => false
           DuplicateProgramNodeId { node: _ } => false
@@ -323,7 +324,7 @@ test fn witness_red_duplicate_node_ids_refuse_projection() -> Bool {
           DuplicateProgramNodeId { node } => (node as String) == "fb"
           FinishLineNodeUnresolved { line_key: _, node: _ } => false
           FrontGateUnresolved { front_key: _, gate: _ } => false
-          DuplicateAcceptanceReceipt { node: _ } => false
+          DuplicateAcceptanceReceipt { identity: _ } => false
         })
     ProgramViewDerived { view: _ } => false
   }
@@ -352,7 +353,7 @@ test fn witness_unmet_parents_block_startability() -> Bool {
 
 test fn witness_red_merged_prs_and_contracts_do_not_accept() -> Bool {
   let bogus_receipt = RoadmapAcceptanceReceipt {
-    node: "fe" as RoadmapNodeId,
+    identity: roadmap_node_minted_identity(rn: fx_pr_node(id: "fe")),
     criteria_digest: roadmap_criteria_digest(t: fx_ticket(headline: "Fixture: fe")),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_program_view_witness" as NonEmptyStr,

@@ -1,0 +1,130 @@
+module test.claim.fleet.new_machine_runner_witness
+
+import std.types { Bool, NonEmptyStr, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Present, Absent }
+import std.measure { hardware_thread_count, gibibyte, gibibyte_to_byte_size, byte_size }
+import std.decl_ref { decl_ref }
+import extdeps.github.workflow_runs { GitHubWorkflowRunId }
+import extdeps.dns.domain_name { DnsLabel }
+import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, hostname_allocation_admission }
+import gunbc.fleet.fleet_machine_unit_binding { MachineUnitAdmission, admit_machine_units, machine_unit_standing_in }
+import test.claim.fleet.fleet_machine_unit_binding_witness { evidence }
+import gunbc.fleet.fleet_host_backing {
+  OwnedMachine, provisioning_over_bmc_via_network_boot, resolve_host_unit, HostUnitResolved,
+}
+import gunbc.fleet.fleet_enrollment {
+  HostEnrollmentIntent, FreshStandup, NoRunScopedFederation, ci_runner_enrollment_participation,
+  HostKeyLoginAdmitted, AdmittedByFleetRead, AdministratorAccessReadReceipt,
+}
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
+import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted }
+import gunbc.host.host_standup { Prefix, OsInstallActuated, Assimilation, RunnerDeploySlot }
+import gunbc.host.host_assimilation_program { assimilation_program_for }
+import gunbc.host.network_install { admit_network_install_completion, NetworkInstallCompletionAdmitted, network_install_completion_host }
+import gunbc.host.host_memory_carrier { HostUsableRamMeasured, HostFixedOverheadMeasured }
+import gunbc.session_reservation_policy { ReservationBytesNotApplicable }
+import gunbc.fabric.fabric_control_plane_charge { ControlPlaneNotPlaced }
+import gunbc.live_deploy.served_slice_charge { ServedDeploymentNotPlaced }
+import gunbc.runner.runner_machine_name { runner_host_label_in }
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, cpu_width_of_threads_withheld, DiskAdmitsWidth, committed_width_with_serving,
+  host_slot_allocation_from_width, HostSlotAllocationAdmitted, host_committed_identities_at,
+}
+import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data arrival_row: HostnameAllocation = HostnameAllocation {
+  fleet_slot: "fixture-new-machine" as HostIdentity,
+  name: LegacyHostname { label: "fixture-new-runner" as DnsLabel },
+  next_name: Absent,
+}
+
+fn fixture_units(host: HostIdentity, smbios: String) -> MachineUnitAdmission {
+  admit_machine_units(evidence: [evidence(m: host as String, fru: "FIXTURE-BOARD-901", smbios: smbios)])
+}
+
+fn fixture_enrollment(host: HostIdentity) -> HostEnrollmentIntent {
+  HostEnrollmentIntent {
+    host: host,
+    backing: OwnedMachine {
+      provisioning: provisioning_over_bmc_via_network_boot(),
+    },
+    participation: ci_runner_enrollment_participation,
+    apply_mode: FreshStandup,
+    reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: AdministratorAccessReadReceipt {
+      control: decl_ref(module_path: "test.claim.fleet.new_machine_runner_witness", decl_name: "fixture_enrollment"),
+      run: GitHubWorkflowRunId { value: 1 },
+      artifact_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    } } },
+    run_scoped_federation: NoRunScopedFederation,
+  }
+}
+
+fn fixture_capacity(host: HostIdentity) -> HostWidthFacts {
+  HostWidthFacts {
+    host: host,
+    cpu: cpu_width_of_threads_withheld(host: host, threads: hardware_thread_count(count: 32), withheld: hardware_thread_count(count: 4)),
+    usable_ram: HostUsableRamMeasured { bytes: gibibyte_to_byte_size(gibibyte(count: 128)), provenance: "fixture MemTotal" },
+    fixed_overhead: HostFixedOverheadMeasured { bytes: gibibyte_to_byte_size(gibibyte(count: 8)), provenance: "fixture resident memory" },
+    session: ReservationBytesNotApplicable,
+    control_plane: ControlPlaneNotPlaced,
+    served_deployment: ServedDeploymentNotPlaced,
+    disk: DiskAdmitsWidth { slots: 1, provenance: "fixture workspace disk supports one slot" },
+    authored_slots: [],
+  }
+}
+
+fn fixture_slot_admitted(host: HostIdentity, label: String) -> Bool {
+  let width = committed_width_with_serving(f: fixture_capacity(host: host), serving: Present { value: byte_size(count: 0) }, rows: [])
+  match host_slot_allocation_from_width(host: host, width: width) {
+    HostSlotAllocationAdmitted { allocation: allocation } =>
+      let slots = host_committed_identities_at(host: allocation.host, committed: allocation.slots_per_host)
+      allocation.slots_per_host == 1 && count(slots) == 1 && all(slots, slot =>
+        slot.host == arrival_row.fleet_slot && runner_slot_instance_from_prefix(
+          prefix: runner_slot_prefix_for_name(name: label), index: slot.slot_index,
+        ) == "fixture-new-runner-01")
+    _ => false
+  }
+}
+
+fn dry_arrival(smbios: String, withdrawn: Bool) -> Bool {
+  let host = arrival_row.fleet_slot
+  let names = hostname_allocation_admission(allocations: [arrival_row])
+  match runner_host_label_in(names: names, retained: [], host: host) {
+    Absent => false
+    Present { value: label } =>
+      let enrollment = fixture_enrollment(host: host)
+      let plan = assimilation_program_for(intent: enrollment)
+      match resolve_host_unit(backing: enrollment.backing, unit_standing: machine_unit_standing_in(admission: fixture_units(host: host, smbios: smbios), machine: host)) {
+        HostUnitResolved { unit: _ } =>
+          any(plan.steps, step => step.phase == Prefix { phase: OsInstallActuated })
+            && any(plan.steps, step => step.phase == Assimilation { phase: RunnerDeploySlot })
+            && reach_admission_for_enrollment(intent: enrollment) == HostReachAdmitted
+            && match admit_network_install_completion(
+              host: enrollment.host, serial: "FIXTURE-DISK-1", completed_at: 1,
+              install_receipt: "fixture install read back", install_read_back: true,
+              binding_withdrawn_verified: withdrawn, binding_path: "fixture-edge-binding",
+            ) {
+              NetworkInstallCompletionAdmitted { completion: completion } =>
+                fixture_slot_admitted(host: network_install_completion_host(completion: completion), label: label)
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn new_machine_dry_plan_reaches_a_named_runner_slot() -> Bool {
+  dry_arrival(smbios: "FIXTURE-BOARD-901", withdrawn: true)
+}
+
+test fn conflicting_board_observations_stop_before_slot_admission() -> Bool {
+  !dry_arrival(smbios: "FIXTURE-BOARD-902", withdrawn: true)
+}
+
+test fn a_lingering_install_binding_stops_before_slot_admission() -> Bool {
+  !dry_arrival(smbios: "FIXTURE-BOARD-901", withdrawn: false)
+}

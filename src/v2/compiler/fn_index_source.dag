@@ -8,15 +8,16 @@ import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalized_tree { MemberDeclarationsNotRead, MemberDeclarationsRead, NormalizedTree }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.anonymous_binder { is_anonymous_param_label }
 import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
 import v2.std.declaration_marker { TestMarkedDeclaration, test_marker_channel_marks }
 import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
 import v2.std.diagnostic { Correction, Diagnostic, ExternalContractUnknown, Unavailable, textual_whole_file_diagnostic }
 import v2.std.fn_index { FnArrowDecl, FnArrowParam }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.std.text { string_contains_char, string_head, string_join }
+import v2.std.text { CharAbsent, CharFound, string_contains_char, string_head, string_join }
 import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
-import v2.std.node { ArrowBodyEdge, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { Atom, Arrow, ArrowBodyEdge, Authored, Bind, ComputationNode, Conj, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, Transform, TypeNode, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 
 type FnIndexSourceRefusal
   = FnIndexSourceUnreadRefusal { home: String, file: String, cause: String }
@@ -322,9 +323,7 @@ fn collect_parameters(home: String, file: String, name: String, domain: Node, la
   match labels {
     Empty => FnParamsRead { params: params }
     Cons { head: label, tail: rest } =>
-      if is_underscore_prefixed(lexeme: symbol_lexeme(sym: label)) {
-        collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
-      } else if has_parameter(params: params, label: label) {
+      if is_underscore_prefixed(lexeme: symbol_lexeme(sym: label)) || is_anonymous_param_label(sym: label) {
         collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
       } else {
         match domain_binder(domain: domain, label: label) {
@@ -334,14 +333,6 @@ fn collect_parameters(home: String, file: String, name: String, domain: Node, la
             collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: list_snoc_item(xs: params, item: FnArrowParam { name: label, node: atom_identity_leaf(identity: label) }))
         }
       }
-  }
-}
-
-fn has_parameter(params: List<FnArrowParam>, label: Symbol) -> Bool {
-  match params {
-    Empty => false
-    Cons { head: p, tail: rest } =>
-      if symbol_eq(a: p.name, b: label) { true } else { has_parameter(params: rest, label: label) }
   }
 }
 

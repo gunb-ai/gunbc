@@ -23,7 +23,7 @@ import gunbc.workspace_commissioning_executor_journal { ExecutorGenerationCommit
 import gunbc.host.host_kernel_dependency_wire { host_kernel_dependency_row }
 import gunbc.workspace_commissioning_fleet { workspace_commissioning_basis_observe, workspace_commissioning_candidate, workspace_commissioning_basis_rows, WorkspaceCommissioningFleetObserved, WorkspaceCommissioningFleetDependencyObserved, WorkspaceCommissioningFleetRefused }
 import gunbc.workspace_commissioning_start_observe { workspace_commissioning_start_observe, WorkspaceCommissioningStartObserved, WorkspaceCommissioningStartSnapshot, workspace_commissioning_start_quiescent, WorkspaceCommissioningStartUnreadable }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.fleet.fleet_generation_execution { fleet_generation_publication_as_owner }
 import gunbc.command_runner { run_shell_command_capture }
 import extdeps.exec.command { LocalExec }
@@ -57,7 +57,7 @@ fn workspace_dispatch_stage(bytes: WorkspaceCommissioningInputBytes) -> CliWireR
   match workspace_commissioning_input_decode(text: gunbc.workspace_commissioning_input_store.workspace_commissioning_input_text(bytes: bytes)) {
     WorkspaceCommissioningInputPresent { bytes: _, plan } => match workspace_executor_input_from_plan(plan: plan) {
       WorkspaceExecutorInputObserved { input: _ } => {
-        let slot = runner_slot_instance_name(slot: plan.provenance.slot)
+        let slot = runner_slot_storage_key(slot: plan.provenance.slot)
         let prestate = match workspace_commissioning_input_read(slot: slot) {
           WorkspaceCommissioningInputPresent { bytes: stored, plan: _ } => stored == bytes
           WorkspaceCommissioningInputAbsent => match workspace_commissioning_basis_observe(provenance: plan.provenance) {
@@ -117,7 +117,7 @@ fn workspace_dispatch_complete_cli() -> CliWireResponse {
     let slot = substring(s: text, start: 17, end: string_length(s: text))
     if !content_hash_validate_lower_hex_length(text: expected, expected_hex_digits: 16)
       || substring(s: text, start: 16, end: 17) != "\n"
-      || !any(workspace_execution_slot_identities(), identity => (runner_slot_instance_name(slot: identity) as String) == slot) {
+      || !any(workspace_execution_slot_identities(), identity => (runner_slot_storage_key(slot: identity) as String) == slot) {
       workspace_dispatch_refused(reason: "completion subject is malformed")
     } else { match workspace_commissioning_input_read(slot: slot as NonEmptyStr) {
       WorkspaceCommissioningInputPresent { bytes: _, plan } => if (plan.bundle as String) != expected {

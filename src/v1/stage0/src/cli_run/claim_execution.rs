@@ -79,28 +79,11 @@ pub fn make_eval_context_with_fixture_store(
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> v1_interpreter::InterpContext {
-    make_eval_context_with_runtime_options(
+    v1_interpreter::InterpContext::with_fixture_store(
         graph,
         source_indices,
         execution_mode,
         fixture_store,
-        None,
-    )
-}
-
-pub fn make_eval_context_with_runtime_options(
-    graph: &v1_compiler_compile::ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
-) -> v1_interpreter::InterpContext {
-    v1_interpreter::InterpContext::with_runtime_options(
-        graph,
-        source_indices,
-        execution_mode,
-        fixture_store,
-        whole_tree_published_keys,
     )
 }
 
@@ -125,16 +108,11 @@ pub(crate) fn preemption_reachability_label(reach: &v1_interpreter::OpaqueHostCa
 
 pub fn run_claim_measured(
     ctx: &v1_interpreter::InterpContext,
-    closure_subject_digest: &str,
     function: &str,
 ) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
-    let subject_key =
-        crate::closure_identity::witness_work_subject_key(closure_subject_digest, function);
-    v1_interpreter::eval_profile_reset();
-    v1_interpreter::eval_subject_set(subject_key.clone());
     // PER-CLAIM, NOT PER-RUN: reach is a fact about THIS claim's evaluation, so it is cleared
-    // here beside the profile and the subject rather than at floor start. The armed surface
-    // survives the reset -- disarming per claim would make every claim report `SurfaceUnarmed`.
+    // here rather than at floor start. The armed surface survives the reset -- disarming per
+    // claim would make every claim report `SurfaceUnarmed`.
     v1_interpreter::reset_opaque_host_call_reach();
     if let Some(budget_ms) = ctx.witness_eval_budget() {
         ctx.arm_eval_deadline(budget_ms);
@@ -152,7 +130,7 @@ pub fn run_claim_measured(
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
     let cache_namespace = if super::native_cache_namespace::NATIVE_CACHE_MEASUREMENT_CLAIMS
         .contains(&function)
-        && ctx.execution_mode.is_wet_dispatch()
+        && v1_interpreter::execution_mode_is_wet_dispatch(ctx.execution_mode)
     {
         match super::native_cache_namespace::provision_cache_namespace(function) {
             Ok(namespace) => Some(namespace),
@@ -164,14 +142,9 @@ pub fn run_claim_measured(
                         path,
                     },
                     v1_interpreter::PerformanceReceipt {
-                        subject_key,
-                        opaque_host_call_reach: v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
-                        work_shape: "claim".to_string(),
                         wall_nanos: 0,
                         cpu_nanos: 0,
-                        eval_self_nanos: 0,
                         eval_steps: 0,
-                        sample_count: 0,
                     },
                 );
             }
@@ -268,7 +241,6 @@ pub fn run_claim_measured(
     }
     ctx.clear_eval_deadline();
     ctx.clear_wall_deadline();
-    v1_interpreter::eval_subject_clear();
     let outcome = budget_completion_outcome(ctx.witness_eval_budget(), outcome, cpu_nanos);
     let outcome = wall_budget_completion_outcome(ctx.witness_wall_budget(), outcome, wall_nanos);
     // The receipt records BOTH clocks, and records the same `cpu_nanos` value that
@@ -276,35 +248,9 @@ pub fn run_claim_measured(
     // enforced and the recorded quantity cannot drift apart. Previously `cpu_nanos` died on
     // the line above and only wall reached the receipt, which is why the cap enforced a
     // quantity no artifact carried.
-    let receipt = v1_interpreter::performance_receipt_from_witness(
-        subject_key,
-        function,
-        wall_nanos,
-        cpu_nanos,
-        eval_steps,
-    );
+    let receipt =
+        v1_interpreter::performance_receipt_from_witness(wall_nanos, cpu_nanos, eval_steps);
     (outcome, receipt)
-}
-
-/// Run a witness companion that returns `String` divergence detail (Lane B agreement loudness).
-/// Empty string = no divergence detail (clean companion **or** companion not declared).
-/// Non-empty refusal sentinel on wrong type / non-missing interpreter error — never silent
-/// None when a companion *is* declared (review 41847, gunbc.design_argument::fail_closed). A missing companion
-/// (`NoSuchFunction` from the `_holds` → `_failure_receipt` naming convention) is
-/// "not declared", not a refused receipt — the auto-derived name must not invent a
-/// required loudness hook for every Bool(false) witness. This arm used to name a second
-/// variant, `NoMainFunction`, because `run_in_context` reported EVERY missing named
-/// function that way; that variant is deleted and the one honest arm now covers it.
-pub fn run_claim_failure_receipt(ctx: &v1_interpreter::InterpContext, function: &str) -> String {
-    match v1_interpreter::run_in_context(ctx, function) {
-        Ok(Value::Str(ref s)) => s.to_string(),
-        Ok(other) => format!(
-            "failure_receipt_refused: {function} returned {}, expected String",
-            ctx.format_value(&other)
-        ),
-        Err(v1_interpreter::InterpError::NoSuchFunction { .. }) => String::new(),
-        Err(e) => format!("failure_receipt_refused: {function}: {e}"),
-    }
 }
 
 /// THE UNWIND BOUNDARY. `catch_unwind` sits here, around the evaluation and nothing else, because

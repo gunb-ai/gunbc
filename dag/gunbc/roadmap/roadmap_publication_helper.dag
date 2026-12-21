@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_publication_helper
 
+import gunbc.planning.piece { MintedIdentity }
 import std.algebra { trim }
 import std.types { String, NonEmptyStr, List, Bool, Int, CommitSha, FilePath }
 import std.optional { Present, Absent }
@@ -80,6 +81,7 @@ import gunbc.roadmap.roadmap_publish_observe {
   CredentialSourceAbsent,
   observe_publication_for_subject,
 }
+
 
 fn publication_spool_key(subject: RoadmapPublicationSubject) -> String {
   content_hash_atom(
@@ -642,8 +644,8 @@ type PublicationHold
   | PublicationWithheld { cause: PublicationHoldCause }
 
 type PublicationHoldCause
-  = HoldNoOrderForNode { instance_id: NonEmptyStr, node_id: String }
-  | HoldOrderAmbiguous { instance_id: NonEmptyStr, node_id: String, rows: Int }
+  = HoldNoOrderForNode { instance_id: NonEmptyStr, node_id: MintedIdentity }
+  | HoldOrderAmbiguous { instance_id: NonEmptyStr, node_id: MintedIdentity, rows: Int }
   | HoldNotTheOrdersAttempt { attempt_key: String, order_attempt_key: String }
   | HoldOrderAlreadyStarted { order_id: NonEmptyStr, path: String }
   | HoldStartUnrecorded { order_id: NonEmptyStr, path: String, detail: String }
@@ -673,7 +675,7 @@ fn publication_hold_for(
     ManualReady => PublicationNotHeld
     AutomaticReady => PublicationNotHeld
     Paused =>
-      let named = orders |> filter(o => o.instance_id == instance_id && (o.node_id as String) == subject.node_id)
+      let named = orders |> filter(o => o.instance_id == instance_id && o.node_id == subject.node_id)
       if count(named) > 1 {
         PublicationWithheld { cause: HoldOrderAmbiguous { instance_id: instance_id, node_id: subject.node_id, rows: count(named) } }
       } else {
