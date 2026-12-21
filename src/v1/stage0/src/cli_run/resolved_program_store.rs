@@ -551,9 +551,41 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
         scope.compiler, scope.scope
     );
     for f in facts {
-        out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
+        out.push_str(&format!(
+            "{} {} {}\n",
+            f.kind,
+            encode_field(&f.observation),
+            encode_field(&f.path)
+        ));
     }
     out
+}
+
+fn encode_field(value: &str) -> String {
+    value.replace('%', "%25").replace(' ', "%20")
+}
+
+fn decode_field(value: &str) -> Option<String> {
+    if !value.contains('%') {
+        return Some(value.to_string());
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(tail) = tail.strip_prefix("%25") {
+            out.push('%');
+            rest = tail;
+        } else if let Some(tail) = tail.strip_prefix("%20") {
+            out.push(' ');
+            rest = tail;
+        } else {
+            return None;
+        }
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// The closure axis: the digest of the facts, in order.
@@ -589,13 +621,18 @@ pub(super) fn parse_manifest(
         let mut parts = line.splitn(3, ' ');
         match (parts.next(), parts.next(), parts.next()) {
             (Some(kind), Some(observation), Some(path))
-                if matches!(kind, "file" | "probe" | "dir" | "contain") && !path.is_empty() =>
+                if matches!(kind, "file" | "probe" | "dir" | "contain") =>
             {
-                facts.push(ObservedFact {
-                    kind: kind.to_string(),
-                    observation: observation.to_string(),
-                    path: path.to_string(),
-                })
+                match (decode_field(observation), decode_field(path)) {
+                    (Some(observation), Some(path)) if !path.is_empty() => {
+                        facts.push(ObservedFact {
+                            kind: kind.to_string(),
+                            observation,
+                            path,
+                        })
+                    }
+                    _ => return Err(format!("the manifest line `{line}` is not a fact")),
+                }
             }
             _ => return Err(format!("the manifest line `{line}` is not a fact")),
         }
@@ -1813,6 +1850,42 @@ mod key_algebra_tests {
             "the orphan manifest is removed"
         );
     }
+}
+
+#[test]
+fn a_containment_observation_holding_a_space_round_trips_through_the_manifest() {
+    let ws = Scratch::new("containment-holding-a-space");
+    let spaced = "with space";
+    let rel = format!("{spaced}/pkg/x.dag");
+    std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
+        .expect("a corpus directory to enumerate");
+    std::fs::write(
+        ws.0.join(spaced).join("pkg").join("x.dag"),
+        "module tc.x;\n",
+    )
+    .expect("a module file");
+    let scope = scope(&ws.0, "gunbc", &["run_entry"]);
+    let recorded = vec![ObservedFact {
+        kind: "contain".to_string(),
+        observation: containment_observation(&ws.0, &rel),
+        path: rel.clone(),
+    }];
+    assert!(
+        recorded[0].observation.contains(' '),
+        "the fixture is only worth having if the observation is a directory path holding a space, \
+             got {:?}",
+        recorded[0].observation
+    );
+    let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
+        .expect("a manifest the store writes is one the store can read back");
+    assert_eq!(
+        parsed, recorded,
+        "the fact that comes back is the fact that went in"
+    );
+    assert!(
+        manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
+        "the warm load re-observes the same directory the cold acquisition recorded"
+    );
 }
 
 #[cfg(test)]
