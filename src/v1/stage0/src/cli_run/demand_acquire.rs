@@ -3930,9 +3930,21 @@ mod tests {
                     "one module spelled twice, two spellings of one file, is one census in either \
                      root order",
                 );
-            let held = census
-                .get("tc.p")
-                .unwrap_or_else(|| panic!("tc.p was censused by neither root: {census:?}"));
+            assert_eq!(
+                census.len(),
+                1,
+                "two spellings of one file are one census entry, whichever root is walked first; \
+                 walking {roots:?} gave {census:?}"
+            );
+            let (key, held) = census
+                .iter()
+                .next()
+                .unwrap_or_else(|| panic!("no census entry at all for {roots:?}"));
+            assert_eq!(
+                key.trim_end_matches(';').trim(),
+                "tc.p",
+                "the single entry is the module this fixture declares, got {key}"
+            );
             assert!(
                 held.path.ends_with("B/p.dag"),
                 "the retained spelling must be the one the containment route admits, whichever root \
