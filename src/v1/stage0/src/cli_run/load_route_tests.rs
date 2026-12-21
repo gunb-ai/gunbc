@@ -564,6 +564,7 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
         cold_again.is_none(),
         "the cold acquisition must refuse a provider whose located directory resolves outside every root"
     );
+    let third = EntrySession::per_entry(&all);
     let warm_again = load_with(
         &third,
         ProgramEntry::Path(&package.rel("a.dag")),
@@ -572,10 +573,9 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
     );
     match warm_again {
         Err(_) => {}
-        Ok(loaded) => panic!(
-            "the store served a provider the cold acquisition refuses: route {:?}, the containment \
-             dependency of the located directory is missing from the read set",
-            loaded.route
+        Ok(_) => panic!(
+            "the store served a provider the cold acquisition refuses: the containment dependency \
+             of the located directory is missing from the read set"
         ),
     }
 }

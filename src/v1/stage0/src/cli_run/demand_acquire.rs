@@ -1558,7 +1558,12 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
         .iter()
         .any(|root| located_dir.starts_with(source_root_identity(root)));
     if held {
-        read_set_record("contain", &workspace_relative_repo_path(&located));
+        let rel = located
+            .strip_prefix(&ws)
+            .unwrap_or(&located)
+            .to_string_lossy()
+            .into_owned();
+        read_set_record("contain", &rel);
     }
     held
 }
@@ -2263,6 +2268,148 @@ mod tests {
             refusal.contains("lies inside the source root"),
             "the refusal is the store-inside-a-root one, got: {refusal}"
         );
+    }
+
+    struct RosterCorpus {
+        dir: PathBuf,
+    }
+
+    impl RosterCorpus {
+        fn create(_stem: &str) -> Self {
+            let dir = fixture_dir();
+            let row_rel = crate::cli_run::derived_row_roster::ROW_DIR_REL;
+            let row_dir = dir.join(row_rel);
+            fs::create_dir_all(&row_dir).expect("a row directory under the custom root");
+            let ledger = repo_root().join("dag").join(row_rel);
+            let mut entries: Vec<PathBuf> = fs::read_dir(&ledger)
+                .expect("the ledger's row directory")
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("dag"))
+                .collect();
+            entries.sort();
+            let mut copied = 0;
+            for entry in entries {
+                if copied == 2 {
+                    break;
+                }
+                let dest = row_dir.join(entry.file_name().expect("a row file name"));
+                fs::copy(&entry, &dest)
+                    .expect("a row file copied into the custom root's row directory");
+                copied += 1;
+            }
+            assert_eq!(
+                copied, 2,
+                "two real rows of the ledger were copied into the fixture"
+            );
+            Self { dir }
+        }
+
+        fn root(&self) -> String {
+            self.dir.to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for RosterCorpus {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_derived_roster_row_directory_behind_a_link_is_not_located_through_its_parent() {
+        let row_rel = crate::cli_run::derived_row_roster::ROW_DIR_REL;
+        let name = crate::cli_run::derived_row_roster::ROSTER_MODULE;
+        let ws = fixture_dir();
+        let escaped = fixture_dir();
+        let ledger = repo_root().join("dag").join(row_rel);
+        let mut entries: Vec<PathBuf> = fs::read_dir(&ledger)
+            .expect("the ledger's row directory")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("dag"))
+            .collect();
+        entries.sort();
+        for entry in entries.iter().take(2) {
+            fs::copy(
+                entry,
+                escaped.join(entry.file_name().expect("a row file name")),
+            )
+            .expect("a row file copied into the escaped directory");
+        }
+        let row_dir = ws.join("dag").join(row_rel);
+        fs::create_dir_all(row_dir.parent().expect("the tree above the row directory"))
+            .expect("the tree above the row directory");
+        std::os::unix::fs::symlink(&escaped, &row_dir)
+            .expect("the row directory itself is a link out of the tree");
+        let inside = ws.join("dag").to_string_lossy().into_owned();
+        let refused = super::read_derived_roster_module_under(&ws, name, |candidate| {
+            super::under_source_roots(&[inside.clone()], candidate)
+        })
+        .expect("asking for a roster whose row directory is a link is not an error");
+        assert!(
+            refused.is_none(),
+            "the row directory the roster's bytes sit in resolves outside the only selected root, \
+             so the layout must refuse the roster"
+        );
+        let escaped_root = escaped.to_string_lossy().into_owned();
+        let admitted = super::read_derived_roster_module_under(&ws, name, |candidate| {
+            super::under_source_roots(&[inside.clone(), escaped_root.clone()], candidate)
+        })
+        .expect("a run whose roots name the escaped directory is admitted")
+        .expect("a root naming the directory the roster's bytes sit in acquires the roster");
+        assert!(
+            admitted.path.ends_with("roster.dag"),
+            "the roster is accounted at its reserved identity, got {}",
+            admitted.path
+        );
+        let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&escaped);
+    }
+
+    #[test]
+    fn repeating_a_custom_root_does_not_duplicate_its_derived_roster() {
+        let corpus = RosterCorpus::create("rosterdup");
+        let cust = corpus.root();
+        let census = super::custom_root_module_census_under(
+            &[cust.clone(), cust],
+            CustomRootDuplicate::Refuse,
+        )
+        .expect(
+            "one custom root given twice is one census: the roster it contributes is one module, \
+                     and repeating the root is not a second declaration of it",
+        );
+        assert!(
+            census.contains_key(crate::cli_run::derived_row_roster::ROSTER_MODULE),
+            "the census carries the derived roster the custom root's row directory contributes"
+        );
+    }
+
+    #[test]
+    fn a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order() {
+        let corpus = RosterCorpus::create("rosteralias");
+        let alias = corpus.dir.join("alias");
+        std::os::unix::fs::symlink(&corpus.dir, &alias)
+            .expect("the alias stands for the custom corpus");
+        let cust = corpus.root();
+        let alias_root = alias.to_string_lossy().into_owned();
+        for roots in [
+            vec![cust.clone(), alias_root.clone()],
+            vec![alias_root.clone(), cust.clone()],
+        ] {
+            let census =
+                super::custom_root_module_census_under(&roots, CustomRootDuplicate::Refuse)
+                    .unwrap_or_else(|cause| {
+                        panic!(
+                    "{roots:?}: one directory standing under two names contributes one roster, \
+                             not a duplicate: {cause}"
+                )
+                    });
+            assert!(
+                census.contains_key(crate::cli_run::derived_row_roster::ROSTER_MODULE),
+                "{roots:?}: the roster contributed through either spelling is the same module"
+            );
+        }
     }
 
     struct GovernedPackage {
