@@ -178,7 +178,7 @@ fn program_termination_proof() -> v2.std.cardinality.LexicographicDescent {
 
 fn program_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
   if node_same_occurrence(a: node, b: program_literal_one()) {
-    Accepted { value: program_int_one_value(), diagnostics: None }
+    Accepted { value: program_int_one_value(), diagnostics: v2.std.diagnostic.None }
   } else if node_same_occurrence(a: node, b: program_literal_two()) {
     Accepted {
       value: RuntimePrimitive {
@@ -187,14 +187,14 @@ fn program_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<
           bytes: [program_byte(), program_byte()]
         }
       },
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
   } else if node_same_occurrence(a: node, b: program_kw_true()) {
-    Accepted { value: program_bool_value(is_true: true), diagnostics: None }
+    Accepted { value: program_bool_value(is_true: true), diagnostics: v2.std.diagnostic.None }
   } else if node_same_occurrence(a: node, b: program_kw_false()) {
-    Accepted { value: program_bool_value(is_true: false), diagnostics: None }
+    Accepted { value: program_bool_value(is_true: false), diagnostics: v2.std.diagnostic.None }
   } else if node_same_occurrence(a: node, b: program_locator_literal) {
-    Accepted { value: program_locator_value(), diagnostics: None }
+    Accepted { value: program_locator_value(), diagnostics: v2.std.diagnostic.None }
   } else {
     Rejected {
       diagnostics: diagnostics_singleton(
@@ -207,7 +207,7 @@ fn program_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<
 fn program_branch_arm(node: Node, slot: BranchSlot) -> Outcome<Node> {
   match branch_slot_target(n: node, slot: slot) {
     Present { value: arm } =>
-      Accepted { value: arm, diagnostics: None }
+      Accepted { value: arm, diagnostics: v2.std.diagnostic.None }
     Absent =>
       Rejected {
         diagnostics: diagnostics_singleton(
@@ -219,8 +219,8 @@ fn program_branch_arm(node: Node, slot: BranchSlot) -> Outcome<Node> {
 
 fn program_branch_else_selection(node: Node) -> Outcome<Optional<Node>> {
   match branch_slot_target(n: node, slot: BranchElseSlot) {
-    Present { value: arm } => Accepted { value: optional_present(value: arm), diagnostics: None }
-    Absent => Accepted { value: optional_absent(), diagnostics: None }
+    Present { value: arm } => Accepted { value: optional_present(value: arm), diagnostics: v2.std.diagnostic.None }
+    Absent => Accepted { value: optional_absent(), diagnostics: v2.std.diagnostic.None }
   }
 }
 
@@ -256,10 +256,10 @@ fn program_choose_branch(
 fn program_runtime_bool_true(value: RuntimeValue) -> Bool {
   match value {
     RuntimePrimitive { value: p } =>
-      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (count(p.bytes) == 1)
-    RuntimeAggregate { value: _ } => false
-    RuntimeReference { value: _ } => false
-    RuntimeClosure { value: _ } => false
+      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (std.algebra.length(xs: p.bytes) == 1)
+    v2.std.runtime.RuntimeAggregate { value: _ } => false
+    v2.std.runtime.RuntimeReference { value: _ } => false
+    v2.std.runtime.RuntimeClosure { value: _ } => false
     RuntimeUnit { value: _ } => false
   }
 }
@@ -267,10 +267,10 @@ fn program_runtime_bool_true(value: RuntimeValue) -> Bool {
 fn program_runtime_bool_false(value: RuntimeValue) -> Bool {
   match value {
     RuntimePrimitive { value: p } =>
-      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (count(p.bytes) == 0)
-    RuntimeAggregate { value: _ } => false
-    RuntimeReference { value: _ } => false
-    RuntimeClosure { value: _ } => false
+      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (std.algebra.length(xs: p.bytes) == 0)
+    v2.std.runtime.RuntimeAggregate { value: _ } => false
+    v2.std.runtime.RuntimeReference { value: _ } => false
+    v2.std.runtime.RuntimeClosure { value: _ } => false
     RuntimeUnit { value: _ } => false
   }
 }
@@ -300,7 +300,7 @@ fn program_bind_value(
   _value: RuntimeValue,
   env: EvaluationEnvironment
 ) -> Outcome<EvaluationEnvironment> {
-  Accepted { value: env, diagnostics: None }
+  Accepted { value: env, diagnostics: v2.std.diagnostic.None }
 }
 
 fn program_interpretation() -> InterpretationAlgebra {

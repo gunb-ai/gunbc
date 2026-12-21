@@ -2,7 +2,7 @@ module test.claim.spark.spark_vllm_observed_witness
 
 import std.types { Bool, List, NonEmptyStr, String }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv10 }
+import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA, SyntheticFixtureHostB }
 import extdeps.languages.json.emit { JsonValue, JsonNull }
 import extdeps.languages.json.parse {
   JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document,
@@ -85,7 +85,7 @@ import extdeps.vllm.server {
   decide_vllm_capacity_source_kind,
 }
 
-data w_fixture_host: HostIdentity = "w-vllm-front-door" as HostIdentity
+data w_fixture_host: HostIdentity = fixture_handle(key: SyntheticFixtureHostA)
 
 fn w_scope(host: HostIdentity) -> VllmHistoricalFrontDoorScope {
   vllm_historical_front_door_scope(
@@ -125,8 +125,8 @@ fn w_bundle(host: HostIdentity, response: VllmEvidenceRouteResponse) -> VllmHist
 test fn w_the_refusal_host_is_derived_from_the_historical_scope_it_belongs_to() -> Bool {
   w_bundle(host: w_fixture_host, response: w_not_served()).realization.front_door_host as String
     == w_fixture_host as String
-  && w_bundle(host: operator_host_srv10, response: w_not_served()).realization.front_door_host as String
-       == operator_host_srv10 as String
+  && w_bundle(host: fixture_handle(key: SyntheticFixtureHostB), response: w_not_served()).realization.front_door_host as String
+       == fixture_handle(key: SyntheticFixtureHostB) as String
 }
 
 test fn w_the_bundle_stamps_both_limitations_not_one() -> Bool {

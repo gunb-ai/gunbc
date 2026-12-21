@@ -1,5 +1,6 @@
 module gunbc.whole_corpus_compile_admission
 
+import gunbc.host.memory_policy { compile_budget_sufficient, foreign_demand_projection }
 import std.types { String, NonEmptyStr, Bool, List }
 import gunbc.repository_census_observation { RepositoryIdentity, SourceRootIdentity }
 import std.measure { ByteSize, byte_size, byte_size_count }
@@ -17,7 +18,7 @@ import gunbc.host.host_budget_source {
   HostBudgetObserved,
   host_budget_source_label,
 }
-import gunbc.compute.unit_bounds {
+import gunbc.compute.user_work_standing {
   ExternallyBoundedExecutor,
   user_work_scope_standing_wire,
 }
@@ -148,7 +149,9 @@ fn whole_corpus_compile_admission_at_budget(
   source: HostBudgetSource,
   peak: ByteSize
 ) -> WholeCorpusCompileAdmission {
-  if byte_size_count(b: bytes) < byte_size_count(b: peak) {
+  if !compile_budget_sufficient(
+    available: bytes, required: peak, less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b)
+  ) {
     WholeCorpusCompileRefusedBudgetBelowDeclaredDemand {
       budget: bytes,
       required: peak,
@@ -208,7 +211,7 @@ fn whole_corpus_compile_admission(
     DemandsProjectionRead { location: l, demands: ds } => {
       let repositories = whole_corpus_compile_demand_repositories(demands: ds)
       let ours = count(filter(repositories, r => (r as String) == (root.repository as String)))
-      if count(repositories) > 0 && ours == 0 {
+      if foreign_demand_projection(has_rows: count(repositories) > 0, contains_repository: ours > 0) {
         WholeCorpusCompileRefusedDemandsForAnotherRepository {
           root: root,
           location: l,

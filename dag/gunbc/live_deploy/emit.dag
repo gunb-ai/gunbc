@@ -220,7 +220,7 @@ import gunbc.live_deploy.lab_host_plan {
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp, HttpIngressUnixSocket, http_ingress_listener_text, http_ingress_unix_socket_mode, http_ingress_binding_arguments, http_ingress_binding_identity_arguments, http_ingress_binding_limit_arguments }
 import gunbc.live_deploy.spec {
   deployment_serve_source_roots,
-  roadmap_ingress_function, approval_broker_ingress_function,
+  roadmap_ingress_function, roadmap_belt_entry_file, belt_standings_refresh_function, approval_broker_ingress_function,
   fabric_storage_ingress_entry_file, fabric_storage_ingress_function, fabric_storage_handler_function,
   HoldsProdRoleSingletons, HoldsNoRoleSingleton, deployment_fabric_storage_door_socket,
   deployment_slice_unit_name, deployment_slice_unit_path,
@@ -245,6 +245,7 @@ import gunbc.live_deploy.spec {
   ComposeOwned, UpsertOwned,
   ServeBinary, GunbcSourceTree, SystemdUnit, BeltEventPathUnit, FleetConvergeTimerUnit, TailscaleServeMapping, DeployedTreeRemoteUnit, PublicationHelperPathUnit, AttemptUnitDrainPathUnit, FabricStorageServeUnit, FabricStorageServeMapping, ApprovalBrokerFrontDoor, TailnetDoorServeUnit, AgentDoorServeUnit, OidcConfigArtifact,
   deployment_agent_door_socket_of, deployment_agent_door_function_suffix,
+  lab_agent_door_cpu_limit, lab_agent_door_wall_limit,
   deployment_tailnet_door_socket, deployment_tailnet_door_unit_name, deployment_tailnet_door_unit_path, deployment_tailnet_door_function_suffix,
   deployment_belt_service_unit_name,
   deployment_tree_remote_unit_name,
@@ -253,7 +254,7 @@ import gunbc.live_deploy.spec {
   deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
   deployment_belt_standings_refresh_unit_name,
   deployment_pair_delivery_unit_name,
-  PairDelivery,
+  PairDelivery, deployment_pair_root,
   release_pair_launch_base_root_env,
   release_pair_launch_admit_invocation_words,
   release_pair_deliver_base_root_env,
@@ -410,9 +411,9 @@ type ServeUnitStartPath
   | StartPathLauncher { base_root: NonEmptyStr }
 
 fn pair_delivery_serve_start_path(mode: PairDelivery) -> ServeUnitStartPath {
-  match mode {
-    NotPairDelivered => StartPathIngress
-    PairDelivered { base_root: base_root } => StartPathLauncher { base_root: base_root }
+  match deployment_pair_root(mode: mode) {
+    Absent => StartPathIngress
+    Present { value: base_root } => StartPathLauncher { base_root: base_root }
   }
 }
 
@@ -549,6 +550,7 @@ fn live_deploy_serve_unit_file_over(
     description: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as NonEmptyStr,
     function: args.handler,
     listener: args.listener,
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
     start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
@@ -556,6 +558,7 @@ fn live_deploy_serve_unit_file_over(
 fn live_deploy_serve_unit_file_over_listener(
   spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>,
   description: NonEmptyStr, function: NonEmptyStr, listener: HttpIngressListener,
+  cpu_limit: EvaluationLimit, wall_limit: EvaluationLimit,
   start_path: ServeUnitStartPath,
 ) -> SystemdUnitFile {
   let svc = spec.service
@@ -571,9 +574,10 @@ fn live_deploy_serve_unit_file_over_listener(
       ServiceGroup { name: svc.service_user },
       ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
       WorkingDirectory { path: svc.repo_root },
-    ], concat(pair_launch_environment_directives(start_path: start_path), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
+    ], concat(pair_launch_environment_directives(start_path: start_path, binary: fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
       ExecStart { command: live_deploy_serve_unit_execstart(
         svc: svc, function: function, listener: listener, revision: revision, start_path: start_path,
+        cpu_limit: cpu_limit, wall_limit: wall_limit,
       ) },
       Restart { policy: "on-failure" as NonEmptyStr },
     ])))),
@@ -584,6 +588,7 @@ fn live_deploy_serve_unit_file_over_listener(
 fn live_deploy_serve_unit_execstart(
   svc: DeploymentServiceConfig<AdmittedFixedServeBinary>,
   function: NonEmptyStr, listener: HttpIngressListener,
+  cpu_limit: EvaluationLimit, wall_limit: EvaluationLimit,
   revision: ReleaseRevisionBinding, start_path: ServeUnitStartPath,
 ) -> NonEmptyStr {
   match start_path {
@@ -591,7 +596,7 @@ fn live_deploy_serve_unit_execstart(
       binary: fixed_serve_binary_path(binary: svc.serve_binary),
       entry: svc.serve_entry, binding_function: roadmap_ingress_function, handler: function,
       listener: listener, revision: revision,
-      cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
+      cpu_limit: cpu_limit, wall_limit: wall_limit,
     )
     StartPathLauncher { base_root: base_root } =>
       match release_pair_launcher_execstart(
@@ -602,8 +607,8 @@ fn live_deploy_serve_unit_execstart(
         binding_function: roadmap_ingress_function,
         handler: function,
         listener: listener,
-        cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
-        wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
+        cpu_limit_ms: ingress_limit_ms(limit: cpu_limit),
+        wall_limit_ms: ingress_limit_ms(limit: wall_limit),
       ) {
         LauncherExecStartReady { command: command } =>
           launcher_unit_expansion_escape(text: command) as NonEmptyStr
@@ -616,13 +621,14 @@ fn launcher_unit_expansion_escape(text: String) -> String {
   replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
 }
 
-fn pair_launch_environment_directives(start_path: ServeUnitStartPath) -> List<SystemdServiceDirective> {
+fn pair_launch_environment_directives(start_path: ServeUnitStartPath, binary: String) -> List<SystemdServiceDirective> {
   match start_path {
     StartPathIngress => []
     StartPathLauncher { base_root: base_root } => [
       Environment { assignment: join([
         release_pair_launch_base_root_env as String, "=", base_root as String,
       ], "") as NonEmptyStr },
+      Environment { assignment: join([release_pair_deliver_serve_binary_env as String, "=", binary], "") as NonEmptyStr },
     ]
   }
 }
@@ -671,6 +677,7 @@ fn live_deploy_tailnet_door_serve_unit_file(
     description: "gunbc roadmap tailnet door (gunbc run, ingress binding)" as NonEmptyStr,
     function: concat(spec.service.serve_function as String, deployment_tailnet_door_function_suffix) as NonEmptyStr,
     listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
     start_path: StartPathIngress,
   )
 }
@@ -706,7 +713,8 @@ fn live_deploy_agent_door_serve_unit_file(
     description: "gunbc roadmap lab agent door (gunbc run, ingress binding)" as NonEmptyStr,
     function: concat(spec.service.serve_function as String, deployment_agent_door_function_suffix) as NonEmptyStr,
     listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
-    start_path: StartPathIngress,
+    cpu_limit: lab_agent_door_cpu_limit(), wall_limit: lab_agent_door_wall_limit(),
+    start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
 
@@ -1090,7 +1098,7 @@ fn live_deploy_belt_event_service_unit_file(spec: DeploymentSpec, description: S
       ExecStart { command: join([
         fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
-        " --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function ", function,
+        " --entry ", roadmap_belt_entry_file, " --function ", function,
       ], "") as NonEmptyStr },
     ])),
     install: install,
@@ -1131,7 +1139,7 @@ fn live_deploy_belt_standings_refresh_unit_file(spec: DeploymentSpec) -> Systemd
   live_deploy_belt_event_service_unit_file(
     spec: spec,
     description: "gunbc roadmap belt standings refresh (runs the served-observation fold from its own unit; does not depend on the belt continuing to tick)",
-    function: "belt_observe_once_cli",
+    function: belt_standings_refresh_function,
     gates: [],
     install: NotInstallable)
 }

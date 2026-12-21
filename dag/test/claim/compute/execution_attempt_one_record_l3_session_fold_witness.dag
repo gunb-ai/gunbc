@@ -3,6 +3,7 @@ module test.claim.compute.execution_attempt_one_record_l3_session_fold_witness
 import std.types { Bool, String, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.measure { kibibyte }
+import gunbc.planning.piece { MintedIdentity }
 import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DefaultAccessCreateOnly, slot_commit }
@@ -16,6 +17,7 @@ import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_spool_prepare }
 import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
 import gunbc.roadmap.roadmap_session_placement {
   SessionPlacementStores, session_attempt_record, session_attempt_identity, session_unit_wire,
+  session_slot_snapshot_in_store, session_snapshot_worker_ordinals, SessionSlotsCaptured,
   session_worker_ordinals_in_store, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable,
 }
 import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, ComputeCapacitySubject, host_capacity_subject_in, AgentSessionPool, compute_capacity_store }
@@ -26,6 +28,19 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn only_one(ordinals: List<Int>, expected: Int) -> Bool {
   count(ordinals) == 1 && (match first(ordinals) { Present { value: o } => o == expected  Absent => false })
+}
+
+fn eaor_l3_snapshot_matches(stores: SessionPlacementStores, node: MintedIdentity, key: String) -> Bool {
+  match session_slot_snapshot_in_store(stores: stores) {
+    SessionSlotsCaptured { stores: _, observed } => match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: key) {
+      SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: "l3foreignkey") {
+        SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+        _ => false
+      })
+      _ => false
+    }
+    _ => false
+  }
 }
 
 fn eaor_l3_instance(dir: String) -> HostDashboardInstance {
@@ -89,7 +104,7 @@ fn eaor_l3_la_body(root: String) -> Bool {
       let rec = session_attempt_record(node_id: "l3node", attempt_key: "l3key", unit: unit, granted: kibibyte(count: 8388608), now: 1000)
       match attempt_open(store: stores.slots.slots, record: rec) {
         AttemptAdvanced { state: _, generation: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3key") {
-          SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3foreignkey") {
+          SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3node", key: "l3key") && only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3foreignkey") {
             SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
             SessionWorkerOrdinalsUnobservable { detail: _ } => false
           })
@@ -137,7 +152,7 @@ fn eaor_l3_lb_body(root: String) -> Bool {
       match admit_cas_attempt_for_derived_payload(key: unit, expected: ExpectSlotAbsent, proposed: payload as NonEmptyStr) {
         DerivedPayloadAdmitted { verified: v } => match slot_commit(store: stores.slots.slots, publication: DefaultAccessCreateOnly, verified: v) {
           CasCommitted { committed: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3oldkey") {
-            SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3foreignkey") {
+            SessionWorkerOrdinals { ordinals } => eaor_l3_snapshot_matches(stores: stores, node: "l3legacy", key: "l3oldkey") && only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3foreignkey") {
               SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
               SessionWorkerOrdinalsUnobservable { detail: _ } => false
             })

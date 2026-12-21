@@ -132,6 +132,10 @@ fn systemctl_start_argv(unit: NonEmptyStr) -> List<String> {
   ["systemctl", systemctl_start_verb as String, unit as String]
 }
 
+fn systemctl_is_enabled_argv(unit: NonEmptyStr) -> List<String> {
+  ["systemctl", systemctl_is_enabled_verb as String, unit as String]
+}
+
 fn systemctl_is_active_argv(unit: NonEmptyStr) -> List<String> {
   ["systemctl", systemctl_is_active_verb as String, unit as String]
 }
@@ -227,6 +231,16 @@ fn systemctl_list_all_service_units_command() -> ArgvCommand {
   argv_command(
     program: systemctl_path_resolved_program(),
     arguments: ["list-units", "--type=service", "--all", "--no-legend", "--plain"],
+  )
+}
+
+fn systemctl_list_busy_service_units_command(patterns: List<String>) -> ArgvCommand {
+  argv_command(
+    program: systemctl_absolute_program(),
+    arguments: concat([
+      "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+    ], patterns),
   )
 }
 

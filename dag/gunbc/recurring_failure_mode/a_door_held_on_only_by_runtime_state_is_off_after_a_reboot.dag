@@ -1,0 +1,40 @@
+module gunbc.recurring_failure_mode.a_door_held_on_only_by_runtime_state_is_off_after_a_reboot
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_door_held_on_only_by_runtime_state_is_off_after_a_reboot: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_door_held_on_only_by_runtime_state_is_off_after_a_reboot" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the capability of the door's gates (drain, close, open, on) to be modeled setup modes whose every state is a persisted host fact the socket unit's start conditions read, so no gate state exists only in the service manager's runtime and the hand cutover phases are deleted",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: the restricted compile socket (gunbc.compute.restricted_compile_units restricted_compile_socket_unit) was a static unit setup never enabled, so the door's on state lived only in the running service manager. A reboot turned the door off and its seats vanished until an operator ran the hand on phase.",
+
+    "HARM: a host that rebooted, for a kernel or a power event, stops serving with no refusal and no finding; the fleet loses its seats silently.",
+
+    "SPECIMENS: 2026-12-20, srv3 and srv4 after reboots: the socket stayed inactive and the hosts served nothing until the on phase ran by hand.",
+
+    "WHERE THE CHAIN WAS FIRST UNJUSTIFIED (DESIGN 6b): at the socket unit's install section, NotInstallable, which left the boot-time state of the door to whoever last ran systemctl. The repair makes the socket WantedBy sockets.target, has setup apply enable it (starting nothing), and conditions its start on the absence of the close gate's persisted half (restricted_compile_closed_gate_marker, the login-closed drop-in), so a closed door stays closed across a reboot and an open one comes back. The socket-stopped half of close and the off phase alone remain runtime state; a reboot with the marker absent starts the socket.",
+
+    "RUNG: mechanically preventable. test.claim.compute.restricted_compile_witness the_socket_starts_at_boot_only_while_the_gate_is_open goes red if the install section, the closed-gate condition or the setup enable step is removed, and the_check_refuses_a_socket_that_is_not_enabled gates the readback. It is not structural while the gates themselves are hand phases outside the model; that is the trigger.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_socket_unit"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_closed_gate_marker"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_setup", decl_name: "restricted_compile_enablement_finding"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "the_socket_starts_at_boot_only_while_the_gate_is_open"),
+  ],
+}

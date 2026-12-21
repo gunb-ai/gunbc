@@ -14,6 +14,7 @@ import v2.extdeps.languages.typescript { ts_source_text, ts_target_model }
 import v2.std.inhabitant_neutralization { neutralize_core_for_target }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.grammar { ParseTree }
+import v2.std.node { node_equal_ignoring_provenance }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.test.claim.manual.python_grammar_claim { python_grammar_parse_fixture }
 
@@ -27,7 +28,7 @@ test fn inhabitant_neutralization_python_to_ts_cross_language_compile_round_trip
         source_model: python_target_model()
       ) {
         Accepted { value: python_core, diagnostics: _ } =>
-          (python_core == python_emitted_add_fn_node())
+          (node_equal_ignoring_provenance(a: python_core, b: python_emitted_add_fn_node()))
             && python_to_ts_compile_emits_canonical_add(python_parse_tree: python_parse_tree)
         Rejected { diagnostics: _ } => false
       }

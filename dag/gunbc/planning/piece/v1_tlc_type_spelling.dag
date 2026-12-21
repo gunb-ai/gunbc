@@ -1,0 +1,20 @@
+module gunbc.planning.piece.v1_tlc_type_spelling
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_tests }
+
+data v1_tlc_type_spelling: Piece = Piece {
+  id: pid(s: "v1-tlc-type-spelling"),
+  identity: minted(s: "rn_HE5SVJ3P7OWQCX7B7PJE6BQL5Y"),
+  owner: SelfHostOwner,
+  name: "Applied Rust type arguments reuse their resolved spelling at each use",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "render_rust_applied_type_arg"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "rust_type_arg_identity_spelling"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.qualified_alias_identity_witness", anchor: "a_qualified_applied_homonym_parameter_renders_by_its_declaration"),
+    seed_tests(module_path: "test.claim.qualified_alias_identity_witness", anchor: "a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous"),
+  ],
+}
