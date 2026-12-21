@@ -375,10 +375,16 @@ fn rust_str_const_line(name: String, value: String) -> String {
   join(["const ", name, ": &str = \"", value, "\";"], "")
 }
 
+data native_route_seed_boundary_source_path: String = "src/v1/stage0/src/native_route_seed_boundary_generated.rs"
+
 test fn the_seed_lane_entries_are_the_instrument_rows() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  string_contains(s: runner, pattern: rust_str_const_line(name: "NATIVE_COMPILE_ENTRY", value: self_host_entry()))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "V2_NATIVE_CLI_ENTRY", value: v2_native_cli_entry()))
+  let boundary = Filesystem.Read(path: native_route_seed_boundary_source_path, expect: ExpectSuccess).content
+  string_contains(
+    s: boundary, pattern: rust_str_const_line(name: "NATIVE_ROUTE_SELF_HOST_ENTRY", value: self_host_entry())
+  )
+    && string_contains(
+      s: boundary, pattern: rust_str_const_line(name: "NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY", value: v2_native_cli_entry())
+    )
 }
 
 test fn the_seed_fault_experiment_input_is_the_dag_rows() -> Bool {

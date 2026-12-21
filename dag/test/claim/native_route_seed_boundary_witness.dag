@@ -5,6 +5,7 @@ import extdeps.bazel.target_pattern {
   SubtreeTargets, TargetPattern, TargetPatternParsed, TargetPatternRefused,
   parse_target_pattern, render_target_pattern, target_pattern_within
 }
+import gunbc.instrument_targets { self_host_entry, v2_native_cli_entry }
 import gunbc.native_route_seed_boundary_emit {
   expected_native_route_seed_boundary_generated_rs, native_route_seed_boundary_generated_rs
 }
@@ -18,40 +19,84 @@ fn moved_boundary() -> TargetPattern {
   SubtreeTargets { package: PackagePath { segments: ["gunbc" as NonEmptyStr] } }
 }
 
-fn quoted_constant(rendered: String) -> String {
-  concat(concat("NATIVE_ROUTE_DEFAULT_PATTERN: &str = \"", rendered), "\";")
-}
-
 fn default_rendering() -> String {
   render_target_pattern(pattern: native_route_default_pattern())
+}
+
+fn quoted_constant(name: String, rendered: String) -> String {
+  concat(concat(concat(name, ": &str = \""), rendered), "\";")
+}
+
+fn pattern_constant(rendered: String) -> String {
+  quoted_constant(name: "NATIVE_ROUTE_DEFAULT_PATTERN", rendered: rendered)
+}
+
+fn self_host_entry_constant(rendered: String) -> String {
+  quoted_constant(name: "NATIVE_ROUTE_SELF_HOST_ENTRY", rendered: rendered)
+}
+
+fn v2_native_cli_entry_constant(rendered: String) -> String {
+  quoted_constant(name: "NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY", rendered: rendered)
+}
+
+fn rendering_with_moved_entries() -> String {
+  native_route_seed_boundary_generated_rs(
+    pattern: moved_boundary(),
+    self_host_entry_path: "src/v2/compiler/moved.dag",
+    v2_native_cli_entry_path: "src/v2/cli/moved_cli.dag",
+  )
+}
+
+fn default_rendering_of_entries() -> String {
+  native_route_seed_boundary_generated_rs(
+    pattern: moved_boundary(),
+    self_host_entry_path: self_host_entry(),
+    v2_native_cli_entry_path: v2_native_cli_entry(),
+  )
 }
 
 test fn the_seed_constant_is_the_declarations_rendering() -> Bool {
   string_contains(
     s: expected_native_route_seed_boundary_generated_rs(),
-    pattern: quoted_constant(rendered: default_rendering())
+    pattern: pattern_constant(rendered: default_rendering())
   )
 }
 
 test fn a_moved_boundary_is_carried_into_the_generated_rust() -> Bool {
   string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
-    pattern: quoted_constant(rendered: render_target_pattern(pattern: moved_boundary()))
+    s: native_route_seed_boundary_generated_rs(
+      pattern: moved_boundary(),
+      self_host_entry_path: self_host_entry(),
+      v2_native_cli_entry_path: v2_native_cli_entry(),
+    ),
+    pattern: pattern_constant(rendered: render_target_pattern(pattern: moved_boundary()))
   )
 }
 
 test fn a_moved_boundary_leaves_no_trace_of_the_old_one() -> Bool {
   !string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
-    pattern: quoted_constant(rendered: default_rendering())
+    s: native_route_seed_boundary_generated_rs(
+      pattern: moved_boundary(),
+      self_host_entry_path: self_host_entry(),
+      v2_native_cli_entry_path: v2_native_cli_entry(),
+    ),
+    pattern: pattern_constant(rendered: default_rendering())
   ) && !string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
+    s: native_route_seed_boundary_generated_rs(
+      pattern: moved_boundary(),
+      self_host_entry_path: self_host_entry(),
+      v2_native_cli_entry_path: v2_native_cli_entry(),
+    ),
     pattern: default_rendering()
   )
 }
 
 test fn a_moved_boundary_changes_the_expected_bytes() -> Bool {
-  native_route_seed_boundary_generated_rs(pattern: moved_boundary())
+  native_route_seed_boundary_generated_rs(
+    pattern: moved_boundary(),
+    self_host_entry_path: self_host_entry(),
+    v2_native_cli_entry_path: v2_native_cli_entry(),
+  )
     != expected_native_route_seed_boundary_generated_rs()
 }
 
@@ -67,5 +112,43 @@ test fn the_rendered_boundary_parses_back_to_the_declaration() -> Bool {
 test fn the_moved_boundary_is_a_different_pattern_than_the_declaration() -> Bool {
   !target_pattern_within(inner: native_route_default_pattern(), outer: moved_boundary())
     && !target_pattern_within(inner: moved_boundary(), outer: native_route_default_pattern())
-    && native_route_seed_boundary_generated_rs(pattern: moved_boundary()).length() > 0
+    && native_route_seed_boundary_generated_rs(
+      pattern: moved_boundary(),
+      self_host_entry_path: self_host_entry(),
+      v2_native_cli_entry_path: v2_native_cli_entry(),
+    ).length() > 0
+}
+
+test fn the_generated_entries_are_the_instrument_declarations() -> Bool {
+  string_contains(
+    s: expected_native_route_seed_boundary_generated_rs(),
+    pattern: self_host_entry_constant(rendered: self_host_entry())
+  )
+    && string_contains(
+      s: expected_native_route_seed_boundary_generated_rs(),
+      pattern: v2_native_cli_entry_constant(rendered: v2_native_cli_entry())
+    )
+}
+
+test fn a_moved_entry_is_carried_and_leaves_no_trace_of_the_old_one() -> Bool {
+  string_contains(
+    s: rendering_with_moved_entries(),
+    pattern: self_host_entry_constant(rendered: "src/v2/compiler/moved.dag")
+  )
+    && string_contains(
+      s: rendering_with_moved_entries(),
+      pattern: v2_native_cli_entry_constant(rendered: "src/v2/cli/moved_cli.dag")
+    )
+    && !string_contains(
+      s: rendering_with_moved_entries(),
+      pattern: self_host_entry_constant(rendered: self_host_entry())
+    )
+    && !string_contains(
+      s: rendering_with_moved_entries(),
+      pattern: v2_native_cli_entry_constant(rendered: v2_native_cli_entry())
+    )
+}
+
+test fn a_moved_entry_changes_the_bytes_the_gate_writes() -> Bool {
+  rendering_with_moved_entries() != default_rendering_of_entries()
 }

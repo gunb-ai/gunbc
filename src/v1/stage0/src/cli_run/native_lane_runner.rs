@@ -49,6 +49,9 @@
 //! the seed CLI occurred; the receipt's route identity (binary path + content hash) is what
 //! admission checks. This process now interprets nothing at all during the lane.
 
+use crate::native_route_seed_boundary_generated::{
+    NATIVE_ROUTE_SELF_HOST_ENTRY, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 // The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
@@ -73,23 +76,6 @@ const FAULT_EXPERIMENT_SKIP_VALUE: &str = "skip_pull_request";
 /// Absent or any other value keeps the store's own behaviour (consulted only when a root is bound).
 const PRODUCT_REUSE_ENV: &str = "GUNBC_NATIVE_PRODUCT_REUSE";
 const PRODUCT_REUSE_FRESH_VALUE: &str = "fresh";
-
-/// The compiler entry whose closure becomes the lane's emitted-native compiler. Its
-/// `compiler_pipeline_entry` is `SourceRootEvalDriver`, so the emitted crate's `main.rs` is the
-/// whole-source-root Eval driver this lane exists to route through — and, since the admission
-/// authority is now inside that closure, the binary judges its own receipt.
-const NATIVE_COMPILE_ENTRY: &str = "src/v2/compiler/source_root_eval.dag";
-
-/// THE V2-EXCLUSIVE CLI'S ENTRY, AND WHY IT IS A SECOND CONSTANT RATHER THAN A SECOND ROUTE.
-///
-/// One emitted crate has one entry point, and the emitter admits exactly one
-/// `compiler_pipeline_entry` declaration per closure, so the v2-native CLI cannot be a mode of
-/// the module above: it is a DIFFERENT closure with a different declared driver
-/// (`std.compiler_entry` `NativeCliDriver`). Everything downstream of the entry -- the emission,
-/// the crate write, the cargo invocation, the clean-build verdict -- is the same producer
-/// parameterised by it, which is why `prepare_emitted_compiler_for_entry` takes the entry rather
-/// than this file growing a second copy of that sequence.
-const V2_NATIVE_CLI_ENTRY: &str = "src/v2/cli/compile_cli.dag";
 
 /// The malformed control: deliberately unterminating bytes any honest front-end must refuse at
 /// tokenize. THE COMMITTED CARRIER IS NOT A `.dag` FILE — the bytes are not a dag program, and
@@ -800,7 +786,8 @@ fn emitted_build_failed_refusal(
 /// compiler" is. The seed is used exactly once here, in-process, to emit; the receipt records
 /// the seed's identity honestly, and this job claims no native bootstrap.
 fn prepare_emitted_compiler(source_roots: &[String]) -> Result<EmittedPreparation, String> {
-    prepare_emitted_compiler_for_entry(source_roots, NATIVE_COMPILE_ENTRY).map_err(String::from)
+    prepare_emitted_compiler_for_entry(source_roots, NATIVE_ROUTE_SELF_HOST_ENTRY)
+        .map_err(String::from)
 }
 
 /// WHICH PREPARATION REFUSAL, carried by the producer that knows. The two causes a consumer must tell
@@ -843,6 +830,11 @@ impl PreparationRefusal {
     }
 }
 
+/// ONE ENTRY PER EMITTED CRATE, SO TWO LANES ARE TWO CLOSURES. The emitter admits exactly one
+/// `compiler_pipeline_entry` declaration per closure, so the v2-native CLI cannot be a mode of the
+/// self-host lane: it is a different closure with a different declared driver. Everything after the
+/// entry is this one producer parameterised by it, and both entries are read from
+/// `gunbc.instrument_targets` through `native_route_seed_boundary_generated`.
 fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
@@ -1139,7 +1131,7 @@ fn prepare_emitted_compiler_for_entry(
                         );
                         break 'product;
                     }
-                    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+                    let parse_compiler_identity = if entry == NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY {
                         parse_compiler_identity_digest(
                             source_roots,
                             &workspace,
@@ -1462,7 +1454,7 @@ fn prepare_emitted_compiler_for_entry(
     // in the cache manifest: a later run cannot verify it on a restore (it depends on this run's emitted Rust),
     // so there is no consumer for a committed copy, and a never-trusted identity in the manifest only invites
     // someone to trust it later (gunbc.design_argument::consumption).
-    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+    let parse_compiler_identity = if entry == NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY {
         let digest = parse_compiler_identity_digest(
             source_roots,
             &workspace,
@@ -2562,7 +2554,7 @@ fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> 
 pub fn run_self_host(source_roots: &[String]) -> Result<SelfHostHeld, String> {
     let started = std::time::Instant::now();
     eprintln!(
-        "self-host: v1 -> v2 — seed emits {NATIVE_COMPILE_ENTRY}, assembles the crate, and builds it"
+        "self-host: v1 -> v2 — seed emits {NATIVE_ROUTE_SELF_HOST_ENTRY}, assembles the crate, and builds it"
     );
     let prepared = prepare_emitted_compiler(source_roots)?;
     let wall_s = started.elapsed().as_secs();
@@ -4477,9 +4469,10 @@ fn keep_generation_one_executable(prepared: &EmittedPreparation) -> Result<PathB
 pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, String> {
     let started = std::time::Instant::now();
     eprintln!(
-        "v2-native-cli: v1 -> v2 — seed emits {V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
+        "v2-native-cli: v1 -> v2 — seed emits {NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
     );
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    let prepared =
+        prepare_emitted_compiler_for_entry(source_roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY)?;
     // THE CLI USABLE-HIT DECISION, BOUND TO THIS CONSUMING OPERATION (not the entry). This consumer is the
     // one that PUBLISHES the gated parse-compiler identity; a restored candidate carries none this run can
     // establish (see the finding at `native_hit_product_from_preparation`), so it must NOT publish a hit it
@@ -4537,7 +4530,8 @@ pub fn run_v2_native_cli_emit(
     source_roots: &[String],
     entries: &[String],
 ) -> Result<Vec<(String, Option<i32>, String, String)>, String> {
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    let prepared =
+        prepare_emitted_compiler_for_entry(source_roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY)?;
     // THE EMIT-ONLY / PROGRAM-RUN OPERATION: it consumes the emitted results of running the program and
     // publishes NO parse identity, so a verified, executable restored candidate is USABLE here — the same
     // preparation the CLI-product operation refuses is admitted. Bound to the consuming operation, not the
@@ -7061,7 +7055,7 @@ mod native_served_fixture {
         let (compiler_path, rustc_identity) =
             super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
                 .expect("seed compiler");
-        let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
+        let expected_parse_identity = if entry == NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY {
             parse_compiler_identity_digest(roots, &workspace, Some(&emitted), &rustc_identity)
                 .expect("seed parse identity")
         } else {
@@ -7146,14 +7140,14 @@ mod native_served_restore_tests {
         let forged_seed = "1".repeat(64);
         let seed = seed_product_store(
             &roots,
-            V2_NATIVE_CLI_ENTRY,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
             SeedOpts {
                 forged_seed: Some(&forged_seed),
                 ..SeedOpts::default()
             },
         );
         let root = seed.root;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "a product recorded by a differing seed is admitted: the seed is provenance, not a \
@@ -7185,14 +7179,14 @@ mod native_served_restore_tests {
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let seed = seed_product_store(
             &roots,
-            V2_NATIVE_CLI_ENTRY,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
             SeedOpts {
                 forged_rustc: Some("9.9.9-faultserve"),
                 ..SeedOpts::default()
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "an incompatible entry falls through to the cold-production path, not a refusal",
@@ -7265,7 +7259,7 @@ mod native_served_restore_tests {
         let binary_path = blocker.join("release/gunbc");
         let cause = admit_restored_serve(
             &root,
-            V2_NATIVE_CLI_ENTRY,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
             &key,
             &manifest,
             b"verified-bytes",
@@ -7323,7 +7317,7 @@ mod native_served_restore_tests {
         let binary_path = store.join("okbin/release/gunbc");
         admit_restored_serve(
             &root,
-            V2_NATIVE_CLI_ENTRY,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
             &key,
             &manifest,
             b"verified-bytes",
@@ -7377,9 +7371,13 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
+        let seed = seed_product_store(
+            &roots,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
+            SeedOpts::default(),
+        );
         let expected_parse_identity = seed.expected_parse_identity;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
         assert!(
@@ -7413,7 +7411,7 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
-        let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
+        let _seed = seed_product_store(&roots, NATIVE_ROUTE_SELF_HOST_ENTRY, SeedOpts::default());
         let outcome = prepare_emitted_compiler(&roots);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
@@ -7449,14 +7447,14 @@ mod native_served_workspace_tests {
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let seed = seed_product_store(
             &roots,
-            V2_NATIVE_CLI_ENTRY,
+            NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY,
             SeedOpts {
                 forged_closure: Some("closure-not-the-served-workspace"),
                 ..SeedOpts::default()
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, NATIVE_ROUTE_V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared =
             outcome.expect("an incompatible serve falls to the cold path, not a refusal");
