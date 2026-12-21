@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_session_activation_ensure
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Bool, List, NonEmptyStr, EpochSecs }
 import std.upsert_decision { ObservationVerdict, Noop, Apply, Refuse, UpsertClassification, Converged, Drifted, Inaccessible, UnknownRefused }
 import extdeps.systemd.systemctl
@@ -26,10 +27,11 @@ import gunbc.roadmap.roadmap_session_placement {
   session_settlement_wire,
 }
 
+
 type ActivationPlan
-  = ActivationRelease { node_id: String, attempt_key: String, reason: String }
-  | ActivationReleaseThenCollect { node_id: String, attempt_key: String, reason: String }
-  | ActivationCollect { node_id: String, attempt_key: String, reason: String }
+  = ActivationRelease { node_id: MintedIdentity, attempt_key: String, reason: String }
+  | ActivationReleaseThenCollect { node_id: MintedIdentity, attempt_key: String, reason: String }
+  | ActivationCollect { node_id: MintedIdentity, attempt_key: String, reason: String }
 
 type ActivationOutcome
   = ActivationNoop { unit: String, why: String }
@@ -55,7 +57,7 @@ fn activation_apply(plan: ActivationPlan) -> UpsertClassification<ActivationPlan
 }
 
 fn session_activation_classify(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   ordinal: Int,
   observation: SessionPlacementObservation,
@@ -88,7 +90,7 @@ fn session_activation_classify(
 }
 
 fn session_activation_classify_held(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   rec: AttemptRecord,
   loaded: AttemptUnitObservation,
@@ -144,7 +146,7 @@ fn activation_released_wire(s: SessionSettlement) -> Bool {
 fn session_activation_settled(
   stores: SessionPlacementStores,
   host: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   ordinal: Int,
   loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
@@ -172,7 +174,7 @@ fn session_activation_settled(
 fn session_activation_collect(
   stores: SessionPlacementStores,
   host: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   ordinal: Int,
   loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
@@ -237,7 +239,7 @@ fn session_activation_apply(
 fn session_activation_ensure_one(
   stores: SessionPlacementStores,
   host: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   ordinal: Int,
   loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,

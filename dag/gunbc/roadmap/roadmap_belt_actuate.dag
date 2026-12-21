@@ -1,8 +1,12 @@
 module gunbc.roadmap.roadmap_belt_actuate
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditRequestScratch, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryAudit, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptStateDirectory, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_member_name, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound, AttemptReviewRequestScratch }
 import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateClaim }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
+import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup }
+import gunbc.roadmap.roadmap_session_placement { SessionSlotSnapshot, session_snapshot_worker_ordinal }
+import gunbc.roadmap.roadmap_observation_index { index_node_rows, indexed_node_rows }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_attempt_request_binding {
   AttemptLaunchRequest, LaunchAutonomous, LaunchForClaim,
@@ -37,12 +41,14 @@ import gunbc.roadmap.roadmap_attempt_metering {
   MeteredRole, metered_role_eq, metering_roster_for_attempt, metering_roster_launches, RosterRefused,
   MeteredAttemptsObserved, MeteredAttemptsRefused, metering_attempt_index, metering_attempt_index_admit,
 }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ClaimGrain, Pathless, node_criteria_digest, node_sizing_derivation }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_close_history, roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, LineageOpen, LineageTerminal, LineageRetired, LineageTerminalUnreadable, belt_node_lineage_terminal_read }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, RoadmapEventsRead, EventsRead, EventsReadRefused }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier, doc_all_nodes }
+import gunbc.roadmap.roadmap_lineage { lineage_lookup, lineage_index }
 import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
   ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable,
@@ -111,7 +117,7 @@ import gunbc.dispatch_attempt_launch {
   prepared_attempt_executor_origin,
   DispatchExecutorOrigin,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, ExecutorVendor, ExecutorReplay, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, ExecutorVendor, ExecutorReplay, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_session_subject, dispatch_session_entry_refusal_detail, DispatchSessionEntry, DispatchSessionEntriesAddressed, DispatchSessionEntriesRefused, dispatch_session_entries_addressed, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
 import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
@@ -184,9 +190,13 @@ import gunbc.harness.harness_backend {
   HarnessBackendRoster, HarnessRosterServing, HarnessRosterNoneServing,
   harness_observe_roster, harness_declines_detail,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, DispatchLiveSession, DispatchSpawnCommands, DispatchSessionContainer, TmuxSessionContainer, SystemdUnitContainer, attempt_unit_observation, worker_process_from_attempt_unit, DispatchSpawnPlan, DispatchSpawnReady, DispatchSpawnRefused, dispatch_spawn_commands_for_launch, dispatch_attempt_identity_mint, dispatch_attempt_identity_mint_for_order, DispatchAttemptMinted, DispatchAttemptIdentityRefused, dispatch_verification_checkout_path_for_instance, git_worktree_add_detached_argv_for_instance, dispatch_current_attempt_events_projection_argv_for_instance, dispatch_branch_name, DispatchAttemptRef, dispatch_attempt_refs, dispatch_attempt_evidence, git_for_each_ref_dispatch_argv, git_for_each_ref_dispatch_argv_for_instance, dispatch_tmux_session_scope, dispatch_provider_label, dispatch_actuator_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_tmux_session_name, tmux_ls_argv, tmux_ls_argv_for_instance, tmux_kill_session_argv, tmux_kill_session_argv_for_instance, dispatch_live_sessions_from_entries, dispatch_live_sessions_with_process, dispatch_session_cleanup_for_live_session, DispatchStopRunningProcess, DispatchClearRetainedSession, DispatchClearSignaledSession, DispatchCleanupRefused, dispatch_session_cleanup, dispatch_session_cleanup_action, dispatch_session_cleanup_allowed, dispatch_session_cleanup_detail, tmux_attempt_panes_argv_for_instance, worker_process_from_attempt_pane }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_attempt_branches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, HostExecArgv, DispatchLiveSession, DispatchSpawnCommands, DispatchSessionContainer, TmuxSessionContainer, SystemdUnitContainer, attempt_unit_observation, worker_process_from_attempt_unit, DispatchSpawnPlan, DispatchSpawnReady, DispatchSpawnRefused, dispatch_spawn_commands_for_launch, dispatch_attempt_identity_mint, dispatch_attempt_identity_mint_for_order, DispatchAttemptMinted, DispatchAttemptIdentityRefused, dispatch_verification_checkout_path_for_instance, git_worktree_add_detached_argv_for_instance, dispatch_current_attempt_events_projection_argv_for_instance, dispatch_branch_name, DispatchAttemptRef, dispatch_attempt_evidence, git_for_each_ref_dispatch_argv, git_for_each_ref_dispatch_argv_for_instance, dispatch_tmux_session_scope, dispatch_provider_label, dispatch_actuator_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_tmux_session_name, tmux_ls_argv, tmux_ls_argv_for_instance, tmux_kill_session_argv, tmux_kill_session_argv_for_instance, dispatch_live_sessions_from_entries, dispatch_live_sessions_with_process, dispatch_session_cleanup_for_live_session, DispatchStopRunningProcess, DispatchClearRetainedSession, DispatchClearSignaledSession, DispatchCleanupRefused, dispatch_session_cleanup, dispatch_session_cleanup_action, dispatch_session_cleanup_allowed, dispatch_session_cleanup_detail, tmux_attempt_panes_argv_for_instance, worker_process_from_attempt_pane }
 import gunbc.roadmap.roadmap_operator_order_rows { operator_order_evidence_now, operator_order_rows }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
+import gunbc.roadmap.roadmap_attempt_key {
+  dispatch_attempt_key, dispatch_first_attempt_ordinal,
+  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+  attempt_subject_of_key, attempt_subject_refusal_detail,
+}
 import extdeps.tmux {
   classify_tmux_session_list,
   TmuxSessionsListed,
@@ -546,7 +556,7 @@ import extdeps.git {
   git_attribute_selected_program_refusal_args, GitAttributeSelectedProgramBinding,
   GitAttributeSelectedProgramsRefused, GitAttributeSelectedProgramUnbindable,
 }
-import gunbc.roadmap.roadmap_belt_commit { BeltCommitDecision, CandidateCommitNeeded, CheckpointCommitNeeded, CommitNotNeeded, belt_commit_decision, CandidateCommitSubject, belt_candidate_commit_subject, belt_candidate_commit_message }
+import gunbc.roadmap.roadmap_belt_commit { BeltCommitDecision, CandidateCommitNeeded, CheckpointCommitNeeded, CommitNotNeeded, belt_commit_decision, CandidateCommitSubject, CandidateCommitSubjectHeld, CandidateCommitSubjectRefused, NotACandidateCommit, belt_candidate_commit_subject, belt_candidate_commit_message }
 import gunbc.scm.integration { CommitIntegration, NoSquashIntegration, SquashIntegrated }
 import gunbc.scm.ancestry { ancestry_walk, AncestryTraced, AncestryBrokenAt, AncestryStartNotInHistory, AncestryRevisitsACommit }
 import gunbc.scm.object_store {
@@ -846,7 +856,7 @@ type BeltExecOutcome
   | ExecFailed { program: String, exit_code: Int, stderr: String }
   | ExecRefused { program: String, reason: String }
 
-fn belt_dispatch_attempt_identity_mint_for_order(instance: HostDashboardInstance, node_id: RoadmapNodeId, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
+fn belt_dispatch_attempt_identity_mint_for_order(instance: HostDashboardInstance, node_id: MintedIdentity, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_spawn_order_key"),
   ]
@@ -857,7 +867,7 @@ fn belt_dispatch_attempt_identity_mint_for_order(instance: HostDashboardInstance
   }
 }
 
-fn belt_dispatch_attempt_identity_mint(instance: HostDashboardInstance, node_id: RoadmapNodeId, minted_at: String) -> DispatchAttemptIdentity {
+fn belt_dispatch_attempt_identity_mint(instance: HostDashboardInstance, node_id: MintedIdentity, minted_at: String) -> DispatchAttemptIdentity {
   match attempt_identity_store(instance: instance) {
     AttemptIdentityStoreUnready { detail } => DispatchAttemptIdentityRefused { detail: detail }
     AttemptIdentityStoreReady { store } => dispatch_attempt_identity_mint(store: store, node_id: node_id, minted_at: minted_at)
@@ -942,6 +952,7 @@ type BeltGrainRefusal { step: String, reason: String }
 fn belt_grain_admission_before_staging(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   attempt_key: String,
   request: AttemptLaunchRequest,
   cause: LaunchCause,
@@ -953,6 +964,7 @@ fn belt_grain_admission_before_staging(
       match dispatch_declaration_admission_before_staging(
         instance: instance,
         node_id: node_id,
+        identity: identity,
         attempt_key: attempt_key,
         grain: grain,
         cause: cause,
@@ -1016,11 +1028,11 @@ fn belt_attempt_state_initialize_for_instance(
   executor: DispatchExecutorOrigin,
   probed_at: String,
 ) -> AttemptStateInitialization {
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: DispatchEstablishesBinding) {
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, identity: node.identity, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: DispatchEstablishesBinding) {
     Present { value: refused } =>
       AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
     Absent =>
-      match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
+      match attempt_state_open(instance: instance, node: node.identity as String, attempt_key: attempt_key) {
         AttemptStateUnready { detail } =>
           AttemptStateInitializationFailed { step: "attempt-state-directory", detail: detail }
         AttemptStateReady { store } =>
@@ -1049,7 +1061,7 @@ fn belt_attempt_state_initialize_for_instance(
                                 FilesystemWritten { path: _ } =>
                                   let events_decision = match attempt_append_log_host_create(
                                     instance: instance,
-                                    node: node.node as String,
+                                    node: node.identity as String,
                                     attempt_key: attempt_key,
                                     member: AttemptWorkerEvents,
                                   ) {
@@ -1086,7 +1098,7 @@ fn belt_attempt_state_initialize_for_instance(
                                             contract: node.execution,
                                             worktree: dispatch_worktree_path_for_instance(
                                               instance: instance,
-                                              node_id: node.node,
+                                              node_id: node.identity,
                                               attempt_key: attempt_key,
                                             ),
                                           ),
@@ -1116,7 +1128,7 @@ fn belt_attempt_state_initialize_for_instance(
                                                 executor: executor,
                                               ) {
                                                 SpawnOriginRecorded =>
-                                                  match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+                                                  match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, identity: node.identity, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
                                                     RequestBindingCommitted { binding: _ } => AttemptStateInitialized
                                                     RequestBindingCommitRefused { step, detail } =>
                                                       AttemptStateInitializationFailed { step: step, detail: detail }
@@ -1165,7 +1177,7 @@ fn belt_persist_spawn_origin_for_instance(
     DispatchDestinationResolved { identity } => {
       let worktree = dispatch_worktree_path_for_instance(
         instance: instance,
-        node_id: node.node,
+        node_id: node.identity,
         attempt_key: attempt_key,
       )
       match belt_worktree_head_observe(instance: instance, worktree: worktree) {
@@ -1184,7 +1196,7 @@ fn belt_persist_spawn_origin_for_instance(
             base_sha: revision as NonEmptyStr,
             executor: executor,
           }
-          match attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptSpawnOrigin, content: dispatch_spawn_origin_json(origin: origin)) {
+          match attempt_state_write_at(instance: instance, node: node.identity as String, attempt_key: attempt_key, member: AttemptSpawnOrigin, content: dispatch_spawn_origin_json(origin: origin)) {
             FilesystemWritten { path: _ } => SpawnOriginRecorded
             FilesystemWriteRefused { path: _, error: e } =>
             SpawnOriginRecordFailed {
@@ -1293,7 +1305,7 @@ fn belt_worktree_head_revision(
 
 fn belt_verify_detached_worktree(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> String {
@@ -1328,7 +1340,7 @@ fn belt_verify_detached_worktree(
 
 fn belt_verify_detached_worktree_refusal(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> String {
@@ -1415,7 +1427,7 @@ fn belt_attempt_oracle_pin_capture_for_instance(
 ) -> AttemptOraclePinCapture {
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: node.node,
+    node_id: node.identity,
     attempt_key: attempt_key,
   )
   let refs = belt_oracle_refs_for_contract(contract: node.execution)
@@ -1469,7 +1481,7 @@ fn belt_persist_oracle_pin_for_instance(
 ) -> OraclePinPersist {
   match capture {
     OraclePinNotRecorded { reason } => {
-      match attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOraclePinRefused, content: reason) {
+      match attempt_state_write_at(instance: instance, node: node.identity as String, attempt_key: attempt_key, member: AttemptOraclePinRefused, content: reason) {
         FilesystemWriteRefused { path: _, error: e } => OraclePinPersistWriteFailed { detail: e }
         FilesystemWritten { path: _ } =>
           if count(belt_oracle_refs_for_contract(contract: node.execution)) == 0 {
@@ -1480,8 +1492,8 @@ fn belt_persist_oracle_pin_for_instance(
       }
     }
     OraclePinRecorded { identity, revision } => {
-      let identity_write = attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOracleIdentity, content: serialize_content_hash(hash: identity) as String)
-      let revision_write = attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOracleRevision, content: revision)
+      let identity_write = attempt_state_write_at(instance: instance, node: node.identity as String, attempt_key: attempt_key, member: AttemptOracleIdentity, content: serialize_content_hash(hash: identity) as String)
+      let revision_write = attempt_state_write_at(instance: instance, node: node.identity as String, attempt_key: attempt_key, member: AttemptOracleRevision, content: revision)
       match identity_write {
         FilesystemWritten { path: _ } =>
           match revision_write {
@@ -1633,7 +1645,7 @@ type BeltSessionPlacement
   | BeltPlacementNotHeld
   | BeltPlacementRefused { detail: String }
 
-fn belt_session_placement_for_container(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int, container: DispatchSessionContainer) -> BeltSessionPlacement {
+fn belt_session_placement_for_container(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, ordinal: Int, container: DispatchSessionContainer) -> BeltSessionPlacement {
   match container {
     TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => BeltPlacementNotHeld
     SystemdUnitContainer { plan: _ } =>
@@ -1682,7 +1694,7 @@ fn belt_slots_cutover_pass_outcome(outcome: AttemptSlotsCutoverPassOutcome) -> B
   }
 }
 
-fn belt_worktree_claim_before_add(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> WorktreeClaimWritten {
+fn belt_worktree_claim_before_add(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> WorktreeClaimWritten {
   match now_epoch_seconds() {
     Absent => WorktreeClaimNotRecorded { detail: "the host clock could not be read, so the worktree claim has no launch deadline" }
     Present { value: now } =>
@@ -1693,13 +1705,13 @@ fn belt_worktree_claim_before_add(instance: HostDashboardInstance, node_id: Stri
             claims: claims,
             claim: worktree_claim_new(
               node_id: node_id, attempt_key: attempt_key,
-              worktree_path: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key),
+              worktree_path: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key),
               opened_at: now, launch_deadline: now + compute_pre_launch_ceiling_seconds))
       }
   }
 }
 
-fn belt_worktree_claim_for_restore(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> WorktreeClaimWritten {
+fn belt_worktree_claim_for_restore(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> WorktreeClaimWritten {
   match now_epoch_seconds() {
     Absent => WorktreeClaimNotRecorded { detail: "the host clock could not be read, so the reopened worktree claim has no launch deadline" }
     Present { value: now } =>
@@ -1707,7 +1719,7 @@ fn belt_worktree_claim_for_restore(instance: HostDashboardInstance, node_id: Str
         WorktreeClaimStoreUnready { detail } => WorktreeClaimNotRecorded { detail: detail }
         WorktreeClaimStoreReady { store: claims } => {
           let reference = worktree_claim_reference(node_id: node_id, attempt_key: attempt_key) as NonEmptyStr
-          let path = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key)
+          let path = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key)
           let reopened = worktree_claim_new(
             node_id: node_id, attempt_key: attempt_key, worktree_path: path,
             opened_at: now, launch_deadline: now + compute_pre_launch_ceiling_seconds)
@@ -1779,11 +1791,11 @@ fn belt_claim_remove_tree(instance: HostDashboardInstance, repo_workdir: String,
   }
 }
 
-fn belt_claim_capture_of(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ClaimCapture {
-  match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key)) {
+fn belt_claim_capture_of(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> ClaimCapture {
+  match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key)) {
     WorktreeHeadUnobserved { reason } => ClaimCaptureUnknown { detail: reason }
     WorktreeHeadObserved { revision } =>
-      match belt_capture_absence_for_attempt(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key, head_sha: revision as String) {
+      match belt_capture_absence_for_attempt(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key, head_sha: revision as String) {
         CaptureAbsent => ClaimCaptureSettled
         CaptureForHead { capture: _ } => ClaimCaptureSettled
         CaptureNotAttempted { reason } => ClaimCaptureOwed { detail: reason }
@@ -1806,7 +1818,7 @@ fn belt_worktree_claim_ensure(instance: HostDashboardInstance, stores: SessionPl
             stores: stores,
             claims: claims,
             host: instance.host_identity as String,
-            path_of: (n, k) => dispatch_worktree_path_for_instance(instance: instance, node_id: n as RoadmapNodeId, attempt_key: k),
+            path_of: (n, k) => dispatch_worktree_path_for_instance(instance: instance, node_id: n, attempt_key: k),
             loaded_of: u => attempt_unit_observation(unit: u),
             lifecycle_of: u => session_worker_unit_lifecycle_for_instance(instance: instance, unit: u),
             now: now,
@@ -1814,7 +1826,7 @@ fn belt_worktree_claim_ensure(instance: HostDashboardInstance, stores: SessionPl
             content_of: p => belt_claim_content_of(instance: instance, worktree: p),
             remove_tree: p => belt_claim_remove_tree(instance: instance, repo_workdir: instance.repo_root as String, path: p),
             capture_of: (n, k) => belt_claim_capture_of(instance: instance, node_id: n, attempt_key: k),
-            ended_of: (n, k) => belt_lineage_standing(instance: instance, node_id: n as RoadmapNodeId, attempt_key: k),
+            ended_of: (n, k) => belt_lineage_standing(instance: instance, node_id: n, attempt_key: k),
           ) {
             WorktreeClaimPassRan { outcomes } =>
               if any(outcomes, o => worktree_claim_outcome_is_red(o: o)) {
@@ -1857,7 +1869,7 @@ fn belt_spawn_outcome_with_release(outcome: BeltSpawnOutcome, release_note: Stri
   }
 }
 
-fn belt_attempt_worktree_observe(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptWorktreeObservation {
+fn belt_attempt_worktree_observe(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> AttemptWorktreeObservation {
   let root = dashboard_instance_dispatch_worktree_root(instance: instance) as String
   let name = join([node_id as String, "-a", attempt_key], "")
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
@@ -1915,7 +1927,7 @@ fn belt_persist_spawn_failure_for_instance(
   detail: String,
 ) -> String {
   let evidence = join([step, ": ", detail], "")
-  match attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptSpawnFailure, content: evidence) {
+  match attempt_state_write_at(instance: instance, node: node.identity as String, attempt_key: attempt_key, member: AttemptSpawnFailure, content: evidence) {
     FilesystemWritten { path: _ } => detail
     FilesystemWriteRefused { path: _, error: e } =>
       join([
@@ -2384,7 +2396,7 @@ fn belt_continuation_decision_word(decision: ContinuationPlan) -> String {
 fn belt_spawn_order_key(instance: HostDashboardInstance, node: RoadmapNode, probed_at: String, decision: ContinuationPlan, order_id: NonEmptyStr) -> BeltSpawnKey {
   match decision {
     StartInitial { reason: _ } =>
-      match belt_dispatch_attempt_identity_mint_for_order(instance: instance, node_id: node.node, minted_at: probed_at, order_id: order_id) {
+      match belt_dispatch_attempt_identity_mint_for_order(instance: instance, node_id: node.identity, minted_at: probed_at, order_id: order_id) {
         DispatchAttemptIdentityRefused { detail } => BeltSpawnKeyRefused { detail: detail }
         DispatchAttemptMinted { attempt_key: minted_key, ordinal: _ } => BeltSpawnKeyOf { attempt_key: minted_key }
       }
@@ -2394,7 +2406,7 @@ fn belt_spawn_order_key(instance: HostDashboardInstance, node: RoadmapNode, prob
 }
 
 fn belt_spawn_minted_key(instance: HostDashboardInstance, node: RoadmapNode, probed_at: String) -> BeltSpawnKey {
-  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: node.node, minted_at: probed_at) {
+  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: node.identity, minted_at: probed_at) {
     DispatchAttemptIdentityRefused { detail } => BeltSpawnKeyRefused { detail: detail }
     DispatchAttemptMinted { attempt_key: minted_key, ordinal: _ } => BeltSpawnKeyOf { attempt_key: minted_key }
   }
@@ -2473,7 +2485,7 @@ fn belt_spawn_order_prepared(
     Present { value: detail } =>
       BeltSpawnPreparationRefused { step: "order-executor", detail: detail, provider: belt_dispatch_spawn_unselected_provider_wire_label() }
     Absent =>
-      match belt_spawn_selected_for_key(instance: instance, node: node, executor: executor, attempt_key: operator_order_attempt_key(node_id: node.node)) {
+      match belt_spawn_selected_for_key(instance: instance, node: node, executor: executor, attempt_key: operator_order_attempt_key(node_id: node.identity)) {
         BeltSpawnPreparationRefused { step, detail, provider } => BeltSpawnPreparationRefused { step: step, detail: detail, provider: provider }
         BeltSpawnPrepared { prepared, preflight: _ } => {
           let provider = prepared_attempt_provider(prepared: prepared)
@@ -2552,7 +2564,7 @@ fn belt_actuate_spawn_for_instance(
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
 ) -> BeltSpawnOutcome {
-  let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.node)
+  let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.identity)
   match belt_fresh_launch_grain_admission(node: node, decision: decision, request: request) {
     Present { value: refused } =>
       SpawnFailed {
@@ -2709,7 +2721,7 @@ fn belt_spawn_addressing(prepared: PreparedAttemptLaunch) -> BeltSpawnAddressing
     instance: attempt.instance,
     node: attempt.node,
     attempt_key: attempt.attempt_key,
-    session_name: dispatch_tmux_session_name(node_id: attempt.node.node),
+    session_name: dispatch_tmux_session_name(node_id: attempt.node.identity),
   }
 }
 
@@ -2790,8 +2802,8 @@ fn belt_actuate_spawn_exec_modeled(
   }
 }
 
-fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
+fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> ContinuationPlan {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -2816,11 +2828,11 @@ fn belt_capture_run_gone_session_ended(instance: HostDashboardInstance, progress
       worker_terminal: belt_prior_worker_terminal_reading(instance: instance, progress: progress),
       host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key),
       operator: belt_operator_worker_gone(),
-    ) && !session_recovery_holds_the_session(recovery: belt_prior_attempt_recovery(instance: instance, node_id: progress.node_id as RoadmapNodeId, attempt_key: progress.attempt_key))
+    ) && !session_recovery_holds_the_session(recovery: belt_prior_attempt_recovery(instance: instance, node_id: progress.node_id as MintedIdentity, attempt_key: progress.attempt_key))
   }
 }
 
-fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> ContinuationPlan {
+fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node_id: MintedIdentity, progress: WorkflowAttemptProgress) -> ContinuationPlan {
   let worktree = belt_attempt_worktree_observe(instance: instance, node_id: node_id, attempt_key: progress.attempt_key)
   let standing = match worktree {
     AttemptWorktreePresent { path } =>
@@ -2855,8 +2867,8 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
   )
 }
 
-fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> LineageStanding {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
+fn belt_lineage_standing(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> LineageStanding {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       LineageStandingUnknown { detail: join(["the attempts ledger is unobservable, so lineage-endedness cannot be established; the claim is kept (", reason, ")"], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -2891,7 +2903,7 @@ fn belt_prior_attempt_recovery_from_exact(exact: FilesystemExactRead) -> Session
   }
 }
 
-fn belt_prior_attempt_recovery(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> SessionRecovery {
+fn belt_prior_attempt_recovery(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> SessionRecovery {
   let path = attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptWorkerEvents)
   let read = Filesystem.Read(path: path)
   belt_prior_attempt_recovery_from_exact(
@@ -2899,7 +2911,7 @@ fn belt_prior_attempt_recovery(instance: HostDashboardInstance, node_id: Roadmap
   )
 }
 
-fn belt_prior_attempt_capture(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> SubmissionCaptureObservation {
+fn belt_prior_attempt_capture(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> SubmissionCaptureObservation {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } =>
@@ -2969,10 +2981,10 @@ fn belt_branch_head_observe(instance: HostDashboardInstance, branch: String) -> 
   )
 }
 
-fn belt_spawn_order_binding(cause: LaunchCause, node_id: RoadmapNodeId, attempt_key: String, run: DispatchWorkerRun) -> LaunchRefusal? {
+fn belt_spawn_order_binding(cause: LaunchCause, node_id: MintedIdentity, attempt_key: String, run: DispatchWorkerRun) -> LaunchRefusal? {
   match cause {
     OperatorOrder { order_id } => {
-      let order_key = dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+      let order_key = dispatch_attempt_key(identity: node_id, ordinal: dispatch_first_attempt_ordinal)
       if attempt_key != order_key {
         Present { value: LaunchOrderRefused { cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key as NonEmptyStr, order_attempt_key: order_key as NonEmptyStr } } }
       } else {
@@ -3007,17 +3019,17 @@ fn belt_actuate_spawn_with_origin(
     DispatchWorkerFirst => DispatchEstablishesBinding
     DispatchWorkerContinuedFrom { branch: _ } => DispatchEstablishesBinding
   }
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: declaration_route) {
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, identity: node.identity, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: declaration_route) {
     Present { value: refused } =>
       SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch }
     Absent =>
       let resolution = alignment_resolve(
-    node_id: node.node as String,
+    node_id: node.identity as String,
     turns_elapsed: 1,
     state: alignment_base_cadence_state(),
   )
   match belt_resolved_spawn_plan(
-    session_uuid: belt_spawn_session_uuid(node_id: node.node as String, attempt_key: attempt_key),
+    session_uuid: belt_spawn_session_uuid(node_id: node.identity as String, attempt_key: attempt_key),
     prepared: prepared,
     resolution: resolution,
     run: run,
@@ -3042,7 +3054,7 @@ fn belt_actuate_spawn_with_origin(
           }
         AlignmentReady { chain, due_levels: _, rendered_prompt: _ } =>
           let binding = AlignmentBinding {
-            attempt_identity: dispatch_worker_attempt_identity(node_id: node.node as String, attempt_key: attempt_key),
+            attempt_identity: dispatch_worker_attempt_identity(node_id: node.identity as String, attempt_key: attempt_key),
             fingerprint: alignment_chain_fingerprint(chain: chain),
           }
           let process_fingerprint = prepared_attempt_process_fingerprint(prepared: prepared)
@@ -3053,10 +3065,10 @@ fn belt_actuate_spawn_with_origin(
         refusal: LaunchNoPlacementGrant { detail: "the run is a resumed worker whose ordinal is not a positive placement index; a resume is the second-or-later placement, so clamping it would name the unit under the resumed role while opening the base-unit slot -- refused fail-closed" },
       }
     Present { value: placement_ordinal } =>
-      match belt_spawn_order_binding(cause: launch.cause, node_id: node.node, attempt_key: attempt_key, run: run) {
+      match belt_spawn_order_binding(cause: launch.cause, node_id: node.identity, attempt_key: attempt_key, run: run) {
         Present { value: refusal } => SpawnNotAdmitted { node_id: node.node as String, refusal: refusal }
         Absent =>
-      match belt_session_placement_for_container(instance: instance, node_id: node.node as String, attempt_key: attempt_key, ordinal: placement_ordinal, container: cmds.session_container) {
+      match belt_session_placement_for_container(instance: instance, node_id: node.identity as String, attempt_key: attempt_key, ordinal: placement_ordinal, container: cmds.session_container) {
         BeltPlacementRefused { detail } =>
           SpawnNotAdmitted { node_id: node.node as String, refusal: LaunchNoPlacementGrant { detail: detail } }
         BeltPlacementNotHeld =>
@@ -3379,16 +3391,16 @@ fn belt_spawn_stage(
   }
   if run_adds_worktree {
         let claim_written = match run {
-          DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-          DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-          DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+          DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
+          DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
+          DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
         }
         match claim_written {
           WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
           WorktreeClaimRecorded =>
             match belt_spawn_worktree_steps(
               instance: instance,
-              worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
+              worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.identity, attempt_key: attempt_key),
               cmds: cmds,
               workdir: workdir,
             ) {
@@ -3397,7 +3409,7 @@ fn belt_spawn_stage(
                 match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
                   ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
                   ExecStepsOk =>
-                    match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+                    match belt_attempt_worktree_observe(instance: instance, node_id: node.identity, attempt_key: attempt_key) {
                       AttemptWorktreeAbsent { path } =>
                         Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["git worktree add reported success and no worktree is present at ", path], ""), provider: provider_wire_label, launch: launch } }
                       AttemptWorktreeUnobserved { path, cause } =>
@@ -3434,7 +3446,7 @@ fn belt_spawn_stage(
             }
         }
       } else {
-        match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+        match belt_attempt_worktree_observe(instance: instance, node_id: node.identity, attempt_key: attempt_key) {
           AttemptWorktreePresent { path: _ } => none
           AttemptWorktreeAbsent { path } =>
             Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the session to resume has no worktree at ", path, "; its work is not where the resume would continue it"], ""), provider: provider_wire_label, launch: launch } }
@@ -3452,7 +3464,7 @@ type BeltCurrentAttemptKey
   = BeltCurrentAttemptKeyRead { key: String }
   | BeltCurrentAttemptKeyUnreadable { reason: String }
 
-fn belt_current_attempt_key_read(instance: HostDashboardInstance, node_id: String) -> BeltCurrentAttemptKey {
+fn belt_current_attempt_key_read(instance: HostDashboardInstance, node_id: MintedIdentity) -> BeltCurrentAttemptKey {
   let read = attempt_state_read_current(instance: instance, node: node_id, member: AttemptKeyRecord)
   match read {
     FilesystemReadRefused { error } =>
@@ -3522,7 +3534,7 @@ fn belt_reap_session_for_instance(
 fn belt_preserve_dead_pane_exit_then_reap(
   instance: HostDashboardInstance,
   session_name: String,
-  node_id: String,
+  node_id: MintedIdentity,
   death: VendorPaneDeath,
 ) -> BeltTeardownOutcome {
   match belt_current_attempt_key_read(instance: instance, node_id: node_id) {
@@ -3553,7 +3565,6 @@ fn belt_actuate_teardown_for_instance(
   instance: HostDashboardInstance,
   session_name: String,
 ) -> BeltTeardownOutcome {
-  let node_id = dispatch_node_id_from_session_name(session_name: session_name)
   match belt_dead_attempt_pane_standing(
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     session_name: session_name,
@@ -3564,12 +3575,19 @@ fn belt_actuate_teardown_for_instance(
         detail: join(["teardown refused; pane evidence unobserved: ", reason], ""),
       }
     BeltDeadAttemptPaneEnded { death } =>
-      belt_preserve_dead_pane_exit_then_reap(
-        instance: instance,
-        session_name: session_name,
-        node_id: node_id,
-        death: death,
-      )
+      match dispatch_session_subject(session_name: session_name) {
+        AttemptSubjectMinted { identity } =>
+          belt_preserve_dead_pane_exit_then_reap(
+            instance: instance,
+            session_name: session_name,
+            node_id: identity,
+            death: death,
+          )
+        AttemptSubjectNotMinted { key: _ } =>
+          TeardownFailed { session_name: session_name, detail: join(["teardown refused: ", dispatch_session_entry_refusal_detail(session_name: session_name)], "") }
+        AttemptSubjectUnaddressable { key: _ } =>
+          TeardownFailed { session_name: session_name, detail: join(["teardown refused: ", dispatch_session_entry_refusal_detail(session_name: session_name)], "") }
+      }
     BeltDeadAttemptPaneLive =>
       belt_reap_session_for_instance(instance: instance, session_name: session_name)
     BeltDeadAttemptPaneAbsent =>
@@ -3579,11 +3597,11 @@ fn belt_actuate_teardown_for_instance(
 
 data belt_session_uuid_salt: NonEmptyStr = "belt-session-uuid-v1" as NonEmptyStr
 
-fn belt_uuid_stamped_id(node_id: String, attempt_key: String) -> NonEmptyStr {
+fn belt_uuid_stamped_id(node_id: MintedIdentity, attempt_key: String) -> NonEmptyStr {
   join([node_id, "\n", attempt_key], "") as NonEmptyStr
 }
 
-fn belt_uuid_hex32(node_id: String, attempt_key: String) -> String {
+fn belt_uuid_hex32(node_id: MintedIdentity, attempt_key: String) -> String {
   concat(
     content_hash_atom(value: belt_uuid_stamped_id(node_id: node_id, attempt_key: attempt_key)).digest as String,
     content_hash_combine_structural(
@@ -3627,7 +3645,7 @@ fn belt_resolved_spawn_plan(
   )
 }
 
-fn belt_spawn_session_uuid(node_id: String, attempt_key: String) -> String {
+fn belt_spawn_session_uuid(node_id: MintedIdentity, attempt_key: String) -> String {
   belt_uuid_dash(v: belt_uuid_rfc4122(hex: belt_uuid_hex32(node_id: node_id, attempt_key: attempt_key)))
 }
 
@@ -3709,11 +3727,16 @@ fn belt_observe_from_result(
 ) -> BeltObserve {
   match classify_tmux_session_list(exit_ok: success, stdout: stdout, stderr: stderr) {
     TmuxSessionsListed { entries } =>
-      BeltSessionsObserved {
-        live: dispatch_live_sessions_from_entries(
-          entries: entries,
-          selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
-        ),
+      match dispatch_session_entries_addressed(entries: entries) {
+        DispatchSessionEntriesRefused { detail } =>
+          ObserveRefused { reason: join(["belt_observe: ", detail, " -- the live session set is not addressable by item identity; fail-closed, no blind spawn/reap"], "") }
+        DispatchSessionEntriesAddressed { sessions } =>
+          BeltSessionsObserved {
+            live: dispatch_live_sessions_from_entries(
+              sessions: sessions,
+              selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
+            ),
+          }
       }
     TmuxNoServer { evidence: _ } =>
       BeltSessionsObserved { live: [] }
@@ -4233,7 +4256,7 @@ type BeltTickSessionPartition {
   conflicted: List<DispatchLiveSession>
 }
 
-fn belt_tick_node_row_count(live: List<DispatchLiveSession>, node_id: String) -> Int {
+fn belt_tick_node_row_count(live: List<DispatchLiveSession>, node_id: MintedIdentity) -> Int {
   count(filter(live, s => s.node_id == node_id))
 }
 
@@ -4475,7 +4498,7 @@ fn belt_tick_admit(
   merged: List<Int>,
 ) -> List<BeltLaunchDecision> {
   let folded = fold(candidates, init: BeltTickAdmitFold { reserved: 0, decisions: [] }, f: fn(acc, m) {
-    let node_id = dispatch_member_key(m: m)
+    let node_id = belt_launch_member_node_id(m: m)
     match launch_admission(
       cause: Timer,
       standing: standing,
@@ -4501,7 +4524,7 @@ fn belt_tick_admit(
 
 fn belt_launch_member_node_id(m: DispatchMember) -> String {
   match m {
-    DesiredMember { node_id, node: _ } => node_id
+    DesiredMember { node_id: _, node } => node.node as String
     ObservedMember { node_id, session: _ } => node_id
   }
 }
@@ -4787,7 +4810,11 @@ fn belt_attempts_observe_for_instance(instance: HostDashboardInstance) -> BeltAt
       args: cmd.args,
     )
     if result.success {
-      AttemptsObserved { attempts: dispatch_attempt_refs(git_output: result.stdout) }
+      match dispatch_attempt_branches(git_output: result.stdout) {
+        DispatchAttemptBranchesRead { attempts } => AttemptsObserved { attempts: attempts }
+        DispatchAttemptBranchesRefused { detail, refused } =>
+          AttemptsRefused { reason: join([to_string(refused), " dispatch branch(es) are not keyed by a minted item identity, so the attempts set is refused rather than read around them; first: ", detail], "") }
+      }
     } else {
       AttemptsRefused { reason: concat("git for-each-ref failed: ", result.stderr) }
     }
@@ -4815,7 +4842,7 @@ type AttemptVerdictFileReading
   | AttemptVerdictFileDecoded { name: String, verdict: HeadVerdict }
 
 type AttemptOutcomeRow sole_constructor {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   recorded: AttemptRecordedOutcome
 }
@@ -5022,7 +5049,7 @@ fn belt_attempt_verdict_standing(readings: List<AttemptVerdictFileReading>, none
   }
 }
 
-fn belt_attempt_change_standing_of_record(content: String, node_id: String, attempt_key: String) -> AttemptOutcomeStanding {
+fn belt_attempt_change_standing_of_record(content: String, node_id: MintedIdentity, attempt_key: String) -> AttemptOutcomeStanding {
   match belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
     CommitRecordRefused { reason } => OutcomeUnreadable { cause: reason as NonEmptyStr }
     CommitRecordPredatesHead =>
@@ -5052,7 +5079,7 @@ fn belt_attempt_change_standing_word(k: BeltCommitOutcomeKind) -> NonEmptyStr {
   }
 }
 
-fn belt_attempt_change_standing(store: AttemptState, node_id: String, attempt_key: String) -> AttemptOutcomeStanding {
+fn belt_attempt_change_standing(store: AttemptState, node_id: MintedIdentity, attempt_key: String) -> AttemptOutcomeStanding {
   match attempt_state_observe(store: store, member: AttemptCommitOutcomeLast) {
     FilesystemFileAbsent(_) =>
       OutcomeUnrecorded {
@@ -5110,7 +5137,7 @@ type AttemptRecordedHead
   | AttemptHeadUnrecorded { reason: String }
   | AttemptHeadUnreadable { cause: String }
 
-fn belt_attempt_recorded_head(store: AttemptState, node_id: String, attempt_key: String) -> AttemptRecordedHead {
+fn belt_attempt_recorded_head(store: AttemptState, node_id: MintedIdentity, attempt_key: String) -> AttemptRecordedHead {
   match attempt_state_observe(store: store, member: AttemptCommitOutcomeLast) {
     FilesystemFileAbsent(_) =>
       AttemptHeadUnrecorded {
@@ -5144,7 +5171,7 @@ fn belt_attempt_recorded_head(store: AttemptState, node_id: String, attempt_key:
 
 fn belt_attempt_publication_subject(
   store: AttemptState,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   branch: String,
   base_branch: NonEmptyStr,
@@ -5243,7 +5270,7 @@ fn belt_attempt_publication_standing(
 
 fn belt_attempt_recorded_outcome_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   branch: String,
 ) -> AttemptRecordedOutcome {
@@ -5284,11 +5311,11 @@ fn belt_attempt_outcome_rows_for_instance(
   attempts: List<DispatchAttemptRef>,
 ) -> List<AttemptOutcomeRow> {
   map(attempts, a => AttemptOutcomeRow {
-    node_id: a.node_id as String,
+    node_id: a.node_id,
     attempt_key: a.attempt_key,
     recorded: belt_attempt_recorded_outcome_for_instance(
       instance: instance,
-      node_id: a.node_id as RoadmapNodeId,
+      node_id: a.node_id,
       attempt_key: a.attempt_key,
       branch: a.branch as String,
     ),
@@ -5297,7 +5324,7 @@ fn belt_attempt_outcome_rows_for_instance(
 
 fn belt_attempt_recorded_outcome_lookup(
   rows: List<AttemptOutcomeRow>,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> AttemptRecordedOutcome {
   let found = fold(
@@ -5451,7 +5478,7 @@ type RecordedFingerprintsRead
 
 fn belt_recorded_fingerprint_for_node(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
 ) -> RecordedFingerprintsRead {
   match attempt_state_presence_current(instance: instance, node: node_id) {
     FilesystemEntryAbsent(_) => RecordedFingerprintsOk { recorded: [] }
@@ -5478,10 +5505,10 @@ fn belt_recorded_fingerprint_for_node(
 
 fn belt_recorded_fingerprints_for_entries(
   instance: HostDashboardInstance,
-  entries: List<TmuxLsEntry>,
+  sessions: List<DispatchSessionEntry>,
 ) -> RecordedFingerprintsRead {
   fold(
-    filter_dispatch_tmux_sessions(entries: entries),
+    sessions,
     init: RecordedFingerprintsOk { recorded: [] },
     f: (acc, e) =>
       match acc {
@@ -5489,7 +5516,7 @@ fn belt_recorded_fingerprints_for_entries(
         RecordedFingerprintsOk { recorded } =>
           match belt_recorded_fingerprint_for_node(
             instance: instance,
-            node_id: dispatch_node_id_from_session_name(session_name: e.session_name),
+            node_id: e.node_id,
           ) {
             RecordedFingerprintsUnreadable { reason } => RecordedFingerprintsUnreadable { reason: reason }
             RecordedFingerprintsOk { recorded: mine } => RecordedFingerprintsOk { recorded: concat(recorded, mine) }
@@ -5516,7 +5543,11 @@ fn belt_sessions_observe_for_instance(
         stderr: result.stderr,
       ) {
         TmuxSessionsListed { entries } =>
-          match belt_recorded_fingerprints_for_entries(instance: instance, entries: entries) {
+          match dispatch_session_entries_addressed(entries: entries) {
+            DispatchSessionEntriesRefused { detail } =>
+              ObserveRefused { reason: join(["belt_observe: ", detail, " -- the live session set is not addressable by item identity; fail-closed, no blind spawn/reap"], "") }
+            DispatchSessionEntriesAddressed { sessions } =>
+          match belt_recorded_fingerprints_for_entries(instance: instance, sessions: sessions) {
             RecordedFingerprintsUnreadable { reason } =>
               ObserveRefused { reason: join(["a live dispatch attempt's recorded process fingerprint is unreadable: ", reason], "") }
             RecordedFingerprintsOk { recorded } =>
@@ -5524,7 +5555,7 @@ fn belt_sessions_observe_for_instance(
             BeltAttemptPanesObserved { panes } =>
               BeltSessionsObserved {
                 live: dispatch_live_sessions_with_process(
-                  entries: entries,
+                  sessions: sessions,
                   panes: panes,
                   pane_observation_refusal: "",
                   selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
@@ -5534,13 +5565,14 @@ fn belt_sessions_observe_for_instance(
             BeltAttemptPanesRefused { reason } =>
               BeltSessionsObserved {
                 live: dispatch_live_sessions_with_process(
-                  entries: entries,
+                  sessions: sessions,
                   panes: [],
                   pane_observation_refusal: reason,
                   selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
                   recorded: recorded,
                 ),
               }
+          }
           }
           }
         TmuxListStdoutRefused { line_number, raw, reason } =>
@@ -5697,7 +5729,7 @@ fn belt_occurrence_record_from_launch_observation(attempt: DispatchAttemptRef, l
 }
 
 fn belt_occurrence_record_for_attempt(instance: HostDashboardInstance, attempt: DispatchAttemptRef) -> AttemptOccurrenceRecordRead {
-  let node_id = attempt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = attempt.node_id as MintedIdentity
   let directory = attempt_state_presence_at(instance: instance, node: node_id as String, attempt_key: attempt.attempt_key)
   match belt_occurrence_attempt_directory_standing(attempt: attempt, directory: directory) {
     AttemptDirectoryDecided { read } => read
@@ -5776,21 +5808,22 @@ fn belt_attempt_occurrences_observe_for_instance(instance: HostDashboardInstance
 fn attempt_process_for_node(
   instance: HostDashboardInstance,
   panes: BeltAttemptPanes,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkerProcessEvidence {
   match panes {
     BeltAttemptPanesRefused { reason } =>
       WorkerProcessUnobserved { reason: reason as NonEmptyStr }
     BeltAttemptPanesObserved { panes: observed } => {
       let session_name = dispatch_tmux_session_name(
-        node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        node_id: node_id as MintedIdentity,
       )
       let matched = observed |> filter(pane =>
         pane.session_name == session_name)
       match matched.first() {
         Absent => {
-          match session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+          match belt_workflow_worker_ordinal(workflow_observation: workflow_observation, instance: instance, node_id: node_id, attempt_key: attempt_key) {
             Absent =>
               WorkerProcessUnobserved { reason: "the attempt's held worker census could not be read; its worker is not observable" as NonEmptyStr }
             Present { value: worker_ordinal } =>
@@ -5826,9 +5859,10 @@ fn dispatch_attempt_ref_first_per_node(
 
 fn belt_validation_summary_for_node(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> String {
-  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
+  match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail: _ } => ""
     NodeMissing => ""
     NodeFound { node } =>
@@ -5845,7 +5879,7 @@ type ProviderEventProjectionObservation
 
 fn belt_provider_event_projection_observe_for_instance(
   instance: HostDashboardInstance,
-  node_id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  node_id: MintedIdentity,
 ) -> ProviderEventProjectionObservation {
   match attempt_state_open_current(instance: instance, node: node_id as String) {
     AttemptStateUnready { detail } => ProviderEventProjectionRefused { reason: detail }
@@ -5922,7 +5956,7 @@ type BeltAttemptProviderStream {
   recovery: SessionRecovery
 }
 
-fn belt_attempt_provider_stream(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltAttemptProviderStream {
+fn belt_attempt_provider_stream(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptProviderStream {
   let events = match attempt_state_open(instance: instance, node: node_id as String, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => ProviderEventProjectionRefused { reason: detail }
     AttemptStateReady { store } =>
@@ -5939,7 +5973,7 @@ fn belt_attempt_provider_stream(instance: HostDashboardInstance, node_id: Roadma
 
 fn belt_publication_receipt_source(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   subject: PublicationSubjectObservation,
 ) -> PublicationReceiptSource {
@@ -5985,7 +6019,7 @@ fn belt_publication_receipt_source(
 
 fn belt_publish_current_verification_selection(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   subject: VerificationSubject,
 ) -> VerificationSelectionPublishOutcome {
@@ -6012,7 +6046,7 @@ fn belt_publish_current_verification_selection(
 
 fn belt_verification_selection_observe(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> CurrentVerificationSelectionObservation {
@@ -6066,7 +6100,7 @@ fn shared_computation_observe_for_attempt(
   attempt: DispatchAttemptRef,
   head_sha: String,
 ) -> SharedComputationObservation {
-  let node_id = attempt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = attempt.node_id as MintedIdentity
   match attempt_state_verification_selection_observe_at(instance: instance, node: node_id as String, attempt_key: attempt.attempt_key, head_sha: head_sha) {
     SelectionAbsent => SharedComputationAbsent { absence: NoVerificationSelectionPublished }
     SelectionUnaddressable { cause } => SharedComputationRefused { cause: cause }
@@ -6152,7 +6186,7 @@ fn belt_verification_subject_from_selection(
 
 fn belt_verification_receipt_source_for_selection(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
   window_identity_hex: String,
@@ -6170,7 +6204,7 @@ fn belt_verification_receipt_source_for_selection(
 
 fn belt_verification_receipt_source(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   selection: CurrentVerificationSelectionObservation,
 ) -> VerificationReceiptFileSource {
@@ -6255,6 +6289,7 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   pointer_state: WorkflowModeledStatePointerState,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptEvidence {
   let pointer_reason = match pointer_state {
     WorkflowModeledStatePointerAbsent =>
@@ -6297,12 +6332,14 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
     provider_events_error: provider_events_error,
     session_recovery: SessionRecoveryUnreadable { detail: join(["no attempt key names this attempt's event stream, so its session standing is unread: ", pointer_reason], "") },
     process: attempt_process_for_node(
+      workflow_observation: workflow_observation,
       instance: instance,
       panes: panes,
       node_id: attempt.node_id,
       attempt_key: attempt.attempt_key,
     ),
     validation_summary: belt_validation_summary_for_node(
+      workflow_observation: workflow_observation,
       instance: instance,
       node_id: attempt.node_id,
     ),
@@ -6343,8 +6380,9 @@ type BeltAttemptVerificationReads {
 
 fn belt_attempt_verification_reads(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   current_key: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltAttemptVerificationReads {
   let branch = dispatch_branch_name(
     node_id: node_id,
@@ -6371,7 +6409,7 @@ fn belt_attempt_verification_reads(
         head_sha: revision as String,
       )
   }
-  let subject = match belt_lookup_node_for_instance(instance: instance, node_id: node_id as String) {
+  let subject = match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail: detail } =>
       VerificationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -6408,7 +6446,7 @@ fn belt_attempt_verification_reads(
     provider_events: provider_event_projection_events(observation: stream.events),
     provider_events_error: provider_event_projection_error(observation: stream.events),
     session_recovery: stream.recovery,
-    validation_summary: belt_validation_summary_for_node(instance: instance, node_id: node_id as String),
+    validation_summary: belt_validation_summary_for_node(workflow_observation: workflow_observation, instance: instance, node_id: node_id as String),
     verification_subject: subject,
     verification_selection: selection,
     verification_source: belt_verification_receipt_source(
@@ -6427,8 +6465,9 @@ type BeltAttemptVerificationEvidence
 fn belt_attempt_verification_evidence(
   instance: HostDashboardInstance,
   panes: BeltAttemptPanes,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltAttemptVerificationEvidence {
   if attempt_key == "" {
     AttemptVerificationUnreadable { reason: "an attempt with no key names no worktree, so there is no verification evidence to read" }
@@ -6448,7 +6487,7 @@ fn belt_attempt_verification_evidence(
             reason: join(["attempt ", attempt_key, " is not the current attempt of node ", node_id as String, ", so its verification detail is not established"], ""),
           }
         } else {
-          let reads = belt_attempt_verification_reads(instance: instance, node_id: node_id, current_key: attempt_key)
+          let reads = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_id: node_id, current_key: attempt_key)
           let admission = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptEnvironmentAdmission)
           let spawn_failure = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptSpawnFailure)
           let evidence = WorkflowAttemptEvidence {
@@ -6478,6 +6517,7 @@ fn belt_attempt_verification_evidence(
             provider_events_error: reads.provider_events_error,
             session_recovery: reads.session_recovery,
             process: attempt_process_for_node(
+              workflow_observation: workflow_observation,
               instance: instance,
               panes: panes,
               node_id: node_id as String,
@@ -6522,10 +6562,12 @@ fn belt_workflow_attempt_evidence_for_ref(
   instance: HostDashboardInstance,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptEvidence {
   match attempt_state_read_current(instance: instance, node: attempt.node_id as String, member: AttemptKeyRecord) {
     FilesystemReadRefused { error } =>
       belt_workflow_attempt_evidence_without_modeled_state(
+        workflow_observation: workflow_observation,
         instance: instance,
         panes: panes,
         attempt: attempt,
@@ -6534,13 +6576,14 @@ fn belt_workflow_attempt_evidence_for_ref(
     FilesystemReadSucceeded { content } =>
       if trim(content) == "" {
         belt_workflow_attempt_evidence_without_modeled_state(
+          workflow_observation: workflow_observation,
           instance: instance,
           panes: panes,
           attempt: attempt,
           pointer_state: WorkflowModeledStatePointerAbsent,
         )
       } else {
-        belt_workflow_attempt_evidence_for_key(instance: instance, panes: panes, attempt: attempt, current_key: trim(content))
+        belt_workflow_attempt_evidence_for_key(workflow_observation: workflow_observation, instance: instance, panes: panes, attempt: attempt, current_key: trim(content))
       }
   }
 }
@@ -6550,15 +6593,16 @@ fn belt_workflow_attempt_evidence_for_key(
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   current_key: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptEvidence {
-  let node_id = attempt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = attempt.node_id as MintedIdentity
   let admission = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptEnvironmentAdmission)
   let spawn_failure = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptSpawnFailure)
-  let verification = belt_attempt_verification_reads(instance: instance, node_id: node_id, current_key: current_key)
+  let verification = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_id: node_id, current_key: current_key)
   let branch = verification.branch
   let worktree = verification.worktree
   let head = verification.head
-  let publication_subject = match belt_lookup_node_for_instance(instance: instance, node_id: attempt.node_id) {
+  let publication_subject = match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: attempt.node_id) {
     AuthorityProjectionRefused { detail } =>
       PublicationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -6585,7 +6629,7 @@ fn belt_workflow_attempt_evidence_for_key(
   let review_evidence = match head {
     WorktreeHeadUnobserved { reason } => review_report_absent(reason: join(["the attempt head is unobserved: ", reason], ""))
     WorktreeHeadObserved { revision } =>
-      belt_review_report(instance: instance, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
+      belt_review_report(workflow_observation: workflow_observation, instance: instance, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
   }
   let audit_evidence = match head {
     WorktreeHeadUnobserved { reason: _ } => []
@@ -6646,6 +6690,7 @@ fn belt_workflow_attempt_evidence_for_key(
     provider_events_error: verification.provider_events_error,
     session_recovery: verification.session_recovery,
     process: attempt_process_for_node(
+      workflow_observation: workflow_observation,
       instance: instance,
       panes: panes,
       node_id: attempt.node_id,
@@ -6661,7 +6706,7 @@ fn belt_workflow_attempt_evidence_for_key(
     integration: integration_receipt,
     review: review_evidence,
     goal_audit: audit_evidence,
-    session_placement: match session_current_worker_ordinal(instance: instance, node_id: attempt.node_id, attempt_key: current_key) {
+    session_placement: match belt_workflow_worker_ordinal(workflow_observation: workflow_observation, instance: instance, node_id: attempt.node_id, attempt_key: current_key) {
       Absent => SessionPlacementUnreadable { unit: "unknown (the held worker census could not be read)", detail: "the attempt's held worker census could not be read; its placement is reported unreadable rather than under a guessed ordinal" }
       Present { value: ord } => session_placement_observe_for_attempt(instance: instance, node_id: attempt.node_id, attempt_key: current_key, ordinal: ord)
     },
@@ -6672,8 +6717,9 @@ fn belt_workflow_progress_for_attempt_ref(
   instance: HostDashboardInstance,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptProgress {
-  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(instance: instance, panes: panes, attempt: attempt))
+  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(workflow_observation: workflow_observation, instance: instance, panes: panes, attempt: attempt))
 }
 
 type BeltWorkflowAttemptEvidences
@@ -6693,13 +6739,13 @@ fn belt_workflow_attempt_history_evidences_observe_for_instance(instance: HostDa
 }
 
 type BeltCommitOutcome
-  = CommitRecorded { node_id: String, message: String }
-  | CandidateCaptured { node_id: String, head_sha: String, message: String }
-  | CommitSkipped { node_id: String, reason: String }
-  | CommitFailed { node_id: String, detail: String }
-  | CommitCapturePoisoned { node_id: String, detail: String }
-  | CommitDeferred { node_id: String, reason: String }
-  | CommitSubjectUnaddressable { node_id: String, reason: String }
+  = CommitRecorded { node_id: MintedIdentity, message: String }
+  | CandidateCaptured { node_id: MintedIdentity, head_sha: String, message: String }
+  | CommitSkipped { node_id: MintedIdentity, reason: String }
+  | CommitFailed { node_id: MintedIdentity, detail: String }
+  | CommitCapturePoisoned { node_id: MintedIdentity, detail: String }
+  | CommitDeferred { node_id: MintedIdentity, reason: String }
+  | CommitSubjectUnaddressable { node_id: MintedIdentity, reason: String }
 
 type BeltCommitGitTrust
   = BeltCommitGitTrusted { git_dir: String, work_tree: String }
@@ -6882,7 +6928,7 @@ type BeltSubmissionStoreEnsured
   = BeltSubmissionStoreEnsureReady { store: BeltSubmissionStore }
   | BeltSubmissionStoreEnsureRefused { detail: String }
 
-fn belt_submission_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltSubmissionStoreEnsured {
+fn belt_submission_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltSubmissionStoreEnsured {
   match belt_exec(cmd: belt_submission_store_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key), workdir: worktree) {
     ExecFailed { program, exit_code, stderr } =>
       BeltSubmissionStoreEnsureRefused { detail: belt_commit_exec_detail(step: "submission-directory", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }) }
@@ -6900,7 +6946,7 @@ type BeltCaptureIntentStoreEnsured
   = BeltCaptureIntentStoreEnsureReady { store: BeltCaptureIntentStore }
   | BeltCaptureIntentStoreEnsureRefused { detail: String }
 
-fn belt_capture_intent_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltCaptureIntentStoreEnsured {
+fn belt_capture_intent_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltCaptureIntentStoreEnsured {
   match belt_exec(cmd: belt_capture_intent_store_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key), workdir: worktree) {
     ExecFailed { program, exit_code, stderr } =>
       BeltCaptureIntentStoreEnsureRefused { detail: belt_commit_exec_detail(step: "capture-intent-directory", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }) }
@@ -6918,7 +6964,7 @@ type BeltIntegrationStoreEnsured
   = BeltIntegrationStoreEnsureReady { store: BeltIntegrationStore }
   | BeltIntegrationStoreEnsureRefused { detail: String }
 
-fn belt_integration_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltIntegrationStoreEnsured {
+fn belt_integration_store_ensured(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltIntegrationStoreEnsured {
   match belt_exec(cmd: belt_integration_store_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key), workdir: worktree) {
     ExecFailed { program, exit_code, stderr } =>
       BeltIntegrationStoreEnsureRefused { detail: belt_commit_exec_detail(step: "integration-directory", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }) }
@@ -6945,7 +6991,7 @@ fn belt_attempt_submission_dir_ensure(instance: HostDashboardInstance, worktree:
   )
 }
 
-fn belt_submission_captures_observe(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltCaptureRoster {
+fn belt_submission_captures_observe(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltCaptureRoster {
   match belt_submission_store_ensured(instance: instance, worktree: worktree, node_id: node_id, attempt_key: attempt_key) {
     BeltSubmissionStoreEnsureRefused { detail } => CaptureRosterUnobservable { reason: detail }
     BeltSubmissionStoreEnsureReady { store } =>
@@ -6978,7 +7024,7 @@ fn belt_submission_captures_observe(instance: HostDashboardInstance, worktree: S
   }
 }
 
-fn belt_submission_capture_for_head(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String, head_sha: String) -> SubmissionCaptureObservation {
+fn belt_submission_capture_for_head(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String, head_sha: String) -> SubmissionCaptureObservation {
   match belt_submission_store_ensured(instance: instance, worktree: worktree, node_id: node_id, attempt_key: attempt_key) {
     BeltSubmissionStoreEnsureRefused { detail } => CaptureUnreadable { reason: detail }
     BeltSubmissionStoreEnsureReady { store } =>
@@ -7159,7 +7205,7 @@ type BeltBaseSha
   = BaseShaObserved { base_sha: String }
   | BaseShaUnobserved { reason: String }
 
-fn belt_scm_base_sha_observe(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltBaseSha {
+fn belt_scm_base_sha_observe(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltBaseSha {
   let path = attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node_id as String, attempt_key: attempt_key), member: AttemptSpawnOrigin)
   match attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptSpawnOrigin) {
     FilesystemReadRefused { error } =>
@@ -7187,7 +7233,7 @@ fn belt_scm_base_sha_observe(instance: HostDashboardInstance, node_id: RoadmapNo
   }
 }
 
-fn belt_spawn_executor_origin_observe(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> DispatchExecutorOriginRead {
+fn belt_spawn_executor_origin_observe(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> DispatchExecutorOriginRead {
   let provision = attempt_state_provision(instance: instance, node: node_id as String, attempt_key: attempt_key)
   let path = attempt_state_provision_path(provision: provision, member: AttemptSpawnOrigin)
   match attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptSpawnOrigin) {
@@ -7346,7 +7392,7 @@ fn belt_scm_envelope_seeded(
   }
 }
 
-fn belt_capture_work(node_id: String, attempt_key: String) -> CaptureWork? {
+fn belt_capture_work(node_id: MintedIdentity, attempt_key: String) -> CaptureWork? {
   if node_id == "" || attempt_key == "" {
     none
   } else {
@@ -7588,12 +7634,12 @@ fn belt_scm_base_advance_mint(
 fn belt_scm_capture_candidate_tree(
   instance: HostDashboardInstance,
   worktree: String,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   message: String,
   committed_revision: String?,
 ) -> BeltScmMint {
-  match project_key_for_node(node_id: node_id as String, memberships: roadmap_memberships()) {
+  match belt_attempt_project_key(instance: instance, node_id: node_id) {
     Absent =>
       ScmCaptureMintPoisoned {
         detail: "multiple authored parents name this node; project ownership is ambiguous: the authority must name one owning arc before a candidate can be captured",
@@ -8098,7 +8144,7 @@ type BeltIntentCompletion
   | IntentCompleted { head_sha: String }
   | IntentCompletionFailed { detail: String }
 
-fn belt_capture_intent_read(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltCaptureIntent {
+fn belt_capture_intent_read(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltCaptureIntent {
   match belt_capture_intent_store_ensured(instance: instance, worktree: worktree, node_id: node_id, attempt_key: attempt_key) {
     BeltCaptureIntentStoreEnsureRefused { detail } => IntentUnreadable { reason: detail }
     BeltCaptureIntentStoreEnsureReady { store } =>
@@ -8114,7 +8160,7 @@ fn belt_capture_intent_read(instance: HostDashboardInstance, worktree: String, n
   }
 }
 
-fn belt_capture_intent_write(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String, capture: SubmissionCapture) -> String? {
+fn belt_capture_intent_write(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String, capture: SubmissionCapture) -> String? {
   match belt_capture_intent_store_ensured(instance: instance, worktree: worktree, node_id: node_id, attempt_key: attempt_key) {
     BeltCaptureIntentStoreEnsureRefused { detail } => Present { value: join(["intent directory: ", detail], "") }
     BeltCaptureIntentStoreEnsureReady { store } =>
@@ -8125,7 +8171,7 @@ fn belt_capture_intent_write(instance: HostDashboardInstance, worktree: String, 
   }
 }
 
-fn belt_capture_intent_clear(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> String? {
+fn belt_capture_intent_clear(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> String? {
   match belt_capture_intent_store(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     BeltCaptureIntentStoreUnready { detail } => Present { value: detail }
     BeltCaptureIntentStoreReady { store } =>
@@ -8136,7 +8182,7 @@ fn belt_capture_intent_clear(instance: HostDashboardInstance, node_id: RoadmapNo
   }
 }
 
-fn belt_capture_record_write(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head: String, intent: SubmissionCapture) -> String? {
+fn belt_capture_record_write(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String, intent: SubmissionCapture) -> String? {
   match belt_submission_store(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     BeltSubmissionStoreUnready { detail } => Present { value: detail }
     BeltSubmissionStoreReady { store } =>
@@ -8158,7 +8204,7 @@ fn belt_capture_record_write(instance: HostDashboardInstance, node_id: RoadmapNo
   }
 }
 
-fn belt_capture_intent_complete(instance: HostDashboardInstance, worktree: String, node_id: RoadmapNodeId, attempt_key: String) -> BeltIntentCompletion {
+fn belt_capture_intent_complete(instance: HostDashboardInstance, worktree: String, node_id: MintedIdentity, attempt_key: String) -> BeltIntentCompletion {
   match belt_capture_intent_read(instance: instance, worktree: worktree, node_id: node_id, attempt_key: attempt_key) {
     IntentAbsent => IntentNothingOwed
     IntentUnreadable { reason } => IntentCompletionFailed { detail: reason }
@@ -8195,13 +8241,13 @@ fn belt_capture_intent_complete(instance: HostDashboardInstance, worktree: Strin
 fn belt_commit_capture_candidate(
   instance: HostDashboardInstance,
   worktree: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   message: NonEmptyStr,
   submission: WorkerSubmission,
   digest: String,
 ) -> BeltCommitOutcome {
-  let nid = node_id as RoadmapNodeId
+  let nid = node_id as MintedIdentity
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } =>
       CommitFailed { node_id: node_id, detail: join(["the pre-commit head could not be observed, so no capture intent can name its base: ", reason], "") }
@@ -8219,7 +8265,7 @@ fn belt_commit_capture_candidate(
 fn belt_capture_candidate_mint(
   instance: HostDashboardInstance,
   worktree: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   message: NonEmptyStr,
   submission: WorkerSubmission,
@@ -8230,7 +8276,7 @@ fn belt_capture_candidate_mint(
   match belt_scm_capture_candidate_tree(
     instance: instance,
     worktree: worktree,
-    node_id: node_id as RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
     message: message as String,
     committed_revision: none,
@@ -8256,7 +8302,7 @@ fn belt_capture_candidate_mint(
           Absent => CommitFailed { node_id: node_id, detail: "unreachable: a persisted capture without an intent" }
         }
       } else {
-        match belt_capture_intent_write(instance: instance, worktree: worktree, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key, capture: minted) {
+        match belt_capture_intent_write(instance: instance, worktree: worktree, node_id: node_id as MintedIdentity, attempt_key: attempt_key, capture: minted) {
           Present { value: e } =>
             CommitFailed { node_id: node_id, detail: join(["the capture intent could not be written, so the SCM capture was not taken: ", e], "") }
           Absent =>
@@ -8281,7 +8327,7 @@ fn belt_capture_candidate_mint(
 fn belt_capture_candidate_commit(
   instance: HostDashboardInstance,
   worktree: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   message: NonEmptyStr,
   intent: SubmissionCapture,
@@ -8299,7 +8345,7 @@ fn belt_capture_candidate_commit(
             ], ""),
           }
         WorktreeHeadObserved { revision } =>
-          match belt_capture_record_write(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key, head: revision as String, intent: intent) {
+          match belt_capture_record_write(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key, head: revision as String, intent: intent) {
             Present { value: e } =>
               CommitFailed {
                 node_id: node_id,
@@ -8310,7 +8356,7 @@ fn belt_capture_candidate_commit(
                 ], ""),
               }
             Absent =>
-              match belt_capture_intent_clear(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key) {
+              match belt_capture_intent_clear(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key) {
                 Present { value: e } =>
                   CommitFailed { node_id: node_id, detail: join(["the capture is recorded but its intent could not be cleared: ", e], "") }
                 Absent => CandidateCaptured { node_id: node_id, head_sha: revision as String, message: message as String }
@@ -8321,7 +8367,7 @@ fn belt_capture_candidate_commit(
 }
 
 type BeltCommitOutcomeReceipt {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   head_sha: String?
   outcome: String
@@ -8442,7 +8488,7 @@ type BeltCommitRecordDecode
   | CommitRecordPredatesHead
   | CommitRecordRefused { reason: String }
 
-fn belt_commit_record_decode(content: String, node_id: String, attempt_key: String) -> BeltCommitRecordDecode {
+fn belt_commit_record_decode(content: String, node_id: MintedIdentity, attempt_key: String) -> BeltCommitRecordDecode {
   match parse_json_document(s: content) {
     JsonDocumentUnreadable { gap } =>
       CommitRecordRefused { reason: join(["the commit step's record is ", json_document_gap_text(gap: gap)], "") }
@@ -8477,7 +8523,7 @@ fn belt_commit_record_decode(content: String, node_id: String, attempt_key: Stri
   }
 }
 
-fn belt_commit_record_standing_of_text(content: String, node_id: String, attempt_key: String, head_sha: String) -> BeltCommitRecordStanding {
+fn belt_commit_record_standing_of_text(content: String, node_id: MintedIdentity, attempt_key: String, head_sha: String) -> BeltCommitRecordStanding {
   match belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
     CommitRecordRefused { reason } => CommitStepRefused { reason: reason }
     CommitRecordPredatesHead =>
@@ -8500,7 +8546,7 @@ fn belt_commit_record_standing_of_text(content: String, node_id: String, attempt
   }
 }
 
-fn belt_capture_absence_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head_sha: String) -> SubmissionCaptureObservation {
+fn belt_capture_absence_for_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head_sha: String) -> SubmissionCaptureObservation {
   match attempt_state_observe_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptCommitOutcomeLast) {
     FilesystemFileAbsent(_) => CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }
     FilesystemFileRead { path: _, content } =>
@@ -8517,7 +8563,7 @@ fn belt_capture_absence_for_attempt(instance: HostDashboardInstance, node_id: Ro
 
 fn belt_commit_outcome_persist(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   outcome: BeltCommitOutcome,
 ) -> BeltCommitOutcome {
@@ -8535,7 +8581,7 @@ fn belt_commit_outcome_persist(
           attempt_key: attempt_key,
           settled_head: match belt_worktree_head_observe(
             instance: instance,
-            worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key),
+            worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key),
           ) {
             WorktreeHeadObserved { revision } => Present { value: revision as String }
             WorktreeHeadUnobserved { reason: _ } => none
@@ -8564,7 +8610,7 @@ fn belt_metering_for_attempt(
     Present { value: e } => MeteringPersistRefused { cause: join(["the metering attempt index could not be written: ", e], "") }
     Absent =>
       if belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) {
-        metering_persist_for_attempt(instance: instance, node_id: progress.node_id as RoadmapNodeId, attempt_key: progress.attempt_key, departed: false)
+        metering_persist_for_attempt(instance: instance, node_id: progress.node_id as MintedIdentity, attempt_key: progress.attempt_key, departed: false)
       } else {
         MeteringNotDue
       }
@@ -8582,7 +8628,7 @@ fn belt_metering_departed(
         if any(attempts, p => p.node_id == a.node_id && p.attempt_key == a.attempt_key) {
           [] as List<MeteringPersist>
         } else {
-          [metering_persist_for_attempt(instance: instance, node_id: a.node_id as RoadmapNodeId, attempt_key: a.attempt_key, departed: true)]
+          [metering_persist_for_attempt(instance: instance, node_id: a.node_id as MintedIdentity, attempt_key: a.attempt_key, departed: true)]
         })
   }
 }
@@ -8810,15 +8856,15 @@ fn belt_commit_pass_outcome_from(outcomes: List<BeltCommitOutcome>) -> BeltPassO
 }
 
 type BeltVerifyOutcome
-  = VerifyDeferred { node_id: String, reason: String }
+  = VerifyDeferred { node_id: MintedIdentity, reason: String }
   | VerifyRecorded {
-      node_id: String,
+      node_id: MintedIdentity,
       verdict_key: String,
       detail: String,
     }
-  | VerifyWriteFailed { node_id: String, detail: String }
-  | VerifyEvidenceUnreadable { node_id: String, detail: String }
-  | VerifyRefused { node_id: String, cause: String }
+  | VerifyWriteFailed { node_id: MintedIdentity, detail: String }
+  | VerifyEvidenceUnreadable { node_id: MintedIdentity, detail: String }
+  | VerifyRefused { node_id: MintedIdentity, cause: String }
 
 type BeltValidationRun {
   executed: ExecutedPopulation
@@ -8916,7 +8962,7 @@ fn belt_observe_merge_base(
 
 fn belt_prepare_diff_window_for_verification(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   subject: VerificationSubject,
   worktree: String,
@@ -9832,7 +9878,7 @@ type BeltVerifyCaptureGate
   = VerifyCaptureAdvances { capture: SubmissionCapture }
   | VerifyCaptureStops { outcome: BeltVerifyOutcome }
 
-fn belt_verify_capture_gate(node_id: String, capture: SubmissionCaptureObservation) -> BeltVerifyCaptureGate {
+fn belt_verify_capture_gate(node_id: MintedIdentity, capture: SubmissionCaptureObservation) -> BeltVerifyCaptureGate {
   match capture {
     CaptureUnreadable { reason } =>
       VerifyCaptureStops {
@@ -9872,7 +9918,7 @@ type RetryLedgerCount
   = RetryLedgerCounted { n: Int }
   | RetryLedgerCountUnreadable { reason: String }
 
-fn belt_verify_retry_ledger_count(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, receipt_basename: String) -> RetryLedgerCount {
+fn belt_verify_retry_ledger_count(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, receipt_basename: String) -> RetryLedgerCount {
   match attempt_state_open(instance: instance, node: node_id as String, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => RetryLedgerCountUnreadable { reason: join(["the refused-retry ledger could not be opened: ", detail], "") }
     AttemptStateReady { store } =>
@@ -9887,7 +9933,7 @@ type RetryBasename
   = RetryBasenameRead { basename: String, head_sha: String, window_identity_hex: String }
   | RetryBasenameUnreadable { reason: String }
 
-fn belt_verify_retry_basename(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> RetryBasename {
+fn belt_verify_retry_basename(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> RetryBasename {
   match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)) {
     WorktreeHeadUnobserved { reason } =>
       RetryBasenameUnreadable { reason: join(["the worktree head could not be observed: ", reason], "") }
@@ -9908,7 +9954,7 @@ fn belt_verify_retry_basename(instance: HostDashboardInstance, node_id: RoadmapN
 }
 
 fn belt_verify_retry_standing_of_refused(instance: HostDashboardInstance, progress: WorkflowAttemptProgress) -> RefusedRetryStanding {
-  let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = progress.node_id as MintedIdentity
   match belt_verify_retry_basename(instance: instance, node_id: node_id, attempt_key: progress.attempt_key) {
     RetryBasenameUnreadable { reason } => RefusedRetryUnreadable { reason: reason }
     RetryBasenameRead { basename, head_sha, window_identity_hex } =>
@@ -9952,7 +9998,7 @@ fn belt_verify_retry_standing(instance: HostDashboardInstance, progress: Workflo
 
 fn belt_verify_retry_ledger_write(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   receipt_basename: String,
   ordinal: Int,
@@ -9989,7 +10035,7 @@ fn belt_verify_retry_gate(
 ) -> BeltVerificationDecision {
   match decision {
     BeltVerificationDefer { reason: _ } => {
-      let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+      let node_id = progress.node_id as MintedIdentity
       match belt_verify_retry_ledger_count(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, receipt_basename: receipt_basename) {
         RetryLedgerCountUnreadable { reason } =>
           BeltVerificationEvidenceUnreadable { reason: join(["the refused-retry ledger is unreadable, so the retry is neither run nor silently dropped: ", reason], "") }
@@ -10042,7 +10088,7 @@ fn belt_verify_terminal_attempt(
   lookup: BeltNodeLookup,
   mode: BeltVerifyMode,
 ) -> BeltVerifyOutcome {
-  let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = progress.node_id as MintedIdentity
   {
       match lookup {
         AuthorityProjectionRefused { detail: detail } =>
@@ -10277,7 +10323,7 @@ fn belt_attempt_worker_terminal(provider: ProviderExecutionState, evidence: Work
 
 fn belt_prior_worker_run_host_liveness(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> DurableHoldHolderLiveness {
   match session_worker_ordinals_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
@@ -10311,7 +10357,7 @@ type BeltPriorRunLivenessFold {
 
 fn belt_prior_run_host_liveness_step(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   acc: BeltPriorRunLivenessFold,
   ordinal: Int,
@@ -10333,7 +10379,7 @@ fn belt_operator_worker_gone() -> OperatorWorkerGone {
 
 fn belt_prior_worker_unit_ended_by_seat_ledger(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> Bool {
   match session_worker_ordinals_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
@@ -10353,7 +10399,7 @@ fn belt_prior_worker_unit_ended_by_seat_ledger(
   }
 }
 
-fn belt_prior_worker_never_started(instance: HostDashboardInstance, node_id: String, attempt_key: String, slots: SessionWorkerOrdinalReading) -> Bool {
+fn belt_prior_worker_never_started(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, slots: SessionWorkerOrdinalReading) -> Bool {
   belt_worker_never_started_over(
     ordinals: slots,
     start_of: o => session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
@@ -10382,7 +10428,7 @@ fn belt_worker_never_started_over(ordinals: SessionWorkerOrdinalReading, start_o
 
 fn belt_prior_unit_ended_step(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   ordinal: Int,
 ) -> Bool {
@@ -10445,7 +10491,7 @@ fn belt_verify_run_and_persist(
   diff_window_path: String?,
   change_window_refusal: ChangeWindowPreparationRefusal?,
 ) -> BeltVerifyOutcome {
-  let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = progress.node_id as MintedIdentity
   let identity_hex = git_diff_window_identity_hex(
     identity: subject.change_window_identity,
   )
@@ -10692,13 +10738,13 @@ type BeltOneAttemptProgress
   = OneAttemptProgress { progress: WorkflowAttemptProgress }
   | OneAttemptNotCurrent { named: String, current: String }
 
-fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltOneAttemptProgress {
+fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltOneAttemptProgress {
   let progress = belt_workflow_progress_for_attempt_ref(
     instance: instance,
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     attempt: DispatchAttemptRef {
-      node_id: node_id as NonEmptyStr,
-      branch: dispatch_branch_name(node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key) as NonEmptyStr,
+      node_id: node_id,
+      branch: dispatch_branch_name(node_id: node_id, attempt_key: attempt_key) as NonEmptyStr,
       attempt_key: attempt_key,
     },
   )
@@ -10777,7 +10823,7 @@ type BeltVerifyOneResult
   | VerifyOneAlreadyRecorded { verdict_key: String, detail: String }
   | VerifyOneRefused { reason: String }
 
-fn belt_verify_one_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerifyOneResult {
+fn belt_verify_one_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltVerifyOneResult {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => VerifyOneRefused { reason: work_withheld_text(w: withheld) }
     AttemptStepAdmitted { admitted } => belt_verify_one_gated(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsBelt)
@@ -10827,8 +10873,8 @@ fn belt_verify_one_continuation(
   }
 }
 
-fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
+  let nid = node_id as MintedIdentity
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } =>
@@ -10868,14 +10914,14 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAtte
   }
 }
 
-fn belt_verify_resume_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerifyOneResult {
+fn belt_verify_resume_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltVerifyOneResult {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => VerifyOneRefused { reason: work_withheld_text(w: withheld) }
     AttemptStepAdmitted { admitted } => belt_verify_one_gated(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsOperatorResume)
   }
 }
 
-fn belt_verify_one_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
+fn belt_verify_one_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   match belt_progress_for_one_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     OneAttemptNotCurrent { named, current } =>
       VerifyOneRefused {
@@ -10952,12 +10998,12 @@ fn belt_verify_pass_outcome_from(outcomes: List<BeltVerifyOutcome>) -> BeltPassO
 
 type WorkflowAttemptScope
   = WorkflowAttemptsAllNodes
-  | WorkflowAttemptsOneNode { node_id: String }
+  | WorkflowAttemptsOneNode { node_id: MintedIdentity }
 
 fn workflow_attempt_scope_admits(scope: WorkflowAttemptScope, attempt: DispatchAttemptRef) -> Bool {
   match scope {
     WorkflowAttemptsAllNodes => true
-    WorkflowAttemptsOneNode { node_id } => (attempt.node_id as String) == node_id
+    WorkflowAttemptsOneNode { node_id } => attempt.node_id == node_id
   }
 }
 
@@ -10971,7 +11017,51 @@ fn belt_workflow_attempts_observe_scoped(
   instance: HostDashboardInstance,
   scope: WorkflowAttemptScope,
 ) -> BeltWorkflowAttempts {
-  match belt_attempts_observe_for_instance(instance: instance) {
+  belt_workflow_attempts_from_refs(instance: instance, scope: scope, refs: belt_attempts_observe_for_instance(instance: instance))
+}
+
+type BeltWorkflowObservation
+  = ObserveCurrentWorkflow
+  | ObserveServedWorkflow { plan: BeltWorkflowPlan, slots: SessionSlotSnapshot }
+
+type BeltWorkflowPlan
+  = WorkflowPlanObserved { nodes: Map<String, List<RoadmapNode>> }
+  | WorkflowPlanRefused { detail: String }
+
+fn belt_workflow_plan_of(plan: RoadmapAuthorityProjection) -> BeltWorkflowPlan {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail } => WorkflowPlanRefused { detail: detail }
+    RoadmapAuthorityProjected { doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      WorkflowPlanObserved { nodes: index_node_rows(rows: doc_all_nodes(doc: doc), node: n => n.identity as String) }
+  }
+}
+
+fn belt_workflow_plan_lookup(workflow_observation: BeltWorkflowObservation, instance: HostDashboardInstance, node_id: MintedIdentity) -> BeltNodeLookup {
+  match workflow_observation {
+    ObserveCurrentWorkflow => belt_lookup_node_for_instance(instance: instance, node_id: node_id)
+    ObserveServedWorkflow { plan, slots: _ } => match plan {
+      WorkflowPlanRefused { detail } => AuthorityProjectionRefused { detail: detail }
+      WorkflowPlanObserved { nodes } => belt_find_node_in(nodes: indexed_node_rows(index: nodes, node_id: node_id as String), node_id: node_id)
+    }
+  }
+}
+
+fn belt_workflow_worker_ordinal(workflow_observation: BeltWorkflowObservation, instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> Int? {
+  match workflow_observation {
+    ObserveCurrentWorkflow => session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key)
+    ObserveServedWorkflow { plan: _, slots } => session_snapshot_worker_ordinal(
+      snapshot: slots, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key,
+    )
+  }
+}
+
+fn belt_workflow_attempts_from_refs(
+  instance: HostDashboardInstance,
+  scope: WorkflowAttemptScope,
+  refs: BeltAttempts,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
+) -> BeltWorkflowAttempts {
+  match refs {
     AttemptsRefused { reason } =>
       WorkflowAttemptsRefused { reason: reason }
     AttemptsObserved { attempts } => {
@@ -10980,6 +11070,7 @@ fn belt_workflow_attempts_observe_scoped(
         attempts: dispatch_attempt_ref_first_per_node(attempts: attempts)
           |> filter(attempt => workflow_attempt_scope_admits(scope: scope, attempt: attempt))
           |> map(attempt => belt_workflow_progress_for_attempt_ref(
+            workflow_observation: workflow_observation,
             instance: instance,
             panes: panes,
             attempt: attempt,
@@ -10991,26 +11082,41 @@ fn belt_workflow_attempts_observe_scoped(
 
 fn belt_workflow_attempt_presentation_json(
   progress: WorkflowAttemptProgress,
+  item: BeltItemNamedRead,
 ) -> JsonValue {
   belt_workflow_attempt_presentation_json_with_tick_read(
     progress: progress,
+    item: item,
     tick_read: BeltTickReceiptAbsent,
     obligation_read: BeltAttemptObligationReceiptAbsent,
   )
 }
 
+data belt_attempt_view_revision_refused_member: String = "attempt_view_revision_refused"
+
+fn belt_attempt_view_revision_members(progress: WorkflowAttemptProgress, item: BeltItemNamedRead, stale: Bool) -> List<JsonKeyValue> {
+  match item {
+    BeltItemNamed { node } =>
+      [json_kv(key: build_meter_wire_revision_member, value: json_string(s: attempt_view_revision(item: node as String, progress: progress, stale: stale)))]
+    BeltItemUnnamed { detail } =>
+      [json_kv(key: belt_attempt_view_revision_refused_member, value: json_string(s: detail))]
+  }
+}
+
 fn belt_workflow_attempt_presentation_json_with_tick_read(
   progress: WorkflowAttemptProgress,
+  item: BeltItemNamedRead,
   tick_read: BeltTickReceiptRead,
   obligation_read: BeltAttemptObligationReceiptRead,
   stale_nodes: List<String> = [],
 ) -> JsonValue {
   json_object(members: concat(
-    workflow_attempt_progress_json_members(progress: progress),
+    concat(
+      concat(
+        workflow_attempt_progress_json_members(progress: progress),
+        [json_kv(key: "activity", value: activity_view_json_value(view: activity_view_from_progress(progress: progress)))]),
+      belt_attempt_view_revision_members(progress: progress, item: item, stale: any(stale_nodes, n => n == progress.node_id as String))),
     [
-      json_kv(key: "activity", value: activity_view_json_value(
-          view: activity_view_from_progress(progress: progress))),
-      json_kv(key: build_meter_wire_revision_member, value: json_string(s: attempt_view_revision(progress: progress, stale: any(stale_nodes, n => n == progress.node_id)))),
       json_kv(
         key: "verification_presentation",
         value: json_string(
@@ -11057,6 +11163,7 @@ fn belt_tick_receipt_wire_json_for_instance(
 fn belt_workflow_attempts_json_value_for_instance(
   instance: HostDashboardInstance,
   observed: BeltWorkflowAttempts,
+  items: BeltItemsByIdentity,
   stale_nodes: List<String> = [],
 ) -> JsonValue {
   let tick_read = belt_tick_receipt_read_for_instance(instance: instance)
@@ -11078,6 +11185,7 @@ fn belt_workflow_attempts_json_value_for_instance(
             attempts,
             progress => belt_workflow_attempt_presentation_json_with_tick_read(
               progress: progress,
+              item: belt_item_named(items: items, node_id: progress.node_id),
               tick_read: tick_read,
               obligation_read: belt_attempt_obligation_receipt_read(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key),
               stale_nodes: stale_nodes,
@@ -11092,11 +11200,13 @@ fn belt_workflow_attempts_json_value_for_instance(
 fn belt_workflow_attempts_observed_json_for_instance(
   instance: HostDashboardInstance,
   observed: BeltWorkflowAttempts,
+  items: BeltItemsByIdentity,
   stale_nodes: List<String> = [],
 ) -> String {
   serialize_json(v: belt_workflow_attempts_json_value_for_instance(
     instance: instance,
     observed: observed,
+    items: items,
     stale_nodes: stale_nodes,
   ))
 }
@@ -11111,25 +11221,25 @@ fn belt_workflow_attempts_http_status(
 }
 
 type BeltStopResult
-  = StopProcessStopped { node_id: String, session_name: String }
+  = StopProcessStopped { node_id: MintedIdentity, session_name: String }
   | StopRetainedSessionCleared {
-      node_id: String,
+      node_id: MintedIdentity,
       session_name: String,
       exit_code: Int,
     }
   | StopSignaledSessionCleared {
-      node_id: String,
+      node_id: MintedIdentity,
       session_name: String,
       signal: Int,
     }
-  | StopDisabled { node_id: String, instance_id: String, reason: String }
-  | StopRefusedResult { node_id: String, reason: String }
-  | StopObserveRefused { node_id: String, reason: String }
-  | StopTeardownFailed { node_id: String, session_name: String, detail: String }
+  | StopDisabled { node_id: MintedIdentity, instance_id: String, reason: String }
+  | StopRefusedResult { node_id: MintedIdentity, reason: String }
+  | StopObserveRefused { node_id: MintedIdentity, reason: String }
+  | StopTeardownFailed { node_id: MintedIdentity, session_name: String, detail: String }
 
 fn belt_stop_node_for_instance(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
 ) -> BeltStopResult {
   match instance.actuation {
     DashboardObserveOnly =>
@@ -11150,7 +11260,7 @@ fn belt_stop_node_for_instance(
           }
         RecordedFingerprintsOk { recorded } =>
       match dispatch_tmux_session_scope_for_recorded(
-        node_id: node_id as RoadmapNodeId,
+        node_id: node_id as MintedIdentity,
         recorded: recorded,
         selection: dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation),
       ) {
@@ -11346,7 +11456,7 @@ fn belt_sessions_json_value(o: BeltObserve) -> JsonValue {
         json_kv(key: "sessions", value: json_array(elements: live |> map(sess => {
           let cleanup = dispatch_session_cleanup_for_live_session(sess: sess)
           json_object(members: [
-            json_kv(key: "node_id", value: json_string(s: sess.node_id)),
+            json_kv(key: "node_id", value: json_string(s: sess.node_id as String)),
             json_kv(key: "session_name", value: json_string(s: sess.session_name)),
             json_kv(key: "session_presence", value: json_string(s: "present")),
             json_kv(key: "process_state", value: json_string(
@@ -11411,8 +11521,8 @@ type BeltNodeLookup
   | NodeMissing
   | AuthorityProjectionRefused { detail: String }
 
-fn belt_find_node_in(nodes: List<RoadmapNode>, node_id: String) -> BeltNodeLookup {
-  let matches = nodes |> filter(n => n.node == node_id)
+fn belt_find_node_in(nodes: List<RoadmapNode>, node_id: MintedIdentity) -> BeltNodeLookup {
+  let matches = nodes |> filter(n => n.identity == node_id)
   fold(matches, init: NodeMissing, f: fn(acc, n) {
     match acc {
       NodeFound { node: _ } => acc
@@ -11422,7 +11532,7 @@ fn belt_find_node_in(nodes: List<RoadmapNode>, node_id: String) -> BeltNodeLooku
   })
 }
 
-fn belt_lookup_node(node_id: String) -> BeltNodeLookup {
+fn belt_lookup_node(node_id: MintedIdentity) -> BeltNodeLookup {
   match roadmap_plan_projection() {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       AuthorityProjectionRefused { detail: detail }
@@ -11431,7 +11541,7 @@ fn belt_lookup_node(node_id: String) -> BeltNodeLookup {
   }
 }
 
-fn belt_lookup_node_for_instance(instance: HostDashboardInstance, node_id: String) -> BeltNodeLookup {
+fn belt_lookup_node_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> BeltNodeLookup {
   match roadmap_plan_projection_for_instance(instance: instance) {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       AuthorityProjectionRefused { detail: detail }
@@ -11629,7 +11739,7 @@ fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStand
 
 fn belt_dispatch_node_for_instance(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: RoadmapNodeId,
   grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged(
@@ -11641,9 +11751,113 @@ fn belt_dispatch_node_for_instance(
   )
 }
 
+type BeltAddressedItem
+  = BeltItemAddressed { identity: MintedIdentity }
+  | BeltItemAddressRefused { detail: String }
+
+fn belt_addressed_item_for_instance(instance: HostDashboardInstance, addressed: String) -> BeltAddressedItem {
+  let subject = attempt_subject_of_key(key: addressed)
+  match subject {
+    AttemptSubjectMinted { identity } => BeltItemAddressed { identity: identity }
+    AttemptSubjectUnaddressable { key: _ } =>
+      BeltItemAddressRefused { detail: attempt_subject_refusal_detail(read: subject, located: "the addressed item") }
+    AttemptSubjectNotMinted { key: name } =>
+      match roadmap_plan_projection_for_instance(instance: instance) {
+        RoadmapAuthorityProjectionRefused { detail: detail } =>
+          BeltItemAddressRefused { detail: join(["the plan that names item ", name, " could not be read: ", detail], "") }
+        RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+          match (doc_all_nodes(doc: doc) |> filter(n => (n.node as String) == name)).first() {
+            Present { value: item } => BeltItemAddressed { identity: item.identity }
+            Absent => BeltItemAddressRefused { detail: join(["no declared item is named ", name], "") }
+          }
+      }
+  }
+}
+
+type BeltItemsByIdentity
+  = BeltItemsIndexed { by_identity: Map<String, RoadmapNode> }
+  | BeltItemsUnindexed { detail: String }
+
+fn belt_items_by_identity_of(nodes: List<RoadmapNode>) -> Map<String, RoadmapNode> {
+  let empty: Map<String, RoadmapNode> = empty_map()
+  fold(nodes, init: empty, f: fn(acc, n) { map_insert(m: acc, key: n.identity as String, value: n) })
+}
+
+fn belt_items_by_identity_for_instance(instance: HostDashboardInstance) -> BeltItemsByIdentity {
+  belt_items_by_identity_of_plan(plan: roadmap_plan_projection_for_instance(instance: instance))
+}
+
+fn belt_items_by_identity_of_plan(plan: RoadmapAuthorityProjection) -> BeltItemsByIdentity {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: detail } => BeltItemsUnindexed { detail: detail }
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      BeltItemsIndexed { by_identity: belt_items_by_identity_of(nodes: doc_all_nodes(doc: doc)) }
+  }
+}
+
+type BeltItemNamedRead
+  = BeltItemNamed { node: RoadmapNodeId }
+  | BeltItemUnnamed { detail: String }
+
+fn belt_item_named(items: BeltItemsByIdentity, node_id: MintedIdentity) -> BeltItemNamedRead {
+  match items {
+    BeltItemsUnindexed { detail } =>
+      BeltItemUnnamed { detail: join(["the plan that names the attempt's item could not be read: ", detail], "") }
+    BeltItemsIndexed { by_identity } =>
+      match map_lookup(m: by_identity, key: node_id as String) {
+        Absent => BeltItemUnnamed { detail: join(["no declared item carries the attempt's identity ", node_id as String], "") }
+        Present { value: item } => BeltItemNamed { node: item.node }
+      }
+  }
+}
+
+fn belt_attempt_membership(instance: HostDashboardInstance, node_id: MintedIdentity) -> ProjectMembership {
+  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
+    BeltItemNamed { node } => node_project_membership(node_id: node as String, memberships: roadmap_memberships())
+    BeltItemUnnamed { detail: _ } => MembershipAmbiguous { arcs: [] }
+  }
+}
+
+fn belt_attempt_project_key(instance: HostDashboardInstance, node_id: MintedIdentity) -> String? {
+  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
+    BeltItemUnnamed { detail: _ } => none
+    BeltItemNamed { node } =>
+      match project_key_for_node(node_id: node as String, memberships: roadmap_memberships()) {
+        Absent => none
+        Present { value: key } => if key == (node as String) { Present { value: node_id as String } } else { Present { value: key } }
+      }
+  }
+}
+
+fn belt_project_member_identities(instance: HostDashboardInstance, arc: String) -> List<String> {
+  let names = project_member_ids(arc: arc, memberships: roadmap_memberships())
+  match roadmap_plan_projection_for_instance(instance: instance) {
+    RoadmapAuthorityProjectionRefused { detail: _ } => names
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } => {
+      let by_name = lineage_index(nodes: doc_all_nodes(doc: doc))
+      names |> map(name => match lineage_lookup(index: by_name, id: name) {
+        Present { value: item } => item.identity as String
+        Absent => name
+      })
+    }
+  }
+}
+
+fn belt_attempt_lineage_terminal_read(
+  instance: HostDashboardInstance,
+  items: BeltItemsByIdentity,
+  node_id: MintedIdentity,
+  history: RoadmapAcceptanceEventHistoryLoad,
+) -> BeltNodeLineageTerminal {
+  match belt_item_named(items: items, node_id: node_id) {
+    BeltItemUnnamed { detail } => LineageTerminalUnreadable { reason: detail }
+    BeltItemNamed { node } => belt_node_lineage_terminal_read(instance: instance, node_id: node as String, history: history)
+  }
+}
+
 fn belt_node_launch_refusal(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: RoadmapNodeId,
   history: RoadmapAcceptanceEventHistoryLoad,
 ) -> LaunchRefusal? {
   match belt_node_lineage_terminal_read(instance: instance, node_id: node_id, history: history) {
@@ -11660,7 +11874,7 @@ fn belt_node_launch_refusal(
 fn belt_dispatch_node_for_instance_over(
   instance: HostDashboardInstance,
   plan: fn() -> RoadmapAuthorityProjection,
-  node_id: String,
+  node_id: RoadmapNodeId,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
   cause: LaunchCause,
@@ -11692,7 +11906,7 @@ fn belt_dispatch_node_staged(
   instance: HostDashboardInstance,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
-  node_id: String,
+  node_id: RoadmapNodeId,
   grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged_over(
@@ -11712,7 +11926,7 @@ fn belt_dispatch_node_staged_over(
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
   merged: List<Int>,
-  node_id: String,
+  node_id: RoadmapNodeId,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
   cause: LaunchCause,
@@ -11733,8 +11947,11 @@ fn belt_dispatch_node_staged_over(
     LaunchAdmitted { identity } =>
       match (match graph {
         LaunchGraphUnobserved { detail } => AuthorityProjectionRefused { detail: detail }
-        LaunchGraphProjected { nodes, edges: _, readiness: _ } =>
-          belt_find_node_in(nodes: nodes, node_id: node_id)
+        LaunchGraphProjected { nodes: _, edges: _, readiness } =>
+          match lineage_lookup(index: readiness.lineage, id: node_id as String) {
+            Present { value: found } => NodeFound { node: found }
+            Absent => NodeMissing
+          }
       }) {
         AuthorityProjectionRefused { detail } =>
           SpawnFailed {
@@ -11952,7 +12169,7 @@ data belt_dispatch_leaf_env_var: NonEmptyStr = "GUNBC_BELT_LEAF" as NonEmptyStr
 fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: String) -> ClaimGrainParse {
   let words = split(s: trim(s: declaration), delimiter: "/")
   if declaration == "" || trim(s: declaration) == "" {
-    roadmap_claim_grain_parse(node: node_id, leaf_stage: "", leaf_piece: "", leaf_member: "")
+    Parsed { grain: Pathless }
   } else if count(words) != 3 {
     Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["expected three coordinates <stage>/<piece>/<member>, got ", to_string(value: count(words)), " -- an undeclared leaf is a dispatch with the variable unset, not a shorter spelling"], "") }
   } else {
@@ -11963,7 +12180,10 @@ fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: Str
         Present { value: piece } => match words[2] {
           Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the third coordinate is missing" }
           Present { value: member } =>
-            roadmap_claim_grain_parse(node: node_id, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+            match plan_roadmap_node_identity(node: node_id) {
+              Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["the plan mints no identity for issue ", node_id as String, ", so the leaf this dispatch declares cannot be addressed"], "") }
+              Present { value: identity } => roadmap_claim_grain_parse(identity: identity, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+            }
         }
       }
     }
@@ -12006,18 +12226,18 @@ fn belt_dispatch_node_cli() -> ProcessExit {
 
 type BeltPublishOutcome
   = PublishRecorded {
-      node_id: String,
+      node_id: MintedIdentity,
       head_sha: String,
       outcome_key: String,
     }
-  | PublishAlreadyRecorded { node_id: String, head_sha: String }
-  | PublishEvidenceUnreadable { node_id: String, detail: String }
-  | PublishWriteFailed { node_id: String, detail: String }
-  | PublishDeferred { node_id: String, reason: String }
-  | PublishRequested { node_id: String, head_sha: String, request_path: String }
+  | PublishAlreadyRecorded { node_id: MintedIdentity, head_sha: String }
+  | PublishEvidenceUnreadable { node_id: MintedIdentity, detail: String }
+  | PublishWriteFailed { node_id: MintedIdentity, detail: String }
+  | PublishDeferred { node_id: MintedIdentity, reason: String }
+  | PublishRequested { node_id: MintedIdentity, head_sha: String, request_path: String }
 
 fn belt_publication_subject_for(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   branch: String,
   base_branch: NonEmptyStr,
@@ -12068,7 +12288,7 @@ fn belt_publication_subject_for_node(
           PublicationSubjectUnobserved { reason: reason as String }
         DestinationGithubRepositoryObserved { repository } =>
           belt_publication_subject_for(
-            node_id: node.node as String,
+            node_id: node.identity as String,
             attempt_key: attempt_key,
             branch: branch,
             base_branch: base_branch,
@@ -12084,7 +12304,7 @@ type BeltPublishGate
   | PublishHalted { outcome: BeltPublishOutcome }
 
 fn belt_publish_gate(
-  node_id: String,
+  node_id: MintedIdentity,
   subject: RoadmapPublicationSubject,
   existing: PublicationReceiptSource,
 ) -> BeltPublishGate {
@@ -12125,7 +12345,7 @@ fn belt_publish_gate(
   }
 }
 
-fn belt_publish_lost(node_id: String, error: String) -> BeltPublishOutcome {
+fn belt_publish_lost(node_id: MintedIdentity, error: String) -> BeltPublishOutcome {
   PublishWriteFailed {
     node_id: node_id,
     detail: join([
@@ -12137,7 +12357,7 @@ fn belt_publish_lost(node_id: String, error: String) -> BeltPublishOutcome {
 
 fn belt_publish_attempt_receipt(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   subject: RoadmapPublicationSubject,
   receipt: PublicationReceipt,
@@ -12161,19 +12381,19 @@ fn belt_publish_attempt_receipt(
 
 fn belt_publish_admission_for(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   subject: RoadmapPublicationSubject,
 ) -> PublishAdmission {
   let selection = belt_verification_selection_observe(
     instance: instance,
-    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
     head_sha: subject.expected_head as String,
   )
   let source = belt_verification_receipt_source(
     instance: instance,
-    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
     selection: selection,
   )
@@ -12210,7 +12430,7 @@ fn belt_publish_admission_for(
                 PublishAdmitted =>
                   belt_review_admission(
                     instance: instance,
-                    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                    node_id: node_id as MintedIdentity,
                     attempt_key: attempt_key,
                     head_sha: subject.expected_head as String,
                   )
@@ -12222,7 +12442,7 @@ fn belt_publish_admission_for(
 
 fn belt_review_admission(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> PublishAdmission {
@@ -12239,7 +12459,7 @@ fn belt_review_admission(
 
 fn belt_audit_evidence(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> List<CriterionReviewEvidence> {
@@ -12280,7 +12500,7 @@ fn belt_audit_attempt_for_instance(instance: HostDashboardInstance, admitted: Ad
 }
 
 fn belt_audit_verified_attempt(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, verification_detail: String) -> BeltReviewOutcome {
-  let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = progress.node_id as MintedIdentity
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: progress.attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
   match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_rev_parse_head_args()), workdir: worktree) {
@@ -12413,18 +12633,18 @@ fn belt_review_admitted_call_ids(candidates: List<ReviewCall>, launch: Nat) -> L
 
 fn belt_review_carried_approval(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   head: String,
   plan: ReviewPlan,
   call: ReviewCall,
   round: Int,
 ) -> ReviewReceiptSource {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let nid = node_id as MintedIdentity
   let priors = map(review_round_indices_below(round: round), r => belt_review_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head, criterion_key: belt_review_call_key(plan: plan, call: call, round: r)))
   review_carried_approval(prior_receipts: priors)
 }
-fn belt_review_call_needs_launch(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
+fn belt_review_call_needs_launch(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
   if !review_reuse_is_permitted(plan: plan) {
     true
   } else {
@@ -12432,9 +12652,9 @@ fn belt_review_call_needs_launch(instance: HostDashboardInstance, node_id: Strin
   }
 }
 
-fn belt_review_call_needs_launch_recorded(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
+fn belt_review_call_needs_launch_recorded(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
   let key = belt_review_call_key(plan: plan, call: call, round: round)
-  match belt_review_receipt_source(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key, head_sha: head, criterion_key: key) {
+  match belt_review_receipt_source(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key, head_sha: head, criterion_key: key) {
     ReviewReceiptAbsent => match belt_review_process(instance: instance, node_id: node_id, attempt_key: attempt_key, criterion_key: key, head_sha: head) {
       WorkerProcessAbsent => match belt_review_carried_approval(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head, plan: plan, call: call, round: round) {
         ReviewReceiptPresent { text: _ } => false
@@ -12454,7 +12674,7 @@ fn belt_audit_spawn(instance: HostDashboardInstance, admitted: AdmittedAttemptSt
 }
 
 fn belt_audit_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, worktree: String, head: String, verification_detail: String) -> BeltReviewOutcome {
-  let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let node_id = progress.node_id as MintedIdentity
   match belt_lookup_node(node_id: progress.node_id) {
     AuthorityProjectionRefused { detail } => ReviewDeferred { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: join(["roadmap authority projection refused: ", detail], "") }
     NodeMissing => ReviewDeferred { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: "the roadmap authority declares no node with this id, so there is no approved goal to audit against" }
@@ -13074,11 +13294,12 @@ type BeltVerificationDetail
   = VerificationDetailObserved { detail: String }
   | VerificationDetailUnreadable { reason: String }
 
-fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerificationDetail {
+fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow) -> BeltVerificationDetail {
   match belt_attempt_verification_evidence(
+    workflow_observation: workflow_observation,
     instance: instance,
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
-    node_id: node_id as RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
   ) {
     AttemptVerificationUnreadable { reason } =>
@@ -13089,17 +13310,19 @@ fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: Str
 
 fn belt_review_computation_for_window(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewComputation {
-  match belt_review_verification_detail(instance: instance, node_id: node_id as String, attempt_key: attempt_key) {
+  match belt_review_verification_detail(workflow_observation: workflow_observation, instance: instance, node_id: node_id as String, attempt_key: attempt_key) {
     VerificationDetailUnreadable { reason } => BeltReviewComputationRefused { reason: reason }
     VerificationDetailObserved { detail: verification_detail } => {
       let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
       let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
       belt_review_computation_for_window_with_evidence(
+        workflow_observation: workflow_observation,
         instance: instance,
         node_id: node_id,
         base_sha: base_sha,
@@ -13119,13 +13342,14 @@ fn belt_review_computation_for_window(
 
 fn belt_review_computation_for_window_with_evidence(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   base_sha: String,
   head_sha: String,
   verification_detail: String,
   evidence: BeltWindowEvidence,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewComputation {
-  match belt_lookup_node_for_instance(instance: instance, node_id: node_id as String) {
+  match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail } => BeltReviewComputationRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
     NodeMissing => BeltReviewComputationRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
     NodeFound { node } => {
@@ -13152,7 +13376,7 @@ type BeltReviewComparisonArms
 
 fn belt_review_comparison_arms(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
@@ -13198,13 +13422,15 @@ fn belt_review_plan_of_computation(computation: BeltReviewComputation) -> BeltRe
 
 fn belt_review_plan_from_window(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewPlan {
   belt_review_plan_of_computation(
     computation: belt_review_computation_for_window(
+      workflow_observation: workflow_observation,
       instance: instance,
       node_id: node_id,
       attempt_key: attempt_key,
@@ -13216,9 +13442,10 @@ fn belt_review_plan_from_window(
 
 fn belt_review_plan_for_head(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewPlan {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
@@ -13226,6 +13453,7 @@ fn belt_review_plan_for_head(
     ExecFailed { program: _, exit_code: _, stderr } => BeltReviewPlanRefused { reason: join(["the review base could not be computed: ", stderr], "") }
     ExecRefused { program: _, reason } => BeltReviewPlanRefused { reason: reason }
     ExecOk { stdout: base } => belt_review_plan_from_window(
+      workflow_observation: workflow_observation,
       instance: instance,
       node_id: node_id,
       attempt_key: attempt_key,
@@ -13248,14 +13476,14 @@ fn belt_review_round_for_head(store: AttemptState, head: String) -> ReviewRoundR
   }
 }
 
-fn belt_review_round_of_head(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head: String) -> ReviewRoundReading {
+fn belt_review_round_of_head(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String) -> ReviewRoundReading {
   match attempt_state_open(instance: instance, node: node_id as String, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => ReviewRoundUnreadable { detail: detail }
     AttemptStateReady { store } => belt_review_round_for_head(store: store, head: head)
   }
 }
 
-fn belt_review_round_advance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head: String) -> ReviewRoundAdvance {
+fn belt_review_round_advance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String) -> ReviewRoundAdvance {
   match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
     ReviewRoundUnreadable { detail } =>
       ReviewRoundAdvanceRefused { reason: join(["the current review round could not be read, so it cannot be advanced: ", detail], "") }
@@ -13286,7 +13514,7 @@ fn belt_review_call_key(plan: ReviewPlan, call: ReviewCall, round: Int) -> Strin
 
 fn belt_review_observations(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
   plan: ReviewPlan,
@@ -13319,11 +13547,12 @@ fn belt_review_observations(
 
 fn belt_review_report(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
+  workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> ReviewReport {
-  match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
+  match belt_review_plan_for_head(workflow_observation: workflow_observation, instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
     BeltReviewPlanRefused { reason } => review_report_refused(reason: join(["the review plan could not be built: ", reason], ""))
     BeltReviewPlanned { plan } =>
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head_sha) {
@@ -13339,7 +13568,7 @@ fn belt_review_report(
 
 fn belt_review_receipt_source(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
   criterion_key: String,
@@ -13355,14 +13584,14 @@ fn belt_review_receipt_source(
 
 fn belt_review_outcome_read(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   criterion_key: String,
   head_sha: String,
 ) -> ReviewJoinedOutcome {
   review_outcome_join(
     coordinate: ReviewLaunchCoordinate { node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha },
-    reading: review_verdict_reading(receipt: belt_review_receipt_source(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key, head_sha: head_sha, criterion_key: criterion_key)),
+    reading: review_verdict_reading(receipt: belt_review_receipt_source(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key, head_sha: head_sha, criterion_key: criterion_key)),
     exit_observation: attempt_exit_record_observe(
       instance_root: instance.instance_root as String,
       node_id: node_id,
@@ -13372,7 +13601,7 @@ fn belt_review_outcome_read(
   )
 }
 
-fn belt_review_process(instance: HostDashboardInstance, node_id: String, attempt_key: String, criterion_key: String, head_sha: String) -> WorkerProcessEvidence {
+fn belt_review_process(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, criterion_key: String, head_sha: String) -> WorkerProcessEvidence {
   belt_launch_process(
     instance: instance,
     node_id: node_id,
@@ -13383,7 +13612,7 @@ fn belt_review_process(instance: HostDashboardInstance, node_id: String, attempt
   )
 }
 
-fn belt_launch_process(instance: HostDashboardInstance, node_id: String, attempt_key: String, unit: NonEmptyStr, role: AttemptUnitRole, metered: MeteredRole) -> WorkerProcessEvidence {
+fn belt_launch_process(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, unit: NonEmptyStr, role: AttemptUnitRole, metered: MeteredRole) -> WorkerProcessEvidence {
   let loaded = attempt_unit_observation(unit: unit)
   let observation = match loaded {
     AttemptUnitAbsent => {
@@ -13403,8 +13632,8 @@ fn belt_launch_process(instance: HostDashboardInstance, node_id: String, attempt
   worker_process_from_attempt_unit(observation: observation, unit: unit)
 }
 
-fn belt_launch_start_standing(instance: HostDashboardInstance, node_id: String, attempt_key: String, metered: MeteredRole) -> AttemptUnitStartStanding {
-  let roster = metering_roster_for_attempt(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key)
+fn belt_launch_start_standing(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, metered: MeteredRole) -> AttemptUnitStartStanding {
+  let roster = metering_roster_for_attempt(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key)
   match roster {
     RosterRefused { cause } => AttemptUnitStartUnread { reason: join(["the launch roster could not be read: ", cause], "") }
     RosterOpen { launches: _ } =>
@@ -13416,10 +13645,10 @@ fn belt_launch_start_standing(instance: HostDashboardInstance, node_id: String, 
 
 type BeltReviewOutcome
   = ReviewSpawned { node_id: String, criterion: String, unit: String }
-  | ReviewSkipped { node_id: String, criterion: String, reason: String }
-  | ReviewDeferred { node_id: String, criterion: String, reason: String }
-  | ReviewFailed { node_id: String, criterion: String, detail: String }
-  | ReviewPlanSuperseded { node_id: String, stale_verdicts: Int, revision: String }
+  | ReviewSkipped { node_id: MintedIdentity, criterion: String, reason: String }
+  | ReviewDeferred { node_id: MintedIdentity, criterion: String, reason: String }
+  | ReviewFailed { node_id: MintedIdentity, criterion: String, detail: String }
+  | ReviewPlanSuperseded { node_id: MintedIdentity, stale_verdicts: Int, revision: String }
 
 fn belt_review_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress) -> List<BeltReviewOutcome> {
   match workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment) {
@@ -13440,8 +13669,8 @@ fn belt_review_verified_attempt(instance: HostDashboardInstance, admitted: Admit
   belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: progress.node_id, attempt_key: progress.attempt_key)
 }
 
-fn belt_review_head_of_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String? {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_head_of_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> String? {
+  let nid = node_id as MintedIdentity
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadObserved { revision } => Present { value: revision as String }
@@ -13458,18 +13687,18 @@ type ReviewRoundAdvance
   | ReviewRoundAdvanceRefused { reason: String }
 
 type BeltReviewResumeResult
-  = BeltReviewResumed { node_id: String, attempt_key: String, round: Int, report: ReviewReport }
-  | BeltReviewResumeRefused { node_id: String, attempt_key: String, reason: String }
+  = BeltReviewResumed { node_id: MintedIdentity, attempt_key: String, round: Int, report: ReviewReport }
+  | BeltReviewResumeRefused { node_id: MintedIdentity, attempt_key: String, reason: String }
 
-fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltReviewResumeResult {
+fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltReviewResumeResult {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: work_withheld_text(w: withheld) }
     AttemptStepAdmitted { admitted } => belt_review_resume_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltReviewResumeResult {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> BeltReviewResumeResult {
+  let nid = node_id as MintedIdentity
   match belt_review_head_of_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Absent =>
       BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: "the review head could not be observed; nothing can be resumed under an unknown head" }
@@ -13498,7 +13727,7 @@ fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: Admitt
   }
 }
 
-fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: RoadmapNodeId, attempt_key: String, head: String) -> ReviewRoundAdvance {
+fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, head: String) -> ReviewRoundAdvance {
   match belt_review_round_advance(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
     ReviewRoundAdvanced { round } => {
       belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id as String, attempt_key: attempt_key)
@@ -13508,8 +13737,8 @@ fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitte
   }
 }
 
-fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> List<BeltReviewOutcome> {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> List<BeltReviewOutcome> {
+  let nid = node_id as MintedIdentity
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
   match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_rev_parse_head_args()), workdir: worktree) {
@@ -13541,14 +13770,14 @@ fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: Admi
 fn belt_review_round_cohort_for_plan(
   instance: HostDashboardInstance,
   admitted: AdmittedAttemptStep,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   worktree: String,
   head: String,
   round: Int,
   plan: ReviewPlan,
 ) -> List<BeltReviewOutcome> {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let nid = node_id as MintedIdentity
   let superseded = belt_review_supersession(instance: instance, node_id: nid, attempt_key: attempt_key, head: head, plan: plan)
   let candidates = filter(plan.calls, call => belt_review_call_needs_launch(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head, plan: plan, call: call, round: round))
   let admission =
@@ -13573,7 +13802,7 @@ fn belt_review_round_cohort_for_plan(
 
 fn belt_review_retry_standing(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   segments: List<WorkflowSegment>,
 ) -> RefusedRetryStanding {
@@ -13591,7 +13820,7 @@ type BeltReviewRefusalReading
   = BeltReviewRefusalJoined { round: Int, standings: List<CriterionStanding> }
   | BeltReviewRefusalUnreadable { reason: String }
 
-fn belt_review_refusal_reading(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltReviewRefusalReading {
+fn belt_review_refusal_reading(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltReviewRefusalReading {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } => BeltReviewRefusalUnreadable { reason: join(["the review head could not be observed to classify the refusal: ", reason], "") }
@@ -13620,12 +13849,12 @@ fn belt_review_refusal_retry_standing(reading: BeltReviewRefusalReading) -> Refu
   }
 }
 
-fn belt_review_retry_standing_of_refused(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> RefusedRetryStanding {
+fn belt_review_retry_standing_of_refused(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> RefusedRetryStanding {
   belt_review_refusal_retry_standing(reading: belt_review_refusal_reading(instance: instance, node_id: node_id, attempt_key: attempt_key))
 }
 
-fn belt_review_report_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ReviewReport {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_report_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> ReviewReport {
+  let nid = node_id as MintedIdentity
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } => review_report_absent(reason: join(["the attempt head is unobserved: ", reason], ""))
@@ -13635,7 +13864,7 @@ fn belt_review_report_for_instance(instance: HostDashboardInstance, node_id: Str
 
 fn belt_review_supersession(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head: String,
   plan: ReviewPlan,
@@ -13657,8 +13886,8 @@ fn belt_review_supersession(
   }
 }
 
-fn belt_review_call(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int, room: ReviewLaunchRoom) -> BeltReviewOutcome {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_call(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int, room: ReviewLaunchRoom) -> BeltReviewOutcome {
+  let nid = node_id as MintedIdentity
   let key = belt_review_call_key(plan: plan, call: call, round: round)
   match belt_review_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head, criterion_key: key) {
     ReviewReceiptPresent { text: _ } => ReviewSkipped { node_id: node_id, criterion: call.id, reason: "a verdict is recorded for this head, plan revision and criterion" }
@@ -13685,15 +13914,15 @@ fn belt_review_call(instance: HostDashboardInstance, admitted: AdmittedAttemptSt
   }
 }
 
-fn belt_review_spawn(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
+fn belt_review_spawn(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Present { value: why } => ReviewFailed { node_id: node_id, criterion: call.id, detail: why }
     Absent => belt_review_spawn_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head, plan: plan, call: call, round: round)
   }
 }
 
-fn belt_review_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
-  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+fn belt_review_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
+  let nid = node_id as MintedIdentity
   let key = belt_review_call_key(plan: plan, call: call, round: round)
   match instance.toolchain.systemd_run {
     Absent => ReviewDeferred { node_id: node_id, criterion: call.id, reason: "the toolchain declares no systemd-run; the reviewer needs a transient unit" }
@@ -13741,7 +13970,7 @@ fn belt_review_outcome_json(o: BeltReviewOutcome) -> JsonValue {
 fn belt_integration_receipt_observe(
   instance: HostDashboardInstance,
   worktree: String,
-  node_id: RoadmapNodeId,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> IntegrationReceiptObservation {
@@ -13840,7 +14069,7 @@ fn belt_candidate_subject_reading(
 
 fn belt_candidate_verification_passed(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> BeltCandidateVerdict {
@@ -13852,13 +14081,13 @@ fn belt_candidate_verification_passed(
     NodeFound { node } => {
       let selection = belt_verification_selection_observe(
         instance: instance,
-        node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        node_id: node_id as MintedIdentity,
         attempt_key: attempt_key,
         head_sha: head_sha,
       )
       let source = belt_verification_receipt_source(
         instance: instance,
-        node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        node_id: node_id as MintedIdentity,
         attempt_key: attempt_key,
         selection: selection,
       )
@@ -13866,7 +14095,7 @@ fn belt_candidate_verification_passed(
         node: node,
         attempt_key: attempt_key,
         branch: dispatch_branch_name(
-          node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+          node_id: node_id as MintedIdentity,
           attempt_key: attempt_key,
         ),
         head: head_sha as CommitSha,
@@ -14110,11 +14339,12 @@ type BeltLegacyCaptureBase {
 
 fn belt_legacy_capture_base(instance: HostDashboardInstance, source: RepositoryCommit) -> BeltBaseSha {
   match belt_candidate_commit_subject(message: source.message) {
-    Absent => BaseShaUnobserved { reason: join(["commit ", to_string(minted_id_ordinal(id: source.reference.identity)), "'s message '", source.message, "' names no capturing attempt"], "") }
-    Present { value: subject } =>
+    NotACandidateCommit => BaseShaUnobserved { reason: join(["commit ", to_string(minted_id_ordinal(id: source.reference.identity)), "'s message '", source.message, "' names no capturing attempt"], "") }
+    CandidateCommitSubjectRefused { detail } => BaseShaUnobserved { reason: join(["commit ", to_string(minted_id_ordinal(id: source.reference.identity)), "'s capturing attempt is refused: ", detail], "") }
+    CandidateCommitSubjectHeld { subject } =>
       belt_scm_base_sha_observe(
         instance: instance,
-        node_id: subject.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        node_id: subject.node_id,
         attempt_key: subject.attempt_key,
       )
   }
@@ -14158,8 +14388,9 @@ fn belt_legacy_intake_plan(commits: List<RepositoryCommit>, observed: List<BeltL
                         RootCommit => BeltLegacyPlanAcc { records: concat([LegacyIntakeRecord { commit: c.reference, intake: IntakeBase { revision: base_revision }, work: NoWork }], acc.records), refused: none }
                         DescendsFrom { parent: _ } =>
                           match belt_candidate_commit_subject(message: c.message) {
-                            Absent => BeltLegacyPlanAcc { records: concat([LegacyIntakeRecord { commit: c.reference, intake: IntakeNone, work: NoWork }], acc.records), refused: none }
-                            Present { value: subject } =>
+                            NotACandidateCommit => BeltLegacyPlanAcc { records: concat([LegacyIntakeRecord { commit: c.reference, intake: IntakeNone, work: NoWork }], acc.records), refused: none }
+                            CandidateCommitSubjectRefused { detail } => BeltLegacyPlanAcc { records: acc.records, refused: Present { value: join(["candidate ", to_string(minted_id_ordinal(id: c.reference.identity)), "'s capturing attempt is refused: ", detail], "") } }
+                            CandidateCommitSubjectHeld { subject } =>
                               match (observed |> filter(o => o.commit == minted_id_ordinal(id: c.reference.identity))).first() {
                                 Absent => BeltLegacyPlanAcc { records: acc.records, refused: Present { value: join(["candidate ", to_string(minted_id_ordinal(id: c.reference.identity)), "'s capture base was not observed"], "") } }
                                 Present { value: o } =>
@@ -14209,7 +14440,7 @@ fn belt_scm_intake_convert(instance: HostDashboardInstance, project_key: String)
     RepositoryLoaded { path: _, envelope, generation } => {
       let observed = envelope.commits
         |> filter(c => match c.intake {
-          IntakeUnrecordedByFormat => match belt_candidate_commit_subject(message: c.message) { Present { value: _ } => true Absent => false }
+          IntakeUnrecordedByFormat => match belt_candidate_commit_subject(message: c.message) { CandidateCommitSubjectHeld { subject: _ } => true CandidateCommitSubjectRefused { detail: _ } => false NotACandidateCommit => false }
           IntakeNone => false
           IntakeBase { revision: _ } => false
           IntakeAdvance { from: _, to: _ } => false
@@ -14486,7 +14717,7 @@ type BeltRecapture
   | RecaptureRefused { detail: String }
   | RecapturePoisoned { detail: String }
 
-fn belt_scm_recapture(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: String, attempt_key: String) -> BeltRecapture {
+fn belt_scm_recapture(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: MintedIdentity, attempt_key: String) -> BeltRecapture {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Present { value: why } => RecapturePoisoned { detail: why }
     Absent => belt_scm_recapture_bound(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
@@ -14496,10 +14727,10 @@ fn belt_scm_recapture(instance: HostDashboardInstance, admitted: AdmittedAttempt
 fn belt_scm_recapture_bound(
   instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   project_key: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltRecapture {
-  match project_key_for_node(node_id: node_id, memberships: roadmap_memberships()) {
+  match belt_attempt_project_key(instance: instance, node_id: node_id) {
     Absent => RecapturePoisoned { detail: "multiple authored parents name this node; project ownership is ambiguous" }
     Present { value: derived } =>
       if derived != project_key {
@@ -14509,7 +14740,7 @@ fn belt_scm_recapture_bound(
       } else {
         let worktree = dispatch_worktree_path_for_instance(
           instance: instance,
-          node_id: node_id as RoadmapNodeId,
+          node_id: node_id as MintedIdentity,
           attempt_key: attempt_key,
         )
         match belt_commit_git(instance: instance, worktree: worktree, args: shape_git_status_porcelain_nul_args()) {
@@ -14521,7 +14752,7 @@ fn belt_scm_recapture_bound(
             match belt_scm_recapture_preconditions(
               porcelain_nul: stdout,
               head: belt_worktree_head_observe(instance: instance, worktree: worktree),
-              base: belt_scm_base_sha_observe(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key),
+              base: belt_scm_base_sha_observe(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key),
             ) {
               RecaptureWorktreeDirty =>
                 RecaptureRefused { detail: "the attempt worktree is dirty: recapture reads the committed tree, and a dirty tree is the tick's capture job" }
@@ -14532,7 +14763,7 @@ fn belt_scm_recapture_bound(
                 match belt_scm_recapture_capture_gate(observation: belt_submission_capture_for_head(
                   instance: instance,
                   worktree: worktree,
-                  node_id: node_id as RoadmapNodeId, attempt_key: attempt_key,
+                  node_id: node_id as MintedIdentity, attempt_key: attempt_key,
                   head_sha: head_sha,
                 )) {
                   RecaptureCaptureRefused { detail } => RecaptureRefused { detail: detail }
@@ -14541,7 +14772,7 @@ fn belt_scm_recapture_bound(
                 match belt_scm_capture_candidate_tree(
                   instance: instance,
                   worktree: worktree,
-                  node_id: node_id as RoadmapNodeId,
+                  node_id: node_id as MintedIdentity,
                   attempt_key: attempt_key,
                   message: belt_candidate_commit_message(node_id: node_id, attempt_key: attempt_key) as String,
                   committed_revision: Present { value: head_sha },
@@ -14584,7 +14815,7 @@ fn belt_scm_recapture_bound(
 
 data belt_recapture_receipt_schema: String = "gunbc-belt-recapture/v1"
 
-fn belt_scm_recapture_cli(project_key: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_scm_recapture_cli(project_key: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match belt_dispatch_instance_cli() {
     Absent => exit_failure(reason: "belt_scm_recapture_cli: GUNBC_BELT_INSTANCE_ID names no admitted instance (fail-closed)")
     Present { value: instance } =>
@@ -14595,7 +14826,7 @@ fn belt_scm_recapture_cli(project_key: String, node_id: String, attempt_key: Str
   }
 }
 
-fn belt_scm_recapture_cli_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_scm_recapture_cli_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
       let outcome = belt_scm_recapture(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
       let document = serialize_json(v: match outcome {
         Recaptured { commit_ordinal, repository_path } =>
@@ -14807,7 +15038,7 @@ fn belt_integration_capture_gate(capture: SubmissionCaptureObservation) -> BeltI
   }
 }
 
-fn belt_integrate_candidate_core_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltIntegrationCoreStep {
+fn belt_integrate_candidate_core_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> BeltIntegrationCoreStep {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Present { value: why } => IntegrationCoreUnreadable { detail: why }
     Absent => belt_integrate_candidate_core_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
@@ -14816,16 +15047,16 @@ fn belt_integrate_candidate_core_for_instance(instance: HostDashboardInstance, a
 
 fn belt_integrate_candidate_core_for_instance_bound(
   instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltIntegrationCoreStep {
-  if project_key_for_node(node_id: node_id, memberships: roadmap_memberships()) == none {
+  if belt_attempt_project_key(instance: instance, node_id: node_id) == none {
     IntegrationCoreUnreadable { detail: "project nesting is ambiguous or cyclic" }
   } else {
 
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
   )
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
@@ -14834,7 +15065,7 @@ fn belt_integrate_candidate_core_for_instance_bound(
       match belt_integration_receipt_observe(
         instance: instance,
         worktree: worktree,
-        node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        node_id: node_id as MintedIdentity,
 attempt_key: attempt_key,
         head_sha: revision as String,
       ) {
@@ -14849,7 +15080,7 @@ attempt_key: attempt_key,
       match belt_integration_capture_gate(capture: belt_submission_capture_for_head(
         instance: instance,
         worktree: worktree,
-        node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key,
+        node_id: node_id as MintedIdentity, attempt_key: attempt_key,
         head_sha: revision as String,
       )) {
         IntegrationCaptureStops { step } => step
@@ -14864,7 +15095,7 @@ attempt_key: attempt_key,
             VerificationUnreadable { reason } => IntegrationCoreUnreadable { detail: reason }
             VerificationPassedConfirmed => {
               let edges = declared_roadmap_edges()
-              match node_project_membership(node_id: node_id, memberships: roadmap_memberships()) {
+              match belt_attempt_membership(instance: instance, node_id: node_id) {
                 MembershipAmbiguous { arcs: _ } =>
                   IntegrationCoreUnreadable {
                     detail: "multiple authored parents name this node; project ownership is ambiguous",
@@ -14878,7 +15109,7 @@ attempt_key: attempt_key,
                   match belt_integration_store_ensured(
                     instance: instance,
                     worktree: worktree,
-                    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                    node_id: node_id as MintedIdentity,
                     attempt_key: attempt_key,
                   ) {
                     BeltIntegrationStoreEnsureRefused { detail } => IntegrationCoreUnreadable { detail: detail }
@@ -14907,7 +15138,7 @@ attempt_key: attempt_key,
 
 fn belt_integrate_candidate_for_instance(
   instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltIntegrationStep {
   match belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
@@ -14916,9 +15147,9 @@ fn belt_integrate_candidate_for_instance(
     IntegrationCoreBlocked { detail } => IntegrationStepBlocked { detail: detail }
     IntegrationCoreIntegrated { project_key } => {
       let edges = declared_roadmap_edges()
-      let members = match node_project_membership(node_id: node_id, memberships: roadmap_memberships()) {
+      let members = match belt_attempt_membership(instance: instance, node_id: node_id) {
         MembershipStandalone => [node_id]
-        MembershipMember { arc } => project_member_ids(arc: arc, memberships: roadmap_memberships())
+        MembershipMember { arc } => belt_project_member_identities(instance: instance, arc: arc)
         MembershipAmbiguous { arcs: _ } => [node_id]
       }
       match belt_integration_census(instance: instance, member_ids: members) {
@@ -14952,7 +15183,7 @@ fn belt_integration_census(instance: HostDashboardInstance, member_ids: List<Str
               instance: instance,
               worktree: dispatch_worktree_path_for_instance(
                 instance: instance,
-                node_id: member as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                node_id: member as MintedIdentity,
                 attempt_key: progress.attempt_key,
               ),
             ) {
@@ -14962,10 +15193,10 @@ fn belt_integration_census(instance: HostDashboardInstance, member_ids: List<Str
                   instance: instance,
                   worktree: dispatch_worktree_path_for_instance(
                     instance: instance,
-                    node_id: member as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                    node_id: member as MintedIdentity,
                     attempt_key: progress.attempt_key,
                   ),
-                  node_id: member as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                  node_id: member as MintedIdentity,
 attempt_key: progress.attempt_key,
                   head_sha: revision as String,
                 ) {
@@ -14997,11 +15228,11 @@ attempt_key: progress.attempt_key,
 }
 
 type MemberCensus
-  = MemberCensusIntegrated { node_id: String }
-  | MemberCensusPending { node_id: String }
-  | MemberCensusBlocked { node_id: String }
+  = MemberCensusIntegrated { node_id: MintedIdentity }
+  | MemberCensusPending { node_id: MintedIdentity }
+  | MemberCensusBlocked { node_id: MintedIdentity }
 
-fn belt_publish_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltPublishOutcome {
+fn belt_publish_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> BeltPublishOutcome {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Present { value: why } => PublishEvidenceUnreadable { node_id: node_id, detail: why }
     Absent => belt_publish_attempt_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
@@ -15010,7 +15241,7 @@ fn belt_publish_attempt_for_instance(instance: HostDashboardInstance, admitted: 
 
 fn belt_publish_attempt_for_instance_bound(
   instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltPublishOutcome {
   match belt_integrate_candidate_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
@@ -15028,7 +15259,7 @@ fn belt_publish_attempt_for_instance_bound(
           ], ""),
         }
       } else {
-        match node_project_membership(node_id: node_id, memberships: roadmap_memberships()) {
+        match belt_attempt_membership(instance: instance, node_id: node_id) {
           MembershipMember { arc } =>
             belt_publish_project_for_instance(
               instance: instance, admitted: admitted,
@@ -15081,7 +15312,7 @@ fn belt_publish_project_worktree(instance: HostDashboardInstance, project_key: S
 
 fn belt_publish_project_subject_repository(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> PublicationSubjectObservation {
   match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
@@ -15094,7 +15325,7 @@ fn belt_publish_project_subject_repository(
         node: node,
         attempt_key: attempt_key,
         branch: dispatch_branch_name(
-          node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+          node_id: node_id as MintedIdentity,
           attempt_key: attempt_key,
         ),
         base_branch: dispatch_base_branch(instance: instance),
@@ -15102,7 +15333,7 @@ fn belt_publish_project_subject_repository(
           instance: instance,
           worktree: dispatch_worktree_path_for_instance(
             instance: instance,
-            node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+            node_id: node_id as MintedIdentity,
             attempt_key: attempt_key,
           ),
         ),
@@ -15425,7 +15656,7 @@ fn belt_publish_head_delta(
             }
 }
 
-fn belt_publish_project_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, project_key: String) -> BeltPublishOutcome {
+fn belt_publish_project_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, project_key: String) -> BeltPublishOutcome {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Present { value: why } => PublishEvidenceUnreadable { node_id: node_id, detail: why }
     Absent => belt_publish_project_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, project_key: project_key)
@@ -15434,7 +15665,7 @@ fn belt_publish_project_for_instance(instance: HostDashboardInstance, admitted: 
 
 fn belt_publish_project_for_instance_bound(
   instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   project_key: String,
 ) -> BeltPublishOutcome {
@@ -15526,6 +15757,7 @@ fn belt_publish_project_for_instance_bound(
                                                       match belt_publication_answer_standing(
                                                         instance: instance,
                                                         subject: project_subject,
+                                                        item_name: project_key as NonEmptyStr,
                                                       ) {
                                                         BeltPublicationWithheld { withheld } =>
                                                           PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
@@ -15587,21 +15819,21 @@ type BeltPublicationAsk
   = BeltPublicationAsked { standing: PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: WorkWithheld }
 
-fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject) -> BeltPublicationAsk {
+fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject, item_name: NonEmptyStr) -> BeltPublicationAsk {
   match work_gate_for_instance(instance: instance, work: PublicationRequest { node_id: subject.node_id as NonEmptyStr, attempt_key: subject.attempt_key as NonEmptyStr }) {
     WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
-    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject) }
+    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name) }
   }
 }
 
 fn belt_publish_attempt_adjudicate(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltPublishOutcome {
   let attempt_worktree = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
   )
   match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
@@ -15620,7 +15852,7 @@ fn belt_publish_attempt_adjudicate(
     node: node,
     attempt_key: attempt_key,
     branch: dispatch_branch_name(
-      node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      node_id: node_id as MintedIdentity,
       attempt_key: attempt_key,
     ),
     base_branch: dispatch_base_branch(instance: instance),
@@ -15667,7 +15899,7 @@ fn belt_publish_attempt_adjudicate(
               subject: subject,
               existing: belt_publication_receipt_source(
                 instance: instance,
-                node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+                node_id: node_id as MintedIdentity,
                 attempt_key: attempt_key,
                 subject: PublicationSubjectObserved { subject: subject },
               ),
@@ -15677,6 +15909,7 @@ fn belt_publish_attempt_adjudicate(
                 match belt_publication_answer_standing(
                   instance: instance,
                   subject: subject,
+                  item_name: node.node as String as NonEmptyStr,
                 ) {
                   BeltPublicationWithheld { withheld } =>
                     PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
@@ -15866,7 +16099,7 @@ fn belt_tick_receipt_from_result(
 
 fn belt_publish_node_for_instance(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: MintedIdentity,
 ) -> BeltPublishOutcome {
   match instance.actuation {
     DashboardObserveOnly =>
@@ -16004,7 +16237,7 @@ type BeltAttemptProgressRead
   | BeltAttemptNotCurrent { reason: String }
   | BeltAttemptProgressRefused { reason: String }
 
-fn belt_attempt_progress_read(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltAttemptProgressRead {
+fn belt_attempt_progress_read(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptProgressRead {
   match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } => BeltAttemptProgressRefused { reason: reason }
     WorkflowAttemptsObserved { attempts } =>
@@ -16077,9 +16310,9 @@ type BeltAttemptObligationsFold {
 }
 
 type BeltAttemptObligationRun
-  = BeltAttemptObligationsRan { node_id: String, attempt_key: String, steps: List<BeltAttemptObligationStep> }
-  | BeltAttemptObligationsNotCurrent { node_id: String, attempt_key: String, reason: String }
-  | BeltAttemptObligationsRefused { node_id: String, attempt_key: String, reason: String }
+  = BeltAttemptObligationsRan { node_id: MintedIdentity, attempt_key: String, steps: List<BeltAttemptObligationStep> }
+  | BeltAttemptObligationsNotCurrent { node_id: MintedIdentity, attempt_key: String, reason: String }
+  | BeltAttemptObligationsRefused { node_id: MintedIdentity, attempt_key: String, reason: String }
 
 fn belt_verify_retry_wakes(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, kind: BeltAttemptObligationKind) -> Bool {
   match kind {
@@ -16101,9 +16334,9 @@ fn belt_capture_run_gone_for_kind(instance: HostDashboardInstance, progress: Wor
   }
 }
 
-fn belt_attempt_obligations_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltAttemptObligationRun {
+fn belt_attempt_obligations_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptObligationRun {
   let history = roadmap_operator_close_history(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
-  match belt_node_lineage_terminal_read(instance: instance, node_id: node_id, history: history) {
+  match belt_attempt_lineage_terminal_read(instance: instance, items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id, history: history) {
     LineageTerminal { why } => BeltAttemptObligationsNotCurrent { node_id: node_id, attempt_key: attempt_key, reason: join(["the node's lineage is terminal, so it owes nothing: ", why], "") }
     LineageRetired { by: _, reason: _ } => BeltAttemptObligationsNotCurrent { node_id: node_id, attempt_key: attempt_key, reason: "the node's lineage was retired, so it owes nothing" }
     LineageTerminalUnreadable { reason: r } => BeltAttemptObligationsRefused { node_id: node_id, attempt_key: attempt_key, reason: join(["lineage terminality is unreadable, so nothing is provably owed: ", r], "") }
@@ -16192,7 +16425,7 @@ fn belt_attempt_obligation_run_failure(run: BeltAttemptObligationRun) -> String?
   }
 }
 
-fn belt_attempt_obligation_receipt_write(instance: HostDashboardInstance, run: BeltAttemptObligationRun, node_id: String, attempt_key: String, observed_at: String, claimed: List<String>) -> BeltPassOutcome {
+fn belt_attempt_obligation_receipt_write(instance: HostDashboardInstance, run: BeltAttemptObligationRun, node_id: MintedIdentity, attempt_key: String, observed_at: String, claimed: List<String>) -> BeltPassOutcome {
   match belt_obligation_receipt_store(instance: instance) {
     BeltObligationReceiptStoreUnready { detail } =>
       BeltPassFailed { reason: join(["the attempt's obligation receipt could not be written: ", detail], "") }
@@ -16297,7 +16530,7 @@ fn belt_obligation_start(instance: HostDashboardInstance, unit: NonEmptyStr, fun
 data belt_attempt_obligations_function: String = "belt_attempt_obligations_cli"
 data belt_instance_obligation_function: String = "belt_instance_obligation_cli"
 
-fn belt_attempt_obligations_enqueue(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltObligationEnqueue {
+fn belt_attempt_obligations_enqueue(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltObligationEnqueue {
   let unit = belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key)
   match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: AttemptObligationRole, record_owner: instance.directory_owner) {
     AttemptExitHookRefused { reason } => BeltObligationEnqueueRefused { unit: unit, reason: join(["the attempt unit's stop hook could not be rendered: ", reason as String], "") }
@@ -16383,10 +16616,11 @@ fn belt_discover_admitted(instance: HostDashboardInstance) -> BeltDiscovery {
     WorkflowAttemptsRefused { reason } => BeltDiscoveryRefused { reason: join(["the attempts ledger is unobservable, so no outstanding obligation can be discovered: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
       let history = roadmap_operator_close_history(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
+      let items = belt_items_by_identity_for_instance(instance: instance)
       let owed = belt_discovery_owed(
         instance: instance,
         attempts: attempts,
-        node_terminal_of: fn(p) { match belt_node_lineage_terminal_read(instance: instance, node_id: p.node_id, history: history) {
+        node_terminal_of: fn(p) { match belt_attempt_lineage_terminal_read(instance: instance, items: items, node_id: p.node_id, history: history) {
           LineageOpen => false
           LineageTerminal { why: _ } => true
           LineageRetired { by: _, reason: _ } => true
@@ -16481,7 +16715,7 @@ fn belt_attempt_obligation_steps_decode(steps: List<JsonValue>) -> BeltObligatio
   })
 }
 
-fn belt_attempt_obligation_receipt_decode(raw: String, node_id: String, attempt_key: String) -> BeltAttemptObligationReceiptRead {
+fn belt_attempt_obligation_receipt_decode(raw: String, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptObligationReceiptRead {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap } => BeltAttemptObligationReceiptUnreadable { reason: concat("the attempt obligation receipt is ", json_document_gap_text(gap: gap)) }
     JsonDocumentParsed { value: doc } =>
@@ -16553,7 +16787,7 @@ fn belt_attempt_obligation_receipt_by_standing(doc: JsonValue, standing: String)
   }
 }
 
-fn belt_attempt_obligation_receipt_read(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltAttemptObligationReceiptRead {
+fn belt_attempt_obligation_receipt_read(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptObligationReceiptRead {
   match belt_obligation_receipt_store(instance: instance) {
     BeltObligationReceiptStoreUnready { detail } => BeltAttemptObligationReceiptUnreadable { reason: detail }
     BeltObligationReceiptStoreReady { store } =>
@@ -17180,14 +17414,14 @@ type BeltExitClaim
   = BeltExitClaimed { entries: List<String> }
   | BeltExitClaimRefused { reason: String }
 
-fn belt_exit_entry_is_for(entry: String, node_id: String, attempt_key: String) -> Bool {
+fn belt_exit_entry_is_for(entry: String, node_id: MintedIdentity, attempt_key: String) -> Bool {
   match attempt_exit_entry_decode(entry_name: entry) {
     AttemptExitEntryDecoded { record } => attempt_exit_record_names_attempt(record: record, node_id: node_id, attempt_key: attempt_key)
     AttemptExitEntryMalformed { entry_name: _, reason: _ } => false
   }
 }
 
-fn belt_exit_entries_claim_at(root: String, node_id: String, attempt_key: String) -> BeltExitClaim {
+fn belt_exit_entries_claim_at(root: String, node_id: MintedIdentity, attempt_key: String) -> BeltExitClaim {
   match belt_exit_role_list(root: root, role: RoleHandedOff) {
     SpoolListingUnreadable { reason } => BeltExitClaimRefused { reason: join(["the queued exit entries could not be listed: ", reason], "") }
     SpoolListed { names: queued } =>
@@ -17209,7 +17443,7 @@ fn belt_exit_entries_claim_at(root: String, node_id: String, attempt_key: String
   }
 }
 
-fn belt_exit_entries_claim(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltExitClaim {
+fn belt_exit_entries_claim(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltExitClaim {
   belt_exit_entries_claim_at(root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key)
 }
 
@@ -17224,7 +17458,7 @@ fn belt_exit_entries_settle(instance: HostDashboardInstance, claimed: List<Strin
   belt_exit_entries_settle_at(root: instance.instance_root as String, claimed: claimed)
 }
 
-fn belt_exit_entries_pending_at(root: String, node_id: String, attempt_key: String) -> BeltExitClaim {
+fn belt_exit_entries_pending_at(root: String, node_id: MintedIdentity, attempt_key: String) -> BeltExitClaim {
   match belt_exit_role_list(root: root, role: RoleHandedOff) {
     SpoolListingUnreadable { reason } => BeltExitClaimRefused { reason: join(["the queued exit entries could not be listed: ", reason], "") }
     SpoolListed { names } => BeltExitClaimed { entries: names |> filter(n => belt_exit_entry_is_for(entry: n, node_id: node_id, attempt_key: attempt_key)) }
@@ -17343,19 +17577,19 @@ fn belt_operator_step_obligation(step: OperatorStepKind) -> BeltAttemptObligatio
   }
 }
 
-fn belt_operator_step_head_mismatch(instance: HostDashboardInstance, node_id: String, attempt_key: String, expected_head: String) -> String? {
-  match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key)) {
+fn belt_operator_step_head_mismatch(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, expected_head: String) -> String? {
+  match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key)) {
     WorktreeHeadUnobserved { reason } => Present { value: join(["the attempt's worktree head cannot be observed, so the named head cannot be confirmed: ", reason], "") }
     WorktreeHeadObserved { revision } =>
       if (revision as String) == expected_head { none } else { Present { value: join(["the attempt's worktree is at ", revision as String, ", not at the named head ", expected_head, "; nothing was run"], "") } }
   }
 }
 
-fn belt_operator_step_integration_missing(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String) -> String? {
+fn belt_operator_step_integration_missing(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, head: String) -> String? {
   match belt_integration_receipt_observe(
     instance: instance,
-    worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key),
-    node_id: node_id as RoadmapNodeId,
+    worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as MintedIdentity, attempt_key: attempt_key),
+    node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
     head_sha: head,
   ) {
@@ -17369,7 +17603,7 @@ fn belt_operator_step_integration_missing(instance: HostDashboardInstance, node_
   }
 }
 
-fn belt_operator_step_precondition(instance: HostDashboardInstance, kind: BeltAttemptObligationKind, node_id: String, attempt_key: String, head: String) -> String? {
+fn belt_operator_step_precondition(instance: HostDashboardInstance, kind: BeltAttemptObligationKind, node_id: MintedIdentity, attempt_key: String, head: String) -> String? {
   match kind {
     PublishObligation => belt_operator_step_integration_missing(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head)
     CaptureObligation => none
@@ -17379,7 +17613,7 @@ fn belt_operator_step_precondition(instance: HostDashboardInstance, kind: BeltAt
   }
 }
 
-fn belt_operator_step_run_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
+fn belt_operator_step_run_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
   match belt_operator_step_obligation(step: step) {
     Absent => OperatorStepIntegrated { result: belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) }
     Present { value: kind } =>
@@ -17405,7 +17639,7 @@ fn belt_operator_step_run_admitted(instance: HostDashboardInstance, admitted: Ad
   }
 }
 
-fn belt_operator_step_run_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
+fn belt_operator_step_run_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
   match work_gate_admit_operator_step(instance: instance, node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head) {
     AttemptStepWithheld { withheld } => OperatorStepRefused { reason: work_withheld_text(w: withheld) }
     AttemptStepAdmitted { admitted } =>
@@ -17456,7 +17690,7 @@ fn belt_pass_is_recorded(o: BeltPassOutcome) -> Bool {
   }
 }
 
-fn belt_operator_step_start_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepStart {
+fn belt_operator_step_start_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepStart {
   match work_gate_admit_operator_step(instance: instance, node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head) {
     AttemptStepWithheld { withheld } => OperatorStepNotStarted { reason: work_withheld_text(w: withheld) }
     AttemptStepAdmitted { admitted: _ } =>
@@ -17493,15 +17727,22 @@ fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, or
     match operator_order_named(order_id: order_id as NonEmptyStr, orders: operator_order_rows) {
       OrderRefused { refusal } => OrderDispatchRefused { reason: operator_order_refusal_text(r: refusal) }
       OrderHonoured { order } =>
-        OrderDispatched {
-          outcome: belt_dispatch_node_for_instance_over(
-            instance: instance,
-            plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
-            node_id: order.node_id as String,
-            request: LaunchAutonomous { grain: Pathless },
-            executor: ExecutorDefault,
-            cause: OperatorOrder { order_id: order.order_id },
-          ),
+        match belt_lookup_node_for_instance(instance: instance, node_id: order.node_id) {
+          AuthorityProjectionRefused { detail } =>
+            OrderDispatchRefused { reason: join(["the plan that names the order's item could not be read: ", detail], "") }
+          NodeMissing =>
+            OrderDispatchRefused { reason: join(["order ", order.order_id as String, " names identity ", order.node_id as String, ", which no declared item carries"], "") }
+          NodeFound { node: item } =>
+            OrderDispatched {
+              outcome: belt_dispatch_node_for_instance_over(
+                instance: instance,
+                plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
+                node_id: item.node,
+                request: LaunchAutonomous { grain: Pathless },
+                executor: ExecutorDefault,
+                cause: OperatorOrder { order_id: order.order_id },
+              ),
+            }
         }
     }
   }

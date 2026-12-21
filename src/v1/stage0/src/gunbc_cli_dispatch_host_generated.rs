@@ -24,6 +24,49 @@ pub fn run_verb_host_body(
     .apply()
 }
 
+pub fn compiler_identity_verb_host_body(
+    _host: &RetainedCliHost,
+    subject_root: String,
+    toolchain: String,
+) -> ! {
+    // The body the seed kept by hand, now emitted. The command grammar, this parameter
+    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
+    // host-side is what the body REACHES: the one derivation it calls, the print that
+    // reports it, and the two exit codes that carry it to the process.
+    match v1_compiler::cli_run::compiler_identity_for_subject(
+        std::path::Path::new(&subject_root),
+        &toolchain,
+    ) {
+        Ok(value) => {
+            println!("{value}");
+            std::process::exit(0);
+        }
+        Err(cause) => {
+            eprintln!("REFUSED: {cause}");
+            std::process::exit(2);
+        }
+    }
+}
+
+pub fn build_slice_identity_verb_host_body(_host: &RetainedCliHost, checkout: String) -> ! {
+    // The body the seed kept by hand, now emitted. The command grammar, this parameter
+    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
+    // host-side is what the body REACHES: the one derivation it calls, the print that
+    // reports it, and the two exit codes that carry it to the process.
+    match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
+        std::path::Path::new(&checkout),
+    ) {
+        Ok(value) => {
+            print!("{value}");
+            std::process::exit(0);
+        }
+        Err(cause) => {
+            eprintln!("REFUSED: {cause}");
+            std::process::exit(2);
+        }
+    }
+}
+
 pub fn stage0_verb_host_body(
     host: &RetainedCliHost,
     operation_and_paths: Vec<String>,

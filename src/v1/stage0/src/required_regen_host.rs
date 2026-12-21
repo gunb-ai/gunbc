@@ -26,12 +26,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+
+use crate::extdeps_linux_cgroup_v2_memory::cgroup_memory_diagnostic_render;
 use std::time::Instant;
 
 use super::workspace_root;
 use crate::gunbc_stage0_stage0_emitted_population_manifest::{
-    emitted_population_manifest_basename, emitted_population_manifest_line_prefix,
-    emitted_population_manifest_line_separator,
+    emitted_population_manifest_basename, emitted_population_paths_from_manifest,
 };
 use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
 use crate::v1_compiler_compile::{
@@ -174,11 +175,6 @@ fn compile_stage0(
     selection: &Rc<RustModuleRenderSelection>,
     packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
-    // This is the one emission whose population IS the stage0 seed, so the host shell's module
-    // roster is read from its lib.rs and the package graph from the emitted tree's own partition.
-    let declared_shell_modules = super::emitted_closure_compile_host::closure_modules(
-        &workspace_root().join("src/v1/stage0/src/lib.rs"),
-    )?;
     // RESOLVED ONCE, AND THE ONLY READER OF THE PARTITION IN THIS ROUND. The same resolved packages
     // that admit the emission are the authority for which module owns which mirror name; the module
     // names are read off them here so no later stage resolves the corpus again to ask. An empty
@@ -192,23 +188,18 @@ fn compile_stage0(
     } else {
         MissingMirrorAuthority::DeclaredPartitionModules { names }
     };
-    let emitted = compile_stage0_admitted(
-        sources,
-        selection,
-        Rc::new(declared_shell_modules.into_iter().collect()),
-        Rc::clone(packages),
-    )?;
+    let emitted = compile_stage0_admitted(sources, selection, Rc::clone(packages))?;
     Ok((emitted, authority))
 }
 
-/// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. `compile_stage0` supplies
-/// the seed tree's host shell and partition; a witness over a fixture population supplies the rows
-/// that population is built under, rather than being judged against the seed's (gunbc.design_argument::single_authority, a
-/// witness supplies its inputs). The admission itself is not relaxed for either.
+/// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
+/// partition rows the population is built under; which of the round's emitted modules the host
+/// executable shell compiles is answered by `gunbc.stage0.stage0_host_shell_modules` over the
+/// population the emitter produced and those rows, so no caller hands over a module roster of its
+/// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
 fn compile_stage0_admitted(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
-    host_shell_modules: Rc<im::Vector<String>>,
     packages: Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<HashMap<String, String>, String> {
     let source_files: Vec<Rc<SourceFile>> = sources
@@ -240,10 +231,37 @@ fn compile_stage0_admitted(
     // `gunbc.stage0.stage0_emitted_edge_admission` maps both ends through the supplied partition rows
     // and package graph; a module in neither the rows nor the shell refuses as not covered rather
     // than passing.
+    // THE POPULATION THE ADMISSION ANSWERS FROM is what the emit DECLARED, not what it rendered:
+    // `emitted_population_paths_from_manifest` over this round's population manifest, the same
+    // authority `generated_basenames_from_emit` reads on the committed side. The rendered keys would
+    // be the same set only while the selection is whole; under `RenderSelectedMirrors` the keys ARE
+    // the selection, and an edge whose module was simply not selected would read as uncovered -- the
+    // population would be scoped by an unrelated choice, which is the widening this round's own
+    // comment on `generated_basenames_from_emit` refuses. Module names are the declared basenames
+    // without the `.rs` the emitter writes, which is how
+    // `gunbc.stage0.stage0_crate_partition_generated` spells the modules a partition row claims.
+    let manifest_key = format!("src/{}", emitted_population_manifest_basename());
+    let manifest = result
+        .files
+        .iter()
+        .find(|file| file.path == manifest_key)
+        .map(|file| file.content.clone())
+        .ok_or_else(|| {
+            format!(
+                "refusal: {manifest_key} is absent from this emission, so the emitted population the \
+                 emitted-edge admission must answer from does not exist"
+            )
+        })?;
+    let emitted_population: Rc<im::Vector<String>> = Rc::new(
+        emitted_population_paths_from_manifest(manifest)
+            .iter()
+            .map(|path| emit_path_basename(path).trim_end_matches(".rs").to_string())
+            .collect::<im::Vector<String>>(),
+    );
     let admission =
         crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_emitted_edge_admission(
             result.emitted_edges.clone(),
-            host_shell_modules,
+            emitted_population,
             packages,
         );
     if let crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted {
@@ -457,7 +475,10 @@ fn is_compared_generated_basename(basename: &str) -> bool {
 /// produced, derived from PATHS rather than from rendered content, so it is total under every
 /// selection and identical to the rendered set when there is none. Reading it here is the
 /// structural inverse of that write, taking both literals from the one authority the writer reads
-/// (`gunbc.stage0.stage0_emitted_population_manifest`); the same inverse is spelled in the model at
+/// (`gunbc.stage0.stage0_emitted_population_manifest`), and now its fold as well: the split on the
+/// separator and the strip of the line prefix are `emitted_population_paths_from_manifest`, not
+/// hand-written here, so a grammar change moves the writer and both readers together or neither
+/// does; the same inverse is spelled in the model at
 /// `gunbc.stage0.stage0_rust_host_observation` `emitted_population_paths_from_manifest`, over the
 /// committed artifact rather than an in-memory emission, and in `cssl_seed_linked_closure_assembly`
 /// `declared_emitted_paths`, over a file on disk. Neither is reachable from here: the first is not
@@ -474,15 +495,9 @@ fn generated_basenames_from_emit(emitted: &HashMap<String, String>) -> Result<Ve
             "refusal: emit declared no population -- {manifest_key} is absent from the emitted              files, so the roster the population identity join needs does not exist"
         )
     })?;
-    let prefix = emitted_population_manifest_line_prefix();
-    let separator = emitted_population_manifest_line_separator();
+    let declared = emitted_population_paths_from_manifest(manifest.clone());
     let mut names: BTreeSet<String> = BTreeSet::new();
-    let mut declared = 0usize;
-    for line in manifest.split(separator.as_str()) {
-        let Some(path) = line.strip_prefix(prefix.as_str()) else {
-            continue;
-        };
-        declared += 1;
+    for path in declared.iter() {
         // Basename, not the declared path: `committed_generated_basenames` keys on
         // `file_name()`, and declared paths carry a `src/` prefix. Comparing the two
         // key spaces made every file mismatch in both directions.
@@ -490,7 +505,7 @@ fn generated_basenames_from_emit(emitted: &HashMap<String, String>) -> Result<Ve
             names.insert(emit_path_basename(path).to_string());
         }
     }
-    if declared == 0 {
+    if declared.is_empty() {
         return Err(format!(
             "refusal: {manifest_key} carries no declared path line -- the emitted population              cannot be read from it"
         ));
@@ -1115,87 +1130,28 @@ pub(crate) fn boundary_outcome_from_declared_partition(
     )
 }
 
-/// `memory.stat` keys the diagnostic prints: the anonymous/file split and the swap-relevant lines.
-/// A key the kernel does not report is printed `absent`, never defaulted.
-const CGROUP_DIAGNOSTIC_STAT_KEYS: &[&str] = &[
-    "anon",
-    "file",
-    "kernel",
-    "slab",
-    "shmem",
-    "file_mapped",
-    "file_dirty",
-    "file_writeback",
-    "swapcached",
-    "inactive_anon",
-    "active_anon",
-    "inactive_file",
-    "active_file",
-    "unevictable",
-];
-
-fn cgroup_stat_field(stat_body: &str, key: &str) -> String {
-    stat_body
-        .lines()
-        .find_map(|line| {
-            let mut parts = line.split_whitespace();
-            match (parts.next(), parts.next()) {
-                (Some(name), Some(value)) if name == key => Some(value.to_string()),
-                _ => None,
-            }
-        })
-        .unwrap_or_else(|| "absent".to_string())
-}
-
-/// The effective limits of one cgroup directory, as one bracketed group.
-fn cgroup_limits_group(dir: &Path) -> String {
-    format!(
-        "{}[memory.max={} memory.high={} memory.swap.max={}]",
-        dir.display(),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.max"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.high"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.swap.max"),
-    )
-}
-
-/// The diagnostic line for the cgroup at `dir`, under `mount_root`. Pure over the filesystem it is
-/// pointed at, so the fixture test drives it over a temporary tree. Limits are printed for `dir`
-/// and then for each ancestor up to and including the first one whose `memory.max` or `memory.high`
-/// is not `max` (the first level that can bind or throttle), or the mount root.
+/// The diagnostic line for the cgroup at `dir`, under `mount_root`.
+///
+/// NOTHING ABOUT THE LINE IS DECIDED HERE. Which files it prints, in what order, what a missing or
+/// unreadable file is marked as, which directories the limit chain covers and where that chain stops
+/// -- the first ancestor above `dir` that can bind or throttle, or the mount root -- is
+/// `extdeps.linux.cgroup_v2_memory` `cgroup_memory_diagnostic_render`'s rule, and the one host read
+/// is `memory_governor::cgroup_file_read`. This function supplies those two things and the identity
+/// of the walked leaf; the executed control on the rendered text is
+/// `test.claim.cgroup_v2_memory_events_files`, which drives the rule over a fixture read.
 fn cgroup_memory_diagnostic_line(dir: &Path, mount_root: &Path, phase: &str, pid: u32) -> String {
-    let stat_body = crate::memory_governor::cgroup_file_or_absent(dir, "memory.stat");
-    let stat = CGROUP_DIAGNOSTIC_STAT_KEYS
-        .iter()
-        .map(|key| format!("{key}={}", cgroup_stat_field(&stat_body, key)))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let events = crate::memory_governor::cgroup_file_or_absent(dir, "memory.events")
-        .lines()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut limits = vec![cgroup_limits_group(dir)];
-    let mut level = dir.parent();
-    while let Some(ancestor) = level {
-        if !ancestor.starts_with(mount_root) {
-            break;
-        }
-        limits.push(cgroup_limits_group(ancestor));
-        let binds = |file: &str| {
-            let value = crate::memory_governor::cgroup_file_or_absent(ancestor, file);
-            value != "max" && value != "absent"
-        };
-        if binds("memory.max") || binds("memory.high") || ancestor == mount_root {
-            break;
-        }
-        level = ancestor.parent();
-    }
-    format!(
-        "required-regen: cgroup-diag phase={phase} pid={pid} cgroup={} memory.current={} memory.peak={} memory.swap.current={} memory.events={events} memory.stat[{stat}] limits={}",
-        dir.display(),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.current"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.peak"),
-        crate::memory_governor::cgroup_file_or_absent(dir, "memory.swap.current"),
-        limits.join(" > "),
+    let read_at = |directory: String, name: String| {
+        Rc::new(crate::memory_governor::cgroup_file_read(
+            Path::new(&directory),
+            &name,
+        ))
+    };
+    cgroup_memory_diagnostic_render(
+        phase.to_string(),
+        pid as i64,
+        dir.to_string_lossy().to_string(),
+        mount_root.to_string_lossy().to_string(),
+        read_at,
     )
 }
 

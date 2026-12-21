@@ -4,7 +4,8 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Optional, Present, Absent }
 import std.algebra { list_push }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid, edge }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
@@ -25,9 +26,13 @@ fn fixture_fields(headline: String) -> TicketFields {
   TicketFields { headline: headline, produces: [], needs: [], checks: [] }
 }
 
+fn fixture_identity(slug: String) -> MintedIdentity {
+  join(["fixture_identity_", slug], "") as MintedIdentity
+}
+
 fn fixture_node(slug: String, parent: NodeParent?) -> RoadmapNode {
   RoadmapNode {
-    identity: join(["fixture_identity_", slug], "") as RoadmapNodeIdentity,
+    identity: (fixture_identity(slug: slug) as String) as MintedIdentity,
     node: slug as RoadmapNodeId,
     line: TicketLine { ticket: fixture_fields(headline: slug) },
     carriers: [] as List<Pointer>,
@@ -59,7 +64,7 @@ fn node_of(slug: String) -> Optional<RoadmapNode> {
 fn planted(slug: String, days: Int) -> EstimateEntry {
   match node_of(slug: slug) {
     Absent => estimate_recorded(row: estimate_row(
-      subject: "rn_01FIXTURENODEABSENT" as RoadmapNodeIdentity,
+      subject: "rn_01FIXTURENODEABSENT" as MintedIdentity,
       made: read_date(),
       value: days_estimate(working_days: days),
       basis: "witness fixture: a fixture node was missing",
@@ -444,7 +449,7 @@ test fn a_read_with_no_workers_refuses_naming_the_capacity() -> Bool {
 }
 
 test fn an_item_that_owns_pieces_borrows_its_elapsed_from_the_leaf_scheduler() -> Bool {
-  let plan = decomposition(node: "fixture-item-rows", waits_on: [] as List<StageDependency>, stages: [
+  let plan = decomposition(node: "fixture-item-rows", identity: fixture_identity(slug: "fixture-item-rows"), waits_on: [] as List<StageDependency>, stages: [
     [leaf(label: "fixture-leaf-first", days: 2), leaf(label: "fixture-leaf-second", days: 3)],
   ])
   let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])
@@ -470,7 +475,7 @@ test fn an_item_that_owns_pieces_borrows_its_elapsed_from_the_leaf_scheduler() -
 }
 
 test fn an_item_whose_pieces_price_nothing_is_blocked_naming_its_own_pieces() -> Bool {
-  let plan = decomposition(node: "fixture-item-zero", waits_on: [] as List<StageDependency>, stages: [
+  let plan = decomposition(node: "fixture-item-zero", identity: fixture_identity(slug: "fixture-item-zero"), waits_on: [] as List<StageDependency>, stages: [
     [Join { label: "fixture-wait-only" }],
   ])
   let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])
@@ -505,7 +510,7 @@ test fn an_item_whose_pieces_price_nothing_is_blocked_naming_its_own_pieces() ->
 
 test fn an_unprobed_findings_item_is_listed_as_unsized_naming_its_family_and_probe() -> Bool {
   let nodes = [fixture_node(slug: "fixture-item-findings", parent: AdmittedRoot)]
-  let plan = decomposition(node: "fixture-item-findings", waits_on: [] as List<StageDependency>, stages: [
+  let plan = decomposition(node: "fixture-item-findings", identity: fixture_identity(slug: "fixture-item-findings"), waits_on: [] as List<StageDependency>, stages: [
     [findings_family(label: "fixture-findings-family", days: 2, probe: "enumerate the members (probe)", owner: "fixture-item-findings")],
   ])
   let a = read_with_pieces(nodes: nodes, edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])

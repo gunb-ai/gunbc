@@ -869,6 +869,10 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
                     // no socket wait is charged to it, and restored when it ends: `ctx` outlives every
                     // request, so a leaked deadline would refuse every later one.
                     let outcome = {
+                        let _root = v1_interpreter::DemandShareRoot::enter(
+                            ctx,
+                            serve_budget_refusal::serve_contract_entry(&armed),
+                        );
                         let _budget = ctx.enter_evaluation_budget(
                             serve_budget_refusal::serve_contract_entry(&armed),
                             serve_budget_refusal::serve_contract_cpu_limit_ms(&armed),
@@ -1160,13 +1164,22 @@ mod tests {
             .join("dag/test/fixture/serve_seam_direct_ingress.dag")
             .display()
             .to_string();
-        let (graph, source_indices) =
-            crate::cli_run::resolve_entry_graph(&roots, &entry).expect("the fixture resolves");
-        let ctx = crate::cli_run::make_eval_context(
-            graph.as_ref(),
-            source_indices,
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "serve_seam_direct_mode_ingress",
+                "serve_seam_probe",
+                "http_ingress_handler_identity",
+                "http_ingress_limits",
+                "http_ingress_fact_plan",
+                "http_ingress_listener_refusal",
+            ],
             v1_interpreter::ExecutionMode::Wet,
-        );
+            None,
+            None,
+        )
+        .expect("the fixture resolves");
         let path = temp_socket_path("direct");
         let _ = std::fs::remove_file(&path);
         let admission = v1_interpreter::evaluate_entry(

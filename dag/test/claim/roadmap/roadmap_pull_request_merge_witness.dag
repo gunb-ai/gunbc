@@ -5,7 +5,8 @@ import std.optional { Optional, Present, Absent }
 import std.algebra { string_contains }
 import std.content_hash { content_hash_atom, Fnv1a64Structural }
 import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, HandbackDelivered, ClaimGrain, Pathless }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { RoadmapAcceptanceReceipt, HandbackDelivered, ClaimGrain, Pathless }
 import gunbc.roadmap.roadmap_status {
   RedControlEvidence, RedControlExecuted, RedObservation, RedObservedOnMain,
 }
@@ -22,7 +23,7 @@ import gunbc.roadmap.roadmap_event_cli { roadmap_event_kind_from_words }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn node() -> RoadmapNodeId { "merge-node" as RoadmapNodeId }
+fn merge_identity() -> MintedIdentity { "rn_FIXTURE_MERGE_NODE" as MintedIdentity }
 fn red() -> String { "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" }
 fn green() -> String { "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" }
 fn head() -> String { "99887766554433221100ffeeeeddddddcccbbbba" }
@@ -64,7 +65,7 @@ fn control() -> RedControlEvidence {
 
 fn receipt() -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node(), criteria_digest: content_hash_atom(value: "criteria-digest" as NonEmptyStr),
+    identity: merge_identity(), criteria_digest: content_hash_atom(value: "criteria-digest" as NonEmptyStr),
     red_control: control(),
     handback: HandbackDelivered {
       first_artifact: "dag/test/claim/roadmap/roadmap_pull_request_merge_witness.dag" as NonEmptyStr,
@@ -74,19 +75,19 @@ fn receipt() -> RoadmapAcceptanceReceipt {
 
 fn acceptance_env(evidence: AcceptancePrEvidence, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: none,
+    identity: merge_identity(), author: human(), parent: none,
     kind: AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
 }
 
 fn acceptance_env_under(evidence: AcceptancePrEvidence, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: parent,
+    identity: merge_identity(), author: human(), parent: parent,
     kind: AcceptanceRecordedEvent { receipt: receipt(), evidence: evidence }, recorded_at: at })
 }
 
 fn merge_of(url: String, sha: String, at: String, msha: String, parent: RoadmapEventId?, at_time: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node(), author: human(), parent: parent,
+    identity: merge_identity(), author: human(), parent: parent,
     kind: PullRequestMergedEvent { merge: PullRequestMergeEvidence {
       pr_url: url as NonEmptyStr, head_sha: sha as NonEmptyStr,
       merged_at: at as NonEmptyStr, merge_sha: msha as NonEmptyStr } }, recorded_at: at_time })

@@ -12,14 +12,14 @@ import gunbc.serving.serving_replica_profile {
   ReplicaAcrossDevices, LilModel, StrataModel,
   replica_assumed_admission, replica_gpu_board, replica_gpu_count, replica_survives_restart, replica_throughput,
   replica_warm_mechanisms, serving_replica_roster, srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile,
-  srv3_strata_profile, srv4_strata_profile, h11_strata_profile,
+  srv3_qwen4_card_profiles, srv4_qwen4_card_profiles, srv3_qwen4_card_profile, srv4_qwen4_card_profile, h11_strata_profile,
 }
 import gunbc.serving.serving_capacity_anchor {
-  LostWithProcess, RungInclusiveOfHotter, SwapByEngineEviction, SwapByRouterSlotFile, SwapTierDisk,
+  LostWithProcess, RungInclusiveOfHotter, SwapByEngineEviction, SwapTierDisk,
   SwapTierHostRam, SurvivesProcessRestart, WarmSwapRestores,
 }
-import gunbc.serving.serving_layout { serving_artifact_charged_host_ram, srv3_routed_expert_artifact, ArtifactHeldEvictable, ArtifactHeldPinned, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread }
-import gunbc.serving.serving_replica_configuration { configuration_host_charges, srv4_batch1_slotfile_configuration, srv4_batch8_ram_only_configuration }
+import gunbc.serving.serving_layout { serving_artifact_charged_host_ram, srv3_card_0, srv4_card_0, ArtifactHeldEvictable, ArtifactHeldPinned, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread }
+import test.claim.serving.retired_mmap_expert_fixtures { fx_srv3_mmap_expert_artifact, fx_srv3_mmap_profile, fx_srv4_mmap_profile }
 import gunbc.serving.serving_replica_profile {
   ReplicaRunIdentityMatch, ReplicaExpertRung, ExpertInHostRam, ExpertOnDevice, ExpertOnDisk,
   replica_expert_ram_charge, replica_expert_rungs, replica_expert_placement_obligation,
@@ -37,7 +37,7 @@ fn every<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
 }
 
 test fn roster_is_the_live_fleet() -> Bool {
-  serving_replica_roster.length() == 8
+  serving_replica_roster.length() == 10
 }
 
 test fn roster_hosts_are_the_four_operating_hosts() -> Bool {
@@ -45,23 +45,18 @@ test fn roster_hosts_are_the_four_operating_hosts() -> Bool {
   let srv3_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_srv3))
   let srv4_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_srv4))
   let h11_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_6ce85c))
-  srv1_rows.length() == 2 && srv3_rows.length() == 1 && srv4_rows.length() == 1 && h11_rows.length() == 4
+  srv1_rows.length() == 2 && srv3_rows.length() == 2 && srv4_rows.length() == 2 && h11_rows.length() == 4
 }
 
-test fn srv3_spans_two_cards_and_says_so() -> Bool {
-  replica_gpu_count(p: srv3_strata_profile) == 2
-    && match srv3_strata_profile.parallelism {
-      ReplicaAcrossDevices { devices: n } => n == 2
-      ReplicaOnOneDevice => false
-    }
+fn one_replica_per_card(rows: List<ServingReplicaProfile>) -> Bool {
+  rows.length() == 2 && all(rows, r => replica_gpu_count(p: r) == 1 && match r.parallelism {
+    ReplicaOnOneDevice => true
+    ReplicaAcrossDevices { devices: _ } => false
+  })
 }
 
-test fn srv4_spans_two_cards_and_says_so() -> Bool {
-  replica_gpu_count(p: srv4_strata_profile) == 2
-    && match srv4_strata_profile.parallelism {
-      ReplicaAcrossDevices { devices: n } => n == 2
-      ReplicaOnOneDevice => false
-    }
+test fn srv3_and_srv4_run_one_replica_per_card() -> Bool {
+  one_replica_per_card(rows: srv3_qwen4_card_profiles) && one_replica_per_card(rows: srv4_qwen4_card_profiles)
 }
 
 test fn srv1_replicas_and_h11_run_one_device_each() -> Bool {
@@ -106,13 +101,13 @@ test fn srv1_replica_throughput_resolves_from_the_pair_reading() -> Bool {
 
 test fn restart_durability_reads_the_ladder_per_host() -> Bool {
   replica_survives_restart(p: srv1_vllm_replica_0_profile)
-    && replica_survives_restart(p: srv4_strata_profile)
+    && !replica_survives_restart(p: srv4_qwen4_card_profile(row: srv4_card_0))
     && !replica_survives_restart(p: h11_strata_profile(bus: "85"))
 }
 
 test fn warm_mechanisms_come_off_the_rungs() -> Bool {
-  replica_warm_mechanisms(p: srv3_strata_profile) == [SwapByEngineEviction]
-    && replica_warm_mechanisms(p: srv4_strata_profile) == [SwapByEngineEviction, SwapByRouterSlotFile]
+  replica_warm_mechanisms(p: fx_srv3_mmap_profile) == [SwapByEngineEviction]
+    && replica_warm_mechanisms(p: srv3_qwen4_card_profile(row: srv3_card_0)).length() == 0
 }
 
 test fn no_row_measures_at_the_fleet_cap() -> Bool {
@@ -123,17 +118,10 @@ test fn no_row_measures_at_the_fleet_cap() -> Bool {
   })
 }
 
-test fn srv4_assumptions_are_written_out_not_baked_in() -> Bool {
-  replica_assumed_admission(p: srv4_strata_profile).length() == 1
+test fn per_card_rows_carry_no_assumed_admission() -> Bool {
+  replica_assumed_admission(p: srv4_qwen4_card_profile(row: srv4_card_0)).length() == 0
     && replica_assumed_admission(p: srv1_vllm_replica_0_profile).length() == 0
-    && replica_assumed_admission(p: srv3_strata_profile).length() == 0
-    && all(srv4_strata_profile.warm_ladder, r => match r {
-      WarmSwapRestores { standing: s } => match s {
-        TranscribedUncited { read_obligation: _ } => true
-        _ => false
-      }
-      _ => false
-    })
+    && replica_assumed_admission(p: srv3_qwen4_card_profile(row: srv3_card_0)).length() == 0
 }
 
 test fn engine_kind_is_typed_per_row() -> Bool {
@@ -200,7 +188,7 @@ test fn h11_experts_are_pinned_in_host_ram() -> Bool {
 }
 
 test fn srv4_experts_are_capped_and_disk_backed() -> Bool {
-  let rungs = replica_expert_rungs(p: srv4_strata_profile)
+  let rungs = replica_expert_rungs(p: fx_srv4_mmap_profile)
   rungs.length() == 3
     && rungs.any(r => match r {
         ExpertInHostRam { bytes: _, holds: ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: _ }, mechanism: _ } =>
@@ -211,7 +199,7 @@ test fn srv4_experts_are_capped_and_disk_backed() -> Bool {
 }
 
 test fn srv3_has_a_host_ram_expert_rung() -> Bool {
-  match srv3_routed_expert_artifact.host_ram {
+  match fx_srv3_mmap_expert_artifact.host_ram {
     Present { value: r } => match r.holds {
       ArtifactHeldEvictable { bound_by: _, floor: f, occupies: o } =>
         match f {
@@ -220,7 +208,7 @@ test fn srv3_has_a_host_ram_expert_rung() -> Bool {
               ServingMemoryAssumed { bytes: ob, reason: _ } =>
                 match r.bytes {
                   ServingMemoryUnread { reason: _ } => byte_size_count(b: fb) > 0 && byte_size_count(b: ob) >= byte_size_count(b: fb)
-                    && byte_size_count(b: ob) <= byte_size_count(b: srv3_routed_expert_artifact.bytes)
+                    && byte_size_count(b: ob) <= byte_size_count(b: fx_srv3_mmap_expert_artifact.bytes)
                   _ => false
                 }
               _ => false
@@ -234,8 +222,8 @@ test fn srv3_has_a_host_ram_expert_rung() -> Bool {
 }
 
 test fn srv3_expert_host_ram_charge_fails_closed_as_an_obligation_not_a_zero() -> Bool {
-  match replica_expert_ram_charge(p: srv3_strata_profile) {
-    Absent => match serving_artifact_charged_host_ram(a: srv3_routed_expert_artifact) {
+  match replica_expert_ram_charge(p: fx_srv3_mmap_profile) {
+    Absent => match serving_artifact_charged_host_ram(a: fx_srv3_mmap_expert_artifact) {
       Present { value: _ } => true
       Absent => false
     }
@@ -244,15 +232,15 @@ test fn srv3_expert_host_ram_charge_fails_closed_as_an_obligation_not_a_zero() -
 }
 
 test fn srv3_unknown_expert_amount_is_no_placement_and_no_zero_charge() -> Bool {
-  !(replica_expert_rungs(p: srv3_strata_profile).any(r => match r {
+  !(replica_expert_rungs(p: fx_srv3_mmap_profile).any(r => match r {
       ExpertInHostRam { bytes: _, holds: _, mechanism: _ } => true
       _ => false
     }))
-    && match replica_expert_ram_charge(p: srv3_strata_profile) {
+    && match replica_expert_ram_charge(p: fx_srv3_mmap_profile) {
          Absent => true
          Present { value: v } => byte_size_count(b: v) > 0
        }
-    && replica_host_charges(p: srv3_strata_profile).obligations.length() > 0
+    && replica_host_charges(p: fx_srv3_mmap_profile).obligations.length() > 0
 }
 
 test fn srv1_expert_placement_is_an_obligation_not_a_zero() -> Bool {
@@ -266,14 +254,14 @@ test fn srv1_expert_placement_is_an_obligation_not_a_zero() -> Bool {
 }
 
 test fn srv4_ram_charges_its_engine_rungs() -> Bool {
-  match replica_host_charges(p: srv4_strata_profile).ram {
+  match replica_host_charges(p: fx_srv4_mmap_profile).ram {
     Present { value: bytes } => byte_size_count(b: bytes) > byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 16)))
     Absent => false
   }
 }
 
 test fn srv3_ram_refuses_with_an_obligation() -> Bool {
-  let p = replica_host_charges(p: srv3_strata_profile)
+  let p = replica_host_charges(p: fx_srv3_mmap_profile)
   match p.ram { Absent => p.obligations.length() > 0 Present { value: _ } => false }
 }
 
@@ -288,42 +276,28 @@ test fn srv1_ram_refuses_on_at_least_two_components() -> Bool {
 }
 
 test fn srv3_artifact_bills_its_host_ram_rung_directly() -> Bool {
-  match serving_artifact_charged_host_ram(a: srv3_routed_expert_artifact) {
+  match serving_artifact_charged_host_ram(a: fx_srv3_mmap_expert_artifact) {
     Present { value: ServingMemoryAssumed { bytes: b, reason: _ } } => byte_size_count(b: b) > 0
     _ => false
   }
 }
 
-test fn srv4_batch1_config_ram_is_present() -> Bool {
-  match configuration_host_charges(c: srv4_batch1_slotfile_configuration).ram {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
-  }
-}
-
-test fn srv4_batch8_config_ram_is_present() -> Bool {
-  match configuration_host_charges(c: srv4_batch8_ram_only_configuration).ram {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
-  }
-}
-
 test fn srv4_warm_ram_rung_is_read() -> Bool {
-  match warm_ram_charge(ladder: srv4_strata_profile.warm_ladder).bytes {
+  match warm_ram_charge(ladder: fx_srv4_mmap_profile.warm_ladder).bytes {
     Present { value: b } => byte_size_count(b: b) > 0
     Absent => false
   }
 }
 
 test fn srv4_expert_ram_component_is_read() -> Bool {
-  match expert_charge_component(expert_artifact: srv4_strata_profile.expert_artifact).bytes {
+  match expert_charge_component(expert_artifact: fx_srv4_mmap_profile.expert_artifact).bytes {
     Present { value: b } => byte_size_count(b: b) > 0
     Absent => false
   }
 }
 
 test fn srv4_anonymous_base_is_read() -> Bool {
-  match anonymous_base_charge(engine_memory: srv4_strata_profile.engine_memory).bytes {
+  match anonymous_base_charge(engine_memory: fx_srv4_mmap_profile.engine_memory).bytes {
     Present { value: b } => byte_size_count(b: b) > 0
     Absent => false
   }
@@ -331,9 +305,9 @@ test fn srv4_anonymous_base_is_read() -> Bool {
 
 test fn srv4_charges_from_explicit_roster_fields() -> Bool {
   match configuration_charges(
-    ladder: srv4_strata_profile.warm_ladder,
-    expert_artifact: srv4_strata_profile.expert_artifact,
-    engine_memory: srv4_strata_profile.engine_memory,
+    ladder: fx_srv4_mmap_profile.warm_ladder,
+    expert_artifact: fx_srv4_mmap_profile.expert_artifact,
+    engine_memory: fx_srv4_mmap_profile.engine_memory,
     replica_count: 1,
   ).ram {
     Present { value: b } => byte_size_count(b: b) > 0

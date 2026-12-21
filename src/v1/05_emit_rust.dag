@@ -13383,30 +13383,30 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
     }
     }
     }
-    PlainMethodSemantics =>
-      if rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) != none {
-        match rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) {
-          Present { value: field_call } => field_call
-          Absent => ""
+    PlainMethodSemantics => {
+      let plain_field_call = rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      match plain_field_call {
+        Present { value: field_call } => field_call
+        Absent => if method == "get" && is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
+          emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        } else {
+        let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+        match rust_simple_method_spec(method) {
+          Present { value: spec } =>
+            let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
+            let raw = apply_named_template(template: spec.template, bindings: bindings)
+            if spec.wraps_result {
+              rust_shared_wrap_ctor(inner_expr: raw)
+            } else { raw }
+          Absent =>
+            let arg_strs = args |> map(a => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
+            let args_str = arg_strs |> join(separator: ", ")
+            concat(recv_str, ".", emit_ident(name: method, target: Rust), "(", args_str, ")")
         }
-      } else if method == "get" && is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
-        emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-      } else {
-      let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      match rust_simple_method_spec(method) {
-        Present { value: spec } =>
-          let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-          let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-          let raw = apply_named_template(template: spec.template, bindings: bindings)
-          if spec.wraps_result {
-            rust_shared_wrap_ctor(inner_expr: raw)
-          } else { raw }
-        Absent =>
-          let arg_strs = args |> map(a => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
-          let args_str = arg_strs |> join(separator: ", ")
-          concat(recv_str, ".", emit_ident(name: method, target: Rust), "(", args_str, ")")
+        }
       }
-      }
+    }
   } }
   else { "compile_error!(\"method call missing reconcile semantics\")" }
 }
@@ -17797,6 +17797,10 @@ fn cli_dispatch_host_boundary_template(method: String) -> String? {
     Present { value: "stage0_command" }
   } else if method == "run_verb" {
     Present { value: "run_verb" }
+  } else if method == "compiler_identity_verb" {
+    Present { value: "identity_verb" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "identity_verb" }
   } else {
     none
   }
@@ -17807,6 +17811,8 @@ fn emit_host_boundary_function(sub: CliSubcommandRow, method: String, template: 
     emit_stage0_host_boundary_function(sub: sub, method: method)
   } else if template == "run_verb" {
     emit_run_verb_host_boundary_function(sub: sub, method: method)
+  } else if template == "identity_verb" {
+    emit_identity_verb_host_boundary_function(sub: sub, method: method)
   } else {
     concat("compile_error!(\"REFUSED: host boundary template has no renderer: ", concat(template, "\");\n"))
   }
@@ -17862,6 +17868,96 @@ fn emit_run_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -
     "}\n")
 }
 
+fn identity_verb_derivation_path(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "v1_compiler::cli_run::compiler_identity_for_subject" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "v1_compiler::cli_run::target_invocation_host::build_slice_identity_report" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_print_form(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "println!" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "print!" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_path_operand(method: String, field: String) -> String? {
+  let key = concat(method, ".", field)
+  if key == "compiler_identity_verb.subject_root" {
+    Present { value: key }
+  } else if key == "build_slice_identity_verb.checkout" {
+    Present { value: key }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_host_body_argument_slots(method: String) -> List<String> {
+  if method == "compiler_identity_verb" {
+    ["subject_root", "toolchain"]
+  } else if method == "build_slice_identity_verb" {
+    ["checkout"]
+  } else {
+    []
+  }
+}
+
+fn identity_verb_host_body_slot_argument(sub: CliSubcommandRow, method: String, slot: String) -> String {
+  let ty = cli_dispatch_field_type(sub: sub, field: slot)
+  let bound = (modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+  if !bound {
+    concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", concat(slot, "\"),\n"))
+  } else if ty != "String" {
+    concat("        compile_error!(\"REFUSED: identity verb host body has no argument form for field type ", concat(ty, "\"),\n"))
+  } else {
+    match identity_verb_path_operand(method: method, field: slot) {
+      Present { value: _ } => concat("        std::path::Path::new(&", concat(slot, "),\n"))
+      Absent => concat("        &", concat(slot, ",\n"))
+    }
+  }
+}
+
+fn emit_identity_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let call_args = identity_verb_host_body_argument_slots(method: method) |> map(slot => identity_verb_host_body_slot_argument(sub: sub, method: method, slot: slot)) |> join(separator: "")
+  match identity_verb_derivation_path(method: method) {
+    Present { value: derivation } => match identity_verb_print_form(method: method) {
+      Present { value: print_form } => concat(
+        "pub fn ", method, "_host_body(\n",
+        "    _host: &RetainedCliHost,\n",
+        param_fields,
+        ") -> ! {\n",
+        "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
+        "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
+        "    // host-side is what the body REACHES: the one derivation it calls, the print that\n",
+        "    // reports it, and the two exit codes that carry it to the process.\n",
+        "    match ", derivation, "(\n",
+        call_args,
+        "    ) {\n",
+        "        Ok(value) => {\n",
+        "            ", print_form, "(\"\{value}\");\n",
+        "            std::process::exit(0);\n",
+        "        }\n",
+        "        Err(cause) => {\n",
+        "            eprintln!(\"REFUSED: \{cause}\");\n",
+        "            std::process::exit(2);\n",
+        "        }\n",
+        "    }\n",
+        "}\n")
+      Absent => concat("compile_error!(\"REFUSED: identity verb host body has no print form for method ", concat(method, "\");\n"), "\n")
+    }
+    Absent => concat("compile_error!(\"REFUSED: identity verb host body has no derivation for method ", concat(method, "\");\n"), "\n")
+  }
+}
+
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
@@ -17903,7 +17999,9 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
     "            },\n",
     "        );\n",
     "        Verdict {\n",
-    "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n",
+    "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
+    "                outcome.termination,\n",
+    "            ) as i32,\n",
     "            message: Some(outcome.message),\n",
     "        }\n",
     "        .apply()\n",
