@@ -30,6 +30,11 @@ import v2.compiler.module_acquisition {
   SourceRootBinding,
   acquisition_env,
   acquisition_read_source,
+  AcquiredFromFile,
+  CandidateFresh,
+  CandidateLookup,
+  acquisition_admitted,
+  acquisition_decided,
   acquisition_step,
   acquisition_with_held
 }
@@ -433,39 +438,151 @@ data step_with_copy_held: Optional<AcquisitionState> = match step_env {
 test fn the_acquisition_step_locates_the_module_where_the_layout_puts_it() -> Bool {
   match step_from_idle {
     Absent => false
-    Present { value: state } => match step_position {
+    Present { value: idle } => match step_with_copy_held {
       Absent => false
-      Present { value: position } => match state.modules.first() {
-        Present { value: acquired } =>
-          count(state.modules) == 1
-            && acquired.name == asked_step_module
-            && module_file_key(file: acquired.file) == module_file_key(file: position)
-            && acquired.host_directory == repository_tree_directory(tree: DagTree {})
-            && contains(acquired.content, concat("module ", asked_step_module))
+      Present { value: held } => match step_position {
         Absent => false
+        Present { value: position } => step_locates(idle: idle, held: held, position: position)
+      }
+    }
+  }
+}
+
+fn step_locates(idle: AcquisitionState, held: AcquisitionState, position: ModuleFileRef) -> Bool {
+  match idle.modules.first() {
+    Present { value: from_idle } =>
+      count(idle.modules) == 1
+        && from_idle.name == asked_step_module
+        && module_file_key(file: from_idle.file) == module_file_key(file: position)
+        && from_idle.host_directory == repository_tree_directory(tree: DagTree {})
+        && contains(from_idle.content, concat("module ", asked_step_module))
+        && match held.modules.first() {
+          Present { value: from_held } =>
+            count(held.modules) == 1
+              && from_held.name == asked_step_module
+              && module_file_key(file: from_held.file) == module_file_key(file: position)
+              && from_held.host_directory == repository_tree_directory(tree: DagTree {})
+              && contains(from_held.content, concat("module ", asked_step_module))
+          Absent => false
+        }
+    Absent => false
+  }
+}
+
+fn decided_at_directory(
+  state: AcquisitionState,
+  directory: String,
+  position: ModuleFileRef,
+  own: HeldSourceRead
+) -> CandidateLookup {
+  acquisition_decided(
+    state: state,
+    directory: directory,
+    lookup: ReferenceResolved {
+      module: asked_step_module,
+      member: "",
+      file: position,
+      content: own.content
+    }
+  )
+}
+
+fn decided_under_other_path(copy: HeldSourceRead, position: ModuleFileRef, own: HeldSourceRead) -> CandidateLookup {
+  decided_at_directory(
+    state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+    directory: repository_tree_directory(tree: DagTree {}),
+    position: position,
+    own: own
+  )
+}
+
+fn decided_reports(
+  decided: CandidateLookup,
+  position: ModuleFileRef,
+  own: HeldSourceRead,
+  copy: HeldSourceRead,
+  given_directory: String
+) -> Bool {
+  match decided {
+    CandidateLookup {
+      state: settled,
+      verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+    } =>
+      admitted == asked_step_module
+        && directory == given_directory
+        && module_file_key(file: file) == module_file_key(file: position)
+        && content == own.content
+        && content != copy.content
+        && count(settled.reads) == 1
+        && match settled.reads.first() {
+          Present { value: key } => key == module_file_key(file: position) && key != module_file_key(file: copy.file)
+          Absent => false
+        }
+    CandidateLookup { state: _, verdict: _ } => false
+  }
+}
+
+test fn the_decision_reports_the_host_directory_it_was_given_and_reads_the_position_it_was_given() -> Bool {
+  match step_position {
+    Absent => false
+    Present { value: position } => match step_own_bytes {
+      Absent => false
+      Present { value: own } => match step_copy_bytes {
+        Absent => false
+        Present { value: copy } =>
+          decided_reports(
+            decided: decided_at_directory(
+              state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+              directory: repository_tree_directory(tree: DagTree {}),
+              position: position,
+              own: own
+            ),
+            position: position,
+            own: own,
+            copy: copy,
+            given_directory: repository_tree_directory(tree: DagTree {})
+          )
+          && decided_reports(
+            decided: decided_at_directory(
+              state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+              directory: repository_tree_directory(tree: V2Tree {}),
+              position: position,
+              own: own
+            ),
+            position: position,
+            own: own,
+            copy: copy,
+            given_directory: repository_tree_directory(tree: V2Tree {})
+          )
       }
     }
   }
 }
 
 test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_nor_bytes() -> Bool {
-  match step_with_copy_held {
+  match step_position {
     Absent => false
-    Present { value: state } => match step_position {
+    Present { value: position } => match step_copy_bytes {
       Absent => false
-      Present { value: position } => match step_copy_bytes {
+      Present { value: copy } => match step_own_bytes {
         Absent => false
-        Present { value: copy } =>
+        Present { value: own } =>
           module_file_key(file: copy.file) != module_file_key(file: position)
             && contains(copy.content, foreign_header)
             && !contains(copy.content, concat("module ", asked_step_module))
-            && match state.modules.first() {
-              Present { value: acquired } =>
-                acquired.name == asked_step_module
-                  && module_file_key(file: acquired.file) == module_file_key(file: position)
-                  && acquired.content != copy.content
-                  && contains(acquired.content, concat("module ", asked_step_module))
-              Absent => false
+            && own.content != copy.content
+            && match decided_under_other_path(copy: copy, position: position, own: own) {
+              CandidateLookup {
+                state: _,
+                verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+              } =>
+                admitted == asked_step_module
+                  && module_file_key(file: file) == module_file_key(file: position)
+                  && directory == repository_tree_directory(tree: DagTree {})
+                  && content == own.content
+                  && content != copy.content
+                  && contains(content, concat("module ", asked_step_module))
+              CandidateLookup { state: _, verdict: _ } => false
             }
       }
     }
@@ -473,18 +590,22 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
 }
 
 test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_position() -> Bool {
-  match step_with_copy_held {
+  match step_position {
     Absent => false
-    Present { value: state } => match step_position {
+    Present { value: position } => match step_copy_bytes {
       Absent => false
-      Present { value: position } => match step_copy_bytes {
+      Present { value: copy } => match step_own_bytes {
         Absent => false
-        Present { value: copy } =>
-          count(state.reads) == 1
-            && match state.reads.first() {
-              Present { value: key } =>
-                key == module_file_key(file: position) && key != module_file_key(file: copy.file)
-              Absent => false
+        Present { value: own } =>
+          contains(copy.content, foreign_header)
+            && match decided_under_other_path(copy: copy, position: position, own: own) {
+              CandidateLookup { state: settled, verdict: _ } =>
+                count(settled.reads) == 1
+                  && match settled.reads.first() {
+                    Present { value: key } =>
+                      key == module_file_key(file: position) && key != module_file_key(file: copy.file)
+                    Absent => false
+                  }
             }
       }
     }
@@ -492,25 +613,45 @@ test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_positi
 }
 
 test fn the_bytes_the_acquisition_step_admits_are_the_bytes_its_own_read_at_the_position_supplied() -> Bool {
-  match step_from_idle {
+  match step_position {
     Absent => false
-    Present { value: state } => match step_position {
+    Present { value: position } => match step_own_bytes {
       Absent => false
-      Present { value: position } => match step_own_bytes {
+      Present { value: own } => match step_copy_bytes {
         Absent => false
-        Present { value: own } =>
+        Present { value: copy } =>
           module_file_key(file: own.file) == module_file_key(file: position)
-            && match state.modules.first() {
-              Present { value: acquired } =>
-                acquired.name == asked_step_module
-                  && module_file_key(file: acquired.file) == module_file_key(file: position)
-                  && acquired.content == own.content
-                  && count(state.reads) == 1
-                  && match state.reads.first() {
-                    Present { value: key } => key == module_file_key(file: position)
-                    Absent => false
-                  }
-              Absent => false
+            && contains(copy.content, foreign_header)
+            && match decided_under_other_path(copy: copy, position: position, own: own) {
+              CandidateLookup {
+                state: settled,
+                verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+              } => match acquisition_admitted(
+                state: settled,
+                module: admitted,
+                file: file,
+                host_directory: directory,
+                content: content,
+                own: [],
+                test_markers: [],
+                origin: AcquiredFromFile
+              ) {
+                AcquisitionAdvanced { state: admitted_state } => match admitted_state.modules.first() {
+                  Present { value: acquired } =>
+                    acquired.name == asked_step_module
+                      && module_file_key(file: acquired.file) == module_file_key(file: position)
+                      && acquired.content == own.content
+                      && acquired.content != copy.content
+                      && count(admitted_state.reads) == 1
+                      && match admitted_state.reads.first() {
+                        Present { value: key } => key == module_file_key(file: position)
+                        Absent => false
+                      }
+                  Absent => false
+                }
+                AcquisitionStepRefused { refusal: _, state: _ } => false
+              }
+              CandidateLookup { state: _, verdict: _ } => false
             }
       }
     }
