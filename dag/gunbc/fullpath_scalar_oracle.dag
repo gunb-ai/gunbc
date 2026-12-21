@@ -27,8 +27,9 @@ import v2.std.symbol_index { empty_symbol_index }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
 import v2.compiler.reference_site_collector {
   collect_scoped_module_reference_sites, collect_module_reference_sites,
-  ScopedReferenceSite, SiteHeadBinding, HeadBoundInFrame, HeadBoundAtRootValue, HeadBindingUndecided, HeadLexicallyUnbound
+  ScopedReferenceSite, SiteHeadBinding, HeadBoundInFrame, HeadBoundAtRootValue, HeadBoundAtRootConstructor, HeadBindingUndecided, HeadLexicallyUnbound
 }
+import std.occurrence_identity { ReferencePosition, ValuePosition, TypeAnnotationPosition, ReturnPosition, LabelPosition, PatternTagPosition }
 import v2.compiler.resolution_provenance {
   resolve_reference_sites, module_roster_from_roots, ResolutionProvenance,
   ProvenanceResolved, ProvenanceOwnerless, ProvenanceAmbiguous, ProvenanceUnbound
@@ -349,6 +350,62 @@ fn r13_rows() -> List<RosterHeadRow> {
   list_map(xs: r13_rows_spec, f: fn(r) { r13_head_row(spec: r) })
 }
 
+
+fn lw_pos_name(p: ReferencePosition) -> String {
+  match p {
+    ValuePosition => "value"
+    TypeAnnotationPosition => "type"
+    ReturnPosition => "return"
+    LabelPosition => "label"
+    PatternTagPosition => "pattern"
+  }
+}
+
+fn lw_head_name(h: SiteHeadBinding) -> String {
+  match h {
+    HeadBoundInFrame => "InFrame"
+    HeadBoundAtRootValue => "RootValue"
+    HeadBoundAtRootConstructor => "RootCtor"
+    HeadBindingUndecided => "Undecided"
+    HeadLexicallyUnbound => "Unbound"
+  }
+}
+
+fn run13sites_main() -> CliWireResponse {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CliWirePrintable { bytes: "grammar-unprepared\n", exit: ExitSuccess }
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let read = Filesystem.Read(path: subject_file)
+      if !read.success {
+        CliWirePrintable { bytes: concat("UNREAD ", concat(subject_file, "\n")), exit: ExitSuccess }
+      } else {
+        match tokenize_prepared(text: read.content, file: symbol_intern_lexeme(lexeme: subject_file), prepared: lex) {
+          Rejected { diagnostics: _ } => CliWirePrintable { bytes: "tok-refused\n", exit: ExitSuccess }
+          Accepted { value: stream, diagnostics: _ } =>
+            match parse_module_prepared(tokens: stream, prepared: prepared) {
+              Rejected { diagnostics: _ } => CliWirePrintable { bytes: "parse-refused\n", exit: ExitSuccess }
+              Accepted { value: artifact, diagnostics: _ } =>
+                match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                  Rejected { diagnostics: _ } => CliWirePrintable { bytes: "norm-refused\n", exit: ExitSuccess }
+                  Accepted { value: scoped, diagnostics: _ } => {
+                    let sites = collect_scoped_module_reference_sites(root: scoped.tree.root, imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites
+                    let targets = ["Ok", "Err", "Empty", "unicode_scalar", "string_split_on", "list_snoc_item", "unicode_scalar_fold", "unicode_surrogate_first_code_point", "unicode_surrogate_last_code_point", "Result", "Char", "List", "Int", "String", "Bool", "fold", "join", "concat", "substring"]
+                    let body = fold_list(xs: sites, empty: "", cons: fn(acc, st) {
+                      let sp = roster_qn_text(qn: st.site.spelling)
+                      if fold_list(xs: targets, empty: false, cons: fn(hit, t) { hit || sp == t }) {
+                        concat(acc, concat(sp, concat(" | ", concat(lw_pos_name(p: st.position), concat(" | ", concat(lw_head_name(h: st.head), "\n"))))))
+                      } else { acc }
+                    })
+                    CliWirePrintable { bytes: concat("=== RUN13sites site inventory (spelling | position | head-binding) ===\n", body), exit: ExitSuccess }
+                  }
+                }
+            }
+        }
+      }
+    }
+  }
+}
 
 fn run13setup_main() -> CliWireResponse {
   match dag_prepared_grammar() {
