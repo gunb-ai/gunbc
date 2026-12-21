@@ -745,6 +745,7 @@ fn serve_issue_detail_response_over(
   instance: HostDashboardInstance,
   params: List<PathParamBinding>,
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
+  plan_source: fn() -> RoadmapAuthorityProjection,
 ) -> ServeHttpResponse {
   let node_id = path_param_value(params: params, name: "node_id")
   let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -753,7 +754,7 @@ fn serve_issue_detail_response_over(
     AllEventsReadRefused { step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     AllEventsRead { envelopes: all_envelopes } => {
-      let plan = roadmap_plan_projection_of_read(read: shared)
+      let plan = plan_source()
       let detail_nodes = issue_detail_nodes(proj: plan)
       match issue_route_answer(proj: plan, detail_nodes: detail_nodes, node_id: node_id) {
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
@@ -1612,7 +1613,7 @@ fn roadmap_serve_invoke_over(
     BeltDispatchHandler =>
       serve_dispatch_handler_response_over(instance: instance, plan: plan, params: params, executor_word: uri_query_param(path: request.path, key: "executor"), request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
     DispatchAssetHandler => serve_text_response(status: 200, content_type: text_javascript_utf8, body: dispatch_client_js_source())
-    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request)
+    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request, plan_source: plan)
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
     IssueAssignHandler => serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
