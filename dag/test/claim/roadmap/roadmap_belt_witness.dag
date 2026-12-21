@@ -25,6 +25,7 @@ import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, Automa
 import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchLiveSession, dispatch_provider_instance_for_kind,
   dispatch_tmux_session_name, dispatch_tmux_session_scope_for_process_fingerprint, dispatch_live_session_row_for_scope,
+  dispatch_session_entries_addressed, DispatchSessionEntriesAddressed, DispatchSessionEntriesRefused,
 }
 import gunbc.dispatch_selection { dispatch_codex_process_fingerprint }
 import extdeps.tmux { TmuxLsEntry }
@@ -62,7 +63,7 @@ fn cap(n: Int) -> BeltCapacity { BeltCapacity { max_concurrent: n } }
 fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: dispatch_tmux_session_name(node_id: belt_fixture_identity(id: node_id)),
-    node_id: belt_fixture_identity(id: node_id) as String,
+    node_id: belt_fixture_identity(id: node_id),
     windows: 1,
     lease_verdict: verdict,
     worker: worker_observation_without_provider_probe(
@@ -164,13 +165,18 @@ test fn witness_reconcile_status_json_shape() -> Bool {
 test fn witness_reconcile_pairs_a_ready_item_with_the_session_its_launch_named() -> Bool {
   let node = ready_node(id: "a")
   let entry = TmuxLsEntry { session_name: dispatch_tmux_session_name(node_id: node.identity), windows: 1 }
-  let row = dispatch_live_session_row_for_scope(
-    entry: entry,
-    scope: dispatch_tmux_session_scope_for_process_fingerprint(node_id: node.identity, process_fingerprint: dispatch_codex_process_fingerprint),
-    instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
-  )
-  let r = belt_reconcile(state: AutomaticReady, frontier: SpawnFrontier { ready: [node], upcoming: [] }, live: [row], cap: cap(n: 3))
-  belt_reconcile_upsert_count(r: r) == 0
-    && belt_reconcile_teardown_count(r: r) == 0
-    && belt_reconcile_refusal_count(r: r) == 0
+  match dispatch_session_entries_addressed(entries: [entry]) {
+    DispatchSessionEntriesRefused { detail: _ } => false
+    DispatchSessionEntriesAddressed { sessions } => {
+      let live = sessions |> map(s => dispatch_live_session_row_for_scope(
+        session: s,
+        scope: dispatch_tmux_session_scope_for_process_fingerprint(node_id: s.node_id, process_fingerprint: dispatch_codex_process_fingerprint),
+        instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+      ))
+      let r = belt_reconcile(state: AutomaticReady, frontier: SpawnFrontier { ready: [node], upcoming: [] }, live: live, cap: cap(n: 3))
+      belt_reconcile_upsert_count(r: r) == 0
+        && belt_reconcile_teardown_count(r: r) == 0
+        && belt_reconcile_refusal_count(r: r) == 0
+    }
+  }
 }
