@@ -22,6 +22,7 @@ import gunbc.fabric.fabric_event_log {
   fabric_seat_acquire, SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
   fabric_seat_release, SeatRelease, SeatReleased, SeatNotHeld, SeatReleaseContended, SeatReleaseRefused,
   fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused,
+  fabric_seat_acquisition_of, SeatAcquisitionObserved, SeatAcquisitionNoTerm, SeatAcquisitionAmbiguous, SeatAcquisitionUnobserved, SeatAcquisitionStoreRefused,
   event_log_read_partition, PartitionReadOk, PartitionReadRefused, EventLogEventUndecodable, EventLogStoreFault,
   event_log_read_pool_partition, PoolPartitionReadOk, PoolPartitionReadRefused,
   fabric_pool_checkpoint, pool_checkpoint_attempt, PoolCheckpointWrite, PoolCheckpointNotDue, PoolCheckpointWritten, PoolCheckpointContended, PoolCheckpointRefused,
@@ -206,6 +207,16 @@ fn release_word(store: FabricStorageBinding, reference: String, at: EpochSecs) -
   }
 }
 
+fn acquisition_word(store: FabricStorageBinding, reference: String) -> String {
+  match fabric_seat_acquisition_of(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), reference: reference as NonEmptyStr, budget: 64) {
+    SeatAcquisitionObserved { reference: _, acquired_at: at, generation: _ } => join(["observed@", to_string(value: at)], "")
+    SeatAcquisitionNoTerm { reference: _ } => "no-term"
+    SeatAcquisitionAmbiguous { reference: _, terms: _ } => "ambiguous"
+    SeatAcquisitionUnobserved { step: s, reason: _ } => join(["unobserved:", s], "")
+    SeatAcquisitionStoreRefused { cause: _ } => "store-refused"
+  }
+}
+
 fn checkpoint_word(store: FabricStorageBinding, at: EpochSecs, due_after: Nat) -> String {
   match fabric_pool_checkpoint(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), actor: "checkpointer" as NonEmptyStr, at: at, due_after: due_after, attempts: 3, budget: 64) {
     PoolCheckpointNotDue { events: n, due_after: _ } => join(["not-due:", to_string(value: n)], "")
@@ -285,6 +296,8 @@ test fn a_released_seat_does_not_come_back_through_a_checkpoint_by_real_executio
     ]
     let again = release_word(store: store, reference: "b", at: 1004)
     let reused = acquire_word(store: store, reference: "b", at: 1004, term_seconds: 300)
+    let retired_acquisition = acquisition_word(store: store, reference: "b")
+    let open_acquisition = acquisition_word(store: store, reference: "a")
     let still = release_word(store: store, reference: "a", at: 1005)
     let reacquired = acquire_word(store: store, reference: "c", at: 1006, term_seconds: 300)
     let standing = match fabric_seat_observe(store: store, partition: checkpoint_partition(), root: checkpoint_pool(law: FencedResource), at: 1007, budget: 64) {
@@ -296,6 +309,8 @@ test fn a_released_seat_does_not_come_back_through_a_checkpoint_by_real_executio
     setup == ["granted@1", "granted@2", "released", "written:3:1"]
       && again == "not-held"
       && reused == "full:ledger-refused"
+      && retired_acquisition == "unobserved:checkpoint"
+      && open_acquisition == "observed@1000"
       && still == "released"
       && reacquired == "granted@5"
       && standing == "7@5"

@@ -397,6 +397,13 @@ fn seat_term_scan<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermSca
   )
 }
 
+fn checkpoint_retires(base: ChainEnvelope<PoolCheckpoint>?, reference: NonEmptyStr) -> Bool {
+  match base {
+    Absent => false
+    Present { value: b } => any(b.event.payload.retired, r => (r as String) == (reference as String))
+  }
+}
+
 fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, budget: Nat) -> SeatAcquisitionObservation {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => SeatAcquisitionStoreRefused { cause: c }
@@ -411,6 +418,9 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
             PoolFoldRefused { at_event: e, wire: w } =>
               SeatAcquisitionUnobserved { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") }
             PoolFolded { pool: p, generation: g } =>
+              if checkpoint_retires(base: base, reference: reference) {
+                SeatAcquisitionUnobserved { step: "checkpoint", reason: join(["the reference was released before a checkpoint compacted its history, so the instant it was acquired is not in this read"], "") }
+              } else {
               match seat_term_scan(pool: p, reference: reference) {
                 NoTermForReference =>
                   match base {
@@ -419,6 +429,7 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
                   }
                 MoreThanOneTermForReference { count: c } => SeatAcquisitionAmbiguous { reference: reference, terms: c }
                 OneTermForReference { acquired_at: at } => SeatAcquisitionObserved { reference: reference, acquired_at: at, generation: g }
+              }
               }
           }
       }
