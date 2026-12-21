@@ -1353,7 +1353,8 @@ fn custom_root_census_walk(
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
                 if same_custom_census_identity(&existing.path, &src.path) {
-                    if !spelling_admissible(source_roots, &existing.path)
+                    if false
+                        && !spelling_admissible(source_roots, &existing.path)
                         && spelling_admissible(source_roots, &src.path)
                     {
                         by_module.insert(name, Rc::clone(&src));
