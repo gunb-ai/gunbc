@@ -676,6 +676,15 @@ fn test_route(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> TestRoute {
     let set = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
+    if fixture_store
+        .as_deref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        return TestRoute::Refused(
+            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
+                .to_string(),
+        );
+    }
     if local || wet || record || fixture_store.is_some() {
         return TestRoute::Local;
     }
@@ -728,36 +737,32 @@ fn test_route(
     TestRoute::Remote
 }
 
-/// Run each operand on a remote-build serving host in-process by default, falling back
-/// to local execution (`None`) when remote is down or unavailable.
+/// Run each operand on a remote-build serving host. When remote does not serve one, the request
+/// refuses with exit 2 and stops: nothing runs here in its place.
 fn run_test_remotely(operands: &[String]) -> i32 {
     eprintln!(
         "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
     );
     let mut worst = 0;
     for operand in operands {
-        let outcome = cli_run::try_remote_dag_operation("test", operand.as_str());
-        worst = worst.max(remote_dispatch_status(&outcome));
-        if let cli_run::RemoteDispatchOutcome::Unavailable { reason } = &outcome {
-            eprintln!(
-                "REFUSED: gunbc test: remote did not serve {operand} ({reason}); nothing ran here. Receipts are in .gunbc-remote-receipts/; report the refusal, or rerun with --local where a ruling admits it."
-            );
-            break;
+        match cli_run::try_remote_dag_operation("test", operand.as_str()) {
+            cli_run::RemoteDispatchOutcome::Completed { status } => {
+                worst = worst.max(status.clamp(0, 2));
+            }
+            cli_run::RemoteDispatchOutcome::Unavailable { reason } => {
+                eprintln!(
+                    "REFUSED: gunbc test: remote did not serve {operand} ({reason}); nothing ran here. A refusal before dispatch (no SSH identity, no client slot, no build slice) records no receipt; a host walk that ran records one under .gunbc-remote-receipts/. Report the refusal, or rerun with --local where a ruling admits it."
+                );
+                return 2;
+            }
         }
     }
     worst
 }
 
-fn remote_dispatch_status(outcome: &cli_run::RemoteDispatchOutcome) -> i32 {
-    match outcome {
-        cli_run::RemoteDispatchOutcome::Completed { status } => (*status).clamp(0, 2),
-        cli_run::RemoteDispatchOutcome::Unavailable { .. } => 2,
-    }
-}
-
 #[cfg(test)]
 mod test_route_tests {
-    use super::{remote_dispatch_status, test_route, TestRoute};
+    use super::{test_route, TestRoute};
 
     fn route(
         operands: &[&str],
@@ -870,16 +875,6 @@ mod test_route_tests {
             ),
             TestRoute::Remote
         );
-    }
-
-    #[test]
-    fn a_remote_that_does_not_serve_refuses_instead_of_running_here() {
-        let unavailable = crate::cli_run::RemoteDispatchOutcome::Unavailable {
-            reason: "no host served".to_string(),
-        };
-        assert_eq!(remote_dispatch_status(&unavailable), 2);
-        let served = crate::cli_run::RemoteDispatchOutcome::Completed { status: 0 };
-        assert_eq!(remote_dispatch_status(&served), 0);
     }
 
     /// THE DEFECT'S OWN CONTROL. `--dry-run` means "mock all service calls", and the remote dispatch
