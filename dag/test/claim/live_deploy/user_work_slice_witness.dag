@@ -40,23 +40,57 @@ import std.measure { finite_byte_size_count }
 import gunbc.oomd_install { gunbc_oomd_sessions_slice }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 import gunbc.compute.unit_bounds {
-  compute_grant_unit_properties, gunbc_user_work_scope_command
-  gunbc_test_user_work_scope_command, gunbc_user_work_wait_command
-  gunbc_user_work_transient_command, user_work_scope_wrap_prefix_argv
-  user_work_scope_standing, user_work_scope_standing_with_root_memory, UserWorkHostFacility
-  HostWithCgroups, HostWithoutCgroups, user_work_host_facility_standing
-  user_work_scope_ci_env_name, user_work_scope_xdg_runtime_dir_env_name
-  user_work_scope_systemd_manager_dir, user_work_scope_buildbuddy_run_id_env_name
-  user_work_scope_user_slice_cgroup_needle, user_work_scope_service_unit_suffix
-  user_work_scope_slice_unit_suffix, user_work_scope_scope_unit_suffix
-  system_service_unit_from_cgroup, recognized_system_slice, user_work_scope_standing_for_wrap
-  user_work_wrap_envelope_properties, user_work_wrap_ready_properties, MemoryCapped
-  MemoryUnbounded, UserWorkSliceNotInstalled, UserWorkSliceUncappedInstall
-  UserWorkSliceInstalled, CallerEnvelopeReadFailed, CallerEnvelopeObserved, CgroupText
-  CgroupReadFailed, SystemServiceNamed, NotSystemService, RootCgroupMemoryRead
-  RootMemoryCapped, RootMemoryUnbounded, RootMemoryUnreadable, BuildBuddyRunIdPresent
-  BuildBuddyRunIdAbsent, CgroupBoundObservation, CgroupChainUnbounded, CgroupChainNotObserved
-  cgroup_bound_fallthrough_wire, CgroupChainRead, CgroupChainUnread
+  compute_grant_unit_properties,
+  gunbc_user_work_scope_command,
+  gunbc_test_user_work_scope_command,
+  gunbc_user_work_wait_command,
+  gunbc_user_work_transient_command,
+  user_work_scope_wrap_prefix_argv,
+  user_work_scope_standing,
+  user_work_scope_standing_with_root_memory,
+  UserWorkHostFacility,
+  HostWithCgroups,
+  HostWithoutCgroups,
+  user_work_host_facility_standing,
+  user_work_scope_ci_env_name,
+  user_work_scope_xdg_runtime_dir_env_name,
+  user_work_scope_systemd_manager_dir,
+  user_work_scope_buildbuddy_run_id_env_name,
+  recognized_system_slice,
+  user_work_scope_standing_for_wrap,
+  user_work_wrap_envelope_properties,
+  user_work_wrap_ready_properties,
+  UserWorkSliceNotInstalled,
+  UserWorkSliceUncappedInstall,
+  UserWorkSliceInstalled,
+  CallerEnvelopeReadFailed,
+  CallerEnvelopeObserved,
+  CgroupBoundObservation,
+  CgroupChainRead,
+  CgroupChainUnread,
+}
+import gunbc.compute.user_work_standing {
+  cgroup_text_is_root, namespaced_root_without_systemd, root_memory_from_file,
+  user_work_scope_user_slice_cgroup_needle,
+  user_work_scope_service_unit_suffix,
+  user_work_scope_slice_unit_suffix,
+  user_work_scope_scope_unit_suffix,
+  system_service_unit_from_cgroup,
+  MemoryCapped,
+  MemoryUnbounded,
+  CgroupText,
+  CgroupReadFailed,
+  RootCgroupMemoryRead,
+  RootMemoryCapped,
+  BuildBuddyRunIdPresent,
+  BuildBuddyRunIdAbsent,
+  CgroupChainNotObserved,
+  cgroup_bound_fallthrough_wire,
+  SystemServiceNamed,
+  NotSystemService,
+  RootMemoryUnbounded,
+  RootMemoryUnreadable,
+  CgroupChainUnbounded,
 }
 import gunbc.compute.user_work_standing {
   OperatorHostWithoutCgroups, user_work_scope_standing_effect, user_work_scope_standing_wire
@@ -328,17 +362,15 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_standing() -> Bool {
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_buildbuddy_run_id_env_name`")
     && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_buildbuddy_run_id_env_name, "\"")))
     && string_contains(s: seed, pattern: "ExternallyBoundedExecutor")
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds namespaced_root_standing`")
+    && string_contains(s: seed, pattern: "namespaced_root_standing(")
     && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: UserSessionAbsent))
     && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: RunnerSlotExempt))
     && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: CiExempt))
     && string_contains(s: seed, pattern: user_work_scope_standing_wire(s: UserManagerOwed))
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_user_slice_cgroup_needle`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_user_slice_cgroup_needle, "\"")))
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_service_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_service_unit_suffix, "\"")))
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds last_cgroup_unit_with_dot_suffix`")
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds system_service_unit_from_cgroup`")
+    && !string_contains(s: seed, pattern: "const USER_SLICE_CGROUP_NEEDLE")
+    && !string_contains(s: seed, pattern: "const SERVICE_UNIT_SUFFIX")
+    && string_contains(s: seed, pattern: "last_cgroup_unit_with_dot_suffix(")
+    && string_contains(s: seed, pattern: "system_service_unit_from_cgroup(")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds recognized_system_slice`")
     && string_contains(s: seed, pattern: concat("\"", concat(repository_convergence_slice_unit_name as String, "\"")))
     && string_contains(s: seed, pattern: concat("\"", concat(gunbc_oomd_sessions_slice as String, "\"")))
@@ -352,17 +384,15 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_standing() -> Bool {
       row => byte_size_count(b: row.memory_max) == 0
         && string_contains(s: seed, pattern: concat("\"", concat(row.unit as String, "\""))),
     )
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_slice_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_slice_unit_suffix, "\"")))
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_scope_unit_suffix`")
-    && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_scope_unit_suffix, "\"")))
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds live_modeled_slice_standing`")
+    && !string_contains(s: seed, pattern: "const SLICE_UNIT_SUFFIX")
+    && !string_contains(s: seed, pattern: "const SCOPE_UNIT_SUFFIX")
+    && string_contains(s: seed, pattern: "live_modeled_slice_standing(")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds innermost_modeled_capped_slice`")
     && string_contains(s: seed, pattern: "ExemptSystemUnit")
     && string_contains(s: seed, pattern: "UncappedSystemSlice")
     && string_contains(s: seed, pattern: "UserWorkScopeStanding::UserSessionAbsent =>")
     && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds observed_cgroup_bound`")
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds cgroup_bound_fallthrough_wire`")
+    && string_contains(s: seed, pattern: "cgroup_bound_fallthrough_wire(")
     && string_contains(s: seed, pattern: concat("\"", concat(cgroup_bound_fallthrough_wire(bound: CgroupChainUnbounded), "\"")))
     && string_contains(s: seed, pattern: concat("\"", concat(cgroup_bound_fallthrough_wire(bound: CgroupChainNotObserved { detail: "" }), "\"")))
     && string_contains(s: seed, pattern: concat("\"", concat(user_work_scope_standing_wire(s: BoundedByObservedCgroup { cgroup: "", memory_max: byte_size(count: 0) }), "\"")))
@@ -374,9 +404,27 @@ test fn the_seed_trampoline_mirrors_the_declared_wrap_standing() -> Bool {
     && string_contains(s: seed, pattern: "ExemptBoundedContainer")
     && string_contains(s: seed, pattern: "BoundedContainerUncapped")
     && string_contains(s: seed, pattern: "BoundedContainerUnreadable")
-    && string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_standing_with_root_memory`")
+    && string_contains(s: seed, pattern: "root_memory_from_file(")
     && string_contains(s: seed, pattern: "fn standing_from_supplied")
     && string_contains(s: seed, pattern: "mod standing_fixture_tests")
+}
+
+test fn the_seed_trampoline_holds_no_hand_copy_of_the_standing_rules() -> Bool {
+  let seed = filesystem_read(path: seed_user_work_scope_path).content
+  string_contains(s: seed, pattern: "use crate::gunbc_compute_user_work_standing::{")
+    && !string_contains(s: seed, pattern: "enum UserWorkScopeStanding")
+    && !string_contains(s: seed, pattern: "enum MemoryBound")
+    && !string_contains(s: seed, pattern: "enum RootMemoryRead")
+    && !string_contains(s: seed, pattern: "enum CgroupBound")
+    && !string_contains(s: seed, pattern: "fn standing_wire")
+    && !string_contains(s: seed, pattern: "fn cgroup_bound_fallthrough_wire")
+    && !string_contains(s: seed, pattern: "fn live_modeled_slice_standing")
+    && !string_contains(s: seed, pattern: "fn namespaced_root_standing")
+    && !string_contains(s: seed, pattern: "fn system_service_unit_from_cgroup")
+    && !string_contains(s: seed, pattern: "fn last_cgroup_unit_with_suffix")
+    && !string_contains(s: seed, pattern: "fn cgroup_text_is_root")
+    && !string_contains(s: seed, pattern: "fn tighter_bound")
+    && !string_contains(s: seed, pattern: "SEED MIRROR of `gunbc.compute.user_work_standing")
 }
 
 fn seed_fixture_assert_eq(seed: String, wire: String) -> Bool {
@@ -1304,4 +1352,37 @@ test fn a_host_without_cgroups_admits_only_an_operator_terminal_run() -> Bool {
   }
   let cgroup_host_unclassified = match user_work_host_facility_standing(host: HostWithCgroups, github_actions: false) { Absent => true  Present { value: _ } => false }
   admitted && refused_without_terminal && refused_in_ci && cgroup_host_unclassified
+}
+
+test fn the_root_cgroup_text_rule_reads_the_zero_colon_line_of_a_multi_line_file() -> Bool {
+  cgroup_text_is_root(text: "0::/")
+    && !cgroup_text_is_root(text: "0::/user.slice/user-1000.slice/x.scope")
+    && cgroup_text_is_root(text: "1:name=systemd:/user.slice/x.scope\n0::/")
+    && !cgroup_text_is_root(text: "1:name=systemd:/x\n")
+    && !cgroup_text_is_root(text: "")
+}
+
+test fn the_namespaced_root_test_needs_a_root_cgroup_and_no_systemd_manager() -> Bool {
+  namespaced_root_without_systemd(cgroup: CgroupText { text: "0::/" }, systemd_manager_present: false)
+    && !namespaced_root_without_systemd(
+         cgroup: CgroupText { text: "0::/" },
+         systemd_manager_present: true,
+       )
+    && !namespaced_root_without_systemd(cgroup: CgroupReadFailed, systemd_manager_present: false)
+}
+
+test fn a_missing_memory_max_is_unread_and_a_zero_one_is_unbounded() -> Bool {
+  match root_memory_from_file(bound: Absent) { RootMemoryUnreadable => true  _ => false }
+    && match root_memory_from_file(bound: Present { value: MemoryUnbounded }) {
+         RootMemoryUnbounded => true
+         _ => false
+       }
+    && match root_memory_from_file(bound: Present { value: MemoryCapped { bytes: byte_size(0) } }) {
+         RootMemoryUnbounded => true
+         _ => false
+       }
+    && match root_memory_from_file(bound: Present { value: MemoryCapped { bytes: byte_size(4096) } }) {
+         RootMemoryCapped { bytes } => byte_size_count(b: bytes) == 4096
+         _ => false
+       }
 }

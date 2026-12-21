@@ -498,11 +498,11 @@ impl HostBudgetResolution {
         match self {
             Self::Local(join) => join.label(),
             HostBudgetResolution::ExternallyBounded { run_id } => {
-                crate::cli_run::user_work_scope::standing_wire(
-                    &crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
+                crate::gunbc_compute_user_work_standing::user_work_scope_standing_wire(Rc::new(
+                    crate::gunbc_compute_user_work_standing::UserWorkScopeStanding::ExternallyBoundedExecutor {
                         run_id: run_id.clone(),
                     },
-                )
+                ))
             }
         }
     }
@@ -521,9 +521,9 @@ impl HostBudgetResolution {
 /// Mirror of `host_budget_with_external_executor`.
 pub(crate) fn host_budget_with_external_executor(
     resolution: HostBudgetResolution,
-    standing: &crate::cli_run::user_work_scope::UserWorkScopeStanding,
+    standing: &crate::gunbc_compute_user_work_standing::UserWorkScopeStanding,
 ) -> HostBudgetResolution {
-    use crate::cli_run::user_work_scope::UserWorkScopeStanding;
+    use crate::gunbc_compute_user_work_standing::UserWorkScopeStanding;
     match (&resolution, standing) {
         (
             HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. }),
@@ -944,7 +944,7 @@ mod tests {
         let refused = resolve_host_budget(None, None, None, None, None);
         let classified = host_budget_with_external_executor(
             refused,
-            &crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
+            &crate::gunbc_compute_user_work_standing::UserWorkScopeStanding::ExternallyBoundedExecutor {
                 run_id: "bb77f2ae-888b-4f04-9bef-6dab045b1548".to_string(),
             },
         );
@@ -960,7 +960,7 @@ mod tests {
         );
         let still = host_budget_with_external_executor(
             resolve_host_budget(None, None, None, None, None),
-            &crate::cli_run::user_work_scope::UserWorkScopeStanding::CgroupUnreadable,
+            &crate::gunbc_compute_user_work_standing::UserWorkScopeStanding::CgroupUnreadable,
         );
         assert!(matches!(
             still,
@@ -975,7 +975,7 @@ mod tests {
         );
         let unchanged = host_budget_with_external_executor(
             observed,
-            &crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
+            &crate::gunbc_compute_user_work_standing::UserWorkScopeStanding::ExternallyBoundedExecutor {
                 run_id: "bb-id".to_string(),
             },
         );

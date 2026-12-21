@@ -1,7 +1,10 @@
 module gunbc.compute.user_work_standing
 
-import std.types { String, NonEmptyStr }
-import std.measure { ByteSize, byte_size_count }
+import std.types { String, NonEmptyStr, Bool, List }
+import std.measure { ByteSize, byte_size_count, byte_size }
+import std.nat { nat_min }
+import std.algebra { trim, string_contains }
+import std.optional { Present, Absent }
 
 type UserWorkScopeStanding
   = AlreadyInSlice
@@ -83,3 +86,182 @@ fn user_work_scope_standing_effect(s: UserWorkScopeStanding) -> UserWorkScopeSta
   }
 }
 
+type UserWorkScopeCgroupRead
+  = CgroupText { text: String }
+  | CgroupReadFailed
+
+type CgroupBound
+  = CgroupBoundedBy { cgroup: String, memory_max: ByteSize }
+  | CgroupChainUnbounded
+  | CgroupChainNotObserved { detail: String }
+
+fn cgroup_bound_fallthrough_wire(bound: CgroupBound) -> String {
+  match bound {
+    CgroupBoundedBy { cgroup: _, memory_max: _ } => "chain-bounded"
+    CgroupChainUnbounded => "chain-unbounded"
+    CgroupChainNotObserved { detail: _ } => "chain-unread"
+  }
+}
+
+type SystemServiceCgroup
+  = SystemServiceNamed { unit: String, slice: String }
+  | NotSystemService
+
+fn cgroup_path_segments(text: String) -> List<String> {
+  split(s: text.replace(from: "\n", to: "/"), delimiter: "/")
+    |> map(seg => trim(s: seg))
+    |> filter(seg => seg != "")
+}
+
+fn last_cgroup_unit_with_dot_suffix(text: String, suffix: String) -> String? {
+  match reverse(cgroup_path_segments(text: text) |> filter(seg => {
+    let parts = split(s: seg, delimiter: ".")
+    match reverse(parts).first() {
+      Absent => false
+      Present { value: last } => concat(".", last) == suffix && parts.length() >= 2
+    }
+  })).first() {
+    Absent => none
+    Present { value: unit } =>
+      if unit == "" {
+        none
+      } else {
+        Present { value: unit }
+      }
+  }
+}
+
+fn cgroup_leaf_unit(text: String) -> String {
+  match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_scope_unit_suffix) {
+    Present { value: unit } => unit
+    Absent => match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_service_unit_suffix) {
+      Present { value: unit } => unit
+      Absent => ""
+    }
+  }
+}
+
+type RootCgroupMemoryRead
+  = RootMemoryCapped { bytes: ByteSize }
+  | RootMemoryUnbounded
+  | RootMemoryUnreadable
+
+fn root_memory_from_file(bound: MemoryBound?) -> RootCgroupMemoryRead {
+  match bound {
+    Absent => RootMemoryUnreadable
+    Present { value: v } => match v {
+      MemoryUnbounded => RootMemoryUnbounded
+      MemoryCapped { bytes } =>
+        if byte_size_count(b: bytes) == 0 {
+          RootMemoryUnbounded
+        } else {
+          RootMemoryCapped { bytes: bytes }
+        }
+    }
+  }
+}
+
+fn live_modeled_slice_standing(unit: String, slice: String, slice_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
+  match slice_memory {
+    RootMemoryCapped { bytes } =>
+      if byte_size_count(b: bytes) == 0 {
+        UncappedSystemSlice { unit: unit, slice: slice }
+      } else {
+        ExemptSystemUnit { unit: unit, slice: slice, bound: bytes }
+      }
+    RootMemoryUnbounded => UncappedSystemSlice { unit: unit, slice: slice }
+    RootMemoryUnreadable => UncappedSystemSlice { unit: unit, slice: slice }
+  }
+}
+
+fn system_service_unit_from_cgroup(text: String) -> SystemServiceCgroup {
+  if string_contains(s: text, pattern: user_work_scope_user_slice_cgroup_needle) {
+    NotSystemService
+  } else {
+    match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_service_unit_suffix) {
+      Absent => NotSystemService
+      Present { value: unit } =>
+        match last_cgroup_unit_with_dot_suffix(text: text, suffix: user_work_scope_slice_unit_suffix) {
+          Absent => SystemServiceNamed { unit: unit, slice: "" }
+          Present { value: slice } => SystemServiceNamed { unit: unit, slice: slice }
+        }
+    }
+  }
+}
+
+fn cgroup_text_is_root(text: String) -> Bool {
+  match filter(split(s: text, delimiter: "\n"), l => {
+    let t = trim(s: l)
+    t == "0::/" || t == "0::"
+  }).first() {
+    Absent => false
+    Present { value: _ } => true
+  }
+}
+
+fn bounded_container_standing(root_memory: RootCgroupMemoryRead) -> UserWorkScopeStanding {
+  match root_memory {
+    RootMemoryCapped { bytes } =>
+      if byte_size_count(b: bytes) == 0 {
+        BoundedContainerUncapped
+      } else {
+        ExemptBoundedContainer { bytes: bytes }
+      }
+    RootMemoryUnbounded => BoundedContainerUncapped
+    RootMemoryUnreadable => BoundedContainerUnreadable
+  }
+}
+
+type BuildBuddyRunIdRead
+  = BuildBuddyRunIdPresent { id: NonEmptyStr }
+  | BuildBuddyRunIdAbsent
+
+fn namespaced_root_standing(root_memory: RootCgroupMemoryRead, buildbuddy_run_id: BuildBuddyRunIdRead) -> UserWorkScopeStanding {
+  match bounded_container_standing(root_memory: root_memory) {
+    ExemptBoundedContainer { bytes } => ExemptBoundedContainer { bytes: bytes }
+    BoundedContainerUncapped => BoundedContainerUncapped
+    BoundedContainerUnreadable =>
+      match buildbuddy_run_id {
+        BuildBuddyRunIdAbsent => BoundedContainerUnreadable
+        BuildBuddyRunIdPresent { id } =>
+          ExternallyBoundedExecutor { run_id: id }
+      }
+    other => other
+  }
+}
+
+fn namespaced_root_without_systemd(cgroup: UserWorkScopeCgroupRead, systemd_manager_present: Bool) -> Bool {
+  if systemd_manager_present {
+    false
+  } else {
+    match cgroup {
+      CgroupReadFailed => false
+      CgroupText { text } => cgroup_text_is_root(text: text)
+    }
+  }
+}
+
+type MemoryBound
+  = MemoryCapped { bytes: ByteSize }
+  | MemoryUnbounded
+
+fn tighter_memory_bound(a: MemoryBound, b: MemoryBound) -> MemoryBound {
+  match a {
+    MemoryUnbounded => b
+    MemoryCapped { bytes: aa } => match b {
+      MemoryUnbounded => MemoryCapped { bytes: aa }
+      MemoryCapped { bytes: bb } =>
+        MemoryCapped {
+          bytes: byte_size(nat_min(a: byte_size_count(b: aa), b: byte_size_count(b: bb))),
+        }
+    }
+  }
+}
+
+data user_work_scope_user_slice_cgroup_needle: String = "/user.slice/"
+
+data user_work_scope_service_unit_suffix: String = ".service"
+
+data user_work_scope_slice_unit_suffix: String = ".slice"
+
+data user_work_scope_scope_unit_suffix: String = ".scope"

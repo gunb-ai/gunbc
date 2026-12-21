@@ -7,9 +7,19 @@
 //! (`src/cli_run/user_work_scope.rs`); trigger: Test/Run wrap is emitted, this file deletes.
 
 use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead;
+use crate::gunbc_compute_user_work_standing::{
+    cgroup_bound_fallthrough_wire, last_cgroup_unit_with_dot_suffix, live_modeled_slice_standing,
+    namespaced_root_standing, namespaced_root_without_systemd, root_memory_from_file,
+    system_service_unit_from_cgroup, tighter_memory_bound, user_work_scope_scope_unit_suffix,
+    user_work_scope_service_unit_suffix, user_work_scope_standing_wire, BuildBuddyRunIdRead,
+    CgroupBound, MemoryBound, RootCgroupMemoryRead, SystemServiceCgroup, UserWorkScopeCgroupRead,
+    UserWorkScopeStanding,
+};
+use crate::std_measure::{byte_size, byte_size_count};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::rc::Rc;
 
 // SEED MIRROR of `gunbc.live_deploy.slice_bounds user_work_slice_unit_name`
 const USER_WORK_SLICE: &str = "gunbc-user-work.slice";
@@ -25,14 +35,6 @@ const USER_WORK_SCOPE_XDG_RUNTIME_DIR_ENV: &str = "XDG_RUNTIME_DIR";
 const SYSTEMD_MANAGER_DIR: &str = "/run/systemd/system";
 // SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_buildbuddy_run_id_env_name`
 const BUILDBUDDY_RUN_ID_ENV: &str = "BUILDBUDDY_RUN_ID";
-// SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_user_slice_cgroup_needle`
-const USER_SLICE_CGROUP_NEEDLE: &str = "/user.slice/";
-// SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_service_unit_suffix`
-const SERVICE_UNIT_SUFFIX: &str = ".service";
-// SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_slice_unit_suffix`
-const SLICE_UNIT_SUFFIX: &str = ".slice";
-// SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_scope_unit_suffix`
-const SCOPE_UNIT_SUFFIX: &str = ".scope";
 // SEED MIRROR of `gunbc.compute.unit_bounds recognized_system_slice`
 // (the capped rows of `gunbc.live_deploy.spec declared_system_slice_memory_maxes_including_deployment`
 // -- the slice_bounds fleet roster plus the derived srv1 daily-workspace deployment slice, whose name
@@ -52,40 +54,6 @@ const RECOGNIZED_SYSTEM_SLICES: &[&str] = &[
     "sessions.slice",
 ];
 
-pub(crate) enum UserWorkScopeStanding {
-    AlreadyInSlice,
-    BoundedByObservedCgroup,
-    RunnerSlotExempt,
-    CiExempt,
-    UnitTestExempt,
-    ExemptSystemUnit {
-        unit: String,
-        slice: String,
-        bound: u64,
-    },
-    UncappedSystemSlice {
-        unit: String,
-        slice: String,
-    },
-    UserSessionAbsent,
-    UserManagerOwed,
-    CgroupUnreadable,
-    UserManagerProbeFailed,
-    UserWorkSliceAbsent,
-    UserWorkSliceUncapped,
-    CallerEnvelopeUnreadable,
-    ExemptBoundedContainer {
-        bytes: u64,
-    },
-    BoundedContainerUncapped,
-    BoundedContainerUnreadable,
-    ExternallyBoundedExecutor {
-        run_id: String,
-    },
-    // DAG: gunbc.compute.unit_bounds OperatorHostWithoutCgroups (user_work_host_facility_standing).
-    OperatorHostWithoutCgroups,
-}
-
 pub fn reexec_into_user_work_slice_if_owed() {
     let standing = user_work_scope_standing();
     match standing {
@@ -94,7 +62,7 @@ pub fn reexec_into_user_work_slice_if_owed() {
             gated => {
                 eprintln!(
                     "error: cannot wrap into {USER_WORK_SLICE} ({})",
-                    standing_wire(&gated)
+                    user_work_scope_standing_wire(Rc::new(gated))
                 );
                 std::process::exit(2);
             }
@@ -110,7 +78,7 @@ pub fn reexec_into_user_work_slice_if_owed() {
         | UserWorkScopeStanding::BoundedContainerUnreadable => {
             eprintln!(
                 "error: cannot wrap into {USER_WORK_SLICE} ({})",
-                standing_wire(&standing)
+                user_work_scope_standing_wire(Rc::new(standing))
             );
             std::process::exit(2);
         }
@@ -119,56 +87,14 @@ pub fn reexec_into_user_work_slice_if_owed() {
         standing => {
             eprintln!(
                 "user_work_scope: skip wrap into {USER_WORK_SLICE} ({})",
-                standing_wire(&standing)
+                user_work_scope_standing_wire(Rc::new(standing))
             );
         }
     }
 }
 
-pub(crate) fn standing_wire(s: &UserWorkScopeStanding) -> String {
-    match s {
-        UserWorkScopeStanding::AlreadyInSlice => "AlreadyInSlice".to_string(),
-        UserWorkScopeStanding::BoundedByObservedCgroup => "BoundedByObservedCgroup".to_string(),
-        UserWorkScopeStanding::RunnerSlotExempt => "RunnerSlotExempt".to_string(),
-        UserWorkScopeStanding::CiExempt => "CiExempt".to_string(),
-        UserWorkScopeStanding::UnitTestExempt => "UnitTestExempt".to_string(),
-        UserWorkScopeStanding::ExemptSystemUnit { unit, slice, bound } => {
-            format!("ExemptSystemUnit:{slice}:{unit}:{bound}")
-        }
-        UserWorkScopeStanding::UncappedSystemSlice { unit, slice } => {
-            format!("UncappedSystemSlice:{slice}:{unit}")
-        }
-        UserWorkScopeStanding::UserSessionAbsent => "UserSessionAbsent".to_string(),
-        UserWorkScopeStanding::UserManagerOwed => "UserManagerOwed".to_string(),
-        UserWorkScopeStanding::CgroupUnreadable => "CgroupUnreadable".to_string(),
-        UserWorkScopeStanding::UserManagerProbeFailed => "UserManagerProbeFailed".to_string(),
-        UserWorkScopeStanding::UserWorkSliceAbsent => "UserWorkSliceAbsent".to_string(),
-        UserWorkScopeStanding::UserWorkSliceUncapped => "UserWorkSliceUncapped".to_string(),
-        UserWorkScopeStanding::CallerEnvelopeUnreadable => "CallerEnvelopeUnreadable".to_string(),
-        UserWorkScopeStanding::ExemptBoundedContainer { bytes } => {
-            format!("ExemptBoundedContainer:{bytes}")
-        }
-        UserWorkScopeStanding::BoundedContainerUncapped => "BoundedContainerUncapped".to_string(),
-        UserWorkScopeStanding::BoundedContainerUnreadable => {
-            "BoundedContainerUnreadable".to_string()
-        }
-        UserWorkScopeStanding::ExternallyBoundedExecutor { run_id } => {
-            format!("ExternallyBoundedExecutor:{run_id}")
-        }
-        UserWorkScopeStanding::OperatorHostWithoutCgroups => {
-            "OperatorHostWithoutCgroups:no memory bound on this host".to_string()
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum MemoryBound {
-    Capped(u64),
-    Unbounded,
-}
-
 struct SliceInstall {
-    memory_max: u64,
+    memory_max: crate::std_measure::ByteSize,
     memory_high: MemoryBound,
 }
 
@@ -186,19 +112,14 @@ struct CallerEnvelope {
 fn parse_memory_bound(raw: &str) -> Option<MemoryBound> {
     let t = raw.trim();
     if t.is_empty() {
-        return Some(MemoryBound::Unbounded);
+        return Some(MemoryBound::MemoryUnbounded);
     }
     if t == "max" || t == "infinity" || t == "Infinity" || t == "-1" {
-        return Some(MemoryBound::Unbounded);
+        return Some(MemoryBound::MemoryUnbounded);
     }
-    t.parse::<u64>().ok().map(MemoryBound::Capped)
-}
-
-fn tighter_bound(a: MemoryBound, b: MemoryBound) -> MemoryBound {
-    match (a, b) {
-        (MemoryBound::Unbounded, x) | (x, MemoryBound::Unbounded) => x,
-        (MemoryBound::Capped(aa), MemoryBound::Capped(bb)) => MemoryBound::Capped(aa.min(bb)),
-    }
+    t.parse::<u64>().ok().map(|n| MemoryBound::MemoryCapped {
+        bytes: byte_size(n as i64),
+    })
 }
 
 fn systemctl_user_show(unit: &str, prop: &str) -> Option<String> {
@@ -221,18 +142,20 @@ fn read_slice_install() -> SliceInstallRead {
         return SliceInstallRead::NotInstalled;
     }
     match systemctl_user_show(USER_WORK_SLICE, "MemoryMax").and_then(|s| parse_memory_bound(&s)) {
-        Some(MemoryBound::Capped(max)) if max > 0 => {
+        Some(MemoryBound::MemoryCapped { bytes }) if byte_size_count(bytes.clone()) > 0 => {
             match systemctl_user_show(USER_WORK_SLICE, "MemoryHigh")
                 .and_then(|s| parse_memory_bound(&s))
             {
                 Some(high) => SliceInstallRead::Installed(SliceInstall {
-                    memory_max: max,
+                    memory_max: bytes,
                     memory_high: high,
                 }),
                 None => SliceInstallRead::Uncapped,
             }
         }
-        Some(MemoryBound::Capped(_)) | Some(MemoryBound::Unbounded) => SliceInstallRead::Uncapped,
+        Some(MemoryBound::MemoryCapped { .. }) | Some(MemoryBound::MemoryUnbounded) => {
+            SliceInstallRead::Uncapped
+        }
         None => SliceInstallRead::NotInstalled,
     }
 }
@@ -277,7 +200,7 @@ fn standing_for_wrap() -> UserWorkScopeStanding {
         SliceInstallRead::Installed(install) => match read_caller_envelope() {
             None => UserWorkScopeStanding::CallerEnvelopeUnreadable,
             Some(_) => {
-                if install.memory_max == 0 {
+                if byte_size_count(install.memory_max.clone()) == 0 {
                     UserWorkScopeStanding::UserWorkSliceUncapped
                 } else {
                     UserWorkScopeStanding::UserManagerOwed
@@ -291,16 +214,24 @@ fn wrap_envelope_args(
     install: &SliceInstall,
     caller: &CallerEnvelope,
 ) -> Option<(u64, Option<u64>)> {
-    let max = match tighter_bound(caller.memory_max, MemoryBound::Capped(install.memory_max)) {
-        MemoryBound::Unbounded => return None,
-        MemoryBound::Capped(0) => return None,
-        MemoryBound::Capped(n) => n,
+    let max = match &*tighter_memory_bound(
+        Rc::new(caller.memory_max.clone()),
+        Rc::new(MemoryBound::MemoryCapped {
+            bytes: install.memory_max.clone(),
+        }),
+    ) {
+        MemoryBound::MemoryUnbounded => return None,
+        MemoryBound::MemoryCapped { bytes } if byte_size_count(bytes.clone()) == 0 => return None,
+        MemoryBound::MemoryCapped { bytes } => byte_size_count(bytes.clone()),
     };
-    let high = match tighter_bound(caller.memory_high, install.memory_high) {
-        MemoryBound::Unbounded => None,
-        MemoryBound::Capped(h) => Some(h.min(max)),
+    let high = match &*tighter_memory_bound(
+        Rc::new(caller.memory_high.clone()),
+        Rc::new(install.memory_high.clone()),
+    ) {
+        MemoryBound::MemoryUnbounded => None,
+        MemoryBound::MemoryCapped { bytes } => Some(byte_size_count(bytes.clone()).min(max)),
     };
-    Some((max, high))
+    Some((max as u64, high.map(|h| h as u64)))
 }
 
 fn wrap_now() {
@@ -318,7 +249,9 @@ fn wrap_now() {
                 None => {
                     eprintln!(
                         "error: cannot wrap into {USER_WORK_SLICE} ({})",
-                        standing_wire(&UserWorkScopeStanding::UserWorkSliceUncapped)
+                        user_work_scope_standing_wire(Rc::new(
+                            UserWorkScopeStanding::UserWorkSliceUncapped,
+                        ))
                     );
                     std::process::exit(2);
                 }
@@ -327,7 +260,9 @@ fn wrap_now() {
         _ => {
             eprintln!(
                 "error: cannot wrap into {USER_WORK_SLICE} ({})",
-                standing_wire(&UserWorkScopeStanding::CallerEnvelopeUnreadable)
+                user_work_scope_standing_wire(Rc::new(
+                    UserWorkScopeStanding::CallerEnvelopeUnreadable,
+                ))
             );
             std::process::exit(2);
         }
@@ -351,21 +286,6 @@ fn wrap_now() {
     std::process::exit(1);
 }
 
-// SEED MIRROR of `gunbc.compute.unit_bounds last_cgroup_unit_with_dot_suffix`
-fn last_cgroup_unit_with_suffix(text: &str, suffix: &str) -> Option<String> {
-    text.split(['/', '\n'])
-        .map(str::trim)
-        .rfind(|seg| {
-            if seg.is_empty() {
-                return false;
-            }
-            let mut parts = seg.rsplitn(2, '.');
-            let last = parts.next().unwrap_or("");
-            parts.next().is_some() && format!(".{last}") == suffix
-        })
-        .map(str::to_string)
-}
-
 fn cgroup_rel_through_segment(text: &str, segment: &str) -> Option<String> {
     let rel = cgroup_v2_rel_path(text)?;
     let mut acc = String::new();
@@ -382,38 +302,6 @@ fn cgroup_rel_through_segment(text: &str, segment: &str) -> Option<String> {
     None
 }
 
-enum RootMemoryRead {
-    Capped(u64),
-    Unbounded,
-    Unreadable,
-}
-
-fn root_memory_from_file(bound: Option<MemoryBound>) -> RootMemoryRead {
-    match bound {
-        Some(MemoryBound::Capped(n)) if n > 0 => RootMemoryRead::Capped(n),
-        Some(MemoryBound::Capped(_)) | Some(MemoryBound::Unbounded) => RootMemoryRead::Unbounded,
-        None => RootMemoryRead::Unreadable,
-    }
-}
-
-// SEED MIRROR of `gunbc.compute.unit_bounds live_modeled_slice_standing`
-fn live_modeled_slice_standing(
-    unit: String,
-    slice: String,
-    slice_memory: RootMemoryRead,
-) -> UserWorkScopeStanding {
-    match slice_memory {
-        RootMemoryRead::Capped(n) if n > 0 => UserWorkScopeStanding::ExemptSystemUnit {
-            unit,
-            slice,
-            bound: n,
-        },
-        RootMemoryRead::Capped(_) | RootMemoryRead::Unbounded | RootMemoryRead::Unreadable => {
-            UserWorkScopeStanding::UncappedSystemSlice { unit, slice }
-        }
-    }
-}
-
 // SEED MIRROR of `gunbc.compute.unit_bounds innermost_modeled_capped_slice`
 fn innermost_modeled_capped_slice(text: &str) -> Option<String> {
     text.split(['/', '\n'])
@@ -422,57 +310,34 @@ fn innermost_modeled_capped_slice(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-// SEED MIRROR of `gunbc.compute.unit_bounds system_service_unit_from_cgroup`
-fn system_service_unit_from_cgroup(text: &str) -> Option<(String, String)> {
-    if text.contains(USER_SLICE_CGROUP_NEEDLE) {
-        return None;
-    }
-    let unit = last_cgroup_unit_with_suffix(text, SERVICE_UNIT_SUFFIX)?;
-    let slice = last_cgroup_unit_with_suffix(text, SLICE_UNIT_SUFFIX).unwrap_or_default();
-    Some((unit, slice))
-}
-
-fn namespaced_root_standing(
-    root_memory: RootMemoryRead,
-    buildbuddy_run_id: Option<&str>,
-) -> UserWorkScopeStanding {
-    // SEED MIRROR of `gunbc.compute.unit_bounds namespaced_root_standing`
-    match root_memory {
-        RootMemoryRead::Capped(n) if n > 0 => {
-            UserWorkScopeStanding::ExemptBoundedContainer { bytes: n }
-        }
-        RootMemoryRead::Capped(_) | RootMemoryRead::Unbounded => {
-            UserWorkScopeStanding::BoundedContainerUncapped
-        }
-        RootMemoryRead::Unreadable => match buildbuddy_run_id {
-            Some(id) if !id.is_empty() => UserWorkScopeStanding::ExternallyBoundedExecutor {
-                // DAG: ExternallyBoundedExecutor.run_id is NonEmptyStr; empty is unwritable there.
-                run_id: id.to_string(),
-            },
-            _ => UserWorkScopeStanding::BoundedContainerUnreadable,
-        },
-    }
-}
-
-fn cgroup_text_is_root(text: &str) -> bool {
-    matches!(cgroup_v2_rel_path(text).as_deref(), Some("/") | Some(""))
-}
-
 // SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_standing`
 // SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_standing_with_root_memory`
+// FROZEN until the Test/Run wrap is emitted natively: the trampoline must decide before the
+// corpus is resolved, so it cannot evaluate those two folds. Every RULE they apply is the emitted
+// `gunbc.compute.user_work_standing`; only the arm ORDER below is hand-written, and it is held to
+// the `.dag` order by `the_seed_trampoline_mirrors_the_declared_wrap_standing`.
 fn standing_from_supplied(
     github_actions: bool,
     cgroup: Option<&str>,
     systemd_manager_present: bool,
     user_manager_reachable: bool,
     xdg_runtime_dir: bool,
-    root_memory: RootMemoryRead,
-    slice_memory: RootMemoryRead,
-    buildbuddy_run_id: Option<&str>,
+    root_memory: RootCgroupMemoryRead,
+    slice_memory: RootCgroupMemoryRead,
+    buildbuddy_run_id: BuildBuddyRunIdRead,
     bound: CgroupBound,
 ) -> UserWorkScopeStanding {
-    if cgroup.is_some_and(cgroup_text_is_root) && !systemd_manager_present {
-        return namespaced_root_standing(root_memory, buildbuddy_run_id);
+    if namespaced_root_without_systemd(
+        Rc::new(match cgroup {
+            Some(text) => UserWorkScopeCgroupRead::CgroupText {
+                text: text.to_string(),
+            },
+            None => UserWorkScopeCgroupRead::CgroupReadFailed,
+        }),
+        systemd_manager_present,
+    ) {
+        return (*namespaced_root_standing(Rc::new(root_memory), Rc::new(buildbuddy_run_id)))
+            .clone();
     }
     if github_actions {
         return UserWorkScopeStanding::CiExempt;
@@ -487,23 +352,42 @@ fn standing_from_supplied(
         return UserWorkScopeStanding::RunnerSlotExempt;
     }
     if let Some(slice) = innermost_modeled_capped_slice(cg) {
-        let unit = last_cgroup_unit_with_suffix(cg, SCOPE_UNIT_SUFFIX)
-            .or_else(|| last_cgroup_unit_with_suffix(cg, SERVICE_UNIT_SUFFIX))
-            .unwrap_or_default();
-        return live_modeled_slice_standing(unit, slice, slice_memory);
+        let unit =
+            last_cgroup_unit_with_dot_suffix(cg.to_string(), user_work_scope_scope_unit_suffix())
+                .or_else(|| {
+                    last_cgroup_unit_with_dot_suffix(
+                        cg.to_string(),
+                        user_work_scope_service_unit_suffix(),
+                    )
+                })
+                .unwrap_or_default();
+        return (*live_modeled_slice_standing(unit, slice, Rc::new(slice_memory))).clone();
     }
     match bound {
-        CgroupBound::Bounded => return UserWorkScopeStanding::BoundedByObservedCgroup,
+        CgroupBound::CgroupBoundedBy { cgroup, memory_max } => {
+            return UserWorkScopeStanding::BoundedByObservedCgroup { cgroup, memory_max }
+        }
         fallthrough => eprintln!(
             "user_work_scope: observed-bound arm did not admit ({})",
-            cgroup_bound_fallthrough_wire(fallthrough)
+            cgroup_bound_fallthrough_wire(Rc::new(fallthrough))
         ),
     }
-    if let Some((unit, slice)) = system_service_unit_from_cgroup(cg) {
-        if RECOGNIZED_SYSTEM_SLICES.contains(&slice.as_str()) {
-            return live_modeled_slice_standing(unit, slice, slice_memory);
+    match &*system_service_unit_from_cgroup(cg.to_string()) {
+        SystemServiceCgroup::SystemServiceNamed { unit, slice } => {
+            if RECOGNIZED_SYSTEM_SLICES.contains(&slice.as_str()) {
+                return (*live_modeled_slice_standing(
+                    unit.clone(),
+                    slice.clone(),
+                    Rc::new(slice_memory),
+                ))
+                .clone();
+            }
+            return UserWorkScopeStanding::UncappedSystemSlice {
+                unit: unit.clone(),
+                slice: slice.clone(),
+            };
         }
-        return UserWorkScopeStanding::UncappedSystemSlice { unit, slice };
+        SystemServiceCgroup::NotSystemService => {}
     }
     if user_manager_reachable {
         UserWorkScopeStanding::UserManagerOwed
@@ -524,32 +408,18 @@ fn standing_from_supplied(
 // resolved, so it cannot evaluate the `.dag` fold; the migration trigger is the file's own (Test/Run
 // wrap emitted natively, this file deletes). Executed by the unit tests below over fixture trees, not
 // only by the `.dag` witness's text join.
-#[derive(Clone, Copy)]
-enum CgroupBound {
-    Bounded,
-    Unbounded,
-    Unread,
-}
-
-// SEED MIRROR of `gunbc.compute.unit_bounds cgroup_bound_fallthrough_wire`
-fn cgroup_bound_fallthrough_wire(b: CgroupBound) -> &'static str {
-    match b {
-        CgroupBound::Bounded => "chain-bounded",
-        CgroupBound::Unbounded => "chain-unbounded",
-        CgroupBound::Unread => "chain-unread",
-    }
-}
-
 fn observed_cgroup_bound(proc_self_cgroup: &str) -> CgroupBound {
     observed_cgroup_bound_in(proc_self_cgroup, std::path::Path::new("/sys/fs/cgroup"))
 }
 
 fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path) -> CgroupBound {
     let Some(path) = proc_self_cgroup.lines().find_map(|l| l.strip_prefix("0::")) else {
-        return CgroupBound::Unread;
+        return CgroupBound::CgroupChainNotObserved {
+            detail: "no 0:: line in /proc/self/cgroup".to_string(),
+        };
     };
     let mut any_read = false;
-    let mut binding_limit = false;
+    let mut binding: Option<(String, i64)> = None;
     let mut zero_limit = false;
     let mut swap_forbidden = false;
     let mut current = path.trim().trim_end_matches('/').to_string();
@@ -560,9 +430,20 @@ fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path
             CgroupFileRead::CgroupFileBody { body } => {
                 any_read = true;
                 match parse_memory_bound(&body) {
-                    Some(MemoryBound::Capped(0)) => zero_limit = true,
-                    Some(MemoryBound::Capped(_)) => binding_limit = true,
-                    Some(MemoryBound::Unbounded) => {}
+                    Some(MemoryBound::MemoryCapped { bytes }) => {
+                        let count = byte_size_count(bytes);
+                        if count == 0 {
+                            zero_limit = true;
+                        } else {
+                            binding = Some(match binding {
+                                Some((_, smallest)) if smallest <= count => {
+                                    (current.clone(), smallest)
+                                }
+                                _ => (current.clone(), count),
+                            });
+                        }
+                    }
+                    Some(MemoryBound::MemoryUnbounded) => {}
                     None => {}
                 }
             }
@@ -572,7 +453,11 @@ fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path
         match crate::memory_governor::cgroup_file_read(dir_path, "memory.swap.max") {
             CgroupFileRead::CgroupFileBody { body } => {
                 any_read = true;
-                if matches!(parse_memory_bound(&body), Some(MemoryBound::Capped(0))) {
+                if matches!(
+                    parse_memory_bound(&body),
+                    Some(MemoryBound::MemoryCapped { bytes })
+                        if byte_size_count(bytes.clone()) == 0
+                ) {
                     swap_forbidden = true;
                 }
             }
@@ -584,19 +469,23 @@ fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path
             None => current.clear(),
         }
     }
-    if binding_limit && !zero_limit && swap_forbidden {
-        CgroupBound::Bounded
-    } else if any_read {
-        CgroupBound::Unbounded
-    } else {
-        CgroupBound::Unread
+    match binding {
+        Some((cgroup, bytes)) if !zero_limit && swap_forbidden => CgroupBound::CgroupBoundedBy {
+            cgroup,
+            memory_max: byte_size(bytes),
+        },
+        _ if any_read => CgroupBound::CgroupChainUnbounded,
+        _ => CgroupBound::CgroupChainNotObserved {
+            detail: "no memory.max readable below the hierarchy root".to_string(),
+        },
     }
 }
 
 #[cfg(test)]
 mod observed_cgroup_bound_tests {
-    use super::{observed_cgroup_bound_in, CgroupBound};
+    use super::{cgroup_bound_fallthrough_wire, observed_cgroup_bound_in};
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -625,13 +514,13 @@ mod observed_cgroup_bound_tests {
         root
     }
 
-    // Reads the verdict and removes the fixture, so each tree is read exactly once.
-    fn verdict(root: PathBuf, leaf: &str) -> &'static str {
-        let v = match observed_cgroup_bound_in(&format!("0::{leaf}\n"), &root) {
-            CgroupBound::Bounded => "bounded",
-            CgroupBound::Unbounded => "unbounded",
-            CgroupBound::Unread => "unread",
-        };
+    // Reads the verdict through the emitted fall-through wire and removes the fixture, so each
+    // tree is read exactly once and the wire's arm mapping is executed by every row below.
+    fn verdict(root: PathBuf, leaf: &str) -> String {
+        let v = cgroup_bound_fallthrough_wire(Rc::new(observed_cgroup_bound_in(
+            &format!("0::{leaf}\n"),
+            &root,
+        )));
         let _ = std::fs::remove_dir_all(&root);
         v
     }
@@ -641,7 +530,10 @@ mod observed_cgroup_bound_tests {
             ("/system.slice/job.service", "21474836480", "0"),
             ("/system.slice", "max", "max"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert_eq!(
+            verdict(t, "/system.slice/job.service"),
+            "chain-bounded".to_string()
+        );
     }
 
     #[test]
@@ -650,7 +542,10 @@ mod observed_cgroup_bound_tests {
             ("/system.slice/job.service", "max", "0"),
             ("/system.slice", "8589934592", "max"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert_eq!(
+            verdict(t, "/system.slice/job.service"),
+            "chain-bounded".to_string()
+        );
     }
 
     #[test]
@@ -659,43 +554,65 @@ mod observed_cgroup_bound_tests {
             ("/system.slice/job.service", "max", "max"),
             ("/system.slice", "8589934592", "0"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert_eq!(
+            verdict(t, "/system.slice/job.service"),
+            "chain-bounded".to_string()
+        );
     }
 
     #[test]
     fn unlimited_max_or_allowed_swap_or_out_of_range_never_bounds() {
         let unlimited = tree(&[("/system.slice/job.service", "max", "0")]);
-        assert_eq!(verdict(unlimited, "/system.slice/job.service"), "unbounded");
+        assert_eq!(
+            verdict(unlimited, "/system.slice/job.service"),
+            "chain-unbounded".to_string()
+        );
         let swap = tree(&[("/system.slice/job.service", "21474836480", "max")]);
-        assert_eq!(verdict(swap, "/system.slice/job.service"), "unbounded");
+        assert_eq!(
+            verdict(swap, "/system.slice/job.service"),
+            "chain-unbounded".to_string()
+        );
         let huge = tree(&[("/system.slice/job.service", "99999999999999999999999", "0")]);
-        assert_eq!(verdict(huge, "/system.slice/job.service"), "unbounded");
+        assert_eq!(
+            verdict(huge, "/system.slice/job.service"),
+            "chain-unbounded".to_string()
+        );
         let zero = tree(&[("/system.slice/job.service", "0", "0")]);
-        assert_eq!(verdict(zero, "/system.slice/job.service"), "unbounded");
+        assert_eq!(
+            verdict(zero, "/system.slice/job.service"),
+            "chain-unbounded".to_string()
+        );
         let zero_ancestor = tree(&[
             ("/system.slice/job.service", "21474836480", "0"),
             ("/system.slice", "0", "max"),
         ]);
         assert_eq!(
             verdict(zero_ancestor, "/system.slice/job.service"),
-            "unbounded"
+            "chain-unbounded".to_string()
         );
     }
 
     #[test]
     fn an_unreadable_chain_or_missing_line_is_unread_not_bounded() {
         let empty = fixture_root();
-        assert!(matches!(
-            observed_cgroup_bound_in("1:name=systemd:/x\n", &empty),
-            CgroupBound::Unread
-        ));
-        assert_eq!(verdict(empty, "/system.slice/job.service"), "unread");
+        assert_eq!(
+            cgroup_bound_fallthrough_wire(Rc::new(observed_cgroup_bound_in(
+                "1:name=systemd:/x\n",
+                &empty
+            )))
+            .as_str(),
+            "chain-unread"
+        );
+        assert_eq!(
+            verdict(empty, "/system.slice/job.service"),
+            "chain-unread".to_string()
+        );
     }
 }
 
-fn live_slice_memory(cg: &str, slice: &str) -> RootMemoryRead {
+fn live_slice_memory(cg: &str, slice: &str) -> RootCgroupMemoryRead {
     let rel = cgroup_rel_through_segment(cg, slice).unwrap_or_else(|| format!("/{slice}"));
-    root_memory_from_file(read_cgroup_memory_file(&rel, "memory.max"))
+    (*root_memory_from_file(read_cgroup_memory_file(&rel, "memory.max").map(Rc::new))).clone()
 }
 
 fn user_manager_reachable() -> bool {
@@ -731,20 +648,34 @@ pub(crate) fn user_work_scope_standing() -> UserWorkScopeStanding {
         };
     }
     let xdg_runtime_dir = std::env::var_os(USER_WORK_SCOPE_XDG_RUNTIME_DIR_ENV).is_some();
-    let buildbuddy_run_id = buildbuddy_run_id_from_env();
-    let namespaced_root = cg.is_some_and(cgroup_text_is_root) && !systemd_manager;
+    let namespaced_root = namespaced_root_without_systemd(
+        Rc::new(match cg {
+            Some(text) => UserWorkScopeCgroupRead::CgroupText {
+                text: text.to_string(),
+            },
+            None => UserWorkScopeCgroupRead::CgroupReadFailed,
+        }),
+        systemd_manager,
+    );
     let root_memory = if namespaced_root {
-        root_memory_from_file(read_cgroup_memory_file("/", "memory.max"))
+        (*root_memory_from_file(read_cgroup_memory_file("/", "memory.max").map(Rc::new))).clone()
     } else {
-        RootMemoryRead::Unreadable
+        RootCgroupMemoryRead::RootMemoryUnreadable
     };
     let modeled = cg.and_then(innermost_modeled_capped_slice);
-    let service_slice = cg.and_then(system_service_unit_from_cgroup).map(|(_, s)| s);
-    let slice_for_live = modeled
-        .or_else(|| service_slice.filter(|s| RECOGNIZED_SYSTEM_SLICES.contains(&s.as_str())));
+    let service_slice =
+        cg.and_then(
+            |text| match &*system_service_unit_from_cgroup(text.to_string()) {
+                SystemServiceCgroup::SystemServiceNamed { slice, .. } => Some(slice.clone()),
+                SystemServiceCgroup::NotSystemService => None,
+            },
+        );
+    let slice_for_live = modeled.or_else(|| {
+        service_slice.filter(|s: &String| RECOGNIZED_SYSTEM_SLICES.contains(&s.as_str()))
+    });
     let slice_memory = match (cg, slice_for_live.as_deref()) {
         (Some(text), Some(slice)) => live_slice_memory(text, slice),
-        _ => RootMemoryRead::Unreadable,
+        _ => RootCgroupMemoryRead::RootMemoryUnreadable,
     };
     let need_user_manager = !namespaced_root
         && !github_actions
@@ -752,7 +683,10 @@ pub(crate) fn user_work_scope_standing() -> UserWorkScopeStanding {
             !text.contains(USER_WORK_SLICE)
                 && !text.contains(RUNNER_SLOT_CGROUP_NEEDLE)
                 && innermost_modeled_capped_slice(text).is_none()
-                && system_service_unit_from_cgroup(text).is_none()
+                && matches!(
+                    &*system_service_unit_from_cgroup(text.to_string()),
+                    SystemServiceCgroup::NotSystemService
+                )
         });
     standing_from_supplied(
         github_actions,
@@ -762,8 +696,14 @@ pub(crate) fn user_work_scope_standing() -> UserWorkScopeStanding {
         xdg_runtime_dir,
         root_memory,
         slice_memory,
-        buildbuddy_run_id.as_deref(),
-        cg.map(observed_cgroup_bound).unwrap_or(CgroupBound::Unread),
+        match buildbuddy_run_id_from_env() {
+            Some(id) => BuildBuddyRunIdRead::BuildBuddyRunIdPresent { id },
+            None => BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
+        },
+        cg.map(observed_cgroup_bound)
+            .unwrap_or(CgroupBound::CgroupChainNotObserved {
+                detail: "/proc/self/cgroup unreadable".to_string(),
+            }),
     )
 }
 
@@ -777,25 +717,33 @@ mod standing_fixture_tests {
     fn a_system_service_with_an_observed_bound_chain_admits_and_without_one_refuses() {
         let cg = "0::/system.slice/gunbc-revision-job.service";
         let run = |bound| {
-            standing_wire(&standing_from_supplied(
+            user_work_scope_standing_wire(Rc::new(standing_from_supplied(
                 false,
                 Some(cg),
                 true,
                 false,
                 false,
-                RootMemoryRead::Unreadable,
-                RootMemoryRead::Unreadable,
-                None,
+                RootCgroupMemoryRead::RootMemoryUnreadable,
+                RootCgroupMemoryRead::RootMemoryUnreadable,
+                BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
                 bound,
-            ))
+            )))
         };
-        assert_eq!(run(CgroupBound::Bounded), "BoundedByObservedCgroup");
         assert_eq!(
-            run(CgroupBound::Unbounded),
+            run(CgroupBound::CgroupBoundedBy {
+                cgroup: "/system.slice".to_string(),
+                memory_max: byte_size(21474836480),
+            }),
+            "BoundedByObservedCgroup"
+        );
+        assert_eq!(
+            run(CgroupBound::CgroupChainUnbounded),
             "UncappedSystemSlice:system.slice:gunbc-revision-job.service"
         );
         assert_eq!(
-            run(CgroupBound::Unread),
+            run(CgroupBound::CgroupChainNotObserved {
+                detail: "fixture: no chain read".to_string(),
+            }),
             "UncappedSystemSlice:system.slice:gunbc-revision-job.service"
         );
     }
@@ -806,11 +754,11 @@ mod standing_fixture_tests {
         systemd_manager_present: bool,
         user_manager_reachable: bool,
         xdg_runtime_dir: bool,
-        root_memory: RootMemoryRead,
-        slice_memory: RootMemoryRead,
-        buildbuddy_run_id: Option<&str>,
+        root_memory: RootCgroupMemoryRead,
+        slice_memory: RootCgroupMemoryRead,
+        buildbuddy_run_id: BuildBuddyRunIdRead,
     ) -> String {
-        standing_wire(&standing_from_supplied(
+        user_work_scope_standing_wire(Rc::new(standing_from_supplied(
             github_actions,
             cgroup,
             systemd_manager_present,
@@ -819,8 +767,10 @@ mod standing_fixture_tests {
             root_memory,
             slice_memory,
             buildbuddy_run_id,
-            CgroupBound::Unread,
-        ))
+            CgroupBound::CgroupChainNotObserved {
+                detail: "fixture: no chain read".to_string(),
+            },
+        )))
     }
 
     #[test]
@@ -832,9 +782,9 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -851,9 +801,9 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -869,9 +819,11 @@ mod standing_fixture_tests {
             false,
             false,
             false,
-            RootMemoryRead::Capped(25769803776),
-            RootMemoryRead::Unreadable,
-            None,
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(25769803776),
+            },
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(got, "ExemptBoundedContainer:25769803776");
     }
@@ -884,9 +836,9 @@ mod standing_fixture_tests {
             false,
             false,
             false,
-            RootMemoryRead::Unbounded,
-            RootMemoryRead::Unreadable,
-            None,
+            RootCgroupMemoryRead::RootMemoryUnbounded,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(got, "BoundedContainerUncapped");
     }
@@ -899,9 +851,11 @@ mod standing_fixture_tests {
             false,
             false,
             false,
-            RootMemoryRead::Unbounded,
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
+            RootCgroupMemoryRead::RootMemoryUnbounded,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdPresent {
+                id: "measured-rbe-run".to_string(),
+            },
         );
         assert_eq!(got, "BoundedContainerUncapped");
     }
@@ -914,9 +868,13 @@ mod standing_fixture_tests {
             false,
             false,
             false,
-            RootMemoryRead::Capped(0),
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(0),
+            },
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdPresent {
+                id: "measured-rbe-run".to_string(),
+            },
         );
         assert_eq!(got, "BoundedContainerUncapped");
     }
@@ -929,9 +887,11 @@ mod standing_fixture_tests {
             false,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdPresent {
+                id: "measured-rbe-run".to_string(),
+            },
         );
         assert_eq!(got, "ExternallyBoundedExecutor:measured-rbe-run");
     }
@@ -945,9 +905,11 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(1),
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(1),
+            },
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -968,9 +930,11 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(1),
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(1),
+            },
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -987,9 +951,11 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(0),
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(0),
+            },
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -1006,9 +972,11 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(137438953472),
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryCapped {
+                bytes: byte_size(137438953472),
+            },
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -1025,9 +993,9 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unbounded,
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryUnbounded,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
@@ -1044,9 +1012,9 @@ mod standing_fixture_tests {
             true,
             false,
             false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            RootCgroupMemoryRead::RootMemoryUnreadable,
+            BuildBuddyRunIdRead::BuildBuddyRunIdAbsent,
         );
         assert_eq!(
             got,
