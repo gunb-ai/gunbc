@@ -45,6 +45,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
+pub use crate::gunbc_observation_ci_witness_render::{
+    ci_witness_outcome_token, ci_witness_runtime_cause_token, CiRaiseFrame, CiWitnessRuntimeCause,
+    CiWitnessVerdict,
+};
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
@@ -7736,161 +7740,6 @@ impl BudgetKind {
     }
 }
 
-/// Mirror of `gunbc.observation_ci_render CiWitnessRuntimeCause`. One arm per
-/// `v1_interpreter::InterpError` variant that can reach the witness boundary's untyped arm, and
-/// no vocabulary of its own (gunbc.design_argument::single_authority): the cause already exists upstream, this is it surviving
-/// the seam.
-///
-/// FIVE `InterpError` VARIANTS ARE DELIBERATELY ABSENT. `HostToolUnresolved`,
-/// `HostEffectRefused`, `EvalBudgetExceeded`, `WitnessWallBudgetExceeded` and the
-/// pre-mapped `EvaluationBudgetExceeded` each have their OWN `ClaimOutcome` arm and are consumed
-/// by earlier arms of the match in `run_claim`, so they cannot reach this classifier. They are
-/// not silently folded into a neighbour: all five map to `MappedOutcomeEscaped`, a typed,
-/// countable diagnostic meaning the mapper let one through. One arm rather than five because all
-/// five share ONE remedy — repair the mapper — and the descend-or-collapse rule turns on shared
-/// remedy, not on arm count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum WitnessRuntimeCause {
-    NoSuchFunction,
-    NoSuchVariable,
-    NoSuchField,
-    TypeError,
-    CallDepthExceeded,
-    TailDivergenceExceeded,
-    CrossRepresentationEquality,
-    StringRealizationStraddle,
-    VariantRealizationRefused,
-    PoolRootContributesNothing,
-    /// A keyed declaration read could not look at a file the asked key derives
-    /// (`v1_interpreter::InterpError::DeclFactsKeyedReadRefused`). Its own cause, not
-    /// `Type`: which file and what the parse said are the refusal, and a witness that classifies a
-    /// red claim by cause must be able to name it.
-    DeclFactsKeyedReadRefused,
-    PatternMatchFailure,
-    /// A REST response value did not inhabit its declared coproduct (see
-    /// `v1_interpreter::RestResponseDecodeRefusal`).
-    RestResponseUndecodable,
-    DivisionByZero,
-    IntegerOverflow,
-    Unimplemented,
-    EarlyReturn,
-    AuthDeclaredButUnwired,
-    ServiceConfigUnresolved,
-    ServiceConfigMissing,
-    ArgvExceedsHostArgMax,
-    HostToolRelativePathAmbiguous,
-    ShellOutputLimitExceeded,
-    ShellSpawnRefused,
-    CallContractMismatch,
-    /// A host filesystem effect (create, write) failed. Not a type error: the world refused.
-    HostIoFailed,
-    /// An admitted cross-claim producer was the active subject when the unchanged CPU safety
-    /// ceiling fired. The token makes the prospective-fill population countable without
-    /// treating first-touch order as intrinsic claim cost.
-    FillBudgetExceeded,
-    /// An `InterpError` with its own `ClaimOutcome` arm reached the untyped classifier anyway.
-    /// Loud rather than absorbed: this is a defect in the mapping above, and a run that produces
-    /// it should say so on the row rather than presenting the throw as an ordinary one.
-    MappedOutcomeEscaped,
-}
-
-impl WitnessRuntimeCause {
-    /// Mirror of `ci_witness_runtime_cause_token`. Stable kebab tokens — the grep key a reader
-    /// uses to pair an identity with its cause.
-    pub fn token(self) -> &'static str {
-        match self {
-            WitnessRuntimeCause::NoSuchFunction => "no-such-function",
-            WitnessRuntimeCause::NoSuchVariable => "no-such-variable",
-            WitnessRuntimeCause::NoSuchField => "no-such-field",
-            WitnessRuntimeCause::TypeError => "type-error",
-            WitnessRuntimeCause::CallDepthExceeded => "call-depth-exceeded",
-            WitnessRuntimeCause::TailDivergenceExceeded => "tail-divergence-exceeded",
-            WitnessRuntimeCause::CrossRepresentationEquality => "cross-representation-equality",
-            WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
-            WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
-            WitnessRuntimeCause::PoolRootContributesNothing => "pool-root-contributes-nothing",
-            WitnessRuntimeCause::DeclFactsKeyedReadRefused => "decl-facts-keyed-read-refused",
-            WitnessRuntimeCause::PatternMatchFailure => "pattern-match-failure",
-            WitnessRuntimeCause::RestResponseUndecodable => "rest-response-undecodable",
-            WitnessRuntimeCause::DivisionByZero => "division-by-zero",
-            WitnessRuntimeCause::IntegerOverflow => "integer-overflow",
-            WitnessRuntimeCause::Unimplemented => "unimplemented",
-            WitnessRuntimeCause::EarlyReturn => "early-return",
-            WitnessRuntimeCause::AuthDeclaredButUnwired => "auth-declared-but-unwired",
-            WitnessRuntimeCause::ServiceConfigUnresolved => "service-config-unresolved",
-            WitnessRuntimeCause::ServiceConfigMissing => "service-config-missing",
-            WitnessRuntimeCause::ArgvExceedsHostArgMax => "argv-exceeds-host-arg-max",
-            WitnessRuntimeCause::HostToolRelativePathAmbiguous => {
-                "host-tool-relative-path-ambiguous"
-            }
-            WitnessRuntimeCause::ShellOutputLimitExceeded => "shell-output-limit-exceeded",
-            WitnessRuntimeCause::ShellSpawnRefused => "shell-spawn-refused",
-            WitnessRuntimeCause::CallContractMismatch => "call-contract-mismatch",
-            WitnessRuntimeCause::HostIoFailed => "host-io-failed",
-            WitnessRuntimeCause::FillBudgetExceeded => "fill-budget-exceeded",
-            WitnessRuntimeCause::MappedOutcomeEscaped => "mapped-outcome-escaped",
-        }
-    }
-
-    /// TOTAL over `InterpError`. Totality is the point rather than a formality: a new interpreter
-    /// error variant must fail to compile HERE, where someone decides what its cause token is,
-    /// rather than inheriting a neighbour's or falling into a wildcard.
-    pub fn of_interp_error(err: &v1_interpreter::InterpError) -> Self {
-        use v1_interpreter::InterpError as E;
-        match err {
-            E::NoSuchFunction { .. } => WitnessRuntimeCause::NoSuchFunction,
-            E::NoSuchVariable { .. } => WitnessRuntimeCause::NoSuchVariable,
-            E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
-            E::TypeError { .. } => WitnessRuntimeCause::TypeError,
-            E::CallDepthExceeded { .. } => WitnessRuntimeCause::CallDepthExceeded,
-            E::TailDivergenceExceeded { .. } => WitnessRuntimeCause::TailDivergenceExceeded,
-            E::CrossRepresentationEquality { .. } => {
-                WitnessRuntimeCause::CrossRepresentationEquality
-            }
-            E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
-            E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
-            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
-            E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
-            E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
-            E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
-            // A non-Bool guard is a type error at a located site; the variant carries the location,
-            // the cause token classifies it with its kind.
-            E::MatchGuardNotBool { .. } => WitnessRuntimeCause::TypeError,
-            E::RestResponseUndecodable { .. } => WitnessRuntimeCause::RestResponseUndecodable,
-            E::DivisionByZero => WitnessRuntimeCause::DivisionByZero,
-            E::IntegerOverflow { .. } => WitnessRuntimeCause::IntegerOverflow,
-            E::Unimplemented { .. } => WitnessRuntimeCause::Unimplemented,
-            E::EarlyReturn { .. } => WitnessRuntimeCause::EarlyReturn,
-            E::AuthDeclaredButUnwired { .. } => WitnessRuntimeCause::AuthDeclaredButUnwired,
-            E::ServiceConfigUnresolved { .. } => WitnessRuntimeCause::ServiceConfigUnresolved,
-            E::ServiceConfigMissing { .. } => WitnessRuntimeCause::ServiceConfigMissing,
-            E::ArgvExceedsHostArgMax { .. } => WitnessRuntimeCause::ArgvExceedsHostArgMax,
-            E::HostToolRelativePathAmbiguous { .. } => {
-                WitnessRuntimeCause::HostToolRelativePathAmbiguous
-            }
-            E::ShellOutputLimitExceeded { .. } => WitnessRuntimeCause::ShellOutputLimitExceeded,
-            E::ShellSpawnRefused { .. } => WitnessRuntimeCause::ShellSpawnRefused,
-            E::CallContractMismatch { .. } => WitnessRuntimeCause::CallContractMismatch,
-            E::HostIoFailed { .. } => WitnessRuntimeCause::HostIoFailed,
-            E::FillBudgetExceeded { .. } => WitnessRuntimeCause::FillBudgetExceeded,
-            // The five that should never arrive. See the type comment.
-            E::HostToolUnresolved { .. }
-            | E::HostEffectRefused { .. }
-            | E::EvalBudgetExceeded { .. }
-            | E::WitnessWallBudgetExceeded { .. }
-            | E::EvaluationBudgetExceeded { .. }
-            // Raised only inside a witness frame, whose evaluation converts it into a
-            // WitnessRefused / WitnessInterrupted value: reaching this classifier is a leak.
-            | E::ModeledOperationRefused { .. }
-            | E::ModeledWorkerKilled { .. }
-            // Raised only on the wet/record REST and record dispatch paths; a claim runs
-            // Hermetic (`execution_mode_for`), so reaching this classifier is a leak too.
-            | E::RecordRefusedCredentialOperation { .. }
-            | E::RestUrlRefusedCredentialPosition { .. } => WitnessRuntimeCause::MappedOutcomeEscaped,
-        }
-    }
-}
-
 /// The KIND of a panic payload, decided at the catch site where the raw `Box<dyn Any>` is still in
 /// hand. `panic_payload_text` collapses every payload to a `String` for display, so without carrying
 /// this beside the text a non-string panic (e.g. `panic_any(42u32)`) is indistinguishable from a
@@ -7960,7 +7809,7 @@ pub enum ClaimOutcome {
     /// class, the message says which name, which type, which arity. Two facts, two fields — the
     /// defect was never that prose existed, it was that prose was the only representation.
     RuntimeError {
-        cause: WitnessRuntimeCause,
+        cause: CiWitnessRuntimeCause,
         message: String,
         /// WHERE it was raised: the innermost `.dag` declaration being evaluated, then the call
         /// path out to the claim. A third fact beside the other two — the message says what went
@@ -8094,7 +7943,7 @@ pub enum ClaimOutcome {
 }
 
 /// WHY THE RUNNER COULD NOT COMPILE A FIXTURE ROW. A CLOSED set, for the reason every other closed
-/// outcome cause at this seam is closed (see `ClaimOutcome::RuntimeError`'s note on the `WitnessRuntimeCause`
+/// outcome cause at this seam is closed (see `ClaimOutcome::RuntimeError`'s note on the `CiWitnessRuntimeCause`
 /// it gained): the route knows which of these happened at the site it happened, and prose built at
 /// the site and re-guessed downstream is one fact in two representations, the second a guess.
 ///
@@ -10578,224 +10427,12 @@ fn decode_output_decision(
     }
 }
 
-/// Mirror of `gunbc.observation_ci_render.ci_witness_claim_result_text` and
-/// `ci_human_elapsed`. Hot-path render for per-witness floor lines: interpreter
-/// eval per printed line (~800 anomaly rows) dominated the fold and pushed marginal
-/// witnesses over the 500ms receipt budget. Format authority stays in `.dag`;
-/// `observation_ci_render_witness_test` is the oracle (same pattern as
-/// `render_heartbeat_line_mirror`).
-const WITNESS_CLAIM_COLUMN_WIDTH: usize = 60;
-
-#[cfg(test)]
-fn witness_claim_package_path(subject: &str) -> String {
-    if subject.contains('/') {
-        if subject.ends_with(".dag") {
-            subject[..subject.len() - 4].to_string()
-        } else {
-            subject.to_string()
-        }
-    } else {
-        subject.replace('.', "/")
-    }
-}
-
-#[cfg(test)]
-fn witness_bazel_target_label(subject: &str, function: &str) -> String {
-    format!("//{}:{}", witness_claim_package_path(subject), function)
-}
-
-/// Mirror of `gunbc.observation_ci_render CiWitnessVerdict`. Arms correspond one-for-one to
-/// `ClaimOutcome`, plus `KnownRed`, which the outcome alone cannot express because enrollment is
-/// a fact about the roster rather than about the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CiWitnessVerdict {
-    Passed,
-    Failed,
-    NotBool,
-    /// Carries the cause as a PAYLOAD rather than beside the verdict, so "a PASSED row with a
-    /// cause" and "an ERROR row without one" have no spelling (gunbc.design_argument::guarantee_ladder: structurally
-    /// impossible, not merely checked).
-    RuntimeError(WitnessRuntimeCause),
-    BudgetRefused,
-    /// THE CLAIM PASSED AND WAS THEN RECLASSIFIED ON COST. Distinct from `BudgetRefused`
-    /// because it reached a verdict: the remedy is to pay the cost down, not to find out what
-    /// the claim would have answered.
-    PassedOverBudget,
-    HostToolUnresolved,
-    KnownRed,
-    /// THE CLAIM NEVER REACHED ITS SUBJECT. Mirrors `WitnessRouteGap`. Distinct from every
-    /// other arm here because the others all describe something the claim DID — it answered,
-    /// it errored, it was refused a budget. This one describes a claim that produced no
-    /// verdict at all, so rendering it as `FAILED` would assert a verdict that was never
-    /// reached, and rendering it as `KNOWN-RED` would assert an agreed failure it never made.
-    RouteGap,
-    /// THE HOST UNWOUND UNDER THIS ROW. Its own token because every other arm here describes
-    /// something the claim did, including `RouteGap`'s "produced no verdict" — which is a
-    /// refusal the route DECIDED to return. An unwind decided nothing, and it is the row that
-    /// stops the fold, so the console must not render it as any of the others.
-    Panicked,
-    /// PLANNED, NEVER ATTEMPTED, because a sibling row unwound. Never streamed to the console —
-    /// these rows are minted after the fold — but the vocabulary is total over `ClaimOutcome`,
-    /// so it has a token rather than a hole.
-    NotAttempted,
-}
-
-impl CiWitnessVerdict {
-    /// Mirror of `ci_witness_outcome_token`.
-    pub fn token(self) -> &'static str {
-        match self {
-            CiWitnessVerdict::Passed => "PASSED",
-            CiWitnessVerdict::Failed => "FAILED",
-            CiWitnessVerdict::NotBool => "NOT-BOOL",
-            CiWitnessVerdict::RuntimeError(_) => "ERROR",
-            CiWitnessVerdict::BudgetRefused => "BUDGET-REFUSED",
-            CiWitnessVerdict::PassedOverBudget => "PASSED-OVER-BUDGET",
-            CiWitnessVerdict::HostToolUnresolved => "TOOL-UNRESOLVED",
-            CiWitnessVerdict::KnownRed => "KNOWN-RED",
-            CiWitnessVerdict::RouteGap => "NO-ROUTE",
-            CiWitnessVerdict::Panicked => "PANICKED",
-            CiWitnessVerdict::NotAttempted => "NOT-ATTEMPTED",
-        }
-    }
-
-    #[cfg(test)]
-    /// The projection the console needs, at the ONE site that knows both facts. `enrolled` is
-    /// roster membership in `v2.workflow.floor_expected_red`; it dominates the outcome arm only
-    /// for NON-passing outcomes, because an enrolled row that PASSES is the roster's own
-    /// stale-quarantine signal and must not be dressed as expected.
-    /// ENROLLMENT ALONE DOES NOT DECIDE THIS, and the correction is worth stating because the
-    /// first version of this function got it wrong in a way that only the console could show.
-    ///
-    /// That version matched `_ if enrolled => KnownRed` above every failing arm, so an enrolled
-    /// row that was INTERRUPTED at a budget, or whose host tool could not be resolved, printed
-    /// KNOWN-RED — reading as owned semantic debt when neither is a semantic verdict at all. A
-    /// budget interruption is a lower bound on cost and decides nothing about the subject; an
-    /// unresolved host tool is an infra gap whose remedy is provisioning, not witness cost.
-    /// Enrollment cannot hold a claim that was never decided.
-    ///
-    /// The counting side refuses that absorption — `expected_red_arm` gives `BudgetRefused`,
-    /// `HostToolUnresolved`, `RuntimeErrored` and `ObservationUnreadable` their own arms rather
-    /// than folding them into `Held`. So the bug was not a missing rule; it was a SECOND,
-    /// coarser copy of a join this file already performs correctly (gunbc.design_argument::single_authority). This now
-    /// derives from that one authority:
-    ///
-    /// THIS SENTENCE WAS FALSE FOR THE TWO ARMS ADDED LAST, and is corrected here rather than
-    /// quietly widened. The original repair split out budget interruption and unresolved host
-    /// tools, then described itself as having refused the absorption GENERALLY, while
-    /// `expected_red_arm` still read `Fail | NotBool | RuntimeError => Held`. Two of four
-    /// non-verdict outcomes stayed folded, and the comment claiming otherwise is the reason
-    /// nobody looked again — an unexecuted claim standing where an executed one appeared to be.
-    /// It was found by a cross-derivation check refusing a real run, not by review.
-    /// only `Held` — enrolled AND semantically failed — renders as KNOWN-RED, and every other
-    /// arm falls through to the outcome's own token, so the console says what the ledger says.
-    ///
-    /// `enrolled` states whether the identity is on the expected-red roster. Passing `false`
-    /// where the roster is genuinely not in scope is a statement of that fact, not a default.
-    pub fn from_outcome(outcome: &ClaimOutcome, enrolled: bool) -> Self {
-        if enrolled && matches!(expected_red_arm(outcome), ExpectedRedArm::Held) {
-            return CiWitnessVerdict::KnownRed;
-        }
-        match outcome {
-            ClaimOutcome::Pass => CiWitnessVerdict::Passed,
-            ClaimOutcome::Fail => CiWitnessVerdict::Failed,
-            // A TYPED REFUSAL IS A SEMANTIC VERDICT. The gate answered — its answer is
-            // "refused", and the reason travels on the outcome for the renderer that carries
-            // one. Not a route gap, not a refusal-before-verdict: the claim reached its
-            // subject and the subject said no.
-            ClaimOutcome::ExitFailure { .. } => CiWitnessVerdict::Failed,
-            ClaimOutcome::NotBool { .. } => CiWitnessVerdict::NotBool,
-            ClaimOutcome::RuntimeError { cause, .. } => CiWitnessVerdict::RuntimeError(*cause),
-            // SITE 1 OF THE FIVE THAT DROPPED THE AXIS. `BudgetRefused` is true only of the
-            // interrupted arm; a completed-over-budget row REACHED ITS VERDICT and was refused
-            // nothing, so reporting it as a refusal erased the verdict it had already produced.
-            ClaimOutcome::BudgetInterrupted { .. } => CiWitnessVerdict::BudgetRefused,
-            ClaimOutcome::CompletedOverBudget { .. } => CiWitnessVerdict::PassedOverBudget,
-            ClaimOutcome::HostToolUnresolved { .. } => CiWitnessVerdict::HostToolUnresolved,
-            // NOT `Failed`, and NOT `KnownRed` even when enrolled: the roster this identity is
-            // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
-            // only short-circuits on `ExpectedRedArm::Held`.
-            ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::RouteGap,
-            // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
-            // the runner never obtained a compile to compare, so there is no verdict about the
-            // subject to report. `Failed` here would let an expected-red enrollment agree with a
-            // broken harness -- which is the red control this item exists to make unreachable.
-            ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
-            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
-            // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
-            // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
-            ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
-            ClaimOutcome::NotAttempted { .. } => CiWitnessVerdict::NotAttempted,
-        }
-    }
-}
-
-#[cfg(test)]
-pub fn render_witness_claim_result_text_mirror(
-    subject: &str,
-    function: &str,
-    wall_nanos: u128,
-    verdict: CiWitnessVerdict,
-) -> String {
-    use std::fmt::Write;
-    let mut line = witness_bazel_target_label(subject, function);
-    // The wire column counts bytes, including for non-ASCII labels.
-    line.extend(std::iter::repeat_n(
-        ' ',
-        WITNESS_CLAIM_COLUMN_WIDTH.saturating_sub(line.len()),
-    ));
-    write!(
-        line,
-        "{} in {}",
-        verdict.token(),
-        crate::v1_rt::obs_human_elapsed(wall_nanos)
-    )
-    .expect("writing to a String");
-    if let CiWitnessVerdict::RuntimeError(cause) = verdict {
-        line.push_str(" cause=");
-        line.push_str(cause.token());
-    }
-    line
-}
-
-#[cfg(test)]
-/// Mirror of `gunbc.observation_ci_render` `ci_witness_runtime_error_detail_text`: the line that
-/// LOCATES a runtime-error row. The ERROR row keeps its bytes and its `cause=` key; this line
-/// repeats the target label and carries `raised_in=` (innermost declaration being evaluated),
-/// `call_path=` (out to the claim) and `message=` (last, newlines escaped). Each frame is the
-/// declaration's own span, not the raise site's: most interpreter error arms have no position.
-pub fn render_witness_runtime_error_detail_text_mirror(
-    subject: &str,
-    function: &str,
-    raised_in: &v1_interpreter::RaisePath,
-    message: &str,
-) -> String {
-    let label = witness_bazel_target_label(subject, function);
-    let frames: Vec<String> = raised_in
-        .frames
-        .iter()
-        .map(|f| format!("{}@{}:{}", f.decl, f.file, f.start))
-        .collect();
-    let (innermost, call_path) = if frames.is_empty() {
-        ("unrecorded".to_string(), "unrecorded".to_string())
-    } else {
-        (frames[0].clone(), frames.join("<-"))
-    };
-    let elided = if raised_in.elided == 0 {
-        String::new()
-    } else {
-        format!(" elided={}", raised_in.elided)
-    };
-    format!(
-        "{label} error-at raised_in={innermost} call_path={call_path}{elided} message={}",
-        message.replace('\n', "\\n")
-    )
-}
-
 #[cfg(test)]
 mod runtime_error_location_tests {
     use super::{
-        render_witness_claim_result_text_mirror, render_witness_runtime_error_detail_text_mirror,
-        run_claim, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
+        ci_witness_claim_result_row_text, ci_witness_runtime_cause_token,
+        ci_witness_runtime_error_detail_row_text, run_claim, witness_runtime_cause_of_interp_error,
+        CiWitnessRuntimeCause, CiWitnessVerdict, ClaimOutcome,
     };
     use crate::v1_compiler_compile::SourceFile;
     use crate::v1_interpreter::{ExecutionMode, InterpContext, RaiseFrame, RaisePath};
@@ -10837,7 +10474,7 @@ mod runtime_error_location_tests {
         else {
             panic!("expected a runtime error, got {deep:?}");
         };
-        assert_eq!(*cause, WitnessRuntimeCause::DivisionByZero);
+        assert_eq!(*cause, CiWitnessRuntimeCause::WitnessCauseDivisionByZero);
         let decls: Vec<&str> = raised_in.frames.iter().map(|f| f.decl.as_str()).collect();
         assert_eq!(decls.first().copied(), Some("divide"), "{decls:?}");
         assert!(
@@ -10876,20 +10513,23 @@ mod runtime_error_location_tests {
                 if operation.ends_with(": write")),
             "{err}"
         );
-        let cause = WitnessRuntimeCause::of_interp_error(&err);
-        assert_eq!(cause, WitnessRuntimeCause::HostIoFailed);
-        assert_ne!(cause.token(), WitnessRuntimeCause::TypeError.token());
-        assert_eq!(cause.token(), "host-io-failed");
+        let cause = witness_runtime_cause_of_interp_error(&err);
+        assert_eq!(cause, CiWitnessRuntimeCause::WitnessCauseHostIoFailed);
+        assert_ne!(
+            ci_witness_runtime_cause_token(cause),
+            ci_witness_runtime_cause_token(CiWitnessRuntimeCause::WitnessCauseTypeError)
+        );
+        assert_eq!(ci_witness_runtime_cause_token(cause), "host-io-failed");
         let message = format!("{err}");
         assert!(
             message.contains("gunbc-host-io-control-") && message.contains("/Cargo.toml"),
             "{message}"
         );
-        let row = render_witness_claim_result_text_mirror(
+        let row = ci_witness_claim_result_row_text(
             "test.claim.foo",
             "w_bar",
             9_000_000,
-            CiWitnessVerdict::RuntimeError(cause),
+            CiWitnessVerdict::WitnessRuntimeError { cause },
         );
         assert!(row.ends_with("ERROR in 9ms cause=host-io-failed"), "{row}");
     }
@@ -10912,7 +10552,7 @@ mod runtime_error_location_tests {
             "{err}"
         );
         assert_eq!(
-            WitnessRuntimeCause::of_interp_error(&err).token(),
+            ci_witness_runtime_cause_token(witness_runtime_cause_of_interp_error(&err)),
             "host-io-failed"
         );
         let message = format!("{err}");
@@ -10942,7 +10582,7 @@ mod runtime_error_location_tests {
             elided: 0,
         };
         assert_eq!(
-            render_witness_runtime_error_detail_text_mirror(
+            ci_witness_runtime_error_detail_row_text(
                 "test.claim.foo",
                 "w_bar",
                 &path,
@@ -10951,7 +10591,7 @@ mod runtime_error_location_tests {
             "//test/claim/foo:w_bar error-at raised_in=inner@dag/test/claim/foo.dag:120 call_path=inner@dag/test/claim/foo.dag:120<-w_bar@dag/test/claim/foo.dag:40 message=type error: expected Int\\ngot Str"
         );
         assert_eq!(
-            render_witness_runtime_error_detail_text_mirror(
+            ci_witness_runtime_error_detail_row_text(
                 "test.claim.foo",
                 "w_bar",
                 &RaisePath { frames: vec![], elided: 3 },
@@ -10966,20 +10606,22 @@ mod runtime_error_location_tests {
     #[test]
     fn claim_rows_are_byte_stable() {
         assert_eq!(
-            render_witness_claim_result_text_mirror(
+            ci_witness_claim_result_row_text(
                 "test.claim.foo",
                 "w_bar",
                 230_000_000,
-                CiWitnessVerdict::Passed
+                CiWitnessVerdict::WitnessPassed
             ),
             "//test/claim/foo:w_bar                                      PASSED in 230ms"
         );
         assert_eq!(
-            render_witness_claim_result_text_mirror(
+            ci_witness_claim_result_row_text(
                 "test.claim.foo",
                 "w_bar",
                 230_000_000,
-                CiWitnessVerdict::RuntimeError(WitnessRuntimeCause::TypeError)
+                CiWitnessVerdict::WitnessRuntimeError {
+                    cause: CiWitnessRuntimeCause::WitnessCauseTypeError,
+                }
             ),
             "//test/claim/foo:w_bar                                      ERROR in 230ms cause=type-error"
         );
@@ -11422,7 +11064,7 @@ pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOu
             // matched or guessed, and there is no site downstream that could do this at all
             // once the `format!` has run.
             other => ClaimOutcome::RuntimeError {
-                cause: WitnessRuntimeCause::of_interp_error(&other),
+                cause: witness_runtime_cause_of_interp_error(&other),
                 message: format!("{other}"),
                 raised_in: v1_interpreter::take_raise_path(),
             },
@@ -11582,8 +11224,8 @@ mod exit_failure_outcome_tests {
         assert!(matches!(expected_red_arm(&outcome), ExpectedRedArm::Held));
         // The witness verdict is Failed, with no invented cause text beside it.
         assert!(matches!(
-            CiWitnessVerdict::from_outcome(&outcome, false),
-            CiWitnessVerdict::Failed
+            ci_witness_verdict_from_outcome(&outcome, false),
+            CiWitnessVerdict::WitnessFailed
         ));
     }
 
@@ -11909,12 +11551,12 @@ mod budget_completion_tests {
         // 1. THE VERDICT. `BudgetRefused` over a row that reached its verdict is the label that
         //    put BUDGET-REFUSED on the floor's per-row line for a completed claim.
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, false),
-            CiWitnessVerdict::BudgetRefused
+            ci_witness_verdict_from_outcome(&interrupted, false),
+            CiWitnessVerdict::WitnessBudgetRefused
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&completed, false),
-            CiWitnessVerdict::PassedOverBudget
+            ci_witness_verdict_from_outcome(&completed, false),
+            CiWitnessVerdict::WitnessPassedOverBudget
         );
 
         // Execution labels stay distinct — `outcome=timed_out` was the conflation this pair refuses.
@@ -22964,4 +22606,153 @@ mod peak_resident_inheritance_control_tests {
             "the child's own peak read as the parent's: {line}"
         );
     }
+}
+
+/// TOTAL over `v1_interpreter::InterpError`: the seed's one classifier from an interpreter error
+/// to an emitted `CiWitnessRuntimeCause`. Totality is the point rather than a formality: a new
+/// interpreter error variant must fail to compile HERE, where someone decides what its cause token
+/// is, rather than inheriting a neighbour's or falling into a wildcard. The vocabulary itself - the
+/// arms, their tokens and their `cause=` fields - is `gunbc.observation_ci_witness_render`, never
+/// spelled here (gunbc.design_argument::single_authority).
+pub fn witness_runtime_cause_of_interp_error(
+    err: &v1_interpreter::InterpError,
+) -> CiWitnessRuntimeCause {
+    use v1_interpreter::InterpError as E;
+    match err {
+            E::NoSuchFunction { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchFunction,
+            E::NoSuchVariable { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchVariable,
+            E::NoSuchField { .. } => CiWitnessRuntimeCause::WitnessCauseNoSuchField,
+            E::TypeError { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+            E::CallDepthExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseCallDepthExceeded,
+            E::TailDivergenceExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseTailDivergenceExceeded,
+            E::CrossRepresentationEquality { .. } => {
+                CiWitnessRuntimeCause::WitnessCauseCrossRepresentationEquality
+            }
+            E::StringRealizationStraddle { .. } => CiWitnessRuntimeCause::WitnessCauseStringRealizationStraddle,
+            E::VariantRealizationRefused { .. } => CiWitnessRuntimeCause::WitnessCauseVariantRealizationRefused,
+            // A pattern that named a coproduct no declaration in scope carries: the arm is a
+            // located type error, so it classifies with its kind (the hand duplicate of this
+            // classifier decided it the same way before the vocabulary was emitted).
+            E::CoproductTypeUnresolved { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+            E::PoolRootContributesNothing { .. } => CiWitnessRuntimeCause::WitnessCausePoolRootContributesNothing,
+            E::DeclFactsKeyedReadRefused { .. } => CiWitnessRuntimeCause::WitnessCauseDeclFactsKeyedReadRefused,
+            E::PatternMatchFailure { .. } => CiWitnessRuntimeCause::WitnessCausePatternMatchFailure,
+            // A non-Bool guard is a type error at a located site; the variant carries the location,
+            // the cause token classifies it with its kind.
+            E::MatchGuardNotBool { .. } => CiWitnessRuntimeCause::WitnessCauseTypeError,
+            E::RestResponseUndecodable { .. } => CiWitnessRuntimeCause::WitnessCauseRestResponseUndecodable,
+            E::DivisionByZero => CiWitnessRuntimeCause::WitnessCauseDivisionByZero,
+            E::IntegerOverflow { .. } => CiWitnessRuntimeCause::WitnessCauseIntegerOverflow,
+            E::Unimplemented { .. } => CiWitnessRuntimeCause::WitnessCauseUnimplemented,
+            E::EarlyReturn { .. } => CiWitnessRuntimeCause::WitnessCauseEarlyReturn,
+            E::AuthDeclaredButUnwired { .. } => CiWitnessRuntimeCause::WitnessCauseAuthDeclaredButUnwired,
+            E::ServiceConfigUnresolved { .. } => CiWitnessRuntimeCause::WitnessCauseServiceConfigUnresolved,
+            E::ServiceConfigMissing { .. } => CiWitnessRuntimeCause::WitnessCauseServiceConfigMissing,
+            E::ArgvExceedsHostArgMax { .. } => CiWitnessRuntimeCause::WitnessCauseArgvExceedsHostArgMax,
+            E::HostToolRelativePathAmbiguous { .. } => {
+                CiWitnessRuntimeCause::WitnessCauseHostToolRelativePathAmbiguous
+            }
+            E::ShellOutputLimitExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseShellOutputLimitExceeded,
+            E::ShellSpawnRefused { .. } => CiWitnessRuntimeCause::WitnessCauseShellSpawnRefused,
+            E::CallContractMismatch { .. } => CiWitnessRuntimeCause::WitnessCauseCallContractMismatch,
+            E::HostIoFailed { .. } => CiWitnessRuntimeCause::WitnessCauseHostIoFailed,
+            E::FillBudgetExceeded { .. } => CiWitnessRuntimeCause::WitnessCauseFillBudgetExceeded,
+            // The five that should never arrive. See the type comment.
+            E::HostToolUnresolved { .. }
+            | E::HostEffectRefused { .. }
+            | E::EvalBudgetExceeded { .. }
+            | E::WitnessWallBudgetExceeded { .. }
+            | E::EvaluationBudgetExceeded { .. }
+            // Raised only inside a witness frame, whose evaluation converts it into a
+            // WitnessRefused / WitnessInterrupted value: reaching this classifier is a leak.
+            | E::ModeledOperationRefused { .. }
+            | E::ModeledWorkerKilled { .. }
+            // Raised only on the wet/record REST and record dispatch paths; a claim runs
+            // Hermetic (`execution_mode_for`), so reaching this classifier is a leak too.
+            | E::RecordRefusedCredentialOperation { .. }
+            | E::RestUrlRefusedCredentialPosition { .. } => CiWitnessRuntimeCause::WitnessCauseMappedOutcomeEscaped,
+        }
+}
+
+#[cfg(test)]
+pub fn ci_witness_verdict_from_outcome(outcome: &ClaimOutcome, enrolled: bool) -> CiWitnessVerdict {
+    if enrolled && matches!(expected_red_arm(outcome), ExpectedRedArm::Held) {
+        return CiWitnessVerdict::WitnessKnownRed;
+    }
+    match outcome {
+        ClaimOutcome::Pass => CiWitnessVerdict::WitnessPassed,
+        ClaimOutcome::Fail => CiWitnessVerdict::WitnessFailed,
+        // A TYPED REFUSAL IS A SEMANTIC VERDICT. The gate answered — its answer is
+        // "refused", and the reason travels on the outcome for the renderer that carries
+        // one. Not a route gap, not a refusal-before-verdict: the claim reached its
+        // subject and the subject said no.
+        ClaimOutcome::ExitFailure { .. } => CiWitnessVerdict::WitnessFailed,
+        ClaimOutcome::NotBool { .. } => CiWitnessVerdict::WitnessNotBool,
+        ClaimOutcome::RuntimeError { cause, .. } => CiWitnessVerdict::WitnessRuntimeError {
+            cause: cause.clone(),
+        },
+        // SITE 1 OF THE FIVE THAT DROPPED THE AXIS. `BudgetRefused` is true only of the
+        // interrupted arm; a completed-over-budget row REACHED ITS VERDICT and was refused
+        // nothing, so reporting it as a refusal erased the verdict it had already produced.
+        ClaimOutcome::BudgetInterrupted { .. } => CiWitnessVerdict::WitnessBudgetRefused,
+        ClaimOutcome::CompletedOverBudget { .. } => CiWitnessVerdict::WitnessPassedOverBudget,
+        ClaimOutcome::HostToolUnresolved { .. } => CiWitnessVerdict::WitnessHostToolUnresolved,
+        // NOT `Failed`, and NOT `KnownRed` even when enrolled: the roster this identity is
+        // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
+        // only short-circuits on `ExpectedRedArm::Held`.
+        ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::WitnessRouteGap,
+        // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
+        // the runner never obtained a compile to compare, so there is no verdict about the
+        // subject to report. `Failed` here would let an expected-red enrollment agree with a
+        // broken harness -- which is the red control this item exists to make unreachable.
+        ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::WitnessRouteGap,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::WitnessRouteGap,
+        // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
+        // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
+        ClaimOutcome::Panicked { .. } => CiWitnessVerdict::WitnessPanicked,
+        ClaimOutcome::NotAttempted { .. } => CiWitnessVerdict::WitnessNotAttempted,
+    }
+}
+
+#[cfg(test)]
+pub fn ci_witness_claim_result_row_text(
+    subject: &str,
+    function: &str,
+    wall_nanos: u128,
+    verdict: CiWitnessVerdict,
+) -> String {
+    crate::gunbc_observation_ci_witness_render::ci_witness_claim_result_text(
+        subject.to_string(),
+        function.to_string(),
+        Rc::new(verdict),
+        crate::std_measure::nanosecond(wall_nanos as i64),
+    )
+}
+
+#[cfg(test)]
+pub fn ci_witness_runtime_error_detail_row_text(
+    subject: &str,
+    function: &str,
+    raised_in: &v1_interpreter::RaisePath,
+    message: &str,
+) -> String {
+    crate::gunbc_observation_ci_witness_render::ci_witness_runtime_error_detail_text(
+        subject.to_string(),
+        function.to_string(),
+        Rc::new(
+            raised_in
+                .frames
+                .iter()
+                .map(|f| {
+                    Rc::new(CiRaiseFrame {
+                        decl: f.decl.clone(),
+                        file: f.file.clone(),
+                        start: f.start,
+                    })
+                })
+                .collect(),
+        ),
+        raised_in.elided as i64,
+        message.to_string(),
+    )
 }
