@@ -1,6 +1,6 @@
 module gunbc.planning.piece.ci_emit_fragment_carriage_completion
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, seed_tests, NewModule, new_module }
 import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
 
 data carried_use_facts_witness_module: NewModule = new_module(path: "test.claim.emit.carried_use_facts_witness")
@@ -9,14 +9,24 @@ data ci_emit_fragment_carriage_completion: Piece = Piece {
   id: pid(s: "ci-emit-fragment-carriage-completion"),
   identity: minted(s: "rn_N1KB6GF74Y7MJYY519HMF1SAZK"),
   owner: CiPerformanceOwner,
-  name: "Every use fact is read from the fragment that introduced it, never re-scanned",
+  name: "Computed generated files carry their use facts; only static blobs are scanned",
   produces: [
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "reference_derived_use_line_plan"),
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_inline_path_edges"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "generated_fragment_edges"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "GeneratedFragmentSource"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "GeneratedFileFacts"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "DispatchArmFacts"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "cli_dispatch_runtime_module"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_dry_run_module"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_gunbc_cli_dispatch_generated"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_generated_dispatch_match_arm"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_bootstrap_dag_operation_match_arm"),
     creates(module_path: carried_use_facts_witness_module),
   ],
   delivers: [],
   needs: [ci_emit_fragment_facts.id],
-  checks: [owed_tests(module_path: carried_use_facts_witness_module)],
+  checks: [
+    seed_tests(module_path: "test.claim.emit.carried_use_facts_witness", anchor: "cli_dispatch_carries_the_runtime_module_it_spells"),
+    owed_tests(module_path: carried_use_facts_witness_module),
+  ],
 }
