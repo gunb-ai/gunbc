@@ -1157,7 +1157,7 @@ fn reference_derived_paths_have_duplicate(paths: List<String>) -> Bool {
   fold_list(
     xs: paths,
     empty: false,
-    cons: fn(acc: Bool, path: String) -> Bool {
+    cons: fn(acc, path) {
       if acc {
         true
       } else {
@@ -1169,7 +1169,7 @@ fn reference_derived_paths_have_duplicate(paths: List<String>) -> Bool {
 
 fn reference_derived_population_has_duplicate_read(population: List<LocatedModuleRoot>) -> Bool {
   reference_derived_paths_have_duplicate(
-    paths: list_map(xs: population, f: fn(item: LocatedModuleRoot) -> String { item.path })
+    paths: list_map(xs: population, f: fn(item) { item.path })
   )
 }
 
@@ -1870,7 +1870,7 @@ fn reference_derived_resolution_facts(
       let located_paths = fold_list(
         xs: closure.located,
         empty: no_module_names,
-        cons: fn(acc: List<String>, item: LocatedModuleRoot) -> List<String> { list_snoc_item(xs: acc, item: item.path) }
+        cons: fn(acc, item) { list_snoc_item(xs: acc, item: item.path) }
       )
       if declared_count != observation_count || reference_derived_paths_have_duplicate(paths: located_paths) {
         outcome_rejected(
