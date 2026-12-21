@@ -174,13 +174,7 @@ test fn a_malformed_object_refuses_without_a_rebuild() -> Bool {
 test fn every_observed_input_moves_the_derived_address() -> Bool {
   let shape_a = w_observation(tag: "a")
   let base_text = w_fold_address_text(tag: "a", observation: shape_a)
-  // Production-faithful arm: the identity verb folds the source subject AND the toolchain into
-  // subject_identity_text (closure_identity.rs:10-14,68-70,95-99), and the listing follows the
-  // same tree - so a real change moves subject, toolchain and roster together.
   let identity_text = w_fold_address_text(tag: "a", observation: w_observation(tag: "a1"))
-  // Axis-isolation arms: each fact alone, proving every axis separates the address by itself, so
-  // one axis's derivation failing cannot alias two compilations. These pairs are unreachable via
-  // the production verb (which couples them); they are the address law's defence-in-depth control.
   let toolchain_text = w_fold_address_text(tag: "a", observation: restricted_compile_compiler_observation_of(
     subject_identity_text: w_identity_hex(tag: "a"), toolchain_identity_text: "rustc-other", roster: w_roster(tag: "a")))
   let roster_text = w_fold_address_text(tag: "a", observation: restricted_compile_compiler_observation_of(
