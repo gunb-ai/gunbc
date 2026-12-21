@@ -10,10 +10,10 @@ import product.printed_chassis.mt_collins_board_survey {
   CollinsBoardSurvey, SurveySpan, SurveyFeature, CollinsBoardEdge, CollinsMountingHole,
   CollinsEdgeA, CollinsEdgeB, CollinsEdgeC, CollinsEdgeD, CollinsEdgeE, CollinsEdgeF, CollinsEdgeG, CollinsEdgeH, CollinsEdgeI, CollinsEdgeJ,
   CollinsMh3, CollinsMh5, CollinsMh9, CollinsMh12,
-  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, LengthReading,
+  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, LengthReading, MicrometerCentreToCentre,
   CollinsSurveySolved, CollinsSurveyRefused,
   SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyHoleMayCrossOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
-  survey_refusal_text, CollinsMh1,
+  survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
 }
@@ -196,5 +196,31 @@ test fn a_second_reading_off_by_a_hundredth_refuses_without_blaming_it() -> Bool
         && string_contains(s: survey_refusal_text(c: c) as String, pattern: "not necessarily the wrong one")
       _ => false
     }
+  }
+}
+
+fn is_centre_reading(s: SurveySpan) -> Bool {
+  match s.reading { MicrometerCentreToCentre { hundredths: _, cross_offset_bound_micrometres: _ } => true _ => false }
+}
+
+test fn a_centre_to_centre_micrometer_reading_allows_for_its_cross_offset() -> Bool {
+  let r = MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 5000 }
+  reading_nanometres(r: r) == 129903846 && reading_half_width_nanometres(r: r) == 101154
+    && count(filter(recorded().spans, s => is_centre_reading(s: s) && is_hole(f: s.low, h: CollinsMh1) && is_hole(f: s.high, h: CollinsMh8))) == 1
+}
+
+test fn a_cross_offset_bound_the_solution_exceeds_refuses() -> Bool {
+  let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 1000 }) } else { s })
+  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCrossOffsetBeyondBound { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
+  }
+}
+
+test fn a_centre_reading_from_an_edge_refuses() -> Bool {
+  let bad = SurveySpan { axis: Axis2X, low: SurveyEdge { edge: CollinsEdgeH }, high: SurveyHoleCentre { hole: CollinsMh1 }, reading: MicrometerCentreToCentre { hundredths: 1000, cross_offset_bound_micrometres: 5000 }, assignment: SpanStatedByOperator }
+  match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [bad]))) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingNotBetweenHoles { low: l, high: h } => l == "edge H" && h == "MH1" _ => false }
   }
 }
