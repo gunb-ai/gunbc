@@ -3,7 +3,7 @@ module test.claim.shell.bmc_netboot_typed_staging_witness
 import std.types { Bool, String, Int, List, NonEmptyStr }
 import std.algebra { list_append, length }
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit }
+import gunbc.instruments.multi_module_compile_fixture { inline_fixture_module, row_blocking_classes_eq, single_module_fixture }
 import gunbc.bmc.bmc_netboot_serve {
   srv4_bmc_netboot_serve_plan,
   BmcNetbootMakeDir,
@@ -197,5 +197,5 @@ test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
 data prepared_op_bypass_probe_source: String = "module probe.bmc_netboot_prepared_op_bypass\nimport gunbc.bmc.bmc_netboot_serve { BmcNetbootPreparedOp, BmcNetbootPreparedPutText }\n\ndata probe_bypass_prepared: BmcNetbootPreparedOp = BmcNetbootPreparedOp {\n  disposition: BmcNetbootPreparedPutText {\n    remote_path: \"/etc/somewhere-else/payload\",\n    text: \"authored outside staging\",\n  },\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: prepared_op_bypass_probe_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }))
+  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(name: "probe.bmc_netboot_prepared_op_bypass", source: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
 }
