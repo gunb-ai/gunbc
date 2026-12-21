@@ -11563,6 +11563,16 @@ fn file_result_of_observation(
     }
 }
 
+fn complete_shell_stream(text: &str) -> bounded_shell_host_drain::CapturedStreamEvidence {
+    bounded_shell_host_drain::CapturedStreamEvidence {
+        total_bytes: text.len() as u64,
+        retained_bytes: text.len() as u64,
+        truncated: false,
+        digest_hex: None,
+        retained_text: text.trim_end().to_string(),
+    }
+}
+
 /// A modeled ShellExchangeObservation as the shell transport result the real dispatcher produces.
 fn shell_result_of_observation(
     observation: &Value,
@@ -11589,17 +11599,10 @@ fn shell_result_of_observation(
                 }
                 _ => return Err("the shell observation carries no exit_code".to_string()),
             };
-            let stream = |t: String| bounded_shell_host_drain::CapturedStreamEvidence {
-                total_bytes: t.len() as u64,
-                retained_bytes: t.len() as u64,
-                truncated: false,
-                digest_hex: None,
-                retained_text: t.trim_end().to_string(),
-            };
             Ok(Ok(ShellResult {
                 exit_code,
-                stdout: stream(text("stdout")?),
-                stderr: stream(text("stderr")?),
+                stdout: complete_shell_stream(&text("stdout")?),
+                stderr: complete_shell_stream(&text("stderr")?),
                 leg_exec: ShellLegExec::Completed,
             }))
         }
@@ -13115,9 +13118,9 @@ mod imported_seam_builtin_record_tests {
             row.same, "n/a",
             "the record names no declaration for this call, so there is nothing for a tier's answer to match -- a `yes` here would mean the record grew a declaration the site never had in scope"
         );
-        for spelling_row in at_the_fixture
+        if let Some(spelling_row) = at_the_fixture
             .iter()
-            .filter(|row| row.tier == "native_intercept_by_spelling")
+            .find(|row| row.tier == "native_intercept_by_spelling")
         {
             panic!(
                 "a call in the fixture was answered by the by-spelling intercept: {spelling_row:?}"
@@ -19029,12 +19032,6 @@ fn namespace_structural_observation_admissions_value(
     )
 }
 
-/// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
-/// the compiler's verdict, and a compile that never ran must never arrive as
-/// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
-/// conflated with passing).
-
 fn argv_materialization_value(
     result: Result<Vec<String>, ArgvRefusalCause>,
     path: &str,
@@ -19476,13 +19473,15 @@ pub fn render_file_effect_begin_line_mirror(
     clause: &str,
     emoji: bool,
 ) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
     let detail = if clause.is_empty() {
         String::new()
     } else {
         format!(" ({clause})")
     };
-    format!("{glyph} started {intent} {path}{detail}")
+    format!(
+        "{} {path}{detail}",
+        render_shell_effect_begin_line_mirror(intent, emoji)
+    )
 }
 
 /// The payload clause a write carries: bytes, plus the mode's octal spelling when one is declared.
@@ -19541,8 +19540,7 @@ fn shell_obs_human_duration(ms: u64) -> String {
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
 pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
-    format!("{glyph} started {intent}")
+    v1_rt::render_phase_begin_line_mirror(intent, emoji)
 }
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
@@ -20094,128 +20092,75 @@ fn dispatch_shell(
         ),
     };
 
-    // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
-    // block -- extdeps.ssh.session and extdeps.ssh.password_session declare it, naming the call's
-    // Optional<Second> -- and it is read through v1.std.core's `transport_wall_deadline`, exactly the
-    // way the declared `stdin:` field is read a few lines below. It used to be looked up in the
-    // caller's parameter environment BY NAME, which installed a second, unmodeled authority in the
-    // seed's symbol table: any operation whose input happened to be spelled `wall_deadline` became
-    // killable whether or not its transport meant to carry a ceiling, and a transport that wanted one
-    // under any other input name silently had none. The transport declaration is now the only
-    // authority: no declared field means the dispatch is byte-identical to before the field existed
-    // (no group, no kill, no overrun arm); Absent is unbounded under the outer whole-receipt budget;
-    // Present(N) arms a per-leg ceiling; a non-positive count is refused, never folded to "none"
-    // (0-means-none is forbidden by the design). Review 96999.
-    // THE CEILING IS DECLARED BY THE TRANSPORT -- see `declared_shell_leg_ceiling`, whose comment
-    // carries the authority story (review 96999). A transport without the declared field keeps
-    // main's behaviour byte for byte.
     let (leg_deadline, leg_deadline_value) =
         declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
 
-    let (capture_opt, overran) =
-        if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
-            use std::io::Write;
-            use std::process::Stdio;
+    use std::io::Write;
+    use std::process::Stdio;
 
-            let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
-            let stdin_bytes = shell_stdin_payload(&stdin_val)?;
-
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            cmd.args(&argv[1..])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-
-            let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
-            let stdin_writer = child.stdin.take().map(|mut stdin| {
-                std::thread::spawn(move || {
-                    let wrote = stdin.write_all(&stdin_bytes);
-                    // The completion signal is sent whether or not the write succeeded: the
-                    // settlement below asks only whether the writer is still parked.
-                    let _ = stdin_done_tx.send(());
-                    wrote
-                })
+    // Inline payloads are evaluated before timing the shell leg. Opening a declared
+    // file remains part of that leg, and only a pipe needs a concurrent writer.
+    let payload = transport_stdin(transport.clone(), ctx.si())
+        .map(|node| shell_stdin_payload(&eval_expr(&node, param_env, ctx)?))
+        .transpose()?;
+    let wall_start = std::time::Instant::now();
+    let mut cmd = std::process::Command::new(&argv[0]);
+    let input = if payload.is_some() {
+        Stdio::piped()
+    } else if let Some(node) = crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
+    {
+        let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
+            return Err(InterpError::TypeError {
+                msg: "stdin_file requires a file path".into(),
             });
-
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-
-            if let Some(writer) = stdin_writer {
-                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
-                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
-                settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
-            }
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
-        } else {
-            use std::process::Stdio;
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            let input = if let Some(node) =
-                crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
-            {
-                let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
-                    return Err(InterpError::TypeError {
-                        msg: "stdin_file requires a file path".into(),
-                    });
-                };
-                let path = std::path::Path::new(path.as_str());
-                let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
-                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
-                Stdio::from(file)
-            } else {
-                Stdio::null()
-            };
-            cmd.args(&argv[1..])
-                .stdin(input)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
         };
+        let path = std::path::Path::new(path.as_str());
+        let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
+            .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
+        Stdio::from(file)
+    } else {
+        Stdio::null()
+    };
 
+    cmd.args(&argv[1..])
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+    let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+    let writer = child.stdin.take().zip(payload).map(|(mut stdin, bytes)| {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let wrote = stdin.write_all(&bytes);
+            let _ = done_tx.send(());
+            wrote
+        });
+        (handle, done_rx)
+    });
+    let (capture_opt, overran) = wait_child_honoring_wall_deadline(
+        child,
+        ctx,
+        &argv[0],
+        stdout_policy,
+        stderr_policy,
+        leg_deadline,
+    )?;
+    if let Some((handle, done_rx)) = writer {
+        // Broken pipes leave the child's exit status authoritative. Bound the wait
+        // so an escaped pipe holder cannot strand the outcome.
+        settle_shell_stdin_writer(handle, done_rx, &argv[0])?;
+    }
+    if let Some(ref capture) = capture_opt {
+        render_shell_completion_trace(
+            expected,
+            capture.exit_status.code().unwrap_or(-1),
+            capture.stdout.retained_bytes(),
+            &capture.stderr.retained,
+            wall_start.elapsed(),
+            &argv,
+            intent,
+        );
+    }
     let mut result = match capture_opt {
         Some(capture) => {
             if let Some(limit_bytes) = stderr_complete_limit {
@@ -20236,20 +20181,8 @@ fn dispatch_shell(
             // sees overran=true with the deadline, and stdout/stderr empty by construction.
             ShellResult {
                 exit_code: -1,
-                stdout: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
-                stderr: bounded_shell_host_drain::CapturedStreamEvidence {
-                    total_bytes: 0,
-                    retained_bytes: 0,
-                    truncated: false,
-                    digest_hex: None,
-                    retained_text: String::new(),
-                },
+                stdout: complete_shell_stream(""),
+                stderr: complete_shell_stream(""),
                 leg_exec: ShellLegExec::Completed, // overwritten below
             }
         }
@@ -22564,7 +22497,7 @@ fn decide_rest_exchange(
         let json = match serde_json::from_str::<serde_json::Value>(&body) {
             Ok(json) => json,
             Err(error) => {
-                let cause = rest_body_not_json_cause(&error.to_string(), body.as_bytes().len());
+                let cause = rest_body_not_json_cause(&error.to_string(), body.len());
                 return refused(rest_body_undecodable_value(ctx, status, cause));
             }
         };
@@ -24880,19 +24813,14 @@ fn decode_emit_host_process(
     for f in &files {
         match f {
             Value::Record { fields, .. } => {
-                let path = ctx
-                    .field(fields, "path")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: format!("{operation}: workspace file missing String path"),
-                    })?;
-                let text = ctx
-                    .field(fields, "text")
-                    .and_then(free_monoid_to_string)
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: format!("{operation}: workspace file missing String text"),
-                    })?;
-                workspace_files.push((path, text));
+                let field = |name: &str| {
+                    ctx.field(fields, name)
+                        .and_then(free_monoid_to_string)
+                        .ok_or_else(|| InterpError::TypeError {
+                            msg: format!("{operation}: workspace file missing String {name}"),
+                        })
+                };
+                workspace_files.push((field("path")?, field("text")?));
             }
             other => {
                 return Err(InterpError::TypeError {
@@ -24911,7 +24839,12 @@ fn decode_emit_host_process(
     let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
         msg: format!("{operation}: build must be a List of argv Lists"),
     })?;
-    let argv = |items: Vec<Value>, kind: &str| -> InterpResult<Vec<String>> {
+    let argv = |input: Option<&Value>, kind: &str, label: &str| -> InterpResult<Vec<String>> {
+        let items = input
+            .and_then(free_monoid_to_vec)
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!("{operation}: {label} must be a List<String>"),
+            })?;
         if items.is_empty() {
             return Err(InterpError::TypeError {
                 msg: format!("{operation}: empty {kind} argv"),
@@ -24929,19 +24862,11 @@ fn decode_emit_host_process(
             })
             .collect()
     };
-    let mut build_argvs = Vec::with_capacity(build_lists.len());
-    for value in &build_lists {
-        let items = free_monoid_to_vec(value).ok_or_else(|| InterpError::TypeError {
-            msg: format!("{operation}: build argv must be a List<String>"),
-        })?;
-        build_argvs.push(argv(items, "build")?);
-    }
-    let items = run_arg
-        .and_then(free_monoid_to_vec)
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("{operation}: run must be a List<String>"),
-        })?;
-    let run_argv = argv(items, "run")?;
+    let build_argvs = build_lists
+        .iter()
+        .map(|v| argv(Some(v), "build", "build argv"))
+        .collect::<InterpResult<_>>()?;
+    let run_argv = argv(run_arg, "run", "run")?;
     Ok(EmitHostProcess {
         workspace_files,
         build_argvs,
@@ -24993,11 +24918,7 @@ fn eval_emit_host_run_transport_builtin(
     let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
 
-    let EmitHostProcess {
-        workspace_files,
-        build_argvs,
-        run_argv,
-    } = decode_emit_host_process(
+    let process = decode_emit_host_process(
         "emit_host_run_transport",
         "files, build, run",
         files_arg,
@@ -25018,10 +24939,9 @@ fn eval_emit_host_run_transport_builtin(
 
     let result = emit_host_run_transport_in_workspace(
         &workspace,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
+        &process,
         &build_environment,
+        EmitHostWorkspace::Temporary,
         ctx,
     );
     if let Err(cleanup) = std::fs::remove_dir_all(&workspace) {
@@ -25090,20 +25010,14 @@ fn configured_native_cache_root() -> Option<String> {
 }
 
 fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
-    let configured = configured_native_cache_root();
-    let root = match configured {
-        Some(root) => root,
-        None if native_cache_namespace_rest(&workspace_dir).is_none() => return Ok(workspace_dir),
-        None => native_cache_user_root(
-            std::env::var("XDG_CACHE_HOME").ok().as_deref(),
-            std::env::var("HOME").ok().as_deref(),
-        )
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
+    if native_cache_namespace_rest(&workspace_dir).is_none() {
+        return Ok(workspace_dir);
+    }
+    let root = native_cache_base_root().ok_or_else(|| InterpError::TypeError {
+        msg: "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
                   the native cache has no host-global fallback; set GUNBC_NATIVE_CACHE_ROOT"
-                .to_string(),
-        })?,
-    };
+            .to_string(),
+    })?;
     Ok(native_cache_rebased(&workspace_dir, &root))
 }
 
@@ -25212,11 +25126,7 @@ fn eval_emit_host_run_transport_cached_builtin(
         msg: "emit_host_run_transport_cached: workspace_dir must be String".to_string(),
     })?;
 
-    let EmitHostProcess {
-        workspace_files,
-        build_argvs,
-        run_argv,
-    } = decode_emit_host_process(
+    let process = decode_emit_host_process(
         "emit_host_run_transport_cached",
         "workspace_dir, files, build, run",
         files_arg,
@@ -25224,22 +25134,13 @@ fn eval_emit_host_run_transport_cached_builtin(
         run_arg,
         ctx,
     )?;
-    run_cached_process_spec(
-        ctx,
-        workspace_dir,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
-        &admitted_names,
-    )
+    run_cached_process_spec(ctx, workspace_dir, &process, &admitted_names)
 }
 
 fn run_cached_process_spec(
     ctx: &InterpContext,
     workspace_dir: String,
-    workspace_files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
+    process: &EmitHostProcess,
     admitted_names: &[String],
 ) -> InterpResult<Value> {
     let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
@@ -25270,10 +25171,10 @@ fn run_cached_process_spec(
     publish_lock.lock().map_err(|e| InterpError::TypeError {
         msg: format!("emit_host_run_transport_cached: publish lock failed: {e}"),
     })?;
-    emit_host_materialize_workspace_files(&realization_workspace, &workspace_files)?;
+    emit_host_materialize_workspace_files(&realization_workspace, &process.workspace_files)?;
     let build_environment = emit_host_constructed_build_environment(admitted_names);
     let resolved_build_context_identity = emit_host_resolved_build_context_identity(
-        &build_argvs,
+        &process.build_argvs,
         &realization_workspace,
         &build_environment,
     )?;
@@ -25286,14 +25187,7 @@ fn run_cached_process_spec(
         )
     })?;
 
-    emit_host_run_transport_cached_in_workspace(
-        &workspace,
-        &workspace_files,
-        &build_argvs,
-        &run_argv,
-        &build_environment,
-        ctx,
-    )
+    emit_host_run_transport_cached_in_workspace(&workspace, process, &build_environment, ctx)
 }
 
 /// Host-tool program resolution for the emit-host transports (fleet incident 2026-07-22: srv2
@@ -25652,24 +25546,6 @@ pub(crate) fn emit_host_materialize_workspace_files_for_test(
     emit_host_materialize_workspace_files(workspace, files)
 }
 
-fn emit_host_command<'a>(
-    operation: &'static str,
-    workspace: &'a std::path::Path,
-    build_environment: &'a EmitHostBuildEnvironment,
-) -> impl Fn(&[String]) -> InterpResult<std::process::Output> + 'a {
-    let target_dir = workspace.join("target");
-    move |argv: &[String]| -> InterpResult<std::process::Output> {
-        let program = resolve_host_tool_program(&argv[0])?;
-        let mut command = std::process::Command::new(&program);
-        command.args(&argv[1..]).current_dir(workspace);
-        emit_host_apply_build_environment(&mut command, build_environment);
-        command.env("CARGO_TARGET_DIR", &target_dir);
-        command
-            .output()
-            .map_err(|e| host_tool_spawn_failure(operation, &argv[0], &program, &e))
-    }
-}
-
 fn emit_host_materialize_workspace_files(
     workspace: &std::path::Path,
     files: &[(String, String)],
@@ -25710,9 +25586,7 @@ fn materialize_emit_host_files(
 
 fn emit_host_run_transport_cached_in_workspace(
     workspace: &std::path::Path,
-    files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
+    process: &EmitHostProcess,
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
@@ -25747,43 +25621,96 @@ fn emit_host_run_transport_cached_in_workspace(
         cold_control
     );
 
-    let run_command = emit_host_command(
-        "emit_host_run_transport_cached",
-        workspace,
-        build_environment,
-    );
-    if !compile_skipped {
-        emit_host_materialize_workspace_files(workspace, files)?;
-
-        let mut build_log: Vec<Value> = Vec::new();
-        let compile_started = std::time::Instant::now();
-        for argv in build_argvs {
-            let out = run_command(argv)?;
-            build_log.push(str_value(format!(
-                "{} -> {}",
-                argv.join(" "),
-                process_termination_label(&out.status)
-            )));
-            if !out.status.success() {
-                build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
-                return Ok(emit_host_transport_result_value(
-                    "EmitHostBuildStepFailed",
-                    process_termination_value(&out.status, ctx),
-                    &out.stdout,
-                    &out.stderr,
-                    build_log,
-                    ctx,
-                ));
-            }
+    let mode = if compile_skipped {
+        EmitHostWorkspace::Warm
+    } else {
+        EmitHostWorkspace::Cold {
+            ready_marker,
+            cold_compile_receipt,
         }
+    };
+    emit_host_run_transport_in_workspace(workspace, process, build_environment, mode, ctx)
+}
 
-        let cold_compile_nanos = compile_started.elapsed().as_nanos();
-        let out = run_command(run_argv)?;
+enum EmitHostWorkspace {
+    Temporary,
+    Cold {
+        ready_marker: std::path::PathBuf,
+        cold_compile_receipt: std::path::PathBuf,
+    },
+    Warm,
+}
+
+fn emit_host_run_transport_in_workspace(
+    workspace: &std::path::Path,
+    process: &EmitHostProcess,
+    build_environment: &EmitHostBuildEnvironment,
+    mode: EmitHostWorkspace,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    let operation = match mode {
+        EmitHostWorkspace::Temporary => {
+            materialize_emit_host_files(
+                workspace,
+                &process.workspace_files,
+                "emit_host_run_transport",
+                "emit_host_run_transport: mkdir",
+                "emit_host_run_transport: write",
+            )?;
+            "emit_host_run_transport"
+        }
+        EmitHostWorkspace::Cold { .. } => {
+            emit_host_materialize_workspace_files(workspace, &process.workspace_files)?;
+            "emit_host_run_transport_cached"
+        }
+        EmitHostWorkspace::Warm => "emit_host_run_transport_cached",
+    };
+    let target_dir = workspace.join("target");
+    let mut build_log = Vec::new();
+    let mut logged = |argv: &[String]| -> InterpResult<std::process::Output> {
+        let program = resolve_host_tool_program(&argv[0])?;
+        let mut command = std::process::Command::new(&program);
+        command.args(&argv[1..]).current_dir(workspace);
+        emit_host_apply_build_environment(&mut command, build_environment);
+        command.env("CARGO_TARGET_DIR", &target_dir);
+        let out = command
+            .output()
+            .map_err(|e| host_tool_spawn_failure(operation, &argv[0], &program, &e))?;
         build_log.push(str_value(format!(
             "{} -> {}",
-            run_argv.join(" "),
+            argv.join(" "),
             process_termination_label(&out.status)
         )));
+        Ok(out)
+    };
+    let finish = |phase, out: std::process::Output, log| {
+        Ok(emit_host_transport_result_value(
+            phase,
+            process_termination_value(&out.status, ctx),
+            &out.stdout,
+            &out.stderr,
+            log,
+            ctx,
+        ))
+    };
+    if matches!(mode, EmitHostWorkspace::Warm) {
+        return finish("EmitHostRanWarm", logged(&process.run_argv)?, build_log);
+    }
+    let compile_started = std::time::Instant::now();
+    for argv in &process.build_argvs {
+        let out = logged(argv)?;
+        if !out.status.success() {
+            build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
+            return finish("EmitHostBuildStepFailed", out, build_log);
+        }
+    }
+    let cold_compile_nanos = compile_started.elapsed().as_nanos();
+    let out = logged(&process.run_argv)?;
+    if let EmitHostWorkspace::Cold {
+        ready_marker,
+        cold_compile_receipt,
+    } = mode
+    {
         if out.status.success() {
             std::fs::write(&ready_marker, b"1").map_err(|e| {
                 InterpError::host_io(
@@ -25800,84 +25727,56 @@ fn emit_host_run_transport_cached_in_workspace(
                 )
             })?;
         }
-        return Ok(emit_host_transport_result_value(
-            "EmitHostRanCold",
-            process_termination_value(&out.status, ctx),
-            &out.stdout,
-            &out.stderr,
-            build_log,
-            ctx,
-        ));
     }
-
-    let out = run_command(run_argv)?;
-    let mut build_log: Vec<Value> = Vec::new();
-    build_log.push(str_value(format!(
-        "{} -> {}",
-        run_argv.join(" "),
-        process_termination_label(&out.status)
-    )));
-    Ok(emit_host_transport_result_value(
-        "EmitHostRanWarm",
-        process_termination_value(&out.status, ctx),
-        &out.stdout,
-        &out.stderr,
-        build_log,
-        ctx,
-    ))
+    finish("EmitHostRanCold", out, build_log)
 }
 
-fn emit_host_run_transport_in_workspace(
-    workspace: &std::path::Path,
-    files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    build_environment: &EmitHostBuildEnvironment,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    materialize_emit_host_files(
-        workspace,
-        files,
-        "emit_host_run_transport",
-        "emit_host_run_transport: mkdir",
-        "emit_host_run_transport: write",
-    )?;
-    let run_command = emit_host_command("emit_host_run_transport", workspace, build_environment);
-    let mut build_log: Vec<Value> = Vec::new();
-    for argv in build_argvs {
-        let out = run_command(argv)?;
-        build_log.push(str_value(format!(
-            "{} -> {}",
-            argv.join(" "),
-            process_termination_label(&out.status)
-        )));
-        if !out.status.success() {
-            build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
-            return Ok(emit_host_transport_result_value(
-                "EmitHostBuildStepFailed",
-                process_termination_value(&out.status, ctx),
-                &out.stdout,
-                &out.stderr,
-                build_log,
-                ctx,
-            ));
-        }
-    }
-
-    let out = run_command(run_argv)?;
-    build_log.push(str_value(format!(
-        "{} -> {}",
-        run_argv.join(" "),
-        process_termination_label(&out.status)
-    )));
-    Ok(emit_host_transport_result_value(
-        "EmitHostRanCold",
-        process_termination_value(&out.status, ctx),
-        &out.stdout,
-        &out.stderr,
-        build_log,
-        ctx,
-    ))
+#[cfg(unix)]
+#[test]
+fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
+    use EmitHostWorkspace::{Temporary, Warm};
+    let ok = "/bin/true";
+    let fail = "/bin/false";
+    let ctx = witness_carrier::test_ctx();
+    let workspace = std::env::temp_dir().join(format!("emit-host-test-{}", std::process::id()));
+    std::fs::create_dir(&workspace).unwrap();
+    let marker = workspace.join(".native_ready");
+    let receipt = workspace.join(".native_cold_compile_nanos");
+    let cold = || EmitHostWorkspace::Cold {
+        ready_marker: marker.clone(),
+        cold_compile_receipt: receipt.clone(),
+    };
+    let check = |mode, build: &str, run: &str, phase: &str| {
+        let spec = EmitHostProcess {
+            workspace_files: vec![],
+            build_argvs: vec![vec![build.to_owned()]],
+            run_argv: vec![run.to_owned()],
+        };
+        let result = emit_host_run_transport_in_workspace(
+            &workspace,
+            &spec,
+            &emit_host_constructed_build_environment(&[]),
+            mode,
+            &ctx,
+        )
+        .unwrap();
+        let tag = record_field(&ctx, &result, "phase").unwrap();
+        assert!(
+            matches!(tag, Value::Variant { variant_name, .. } if variant_name == ctx.sym(phase))
+        );
+    };
+    check(cold(), fail, "./must-not-run", "EmitHostBuildStepFailed");
+    check(cold(), ok, fail, "EmitHostRanCold");
+    check(Temporary, ok, ok, "EmitHostRanCold");
+    assert!(!marker.exists() && !receipt.exists());
+    check(cold(), ok, ok, "EmitHostRanCold");
+    assert_eq!(std::fs::read(marker).unwrap(), b"1");
+    assert!(std::fs::read_to_string(receipt)
+        .unwrap()
+        .parse::<u128>()
+        .is_ok());
+    check(Warm, "./must-not-build", ok, "EmitHostRanWarm");
+    std::fs::remove_dir_all(workspace).unwrap();
 }
 
 /// THE RUNTIME-OPERATION TABLE, entered by a NAME THE CALLER SUPPLIES.
@@ -28895,61 +28794,30 @@ mod shell_stdout_overflow_refusal_tests {
 }
 
 #[cfg(test)]
+fn fixture_leaf(name: &str, span: Rc<crate::v1_std_core::SourceSpan>) -> Rc<Node> {
+    let mut node = crate::v1_std_core::leaf_node_with_span(
+        Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+        name.to_owned(),
+        span,
+    );
+    // These fixtures have no identifier token, even when the name is nonempty.
+    Rc::make_mut(&mut node).ident_span = None;
+    node
+}
+
+#[cfg(test)]
 mod map_shell_outputs_optional_stream_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{
         make_field_init_node, make_field_node, make_text_part_node, no_span, Cardinality,
-        Connective, ExprData, InferredNode, Node,
+        InferredNode,
     };
 
     use super::bounded_shell_host_drain::CapturedStreamEvidence;
-    use super::{
-        map_shell_outputs, str_value, ExecutionMode, InterpContext, ShellLegExec, ShellResult,
-        Value,
-    };
-
-    fn map_shell_outputs_test_context() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
-
-    fn bare_type_node(name: &str, span: Rc<crate::v1_std_core::SourceSpan>) -> Rc<Node> {
-        Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: name.to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        })
-    }
+    use super::{map_shell_outputs, str_value, ShellLegExec, ShellResult, Value};
 
     fn shell_result_fixture(exit_code: i32, stdout_text: &str, stderr_text: &str) -> ShellResult {
         ShellResult {
@@ -28972,10 +28840,10 @@ mod map_shell_outputs_optional_stream_tests {
         }
     }
 
-    fn map_optional_stream_field(exit_code: i32, from_key: &str) -> Value {
-        let ctx = map_shell_outputs_test_context();
+    fn assert_optional_stream_field(exit_code: i32, from_key: &str, expected: Option<&str>) {
+        let ctx = super::witness_carrier::test_ctx();
         let span = no_span();
-        let str_type = bare_type_node("String", span.clone());
+        let str_type = super::fixture_leaf("String", span.clone());
         let mut field = make_field_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             from_key.to_string(),
@@ -29006,98 +28874,41 @@ mod map_shell_outputs_optional_stream_tests {
             span.clone(),
         );
         Rc::make_mut(&mut field).properties = Rc::new(im_vec![from_key_prop]);
-        let return_type = Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: "FixtureShellRecord".to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![field]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        });
-        let op_node = Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: "fixture_shell_op".to_string(),
-            span: span.clone(),
-            ident_span: None,
-            children: Rc::new(im_vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved { node: return_type })),
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        });
+        let mut return_type = super::fixture_leaf("FixtureShellRecord", span.clone());
+        Rc::make_mut(&mut return_type).children = Rc::new(im_vec![field]);
+        let mut op_node = super::fixture_leaf("fixture_shell_op", span);
+        Rc::make_mut(&mut op_node).inferred =
+            Some(Rc::new(InferredNode::Resolved { node: return_type }));
         let mapped = map_shell_outputs(
             &shell_result_fixture(exit_code, "captured-stdout", "captured-stderr"),
             &op_node,
             &ctx,
         )
         .expect("map_shell_outputs");
-        match mapped {
-            Value::Record { ref fields, .. } => fields
-                .iter()
-                .find(|(sym, _)| ctx.sym(from_key) == *sym)
-                .map(|(_, v)| v.clone())
-                .unwrap_or(Value::Null),
-            other => panic!("expected record, got {other:?}"),
-        }
+        let Value::Record { fields, .. } = &mapped else {
+            panic!("expected record, got {mapped:?}");
+        };
+        let field = ctx.field(fields, from_key).expect("declared stream field");
+        let expected = match expected {
+            None => super::optional_absent(&ctx),
+            Some(text) => super::optional_present(str_value(text), &ctx),
+        };
+        assert_eq!(field, &expected);
     }
 
     #[test]
-    fn optional_stdout_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stdout"),
-            Value::Null,
-            "optional stdout must stay absent when the shell failed"
-        );
+    fn optional_stdout_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stdout", None);
     }
 
     #[test]
-    fn optional_stderr_is_null_on_failed_shell_not_captured_text() {
-        assert_eq!(
-            map_optional_stream_field(1, "stderr"),
-            Value::Null,
-            "optional stderr must stay absent when the shell failed"
-        );
+    fn optional_stderr_is_absent_on_failed_shell() {
+        assert_optional_stream_field(1, "stderr", None);
     }
 
     #[test]
     fn optional_stdout_surfaces_text_on_success() {
-        assert_eq!(
-            map_optional_stream_field(0, "stdout"),
-            str_value("captured-stdout".to_string())
-        );
+        assert_optional_stream_field(0, "stdout", Some("captured-stdout"));
     }
 }
 
@@ -30419,7 +30230,7 @@ mod argv_arg_limit_test {
         );
         let elapsed = start.elapsed();
         kill_escaped_stream_holder();
-        let refused = matches!(outcome, Err(_));
+        let refused = outcome.is_err();
         assert!(
             refused,
             "an outer-budget trip is a refusal, never a completion"
@@ -33372,7 +33183,7 @@ mod witness_carrier {
         ks: &[i64],
     ) {
         let xs = list_items(produced);
-        let got: Vec<i64> = xs.iter().map(|v| int_value(v)).collect();
+        let got: Vec<i64> = xs.iter().map(int_value).collect();
         assert_eq!(got, ks, "a producer returned the wrong ordered contents");
         assert!(
             has_entry(ctx, produced),
@@ -34078,41 +33889,19 @@ mod allocation_keyed_memo_test {
 
     use super::{
         allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
-        AllocationKeyedMemoKey, Cardinality, Connective, ExecutionMode, ExprData, InterpContext,
-        Node, Value, ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
+        AllocationKeyedMemoKey, ExecutionMode, InterpContext, Node, Value,
+        ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
     };
 
     fn fn_node(name: &str) -> Rc<Node> {
-        Rc::new(Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: name.to_string(),
-            span: Rc::new(crate::v1_std_core::SourceSpan {
+        super::fixture_leaf(
+            name,
+            Rc::new(crate::v1_std_core::SourceSpan {
                 file: String::new(),
                 start: 0,
                 end: 0,
             }),
-            ident_span: None,
-            children: Rc::new(im_vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(im_vec![]),
-            inferred: None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(im_vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(im_vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
-            ident: None,
-        })
+        )
     }
 
     fn ctx_with_declarations(entries: &[(&str, Rc<Node>)]) -> InterpContext {

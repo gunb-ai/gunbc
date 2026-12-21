@@ -366,45 +366,6 @@ fn marshal_field_binder(
     ))
 }
 
-pub(crate) fn data_item_declared_type_name(
-    item: &Rc<Node>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    match item.type_annotation.as_ref() {
-        Some(ann) => {
-            let authored = authored_name_at(source_indices.clone(), ann.clone());
-            if authored.is_empty() {
-                ann.name.clone()
-            } else {
-                authored
-            }
-        }
-        None => String::new(),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypeRow {
-    pub module_path: String,
-    pub decl_name: String,
-    pub type_name: String,
-    pub rel_path: String,
-}
-
-/// Every source this walk ACCOUNTED FOR, whether or not it declared any `data`.
-///
-/// EXISTENCE BEFORE MEANING. A consumer asking "is every declared row rostered" cannot answer
-/// from the rows alone: a source that contributed no row and a source the walk never reached
-/// render identically in a list of rows, and "it did not parse" is not an exclusion policy. The
-/// module inventory is therefore returned beside the rows, so a caller can join it against the
-/// files on disk and refuse, naming the source, for anything unaccounted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypePopulation {
-    pub rows: Vec<DataDeclTypeRow>,
-    /// `(module_path, rel_path)` for every module this walk read, in path order.
-    pub accounted_modules: Vec<(String, String)>,
-}
-
 #[cfg(test)]
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     Value::Record {
