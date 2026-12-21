@@ -3,12 +3,12 @@ module test.claim.pipeline_transport_emit_rest_shell_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.process { ProcessExit }
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit, CensusVerdict }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
   inline_fixture_module,
+  row_blocking_classes_eq,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -124,28 +124,15 @@ fn w_shell_single_unkeyed_field_keeps_whole_stdout() -> RunnerFixtureManifest {
 }
 
 fn w_shell_unmodeled_output_key_refuses() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
-}
-
-fn shell_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: "TransportEmissionNotModeled"), holds: holds)
+  row_blocking_classes_eq(fixture: single_module_fixture(inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
 fn w_shell_single_field_authored_unknown_key_refuses() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
+  row_blocking_classes_eq(fixture: single_module_fixture(inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
 fn w_shell_unkeyed_field_emits_no_diagnostic() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 0 }
-  ))
+  row_blocking_classes_eq(fixture: single_module_fixture(inline_fixture_module("module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 0)
 }
 
 fn w_shell_single_field_authored_known_key_binds() -> RunnerFixtureManifest {
