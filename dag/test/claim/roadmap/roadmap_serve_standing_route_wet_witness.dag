@@ -342,10 +342,10 @@ fn occurrences(haystack: String, needle: String) -> Int {
 
 fn yes_no(b: Bool) -> String { if b { "yes" } else { "no" } }
 
-fn carrier_read_words(layout: RoadmapEventCarrierLayout) -> String {
+fn carrier_read_words(layout: RoadmapEventCarrierLayout, row_identity: MintedIdentity) -> String {
   match roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: layout)) {
     RoadmapAcceptanceReceiptsProjected { receipts } =>
-      match filter(receipts, r => (r.node as String) == wet_row_id()).first() {
+      match filter(receipts, r => (r.identity as String) == (row_identity as String)).first() {
         Present { value: r } => join(["the carrier this claim was handed reads accepted_by \"", r.accepted_by as String, "\" and accepted_on \"", r.accepted_on as String, "\" for ", wet_row_id()], "")
         Absent => join(["the carrier this claim was handed reads NO acceptance for ", wet_row_id()], "")
       }
@@ -354,9 +354,9 @@ fn carrier_read_words(layout: RoadmapEventCarrierLayout) -> String {
   }
 }
 
-fn wet_failure_receipt(layout: RoadmapEventCarrierLayout, declared_body: String, digest_text: String, declared_status: Int, unknown_status: Int) -> String {
+fn wet_failure_receipt(layout: RoadmapEventCarrierLayout, row_identity: MintedIdentity, declared_body: String, digest_text: String, declared_status: Int, unknown_status: Int) -> String {
   join([
-    "judgement failed; ", carrier_read_words(layout: layout),
+    "judgement failed; ", carrier_read_words(layout: layout, row_identity: row_identity),
     "; the page for ", wet_row_id(), " states the claim voice \"", wet_accepted_by, "\": ",
     yes_no(string_contains(s: declared_body, pattern: wet_accepted_by)),
     ", the claim day \"", wet_accepted_on, "\": ",
@@ -453,6 +453,7 @@ fn wet_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLay
                   false => decoy_close(scratch: scratch, verdict: exit_failure(
                     reason: wet_failure_receipt(
                       layout: layout,
+                      row_identity: rn.identity,
                       declared_body: declared_body,
                       digest_text: digest_text,
                       declared_status: declared_status,
