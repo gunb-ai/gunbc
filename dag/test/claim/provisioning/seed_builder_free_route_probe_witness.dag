@@ -1,34 +1,28 @@
 module test.claim.provisioning.seed_builder_free_route_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  tree_file_fixture_module,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 data control_source: String = "module probe_seed_builder_free_route_control\nimport std.types { String }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { build_seed_for_control }\nfn named() -> String { \"control\" }\n"
 
-test fn a_source_that_only_names_the_builder_calls_nothing() -> Bool {
-  blocking(c: census_of(source: control_source), wanted: "ConstructorCallAdmissionRefused", subject: "build_seed_for_control") == 0
+test fn a_source_that_only_names_the_builder_calls_nothing() -> ProcessExit {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: control_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_seed_for_control", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_caller_outside_the_admitted_plan_wrapper_is_refused() -> Bool {
-  blocking(c: census_of(source: filesystem_read(path: "dag/test/probe/seed_builder_free_route_probe.dag").content), wanted: "ConstructorCallAdmissionRefused", subject: "build_seed_for_control") >= 1
+test fn a_caller_outside_the_admitted_plan_wrapper_is_refused() -> ProcessExit {
+  row_count(fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/seed_builder_free_route_probe.dag")), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_seed_for_control", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }

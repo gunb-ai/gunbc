@@ -1,25 +1,27 @@
 module test.claim.roadmap.roadmap_work_gate_admission_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, total_blocking_census, census_verdict, census_delta_verdict, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
+import std.types { String }
 import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  census_relation_total_blocking_delta,
+  delta_cmp_eq,
+  inline_fixture_module,
+  row_census_pair,
+  row_located_blocking_eq,
+  single_module_fixture,
+}
 
 data lawful_admission_source: String = "module probe_work_gate_admission_lawful\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(i: HostDashboardInstance) -> Bool {\n  match work_gate_admit_automatic_step(instance: i, node_id: \"n\", attempt_key: \"k\") {\n    AttemptStepAdmitted { admitted: _ } => true\n    AttemptStepWithheld { withheld: _ } => false\n  }\n}\n"
 data forged_admission_source: String = "module probe_work_gate_admission_forged\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f() -> AdmittedAttemptStep {\n  AdmittedAttemptStep { instance_id: \"i\" as NonEmptyStr, node_id: \"n\" as NonEmptyStr, attempt_key: \"k\" as NonEmptyStr, work: Discovery }\n}\n"
 
-fn seal_violations(source: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: "AdmittedAttemptStep")
-}
-
 test fn an_admission_asked_of_the_gate_draws_no_seal_violation() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: lawful_admission_source), holds: fn(n) { n == 0 }))
+  row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(lawful_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 0)
 }
 
 test fn the_forged_literal_is_the_only_blocking_difference() -> ProcessExit {
-  census_exit(census_delta_verdict(red: total_blocking_census(source: forged_admission_source), control: total_blocking_census(source: lawful_admission_source), holds: fn(n) { n == 1 }))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(forged_admission_source)), source_b: lawful_admission_source, relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1))
 }
 
 test fn a_forged_admission_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_admission_source), holds: fn(n) { n == 1 }))
+  row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(forged_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 1)
 }

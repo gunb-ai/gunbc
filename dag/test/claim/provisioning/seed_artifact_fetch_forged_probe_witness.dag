@@ -1,31 +1,23 @@
 module test.claim.provisioning.seed_artifact_fetch_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
+import std.algebra { list_append, list_map }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  tree_file_fixture_module,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn probe() -> CompileDiagnosticCensus {
-  census_of(source: filesystem_read(path: "dag/test/probe/seed_artifact_fetch_forged_probe.dag").content)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
 data control_source: String = "module probe_seed_artifact_fetch_harness_control\nimport std.types { Bool, String }\nimport extdeps.provisioning.ubuntu_seeded_install_media { AdmittedSeedArtifact }\nimport extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_write_nocloud_seed }\nfn named(a: AdmittedSeedArtifact) -> String { a.basename.value as String }\n"
 
@@ -33,18 +25,17 @@ data sealed_helpers: List<String> = ["install_media_remaster_fetch_artifact", "i
 
 data sealed_records: List<String> = ["SeedArtifactBasename", "AdmittedSeedArtifact"]
 
-test fn a_source_that_only_names_the_remaster_rebinds_nothing() -> Bool {
-  let c = census_of(source: control_source)
-  (sealed_helpers |> all(h => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: h) == 0))
-    && (sealed_records |> all(r => blocking(c: c, wanted: "SoleConstructorViolation", subject: r) == 0))
+test fn a_source_that_only_names_the_remaster_rebinds_nothing() -> ProcessExit {
+  rows_all(rows: list_append(
+    left: list_map(xs: sealed_helpers, f: h => row_count(fixture: single_module_fixture(source: inline_fixture_module(content: control_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: h, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())),
+    right: list_map(xs: sealed_records, f: r => row_count(fixture: single_module_fixture(source: inline_fixture_module(content: control_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: r, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())),
+  ))
 }
 
-test fn each_fetch_helper_refuses_a_caller_outside_the_checked_route() -> Bool {
-  let c = probe()
-  sealed_helpers |> all(h => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: h) >= 1)
+test fn each_fetch_helper_refuses_a_caller_outside_the_checked_route() -> ProcessExit {
+  rows_all(rows: list_map(xs: sealed_helpers, f: h => row_count(fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/seed_artifact_fetch_forged_probe.dag")), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: h, severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())))
 }
 
-test fn an_admitted_artifact_cannot_be_minted_without_the_admission() -> Bool {
-  let c = probe()
-  sealed_records |> all(r => blocking(c: c, wanted: "SoleConstructorViolation", subject: r) >= 1)
+test fn an_admitted_artifact_cannot_be_minted_without_the_admission() -> ProcessExit {
+  rows_all(rows: list_map(xs: sealed_records, f: r => row_count(fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/seed_artifact_fetch_forged_probe.dag")), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: r, severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())))
 }
