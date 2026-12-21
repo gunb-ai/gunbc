@@ -1,53 +1,94 @@
 module test.claim.optional_branch_join_witness
 
 import std.types { String }
-import gunbc.compile_census_probe { census_verdict, total_blocking_census, census_exit }
-import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  selector_all_blocking,
+  single_module_fixture,
+}
 
 data if_present_absent_imported_source: String = "module obj.if_imported\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Absent }\n  v\n}\n"
-
 data if_absent_present_imported_source: String = "module obj.if_imported_flipped\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { Absent } else { o }\n  v\n}\n"
-
 data if_present_absent_kernel_source: String = "module obj.if_kernel\nimport std.types { Bool }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Absent }\n  v\n}\n"
-
 data match_present_absent_imported_source: String = "module obj.match_imported\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = match c { true => Present { value: e.role }  false => Absent }\n  v\n}\n"
-
 data if_present_payloads_disagree_source: String = "module obj.if_disagree\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Present { value: 1 } }\n  v\n}\n"
-
 data if_optional_against_another_coproducts_nullary_arm_source: String = "module obj.if_other_nullary\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype Mine = Here { value: Int } | Gone\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { o } else { Gone }\n  v\n}\n"
-
 data if_present_wrapped_absent_against_int_source: String = "module obj.if_wrapped_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { 1 }\n}\n"
-
 data if_present_wrapped_absent_against_optional_int_source: String = "module obj.if_wrapped_optional_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { k }\n}\n"
 
-test fn an_if_joining_present_and_an_imported_absent_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_present_absent_imported_source), holds: fn(n) { n == 0 }))
-}
+test data an_if_joining_present_and_an_imported_absent_is_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_absent_imported_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_an_imported_absent_and_an_optional_value_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_absent_present_imported_source), holds: fn(n) { n == 0 }))
-}
+test data an_if_joining_an_imported_absent_and_an_optional_value_is_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_absent_present_imported_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_present_and_the_kernel_absent_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_present_absent_kernel_source), holds: fn(n) { n == 0 }))
-}
+test data an_if_joining_present_and_the_kernel_absent_is_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_absent_kernel_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 
-test fn a_match_joining_present_and_an_imported_absent_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: match_present_absent_imported_source), holds: fn(n) { n == 0 }))
-}
+test data a_match_joining_present_and_an_imported_absent_is_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: match_present_absent_imported_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_present_payloads_of_different_types_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_present_payloads_disagree_source), holds: fn(n) { n >= 1 }))
-}
+test data an_if_joining_present_payloads_of_different_types_refuses: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_payloads_disagree_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_optional_against_another_coproducts_nullary_arm_source), holds: fn(n) { n >= 1 }))
-}
+test data an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_optional_against_another_coproducts_nullary_arm_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_a_present_wrapped_absent_and_an_int_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_present_wrapped_absent_against_int_source), holds: fn(n) { n >= 1 }))
-}
+test data an_if_joining_a_present_wrapped_absent_and_an_int_refuses: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_wrapped_absent_against_int_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
-test fn an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: if_present_wrapped_absent_against_optional_int_source), holds: fn(n) { n >= 1 }))
-}
+test data an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_wrapped_absent_against_optional_int_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )

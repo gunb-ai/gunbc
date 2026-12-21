@@ -1,18 +1,12 @@
 module test.claim.record_literal_call_arg_handoff_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
   inline_fixture_module,
+  row_located_blocking_eq,
   row_refused,
   row_with_emitted_text,
   single_module_fixture
@@ -25,17 +19,6 @@ fn w_nominal_record_at_call_arg_red() -> RunnerFixtureManifest {
 
 data container_element_record_at_call_arg_red_source: String = "module warmfox_bl1_prediction\nimport std.algebra { Cons, Empty, FreeMonoid }\nimport v2.std.node { Node, TypeNode, Atom }\nimport std.occurrence_identity { OccurrenceSynthetic }\n\ntype NormalizedTree sole_constructor {\n  root: Node,\n}\n\nfn fc_module_root() -> Node {\n  Node {\n    kind: TypeNode { connective: Atom { identity: ^fc_seg } },\n    children: [],\n    occurrence_id: OccurrenceSynthetic,\n  }\n}\n\nfn fc_single_found_root() -> FreeMonoid<Node> {\n  Cons { head: fc_module_root(), tail: Empty }\n}\n\nfn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Bool {\n  true\n}\n\nfn bad_call() -> Bool {\n  validate_module_roots(roots: fc_single_found_root())\n}\n"
 
-fn generic_type_argument_violation_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(
-        rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: "DeclaredTypeNotInhabited")
-          |> filter(row => row.subject_name == "generic type argument")
-      )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 fn w_nominal_record_at_call_arg_green() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module handoff_nominal_green\ntype Node { kind: Int, children: List<Int>, occurrence_id: Int }\nfn takes_node(n: Node) -> Bool { true }\nfn ok() -> Bool { takes_node(n: Node { kind: 0, children: [], occurrence_id: 0 }) }\n"))
 }
@@ -43,9 +26,14 @@ fn w_nominal_record_at_call_arg_green() -> RunnerFixtureManifest {
 test data record_literal_nominal_mismatch_at_call_arg_still_refuses: CompileFixtureRow =
   row_refused(w_nominal_record_at_call_arg_red(), "src/handoff_nominal.rs")
 
-test fn record_literal_container_element_mismatch_at_call_arg_still_refuses() -> Bool {
-  generic_type_argument_violation_count(source: container_element_record_at_call_arg_red_source) == 1
-}
-
 test data record_literal_matching_nominal_at_call_arg_accepts: CompileFixtureRow =
   row_with_emitted_text(w_nominal_record_at_call_arg_green(), "src/handoff_nominal_green.rs", [], [])
+
+
+test data record_literal_container_element_mismatch_at_call_arg_still_refuses: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: container_element_record_at_call_arg_red_source)),
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "generic type argument",
+    k: 1,
+  )
