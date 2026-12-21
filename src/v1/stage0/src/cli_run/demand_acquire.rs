@@ -1514,7 +1514,7 @@ pub(super) fn read_derived_roster_module_under(
     let dir = workspace
         .join(LAYOUT_DEFAULT_TREE_DIRECTORY)
         .join(roster.row_dir_rel);
-    if !admit(&dir.join(super::derived_row_roster::ROSTER_BASENAME)) {
+    if !admit(&dir) {
         return Ok(None);
     }
     read_set_record(
