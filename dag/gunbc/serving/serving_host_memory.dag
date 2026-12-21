@@ -1,6 +1,5 @@
 module gunbc.serving.serving_host_memory
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
 import std.types { String, NonEmptyStr, List, Bool }
 import std.nat { Nat }
 import std.optional { Present, Absent }
@@ -247,40 +246,6 @@ data strata_iq3_s_snapshot_cost: ConversationSnapshotCost = ConversationSnapshot
   observed_up_to: token_count(count: 176183),
 }
 
-data srv4_strata_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 800)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as NonEmptyStr,
-  observed_up_to: token_count(count: 203349),
-}
-
-data srv4_strata_parked_budget: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 128)),
-  reason: "declared cap on router-driven slot-file saves (workflow decision, 2026-11-09, under the operator's capped-disk instruction): read the bytes actually written per parked conversation on srv4 (du over slot_save_path through real turns) and revise this to what the engine really costs, not what was guessed" as NonEmptyStr
-}
-
-data srv4_host_free_disk: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 186)),
-  provenance: "read 2026-11-09 by bold-wren-111 over ssh: ~200 GB free on srv4 after the swap files were deleted (the disk was 85% full at 69 GB before); recorded as 186 GiB, the round figure at or under the reading (~200 GB = 186.3 GiB), so a budget this row admits is admitted by the host -- recording the observed GB as GiB would round UP and widen the very wall that admits the disk budget (gunbc.design_argument::fail_closed)" as NonEmptyStr
-}
-
-data srv3_host_free_disk: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 1200)),
-  provenance: "df on srv3 (192.168.1.221), 2026-11-09, read by bold-wren-111 for this item: 1.3 TB free; recorded as 1200 GiB, the round figure at or under the reading, so a budget admitted by this row is admitted by the host." as NonEmptyStr,
-}
-
-data srv3_strata_parked_budget: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 32)),
-  reason: "srv3's OWN declared cap on router-driven slot-file saves -- NOT the same figure as srv4 (srv4 declares 128 GiB on its dedicated release; srv3 declares 32 GiB, the conservative first-declared cap on the hand-run strata-pool host, which is a test pool at /home/ubuntu/strata-pool shared with CI runners rather than a dedicated serving box, so it is declared smaller until it earns the bytes). Each host declares independently; srv3's is a distinct bet, not a copy. Declared, not read, and UNTESTED on this host: srv3 runs --batch 8 today, which refuses slot save/restore outright, so no slot file has ever been written there. The read obligation is to re-admit the rung only when srv3's pool drops --batch (server.py:4091's 501 lifts with it) and then du the slot dir under /home/ubuntu/strata-pool. NEVER free space, which must admit this instead." as NonEmptyStr,
-}
-
-data srv3_strata_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 1240)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv3 Strata ~/strata-pool/engine.log conversation-cache park lines (snapshot_bytes), 22,002 parks, read 2026-11-08" as NonEmptyStr,
-  observed_up_to: token_count(count: 228921),
-}
-
 data srv1_vllm_disk_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
   fixed: mebibyte_to_byte_size(m: mebibyte(count: 512)),
   per_token: byte_size(count: 20625),
@@ -366,32 +331,12 @@ data srv1_vllm_engine_memory: ServingEngineMemory = ServingEngineMemory {
   conversation_slots: Absent,
 }
 
-data srv3_strata_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: srv3_strata_names.deployment,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), installed by bold-wren-111 2026-11-09 ~22:10Z alongside --mmap-experts (the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap); the service cgroup is now the tight edge, and the strata.slice MemoryHigh 110 GiB the guard reported 2026-11-08 sits above it" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), read 2026-11-09; gunbc.serving.serving_reservation srv3 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryAssumed { bytes: byte_size(count: 0), reason: "the fleet's no-swap convention for serving slices: srv4's gunbc-srv4-daily.slice was read to MemorySwapMax=0 (2026-10-30) and h11's engines carry only 2 GiB, so srv3's strata.slice is budgeted at no swap. UNREAD on srv3 -- read obligation: systemctl show strata-pool.service -p MemorySwapMax; the figure is taken as 0 until that read lands. This row is srv3's swap limit's ONLY home; srv3_grant reads it rather than writing its own value (review 92498, single authority)" as NonEmptyStr },
-  base: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8297)), reason: "derived from the cgroup memory.stat anon total ~8.7 GB read by bold-wren-111 2026-11-09 ~22:10Z under --mmap-experts at the 96 GiB cap -- but taken under LIVE --batch 8 load with long conversations retained, whereas base means loaded-and-idle with nothing retained, so it is an upper estimate; read obligation: the engine's anon (memory.stat anon / VmRSS anon) on strata-pool.service with the batch warmed and nothing retained" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 65536)), provenance: "srv3 Strata /metrics conversation_cache_mib 65536, read through the srv1 router's upstream 2026-10-30, and confirmed by the 2026-11-08 ssh read of strata-pool.service (conversation cache 64 GiB in 24 slots)" as NonEmptyStr },
-  conversation_slots: Present { value: 24 },
-}
-
-data srv4_serving_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: srv4_strata_names.daily_engine,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), the operator's hand raise of 2026-11-24 ~21:33Z over the 2026-11-09 56G/64G, which had starved the conversation cache beside the mapped expert tier (see this row's comment); matches srv3's long-standing 96G/112G and sits at the slice's own MemoryHigh (gunbc-srv4-daily.slice, 96G/120G). The engine's own memory guard reports the same limit from the cgroup" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), the 2026-11-24 raise of the 2026-11-09 64G; gunbc.serving.serving_reservation srv4 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "systemctl show gunbc-srv4-daily.slice MemorySwapMax=0, 2026-10-30; the 2026-11-09 drop-in caps memory only, so no swap remains" as NonEmptyStr },
-  base: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 6451)), provenance: "VmRSS 19.5 GB after load under --mmap-experts = anon 2.5 GiB + file 13.2 GiB + shmem 3.8 GiB; the base is the anon and shmem the engine owns (6451 MiB), the file part is the expert artifact's host-RAM rung (2026-11-09 00:18Z)" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 16384)), provenance: "engine.json --conversation-cache-mib 16384, read 2026-11-09 with the mmap change (it was 32768 MiB on 2026-10-30); 3.8 GiB of shmem was resident in it at the read" as NonEmptyStr },
-  conversation_slots: Present { value: 8 },
-}
-
 data serving_host_memory_consumer_frontier: DissolutionCondition = unbound_dissolution(
   description: "Delete this frontier when the h11 Strata cell's launch row derives MemoryMax, MemorySwapMax and the conversation-cache flags from a serving_host_memory_verdict that is ServingMemoryFits, and the router's placement reads engine_warm_sessions." as NonEmptyStr
 )
 
 data serving_shared_host_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete this frontier when srv1_vllm_engine_memory, srv3_strata_engine_memory and srv4_serving_engine_memory are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as NonEmptyStr
+  description: "Delete this frontier when srv1_vllm_engine_memory and the per-card engines gunbc.serving.serving_layout derives for srv3_layout and srv4_layout are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as NonEmptyStr
 )
 
 data serving_cold_session_tier_frontier: DissolutionCondition = unbound_dissolution(
@@ -444,7 +389,7 @@ data srv4_engine_l1_cap_drop_in_observation_2026_11_24: ServingHostConfigObserva
   what_it_holds: "MemoryHigh=96G and MemoryMax=112G on the daily engine's service -- srv3's numbers, up from the 56G/64G the 2026-11-09 repair left. The file's own comments date the raise and name the cause: the mmap-ed experts' page cache is charged to this cgroup, so at 64G the conversation cache had ~2-3 GB of room and refused to park every conversation, re-reading 75-95k-token prompts cold every turn; the slice above (gunbc-srv4-daily.slice) caps at 96G/120G." as NonEmptyStr,
   backup: "the 2026-11-09 drop-in it replaced is not listed as kept; the engine config beside it is, as engine.json.bak-20261109-pre-mmap (named in srv4_serving_engine_memory's provenance)" as NonEmptyStr,
   standing: FieldsAgreeWithTheModelRow {
-    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms)" as NonEmptyStr,
+    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms). That row and the daily engine it described were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv4_layout); this observation is the 2026-11-24 record of the retired unit" as NonEmptyStr,
   },
 }
 
@@ -457,7 +402,7 @@ data srv3_engine_cfg_json_observation_2026_11_24: ServingHostConfigObservation =
   what_it_holds: "\"parallel\": 2, where this module's profile carries 8 -- strata_srv3_layer_split_profile.active_slots, THE ONE BATCH INPUT from which srv3's fixed RAM, its retention and its router admission all derive. It is also the file that carries --mmap-experts (added 2026-11-09, gunbc.design_ruling::srv3_experts_mmap_under_service_cap)." as NonEmptyStr,
   backup: "cfg.json.bak-before-parallel2-20261124T195635Z, kept beside the file on srv3" as NonEmptyStr,
   standing: BytesUnreadAgainstTheModelRow {
-    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08)" as NonEmptyStr,
+    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08); that profile and strata-pool.service were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv3_layout), so this observation is the 2026-11-24 record of the retired unit" as NonEmptyStr,
     diverging_fields: ["parallel" as NonEmptyStr],
     why: "The operator lowered the engine's parallelism from 8 to 2 on 2026-11-24. The measurement behind it: on these cards MoE concurrency buys little in aggregate -- srv3's own engine log put one turn at 100-125k at ~30 tok/s while windows with two groups in flight ran ~26 tok/s in aggregate (the medians behind srv3's anchor, 3,657 windows, 2026-11-08) -- so eight configured slots pay active-slot RAM for less work than fewer would. The model row still says 8, because active_slots is not a tuning knob here: it is the single input the anchor's grant, the retention rung and the router's cap are derived from, and setting it by hand in a file no row renders leaves those derivations describing a machine nobody runs. The relationship -- engine parallelism and the router's per-upstream cap are two numbers for one fact -- is the concurrency-authority class, whose PR is open (zesty-pike-406, gunbc#17060) with this recording as its named follow-up." as NonEmptyStr,
     owed_by: "the engine-concurrency class (B3), which must make active_slots derived rather than hand-typed, and whose follow-up needs the file's bytes to verify a render" as NonEmptyStr,

@@ -793,10 +793,16 @@ fn evaluate_owned_item_in(
     }
     let dag_root = root.join(DAG_SOURCE_ROOT);
     let entry_display = entry.display().to_string();
-    let resolved = super::demand_acquire::resolve_required_lane_entry(
-        &[dag_root.display().to_string()],
-        &entry_display,
+    let roots = [dag_root.display().to_string()];
+    let resolved = super::demand_acquire::DemandAcquisition::for_entry(
+        &roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
     )
+    .and_then(|session| {
+        session
+            .resolve_path(&entry_display, &[item])
+            .map_err(|e| e.message().to_owned())
+    })
     .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
         revision: revision.to_string(),
         cause,
@@ -866,34 +872,6 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
         std::process::id(),
         stamp
     ))
-}
-
-/// The observed environment closure in the live checkout. Historical revisions have their own roots.
-#[derive(Default)]
-pub struct LiveDagIndex {
-    paths: std::cell::OnceCell<BTreeSet<String>>,
-}
-
-impl LiveDagIndex {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-/// Whether two revisions share a parse environment, and the base's environment when they do not.
-#[derive(Debug, Clone)]
-pub enum EnvironmentAgreement {
-    /// Every file declaring the environment is byte-identical across the two revisions.
-    ///
-    /// Equal object ids are equal content, so the environments are identical BY CONSTRUCTION rather
-    /// than by a comparison that could be wrong. Nothing needs loading, and the changed-file
-    /// baseline reconstruction stays valid.
-    Identical,
-    /// The declaring files differ, so the base must be read under its own environment.
-    Differs {
-        base_environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-        differing_paths: Vec<String>,
-    },
 }
 
 /// The path whose declarations the kernel-name set is derived from.

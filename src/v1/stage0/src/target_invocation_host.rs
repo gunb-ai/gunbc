@@ -15,6 +15,10 @@
 // of witness selection, which is `gunbc.compute.test_selection`'s to own.
 
 use crate::cli_run;
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_memory_read_refusal_text, CgroupMemoryReadRefusal, CgroupMemorySnapshot,
+    CgroupSwapSnapshot,
+};
 use crate::instrument_registry_generated::{
     claim_route_universe, emitted_crate_workspace_source_roots,
     heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
@@ -1733,25 +1737,22 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         argv.push("--source-root".to_string());
         argv.push(root.clone());
     }
-    argv.extend(
-        [
-            "--entry".to_string(),
-            entry.to_string(),
-            "--function".to_string(),
-            admit.clone(),
-            "--arg".to_string(),
-            format!("handler={handler}"),
-            "--arg".to_string(),
-            "listener=tcp:127.0.0.1:0".to_string(),
-            "--arg".to_string(),
-            format!("release_revision={release_revision}"),
-            "--arg".to_string(),
-            format!("cpu_limit_ms={cpu_limit_ms}"),
-            "--arg".to_string(),
-            format!("wall_limit_ms={wall_limit_ms}"),
-        ]
-        .into_iter(),
-    );
+    argv.extend([
+        "--entry".to_string(),
+        entry.to_string(),
+        "--function".to_string(),
+        admit.clone(),
+        "--arg".to_string(),
+        format!("handler={handler}"),
+        "--arg".to_string(),
+        "listener=tcp:127.0.0.1:0".to_string(),
+        "--arg".to_string(),
+        format!("release_revision={release_revision}"),
+        "--arg".to_string(),
+        format!("cpu_limit_ms={cpu_limit_ms}"),
+        "--arg".to_string(),
+        format!("wall_limit_ms={wall_limit_ms}"),
+    ]);
 
     // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
     // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
@@ -5211,8 +5212,8 @@ enum MemoryEnvelope {
     Bounded {
         grain: MemoryEnvelopeGrain,
         dir: std::path::PathBuf,
-        start: cli_run::cgroup_memory::CgroupMemoryRead,
-        start_swap: cli_run::cgroup_memory::CgroupSwapRead,
+        start: Rc<CgroupMemorySnapshot>,
+        start_swap: Rc<CgroupSwapSnapshot>,
     },
 }
 
@@ -5270,16 +5271,16 @@ fn memory_envelope_requirement(
                         .to_string(),
                 );
             };
-            let start = cli_run::cgroup_memory::read_cgroup_memory(&dir).map_err(|refusal| {
+            let start = crate::memory_governor::read_cgroup_memory(&dir).map_err(|refusal| {
                 format!(
                     "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-                    refusal.render()
+                    cgroup_memory_read_refusal_text(refusal)
                 )
             })?;
-            let start_swap = cli_run::cgroup_memory::read_cgroup_swap(&dir).map_err(|refusal| {
+            let start_swap = crate::memory_governor::read_cgroup_swap(&dir).map_err(|refusal| {
                 format!(
                     "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-                    refusal.render()
+                    cgroup_memory_read_refusal_text(refusal)
                 )
             })?;
             Ok(MemoryEnvelope::Bounded {
@@ -5308,21 +5309,21 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
     else {
         return None;
     };
-    let unreadable = |refusal: cli_run::cgroup_memory::QualificationRefusal| {
+    let unreadable = |refusal: Rc<CgroupMemoryReadRefusal>| {
         format!(
             "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-            refusal.render()
+            cgroup_memory_read_refusal_text(refusal)
         )
     };
-    let end = match cli_run::cgroup_memory::read_cgroup_memory(dir) {
+    let end = match crate::memory_governor::read_cgroup_memory(dir) {
         Ok(read) => read,
         Err(refusal) => return Some(Err(unreadable(refusal))),
     };
-    let end_swap = match cli_run::cgroup_memory::read_cgroup_swap(dir) {
+    let end_swap = match crate::memory_governor::read_cgroup_swap(dir) {
         Ok(read) => read,
         Err(refusal) => return Some(Err(unreadable(refusal))),
     };
-    let oom_kills_delta = end.oom_kills.saturating_sub(start.oom_kills);
+    let oom_kills_delta = end.oom_kills.saturating_sub(start.oom_kills) as u64;
     let max_events_delta = end.max_events.saturating_sub(start.max_events);
     let high_events_delta = end.high_events.saturating_sub(start.high_events);
     let (swap_peak_rose, swap_peak_text) = match (start_swap.swap_peak, end_swap.swap_peak) {
@@ -5359,7 +5360,7 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
     );
     if memory_envelope_violated(
         oom_kills_delta,
-        Some(end_swap.swap_current),
+        Some(end_swap.swap_current as u64),
         swap_peak_rose,
         swap_max_zero,
     ) {
@@ -5845,9 +5846,7 @@ fn unanimous_promotion_refusal(
     // remains necessary. The shared pure root check lives in `reading_outcome` alone (round 6,
     // review P2-1): a blank spelled root is already refused by non-claim admission and by the
     // claim branch of the very same enumeration, so a fallback here would be unreachable.
-    if reading_outcome(classes, options).is_none() {
-        return None;
-    }
+    reading_outcome(classes, options)?;
     let promoted_refused = reading_outcome(&promoted, options)?;
     // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
     // every path through this arm, so the qualification always names at least one label. The
@@ -5920,9 +5919,9 @@ fn claim_route_option_refusal(
 /// mirror the .dag ONE FOR ONE:
 ///   - `ClaimBatch`                  claim nonempty, native empty, exact empty
 ///   - `NativeBatch`                 native NONEMPTY (any count), claim empty, exact empty —
-///       a two-native batch is NOT mixed (the route says so); the separate single-operand
-///       rule refuses it naming its count, and that refusal depends on the route calling it
-///       `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
+///     a two-native batch is NOT mixed (the route says so); the separate single-operand
+///     rule refuses it naming its count, and that refusal depends on the route calling it
+///     `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
 ///   - `InstrumentRegistryBatch`     exact nonempty, native empty, claim empty
 ///   - `NoOperandsSelected`          everything empty
 ///   - `MixedBatch`                  every other combination, with the three counts
@@ -7889,11 +7888,7 @@ mod registry_rows_identity_tests {
 
     fn registry_reading(producer: &TargetProducer) -> RowReading {
         let debug = format!("{producer:?}");
-        let kind = debug
-            .split(|c: char| c == ' ' || c == '{')
-            .next()
-            .unwrap()
-            .to_string();
+        let kind = debug.split([' ', '{']).next().unwrap().to_string();
         let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
             | TargetProducer::NativeServeProgram { entry }
@@ -9179,12 +9174,19 @@ mod admission_differential {
                 .join("dag/gunbc/target_invocation.dag")
                 .to_string_lossy()
                 .to_string();
-            let (graph, indices) =
-                crate::cli_run::resolve_required_lane_graph(&source_roots, &entry_file)
-                    .expect("the authority module resolves in the corpus it lives in");
-            Self {
-                ctx: crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic),
-            }
+            let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+                &crate::cli_run::EntrySession::per_entry(&source_roots),
+                crate::cli_run::ProgramEntry::Path(&entry_file),
+                &[
+                    "gunbc.target_invocation.admit_test_execution_mode",
+                    "gunbc.target_invocation.test_selection_batch_route",
+                ],
+                ExecutionMode::Hermetic,
+                None,
+                None,
+            )
+            .expect("the authority module resolves in the corpus it lives in");
+            Self { ctx }
         }
 
         fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmissionHost {
