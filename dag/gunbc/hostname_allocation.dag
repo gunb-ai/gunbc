@@ -1,6 +1,6 @@
 module gunbc.hostname_allocation
 
-import gunbc.spark.dgx_procurement { dgx_spark_host_disposed }
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed, dgx_spark_disposed_units }
 import std.types { List, Bool, String, Int, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { trim }
@@ -142,7 +142,13 @@ fn hostname_allocation_admission(
         secondary: c => c.spelling,
         value: c => c.machine,
       ) {
-        AllocationAdmitted { roster: _ } => AllocationAdmitted { roster: roster }
+        AllocationAdmitted { roster: _ } =>
+          let retired = flat_map(dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String])
+          match filter(flat_map(allocations, a => allocation_reserved_forms(allocation: a)),
+            form => any(retired, spelling => spelling == form)).first() {
+            Present { value: collision } => AllocationSecondaryKeyRepeated { key: collision }
+            Absent => AllocationAdmitted { roster: roster }
+          }
         AllocationPrimaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
         AllocationSecondaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
       }
