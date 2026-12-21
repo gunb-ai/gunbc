@@ -128,3 +128,98 @@ test fn the_fold_projects_the_supplied_population_not_the_disk_copy() -> std.typ
   let targets = srd_targets(pop: srd_pop_planted(), importer_path: srd_alpha_path)
   srd_has(xs: targets, item: srd_y_module) && !srd_has(xs: targets, item: srd_x_module)
 }
+
+data srd_alpha_module: String = "test.fixture.reference_derived_single_read.srd_importer_alpha"
+data srd_beta_module: String = "test.fixture.reference_derived_single_read.srd_importer_beta"
+
+fn srd_named_fact(m: String, p: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: m, path: p }
+}
+
+fn srd_edge_key(edge: v2.lens.module_graph.ModuleDependencyEdge) -> String {
+  concat(edge.path, concat("->", edge.target_module))
+}
+
+fn srd_e2e_edge_keys(importers: List<v2.lens.module_graph.ModuleDeclarationFact>) -> List<String> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: srd_pool_roots,
+    importers: importers,
+    exclude_substrings: []
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      std.algebra.list_map(xs: edges, f: fn(e) { srd_edge_key(edge: e) })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn srd_door_edge_keys(
+  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
+  importer_paths: List<String>
+) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: importer_paths,
+    empty: [],
+    snoc: fn(acc, importer_path) {
+      let more = match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
+        population: pop,
+        importer_path: importer_path,
+        pool_roots: srd_pool_roots
+      ) {
+        v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+          std.algebra.list_map(xs: fold_value.edges, f: fn(e) { srd_edge_key(edge: e) })
+        v2.std.diagnostic.Rejected { diagnostics: _ } => []
+      }
+      std.algebra.list_append(left: more, right: acc)
+    }
+  )
+}
+
+fn srd_same_keys(left: List<String>, right: List<String>) -> Bool {
+  std.algebra.fold_list(
+    xs: left,
+    empty: true,
+    cons: fn(acc, k) { acc && srd_has(xs: right, item: k) }
+  ) && std.algebra.fold_list(
+    xs: right,
+    empty: true,
+    cons: fn(acc, k) { acc && srd_has(xs: left, item: k) }
+  )
+}
+
+// The end-to-end control over the REAL route: importers = alpha alone, the provider X
+// discovered only through alpha's fully-qualified reference (no import line anywhere).
+// RED means: a discovered provider's located roots were discarded by the closure step, so
+// the pool carries no backing for X and the alpha->X edge is silently lost. The absent-Y
+// assertion keeps this control from being vacuously satisfied by an over-generating route.
+test fn reference_derived_resolution_facts_carries_the_discovered_provider_backing() -> Bool {
+  let keys = srd_e2e_edge_keys(
+    importers: [srd_named_fact(m: srd_alpha_module, p: srd_alpha_path)]
+  )
+  srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_x_module)))
+    && !srd_has(xs: keys, item: concat(srd_alpha_path, concat("->", srd_y_module)))
+}
+
+// The route-equality control: the real route (closure BFS, census, pool build, fold) and the
+// supplied-population door must project the SAME edge keys over the same corpus, both
+// importers included. RED means the two routes disagree — either door reading a population
+// the other never sees (the pre-fix shape: provider backing present at the supplied door,
+// absent on the real route). The green pair with it: the supplied door alone already agreed
+// with the disk over this corpus (tests above), so the only new agreement under test is the
+// real route's. Read/parse multiplicity of the real route is evidenced beside this unit's
+// verdict by its eval_steps standing against the supplied-door units, never asserted inside
+// this bool.
+test fn the_real_route_projects_the_same_edges_as_the_supplied_door() -> Bool {
+  let e2e = srd_e2e_edge_keys(
+    importers: [
+      srd_named_fact(m: srd_alpha_module, p: srd_alpha_path),
+      srd_named_fact(m: srd_beta_module, p: srd_beta_path)
+    ]
+  )
+  let door = srd_door_edge_keys(
+    pop: srd_located_roots(paths: [srd_alpha_path, srd_beta_path, srd_x_path, srd_y_path]),
+    importer_paths: [srd_alpha_path, srd_beta_path]
+  )
+  srd_has(xs: e2e, item: concat(srd_alpha_path, concat("->", srd_x_module)))
+    && srd_has(xs: e2e, item: concat(srd_beta_path, concat("->", srd_y_module)))
+    && srd_same_keys(left: e2e, right: door)
+}
