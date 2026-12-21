@@ -1737,25 +1737,22 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         argv.push("--source-root".to_string());
         argv.push(root.clone());
     }
-    argv.extend(
-        [
-            "--entry".to_string(),
-            entry.to_string(),
-            "--function".to_string(),
-            admit.clone(),
-            "--arg".to_string(),
-            format!("handler={handler}"),
-            "--arg".to_string(),
-            "listener=tcp:127.0.0.1:0".to_string(),
-            "--arg".to_string(),
-            format!("release_revision={release_revision}"),
-            "--arg".to_string(),
-            format!("cpu_limit_ms={cpu_limit_ms}"),
-            "--arg".to_string(),
-            format!("wall_limit_ms={wall_limit_ms}"),
-        ]
-        .into_iter(),
-    );
+    argv.extend([
+        "--entry".to_string(),
+        entry.to_string(),
+        "--function".to_string(),
+        admit.clone(),
+        "--arg".to_string(),
+        format!("handler={handler}"),
+        "--arg".to_string(),
+        "listener=tcp:127.0.0.1:0".to_string(),
+        "--arg".to_string(),
+        format!("release_revision={release_revision}"),
+        "--arg".to_string(),
+        format!("cpu_limit_ms={cpu_limit_ms}"),
+        "--arg".to_string(),
+        format!("wall_limit_ms={wall_limit_ms}"),
+    ]);
 
     // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
     // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
@@ -5849,9 +5846,7 @@ fn unanimous_promotion_refusal(
     // remains necessary. The shared pure root check lives in `reading_outcome` alone (round 6,
     // review P2-1): a blank spelled root is already refused by non-claim admission and by the
     // claim branch of the very same enumeration, so a fallback here would be unreachable.
-    if reading_outcome(classes, options).is_none() {
-        return None;
-    }
+    reading_outcome(classes, options)?;
     let promoted_refused = reading_outcome(&promoted, options)?;
     // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
     // every path through this arm, so the qualification always names at least one label. The
@@ -5924,9 +5919,9 @@ fn claim_route_option_refusal(
 /// mirror the .dag ONE FOR ONE:
 ///   - `ClaimBatch`                  claim nonempty, native empty, exact empty
 ///   - `NativeBatch`                 native NONEMPTY (any count), claim empty, exact empty —
-///       a two-native batch is NOT mixed (the route says so); the separate single-operand
-///       rule refuses it naming its count, and that refusal depends on the route calling it
-///       `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
+///     a two-native batch is NOT mixed (the route says so); the separate single-operand
+///     rule refuses it naming its count, and that refusal depends on the route calling it
+///     `NativeBatch`, which is why this arm keys on native-only and not on a count of one.
 ///   - `InstrumentRegistryBatch`     exact nonempty, native empty, claim empty
 ///   - `NoOperandsSelected`          everything empty
 ///   - `MixedBatch`                  every other combination, with the three counts
@@ -7893,11 +7888,7 @@ mod registry_rows_identity_tests {
 
     fn registry_reading(producer: &TargetProducer) -> RowReading {
         let debug = format!("{producer:?}");
-        let kind = debug
-            .split(|c: char| c == ' ' || c == '{')
-            .next()
-            .unwrap()
-            .to_string();
+        let kind = debug.split([' ', '{']).next().unwrap().to_string();
         let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
             | TargetProducer::NativeServeProgram { entry }

@@ -1222,8 +1222,7 @@ mod diagnostic_count_tests {
     fn a_failed_check_with_no_error_line_refuses_with_cargos_own_text() {
         let stderr = "error: could not compile `x` due to a linker failure";
         let uncategorized = cargo_check_error_count(false, stderr)
-            .err()
-            .expect("a failed check with no counted error must refuse");
+            .expect_err("a failed check with no counted error must refuse");
         let shown = uncategorized.to_string();
         assert!(shown.contains("linker failure"), "{shown}");
         assert!(shown.contains("no error count"), "{shown}");
@@ -1239,9 +1238,7 @@ mod diagnostic_count_tests {
     fn a_missing_summary_line_refuses_with_the_compiles_own_text() {
         let stderr =
             "WholeCorpusCompileRepositoryUndeclared: a whole-root compile of src/v1 is refused";
-        let absent = parse_diagnostic_count(stderr)
-            .err()
-            .expect("no summary line must refuse");
+        let absent = parse_diagnostic_count(stderr).expect_err("no summary line must refuse");
         let shown = absent.to_string();
         assert!(
             shown.contains("WholeCorpusCompileRepositoryUndeclared"),
