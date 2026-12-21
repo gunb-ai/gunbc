@@ -3451,13 +3451,9 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let computed_generated_files = concat(dry_run_file, cli_dispatch_file)
-  let static_generated_blobs = concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file])
-  let generated_fragment_files = concat(
-    concat(
-      static_generated_blobs |> map(f => ScannedGeneratedBlob { file: f }),
-      computed_generated_files |> map(g => CarriedGeneratedFile { file: g.file, crate_targets: g.crate_targets })),
-    compiler_tests_file |> map(f => ScannedGeneratedBlob { file: f }))
+  let scanned_generated_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), compiler_tests_file)
+  let carried_generated_files = concat(dry_run_file, cli_dispatch_file)
+  let generated_fragment_files = generated_fragment_sources(scanned: scanned_generated_files, carried: carried_generated_files)
   let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
@@ -3516,6 +3512,12 @@ type DispatchArmFacts {
 type GeneratedFragmentSource
   = ScannedGeneratedBlob { file: TextFile }
   | CarriedGeneratedFile { file: TextFile, crate_targets: List<String> }
+
+fn generated_fragment_sources(scanned: List<TextFile>, carried: List<GeneratedFileFacts>) -> List<GeneratedFragmentSource> {
+  concat(
+    scanned |> map(f => ScannedGeneratedBlob { file: f }),
+    carried |> map(g => CarriedGeneratedFile { file: g.file, crate_targets: g.crate_targets }))
+}
 
 fn generated_fragment_edges(source: GeneratedFragmentSource, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
   match source {

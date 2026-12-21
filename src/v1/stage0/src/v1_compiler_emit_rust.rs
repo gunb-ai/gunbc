@@ -8022,44 +8022,17 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let computed_generated_files =
-            v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone());
-        let static_generated_blobs = v1_rt::concat(
-            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
-            Rc::new(vec![rt_file.clone()]),
-        );
-        let generated_fragment_files = v1_rt::concat(
+        let scanned_generated_files = v1_rt::concat(
             v1_rt::concat(
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for f in static_generated_blobs.iter().cloned() {
-                        __result.push(Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob {
-                            file: f.clone(),
-                        }));
-                    }
-                    __result
-                }),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for g in computed_generated_files.iter().cloned() {
-                        __result.push(Rc::new(GeneratedFragmentSource::CarriedGeneratedFile {
-                            file: g.file.clone(),
-                            crate_targets: g.crate_targets.clone(),
-                        }));
-                    }
-                    __result
-                }),
+                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+                Rc::new(vec![rt_file.clone()]),
             ),
-            Rc::new({
-                let mut __result = Vec::new();
-                for f in compiler_tests_file.iter().cloned() {
-                    __result.push(Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob {
-                        file: f.clone(),
-                    }));
-                }
-                __result
-            }),
+            compiler_tests_file.clone(),
         );
+        let carried_generated_files =
+            v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone());
+        let generated_fragment_files =
+            generated_fragment_sources(scanned_generated_files, carried_generated_files);
         let inline_edges = emitted_fragment_edges(
             published_module_emissions.clone(),
             generated_fragment_files,
@@ -8244,6 +8217,33 @@ impl GeneratedFragmentSource {
             GeneratedFragmentSource::CarriedGeneratedFile { file: __val, .. } => __val.clone(),
         }
     }
+}
+
+pub fn generated_fragment_sources(
+    scanned: Rc<Vec<Rc<TextFile>>>,
+    carried: Rc<Vec<Rc<GeneratedFileFacts>>>,
+) -> Rc<Vec<Rc<GeneratedFragmentSource>>> {
+    v1_rt::concat(
+        Rc::new({
+            let mut __result = Vec::new();
+            for f in scanned.iter().cloned() {
+                __result.push(Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob {
+                    file: f.clone(),
+                }));
+            }
+            __result
+        }),
+        Rc::new({
+            let mut __result = Vec::new();
+            for g in carried.iter().cloned() {
+                __result.push(Rc::new(GeneratedFragmentSource::CarriedGeneratedFile {
+                    file: g.file.clone(),
+                    crate_targets: g.crate_targets.clone(),
+                }));
+            }
+            __result
+        }),
+    )
 }
 
 pub fn generated_fragment_edges(
