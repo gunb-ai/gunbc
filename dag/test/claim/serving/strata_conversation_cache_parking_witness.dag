@@ -40,7 +40,7 @@ import gunbc.serving.serving_capacity_anchor {
   ServingRetentionGrant, GrantAdmits, GrantUnmodeled, GrantRefused,
 }
 import gunbc.serving.serving_host_memory {
-  ServingMemoryRead, ServingEngineMemory, srv3_strata_engine_memory,
+  ServingMemoryRead, ServingMemoryAssumed, ServingEngineMemory,
 }
 import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact }
 
@@ -324,7 +324,7 @@ test fn witness_a_launch_that_parks_enough_is_accepted_even_beyond_its_slots() -
   let a = strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 65536, slots: 24), slots: 8), launch: fx_launch(cache: fx_cache_budget(mib: 65536, slots: 24), slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: srv3_strata_engine_memory },
+    engine_memory: Present { value: fx_engine_memory_parking_24 },
   )
   is_agreed(a: a) && agreed_parked(a: a) == 24
 }
@@ -623,4 +623,14 @@ test fn witness_no_live_strata_launch_leaves_the_policy_to_the_build() -> Bool {
         }
       })
     })
+}
+
+data fx_engine_memory_parking_24: ServingEngineMemory = ServingEngineMemory {
+  name: "fixture-strata" as NonEmptyStr,
+  memory_cap: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 98304)), provenance: "fixture: a 96 GiB cap" as NonEmptyStr },
+  memory_max: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 114688)), provenance: "fixture: a 112 GiB ceiling" as NonEmptyStr },
+  swap_cap: ServingMemoryAssumed { bytes: byte_size(count: 0), reason: "fixture: no swap" as NonEmptyStr },
+  base: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8297)), reason: "fixture: an engine base" as NonEmptyStr },
+  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 65536)), provenance: "fixture: a 64 GiB conversation cache" as NonEmptyStr },
+  conversation_slots: Present { value: 24 },
 }

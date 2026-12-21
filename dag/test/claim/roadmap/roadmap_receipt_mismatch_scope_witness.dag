@@ -35,7 +35,7 @@ import gunbc.roadmap.roadmap_lineage { lineage_lookup }
 import test.claim.roadmap.roadmap_launch_canary_witness { canary_node, canary_parent, canary_doc }
 import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
 import test.claim.roadmap.roadmap_authority {
-  tnid, tchash, receipt_fixture, scenario_event, scenario_envelopes, scenario_acceptance_kind,
+  tnid, tident, tchash, receipt_fixture, scenario_event, scenario_envelopes, scenario_acceptance_kind,
   scenario_evidence, scenario_frontier, scenario_authority,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -73,10 +73,10 @@ test fn the_join_carries_a_mismatched_receipt_per_node() -> Bool {
       nodes: nodes,
       retired: [],
     ) {
-      LiveReceiptsJoinDeclared { mismatched } => ids_text(ids: mismatched) == ["v2-self-grounding-frontier"]
-      LiveReceiptJoinsRetiredNode { node: _ } => false
-      LiveReceiptJoinsUndeclaredNode { node: _ } => false
-      LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+      LiveReceiptsJoinDeclared { mismatched } => map(mismatched, identity => identity as String) == [tident(s: "v2-self-grounding-frontier") as String]
+      LiveReceiptJoinsRetiredNode { identity: _ } => false
+      LiveReceiptJoinsUndeclaredNode { identity: _ } => false
+      LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
     })
 }
 
@@ -86,10 +86,10 @@ test fn the_join_still_refuses_a_receipt_on_an_undeclared_node() -> Bool {
     nodes: declared_one(id: "v2-self-grounding-frontier"),
     retired: [],
   ) {
-    LiveReceiptJoinsUndeclaredNode { node } => (node as String) == "no-row-declares-this-node"
+    LiveReceiptJoinsUndeclaredNode { identity } => (identity as String) == "no-row-declares-this-node"
     LiveReceiptsJoinDeclared { mismatched: _ } => false
-    LiveReceiptJoinsRetiredNode { node: _ } => false
-    LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+    LiveReceiptJoinsRetiredNode { identity: _ } => false
+    LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
   }
 }
 

@@ -20,14 +20,14 @@ import gunbc.systemd_unit_invocation_liveness {
 
 import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable }
 
-data unit: NonEmptyStr = "gunbc-attempt-n-1-k1.service" as NonEmptyStr
+data unit: NonEmptyStr = "gunbc-attempt-rn_n-1-k1.service" as NonEmptyStr
 
 fn evidence(loaded: AttemptUnitObservation, names: List<String>, start_recorded: Bool) -> WorkerProcessEvidence {
   worker_process_from_attempt_unit(
     observation: attempt_worker_unit_observation_of(
       unit: unit,
       loaded: loaded,
-      record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: names }, SpoolListed { names: [] }, SpoolListed { names: [] }]),
+      record: attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: names }, SpoolListed { names: [] }, SpoolListed { names: [] }]),
       start: if start_recorded { AttemptUnitStartRecorded } else { AttemptUnitNeverStarted },
     ),
     unit: unit,
@@ -47,9 +47,9 @@ fn absent(e: WorkerProcessEvidence) -> Bool {
 }
 
 test fn a_collected_worker_is_read_from_its_exit_record() -> Bool {
-  exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 0)
-    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+exit-code+exited+3"], start_recorded: true), code: 3)
-    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+signal+killed+TERM"], start_recorded: true), code: 15)
+  exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 0)
+    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+exit-code+exited+3"], start_recorded: true), code: 3)
+    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+signal+killed+TERM"], start_recorded: true), code: 15)
 }
 
 test fn a_gone_unit_without_a_record_is_unobserved_unless_it_never_started() -> Bool {
@@ -58,8 +58,8 @@ test fn a_gone_unit_without_a_record_is_unobserved_unless_it_never_started() -> 
 }
 
 test fn a_loaded_unit_is_read_from_the_manager() -> Bool {
-  exited_with(e: evidence(loaded: AttemptUnitFinished { exit_status: "1" }, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 1)
-    && (match evidence(loaded: AttemptUnitActive, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true) { WorkerProcessRunning { command: _ } => true _ => false })
+  exited_with(e: evidence(loaded: AttemptUnitFinished { exit_status: "1" }, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 1)
+    && (match evidence(loaded: AttemptUnitActive, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true) { WorkerProcessRunning { command: _ } => true _ => false })
 }
 
 data witness_boot_id_text: String = "11111111-1111-1111-1111-111111111111"
@@ -82,15 +82,15 @@ fn the_unit_still_reports_its_run() -> SessionHolderEvidenceReading { holder_evi
 fn the_boot_cannot_be_ordered() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 1030\n", invocation_text: "") }
 
 test fn settlement_reads_the_record_and_keeps_cause_unknown_without_one() -> Bool {
-  let success = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: ["n-1+k1+worker+inv+success+exited+0"] }]), evidence: holder_observed_dead()) {
+  let success = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: ["rn_n-1+k1+worker+inv+success+exited+0"] }]), evidence: holder_observed_dead()) {
     UnitTerminatedSuccess { detail: _ } => true
     _ => false
   }
-  let unknown = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }]), evidence: holder_observed_dead()) {
+  let unknown = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }]), evidence: holder_observed_dead()) {
     UnitTerminatedCauseUnknown { detail: _ } => true
     _ => false
   }
-  let unreadable = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListingUnreadable { reason: "EACCES" }]), evidence: holder_observed_dead()) {
+  let unreadable = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListingUnreadable { reason: "EACCES" }]), evidence: holder_observed_dead()) {
     UnitLifecycleUnknown { detail: _ } => true
     _ => false
   }
@@ -106,7 +106,7 @@ fn seat_kept_under(record: AttemptExitRecordObservation, reading: SessionHolderE
 }
 
 test fn a_gone_unit_without_bound_death_evidence_keeps_the_seat() -> Bool {
-  let no_record = attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }])
+  let no_record = attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }])
   seat_kept_under(record: no_record, reading: boot_predates_the_hold())
     && seat_kept_under(record: no_record, reading: the_unit_still_reports_its_run())
     && seat_kept_under(record: no_record, reading: the_boot_cannot_be_ordered())

@@ -14,7 +14,7 @@ import gunbc.roadmap.roadmap_model {
   Pathless, section_group,
 }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
+  RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
   RoadmapEvent, RoadmapEventKind, RoadmapEventId,
   Claimed, AcceptanceRecordedEvent,
   NodeAccepted, NodeOpen, NodeRetired, StandingsObserved, NodeStandingRow,
@@ -64,7 +64,7 @@ fn voided_law(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> RoadmapIssu
     nodes: [rn],
     acceptance: acceptance_of([receipt]),
     retired: retired_none(),
-    node_id: rn.node as String)
+    node_id: rn.node as String, identity: rn.identity)
 }
 
 
@@ -110,7 +110,7 @@ test fn a_voided_standing_is_rendered_naming_its_word_its_cause_and_both_digests
     nodes: [after],
     acceptance: acceptance_of([receipt_of_the_pre_edit_criteria(rn_before: before, rn_after: after)]),
     retired: retired_none(),
-    node_id: specimen_id)
+    node_id: specimen_id, identity: after.identity)
   let html = standing_html(s: s)
   string_contains(s: html, pattern: "acceptance-standing-answer voided")
     && string_contains(s: html, pattern: declared_digest_of(rn: before))
@@ -156,7 +156,7 @@ test fn the_voided_page_never_claims_completion_and_keeps_the_acceptance_in_hist
     let parts = detail_parts_supplied(
       rn: rn,
       events: chain_events,
-      standings: route_shape_standings(node_id: rn.node as String, events: chain_events),
+      standings: route_shape_standings(rn: rn, events: chain_events),
       launch: launch_host_unobserved_static_render(),
       standing: s)
       let report = voided_page_report(s: s, parts: parts, receipt_a: receipt_a, declared_digest: declared_digest)
@@ -184,11 +184,11 @@ test fn the_accepted_page_shows_the_completion_the_law_admits_and_the_history_ag
       nodes: [rn],
       acceptance: acceptance_of([receipt]),
       retired: retired_none(),
-      node_id: rn.node as String)
+      node_id: rn.node as String, identity: rn.identity)
     let parts = detail_parts_supplied(
       rn: rn,
       events: chain_events,
-      standings: route_shape_standings(node_id: rn.node as String, events: chain_events),
+      standings: route_shape_standings(rn: rn, events: chain_events),
       launch: launch_host_unobserved_static_render(),
       standing: s)
     let ok = roadmap_issue_acceptance_standing_word(s: s) == "accepted"
@@ -217,7 +217,7 @@ test fn the_reopened_chain_shows_the_reopened_standing_not_the_old_claim() -> Pr
     let parts = detail_parts_supplied(
       rn: rn,
       events: chain_events,
-      standings: route_shape_standings(node_id: rn.node as String, events: chain_events),
+      standings: route_shape_standings(rn: rn, events: chain_events),
       launch: launch_host_unobserved_static_render(),
       standing: s)
     let reopened = match issue_current_row_standing(standing: s, events: chain_events) {
@@ -246,7 +246,7 @@ test fn the_retired_chain_shows_retired_not_an_incomplete_history() -> ProcessEx
     let parts = detail_parts_supplied(
       rn: rn,
       events: chain_events,
-      standings: route_shape_standings(node_id: rn.node as String, events: chain_events),
+      standings: route_shape_standings(rn: rn, events: chain_events),
       launch: launch_host_unobserved_static_render(),
       standing: s)
     let retired = match issue_current_row_standing(standing: s, events: chain_events) {

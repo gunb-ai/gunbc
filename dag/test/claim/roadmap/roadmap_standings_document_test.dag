@@ -2,7 +2,8 @@ module test.claim.roadmap.roadmap_standings_document_test
 
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, Bool, List, NonEmptyStr, FilePath }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, section_group }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, section_group, roadmap_node_minted_identity }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
@@ -75,13 +76,13 @@ fn plan_refused() -> RoadmapAuthorityProjection {
   RoadmapAuthorityProjectionRefused { detail: "plan refused in the witness" }
 }
 
-fn forked_row(node: String) -> NodeStandingRow {
-  NodeStandingRow { node_id: node, standing: NodeForked { heads: [] }, assignment: roadmap_assignment_empty() }
+fn forked_row(identity: MintedIdentity) -> NodeStandingRow {
+  NodeStandingRow { identity: identity, standing: NodeForked { heads: [] }, assignment: roadmap_assignment_empty() }
 }
 
-fn retired_row(node: String) -> NodeStandingRow {
+fn retired_row(identity: MintedIdentity) -> NodeStandingRow {
   NodeStandingRow {
-    node_id: node,
+    identity: identity,
     standing: NodeRetired {
       by: LegacyEmailPrincipal { email: "witness@example.invalid" as NonEmptyStr, authentication_unestablished: true },
       reason: "superseded in the witness" as NonEmptyStr,
@@ -89,6 +90,16 @@ fn retired_row(node: String) -> NodeStandingRow {
     assignment: roadmap_assignment_empty(),
   }
 }
+
+fn forked_rows_of_declared(identity: String, node: String) -> List<NodeStandingRow> {
+  map(declared_named(identity: identity, id: node), n => forked_row(identity: roadmap_node_minted_identity(rn: n)))
+}
+
+fn retired_rows_of_declared(identity: String, node: String) -> List<NodeStandingRow> {
+  map(declared_named(identity: identity, id: node), n => retired_row(identity: roadmap_node_minted_identity(rn: n)))
+}
+
+data dropped_identity: String = "rn_FIXTURE_ROADMAP_DROPPED"
 
 fn row_for(rows: List<RoadmapStandingsDocumentRow>, node: String) -> RoadmapStandingsDocumentRow? {
   (filter(rows, r => r.node == node)).first()
@@ -124,20 +135,20 @@ test fn witness_standings_declared_node_without_events_is_open() -> Bool {
 }
 
 test fn witness_standings_event_bearing_node_carries_the_fold_not_open() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [forked_row(node: "2-scm-git-upstream-model"), retired_row(node: "2-scm-mercurial-upstream-model")], plan: plan_refused())
+  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: concat(forked_rows_of_declared(identity: "rnfx_STND0G1T000000000000000WA1", node: "2-scm-git-upstream-model"), retired_rows_of_declared(identity: "rnfx_STND0HG00000000000000WA2", node: "2-scm-mercurial-upstream-model")), plan: plan_refused())
   let git = match row_for(rows: rows, node: "2-scm-git-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   let hg = match row_for(rows: rows, node: "2-scm-mercurial-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   git == "forked" && hg == "retired"
 }
 
 test fn witness_standings_undeclared_log_node_is_listed_after_declared_and_marked() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [retired_row(node: "a-node-the-roadmap-dropped")], plan: plan_refused())
-  let dropped = filter(rows, r => r.node == "a-node-the-roadmap-dropped")
+  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [retired_row(identity: dropped_identity as MintedIdentity)], plan: plan_refused())
+  let dropped = filter(rows, r => r.node == dropped_identity)
   count(rows) == 3
     && count(dropped) == 1
     && all(dropped, r => !r.declared && r.standing_key == "retired")
     && count(filter(rows, r => r.declared)) == 2
-    && (match rows.skip(n: 2).first() { Present { value: r } => r.node == "a-node-the-roadmap-dropped"  Absent => false })
+    && (match rows.skip(n: 2).first() { Present { value: r } => r.node == dropped_identity  Absent => false })
 }
 
 test fn witness_standings_document_carries_schema_log_head_and_observed_at() -> Bool {

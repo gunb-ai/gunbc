@@ -32,7 +32,7 @@ import gunbc.roadmap.roadmap_model {
   Pathless, section_group, AcceptanceNodeReopensActiveFrontier,
 }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
+  RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
   RoadmapEvent, RoadmapEventEnvelope, RoadmapEventKind, RoadmapEventId,
   Claimed, AcceptanceRecordedEvent, AcceptanceRevokedEvent, Retired,
   RoadmapStandings, StandingsObserved, NodeStandingRow,
@@ -139,7 +139,7 @@ fn complete_handback() -> HandbackEvidence {
 
 fn receipt_pinning(rn: RoadmapNode, digest: Fnv1a64Structural) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: rn.node,
+    identity: rn.identity,
     criteria_digest: digest,
     red_control: complete_red_evidence(),
     handback: complete_handback(),
@@ -168,7 +168,7 @@ fn receipt_of_the_pre_edit_criteria(rn_before: RoadmapNode, rn_after: RoadmapNod
 fn receipt_without_executed_red(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
   match node_criteria_digest(rn: rn) {
     Present { value } => RoadmapAcceptanceReceipt {
-      node: rn.node,
+      identity: rn.identity,
       criteria_digest: value,
       red_control: RedControlNotRun,
       handback: complete_handback(),
@@ -176,7 +176,7 @@ fn receipt_without_executed_red(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
       accepted_on: fixture_accepted_on as NonEmptyStr,
     }
     Absent => RoadmapAcceptanceReceipt {
-      node: rn.node,
+      identity: rn.identity,
       criteria_digest: content_hash_atom(value: "no ticket" as NonEmptyStr),
       red_control: RedControlNotRun,
       handback: complete_handback(),
@@ -214,18 +214,18 @@ fn acceptance_history_refused() -> fn() -> RoadmapAcceptanceReceiptsProjection {
 }
 
 
-fn retired_none() -> fn() -> RoadmapRetiredNodeIds {
-  fn() { RetiredNodeIdsLoaded { ids: [] } }
+fn retired_none() -> fn() -> RoadmapRetiredIdentities {
+  fn() { RetiredIdentitiesLoaded { identities: [] } }
 }
 
 
-fn retired_naming(rn: RoadmapNode) -> fn() -> RoadmapRetiredNodeIds {
-  fn() { RetiredNodeIdsLoaded { ids: [rn.node] } }
+fn retired_naming(rn: RoadmapNode) -> fn() -> RoadmapRetiredIdentities {
+  fn() { RetiredIdentitiesLoaded { identities: [rn.identity] } }
 }
 
 
-fn retired_refused() -> fn() -> RoadmapRetiredNodeIds {
-  fn() { RetiredNodeIdsRefused { detail: "the retired-node ledger could not be read" as NonEmptyStr } }
+fn retired_refused() -> fn() -> RoadmapRetiredIdentities {
+  fn() { RetiredIdentitiesRefused { detail: "the retired-node ledger could not be read" as NonEmptyStr } }
 }
 
 
@@ -250,7 +250,8 @@ fn standing_of_accepted(rn: RoadmapNode) -> RoadmapIssueAcceptanceStanding {
     nodes: [rn],
     acceptance: acceptance_of([accepted_receipt_for(rn: rn)]),
     retired: retired_none(),
-    node_id: rn.node as String)
+    node_id: rn.node as String,
+    identity: rn.identity)
 }
 
 
@@ -320,7 +321,7 @@ fn envelope_of(id: String, parent: String, rn: RoadmapNode, kind: RoadmapEventKi
   RoadmapEventEnvelope {
     id: id as NonEmptyStr as RoadmapEventId,
     event: RoadmapEvent {
-      node: rn.node, author: witness_principal(),
+      identity: rn.identity, author: witness_principal(),
       parent: match parent {
         "" => none
         other => Present { value: other as NonEmptyStr as RoadmapEventId }
@@ -362,10 +363,10 @@ fn accepted_then_retired(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> 
 }
 
 
-fn route_shape_standings(node_id: String, events: List<RoadmapEventEnvelope>) -> RoadmapStandings {
+fn route_shape_standings(rn: RoadmapNode, events: List<RoadmapEventEnvelope>) -> RoadmapStandings {
   let state = roadmap_issue_state(envs: events)
   StandingsObserved { rows: [NodeStandingRow {
-    node_id: node_id, standing: state.standing, assignment: state.assignment,
+    identity: rn.identity, standing: state.standing, assignment: state.assignment,
   }] }
 }
 

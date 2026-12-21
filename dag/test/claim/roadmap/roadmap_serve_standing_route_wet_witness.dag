@@ -53,6 +53,7 @@ import test.claim.roadmap.roadmap_operator_close_retire_witness { close_request_
 import gunbc.auth.request_authentication { IngressUnattested }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 import std.types { FilePath }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_authority { roadmap_node, carrier, ticket }
 import gunbc.roadmap.roadmap_status { TicketFields }
 import gunbc.planning.piece { creates, owed_tests, new_module }
@@ -127,7 +128,7 @@ fn wet_handback() -> HandbackEvidence {
 
 fn wet_receipt(rn: RoadmapNode, digest: Fnv1a64Structural) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: rn.node,
+    identity: rn.identity,
     criteria_digest: digest,
     red_control: wet_red_evidence(),
     handback: wet_handback(),
@@ -223,10 +224,10 @@ fn decoy_append(layout: RoadmapEventCarrierLayout, rn: RoadmapNode, digest: Fnv1
     layout: layout,
     command: AcceptNode {
       subject: IssueCommandSubject {
-        node: rn.node, author: wet_principal(),
+        identity: rn.identity, author: wet_principal(),
         operation: decoy_operation as NonEmptyStr, expected: none },
       receipt: RoadmapAcceptanceReceipt {
-        node: rn.node,
+        identity: rn.identity,
         criteria_digest: digest,
         red_control: wet_red_evidence(),
         handback: wet_handback(),
@@ -384,7 +385,7 @@ fn wet_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLay
           layout: layout,
           command: AcceptNode {
             subject: IssueCommandSubject {
-              node: rn.node, author: wet_principal(),
+              identity: rn.identity, author: wet_principal(),
               operation: wet_operation as NonEmptyStr, expected: none },
             receipt: wet_receipt(rn: rn, digest: digest),
             evidence: AcceptedOnPullRequestHead {
@@ -563,7 +564,7 @@ fn one_read_judgement(
             layout: layout,
             command: AcceptNode {
               subject: IssueCommandSubject {
-                node: rn.node, author: wet_principal(),
+                identity: rn.identity, author: wet_principal(),
                 operation: one_read_operation as NonEmptyStr, expected: none },
               receipt: wet_receipt(rn: rn, digest: digest),
               evidence: AcceptedOnPullRequestHead {
@@ -586,7 +587,7 @@ fn one_read_judgement(
                     layout: layout,
                     command: RetireNode {
                       subject: IssueCommandSubject {
-                        node: rn.node, author: wet_principal(),
+                        identity: rn.identity, author: wet_principal(),
                         operation: one_read_retire_operation as NonEmptyStr,
                         expected: Present { value: accepted_id } },
                       reason: one_read_retire_reason as NonEmptyStr },
@@ -686,7 +687,7 @@ fn refused_judgement(
             layout: layout,
             command: AcceptNode {
               subject: IssueCommandSubject {
-                node: rn.node, author: wet_principal(),
+                identity: rn.identity, author: wet_principal(),
                 operation: refused_acceptance_operation as NonEmptyStr, expected: none },
               receipt: wet_receipt(rn: rn, digest: digest),
               evidence: AcceptedOnPullRequestHead {
@@ -703,7 +704,7 @@ fn refused_judgement(
                 layout: layout,
                 command: RetireNode {
                   subject: IssueCommandSubject {
-                    node: rn.node, author: wet_principal(),
+                    identity: rn.identity, author: wet_principal(),
                     operation: refused_retirement_operation as NonEmptyStr,
                     expected: Present { value: accepted_id } },
                   reason: refused_retire_reason as NonEmptyStr },
@@ -848,21 +849,22 @@ type AttemptStand
   | AttemptStandRefused { detail: String }
 
 fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> AttemptStand {
+  let node_identity = node_id as MintedIdentity
   let attempt_dir = attempt_state_provision_directory(
-    provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+    provision: attempt_state_provision(instance: instance, node: node_identity, attempt_key: attempt_wet_key),
     directory: AttemptDirectoryRoot)
   let current_dir = attempt_state_provision_directory(
-    provision: attempt_state_provision_current(instance: instance, node: node_id),
+    provision: attempt_state_provision_current(instance: instance, node: node_identity),
     directory: AttemptDirectoryRoot)
   let verification_dir = attempt_state_provision_directory(
-    provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+    provision: attempt_state_provision(instance: instance, node: node_identity, attempt_key: attempt_wet_key),
     directory: AttemptDirectoryVerification)
   let review_dir = attempt_state_provision_directory(
-    provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+    provision: attempt_state_provision(instance: instance, node: node_identity, attempt_key: attempt_wet_key),
     directory: AttemptDirectoryReview)
   let repo = instance.repo_root as String
   let worktree = dispatch_worktree_path_for_instance(
-    instance: instance, node_id: node_id as NonEmptyStr as RoadmapNodeId, attempt_key: attempt_wet_key)
+    instance: instance, node_id: node_identity, attempt_key: attempt_wet_key)
   let d_repo = wet_witness_run_detail("mkdir", ["-p", repo])
   let d_worktree = if d_repo != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", worktree]) }
   let d_current = if d_repo != "" || d_worktree != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", current_dir]) }
@@ -894,17 +896,17 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> At
           } else {
             let pointer = Filesystem.Write(
               path: attempt_state_provision_path(
-                provision: attempt_state_provision_current(instance: instance, node: node_id),
+                provision: attempt_state_provision_current(instance: instance, node: node_identity),
                 member: AttemptKeyRecord) as String,
               content: attempt_wet_key)
             if !pointer.success {
               AttemptStandRefused { detail: join(["key pointer write refused at ", attempt_state_provision_path(
-                provision: attempt_state_provision_current(instance: instance, node: node_id),
+                provision: attempt_state_provision_current(instance: instance, node: node_identity),
                 member: AttemptKeyRecord)], "") }
             } else {
               let selection = Filesystem.Write(
                 path: attempt_state_provision_path(
-                  provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+                  provision: attempt_state_provision(instance: instance, node: node_identity, attempt_key: attempt_wet_key),
                   member: AttemptVerificationSelection { head_sha: wt_head }) as String,
                 content: serialize_json(v: json_object(members: [
                   json_kv(key: "schema", value: json_string(s: current_verification_selection_schema as String)),
@@ -913,7 +915,7 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> At
                 ])))
               if !selection.success {
                 AttemptStandRefused { detail: join(["selection write refused at ", attempt_state_provision_path(
-                  provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+                  provision: attempt_state_provision(instance: instance, node: node_identity, attempt_key: attempt_wet_key),
                   member: AttemptVerificationSelection { head_sha: wt_head })], "") }
               } else { AttemptStandOk { head: wt_head } }
             }
@@ -932,7 +934,7 @@ fn attempt_segment_detail(segments: List<WorkflowSegment>, want: WorkflowSegment
 }
 
 fn attempt_lookup_judgement(instance: HostDashboardInstance) -> ProcessExit {
-  let node_id = wet_undeclared_id()
+  let node_id = attempt_supplied_node().identity as String
   let stand = attempt_fixture_stand(instance: instance, node_id: node_id)
   match stand {
     AttemptStandRefused { detail: detail } =>
@@ -941,15 +943,15 @@ fn attempt_lookup_judgement(instance: HostDashboardInstance) -> ProcessExit {
     let supplied_nodes = issue_detail_nodes_from(declared: [attempt_supplied_node()], proj: attempt_supplied_projection())
     let lookup = fn(lookup_node_id) { belt_find_node_in(nodes: supplied_nodes, node_id: lookup_node_id) }
     let observed = belt_workflow_attempts_observe_scoped(
-      instance: instance, node_lookup: lookup, scope: WorkflowAttemptsOneNode { node_id: node_id })
+      instance: instance, node_lookup: lookup, scope: WorkflowAttemptsOneNode { node_id: node_id as MintedIdentity })
     let report = belt_review_report(
       instance: instance, node_lookup: lookup,
-      node_id: node_id as NonEmptyStr as RoadmapNodeId, attempt_key: attempt_wet_key, head_sha: head)
+      node_id: node_id as MintedIdentity, attempt_key: attempt_wet_key, head_sha: head)
     match observed {
       WorkflowAttemptsRefused { reason } =>
         exit_failure(reason: join(["the scoped attempt observation refused: ", reason], ""))
       WorkflowAttemptsObserved { attempts } => {
-        let mine = filter(attempts, a => a.node_id == node_id)
+        let mine = filter(attempts, a => a.node_id == (node_id as MintedIdentity))
         match mine.first() {
           Absent => exit_failure(reason: join(["the dispatch attempt for ", node_id, " did not surface through the scoped observation"], ""))
           Present { value: progress } => {
@@ -1018,7 +1020,7 @@ fn attempt_route_judgement(instance: HostDashboardInstance, layout: RoadmapEvent
             layout: layout,
             command: AcceptNode {
               subject: IssueCommandSubject {
-                node: rn.node, author: wet_principal(),
+                identity: rn.identity, author: wet_principal(),
                 operation: attempt_route_operation as NonEmptyStr, expected: none },
               receipt: wet_receipt(rn: rn, digest: digest),
               evidence: AcceptedOnPullRequestHead {
@@ -1031,7 +1033,7 @@ fn attempt_route_judgement(instance: HostDashboardInstance, layout: RoadmapEvent
             EventAlreadyPresent { id: _ } =>
               exit_failure(reason: join(["a freshly provisioned carrier answered this claim's acceptance for ", wet_row_id(), " as already present"], ""))
             EventAppended { id: _, published_as: _ } => {
-              let stand = attempt_fixture_stand(instance: instance, node_id: wet_row_id())
+              let stand = attempt_fixture_stand(instance: instance, node_id: rn.identity as String)
               match stand {
                 AttemptStandRefused { detail: detail } =>
                   exit_failure(reason: join(["the dispatch-attempt fixture refused: ", detail], ""))

@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_review_round_wet_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Bool, String, List, NonEmptyStr, FilePath, CommitSha }
 import std.algebra { trim, string_contains, take_prefix }
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
@@ -188,7 +189,7 @@ fn subject_of_evidence(fixture: RoundFixture, base: String, detail: String, evid
 }
 
 fn spawn_verdict(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
-  let path = attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
+  let path = attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
   wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
     && wet_argv_ok(program: "sh", arguments: ["-c", "printf %s \"$2\" > \"$1\"", "sh", path, verdict])
 }
@@ -528,7 +529,7 @@ fn identity_receipt_subject(instance: HostDashboardInstance, nid: String, head: 
             "{\"node_identity\": \"", node.identity as String,
             "\", \"criteria_digest\": \"", digest.digest as String,
             "\", \"attempt_key\": \"", witness_attempt,
-            "\", \"branch\": \"", dispatch_branch_name(node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt),
+            "\", \"branch\": \"", dispatch_branch_name(node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt),
             "\", \"head_sha\": \"", head,
             "\", \"change_window_identity\": \"", window_hex, "\"}",
           ], "")
@@ -567,7 +568,7 @@ fn identity_verification_subject(instance: HostDashboardInstance, nid: String, h
               node_identity: node.identity,
               criteria_digest: digest,
               attempt_key: witness_attempt,
-              branch: dispatch_branch_name(node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt) as NonEmptyStr,
+              branch: dispatch_branch_name(node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt) as NonEmptyStr,
               head_sha: head as CommitSha,
               change_window_identity: window,
             } }
@@ -631,7 +632,7 @@ fn establish_attempt(instance: HostDashboardInstance, nid: String, head: String)
 }
 
 fn prepare_identity_worktree(instance: HostDashboardInstance, nid: String, candidate: String, base_a: String) -> Bool {
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt)
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt)
   let parent = parent_of(path: worktree)
   wet_argv_ok(program: "mkdir", arguments: ["-p", parent])
     && git_in(dir: parent, args: ["clone", "-q", "--no-checkout", candidate, worktree])
@@ -641,7 +642,7 @@ fn prepare_identity_worktree(instance: HostDashboardInstance, nid: String, candi
 fn spawn_verdicts_for_node(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, round: Int, defect_for: List<String>, skip_for: List<String>) -> Bool {
   all(plan.calls, call =>
     if any(skip_for, k => k == call.id) {
-      wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: "witness-directory-fixture" }))])
+      wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: "witness-directory-fixture" }))])
     } else {
       spawn_verdict(
         instance: instance,
@@ -672,12 +673,12 @@ test fn the_established_attempt_gives_builder_report_and_resume_one_plan_identit
     && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
     && establish_attempt(instance: instance, nid: nid, head: fixture.head)
   let detail = belt_review_verification_detail(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid, attempt_key: witness_attempt)
-  let computation = belt_review_computation_for_window(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let computation = belt_review_computation_for_window(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
   let builder_revision = match computation {
     BeltReviewComputationReady { plan: p } => p.revision
     BeltReviewComputationRefused { reason: _ } => ""
   }
-  let planned = belt_review_plan_for_head(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, head_sha: fixture.head)
+  let planned = belt_review_plan_for_head(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, head_sha: fixture.head)
   let spawned = match computation {
     BeltReviewComputationReady { plan: p } => spawn_verdicts_for_node(instance: instance, nid: nid, head: fixture.head, plan: p, round: 0, defect_for: [], skip_for: [])
     BeltReviewComputationRefused { reason: _ } => false
@@ -718,7 +719,7 @@ test fn the_environment_refused_review_resumes_under_the_same_plan_identity() ->
   let prepared = fixture.ok
     && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
     && establish_attempt(instance: instance, nid: nid, head: fixture.head)
-  let computation = belt_review_computation_for_window(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let computation = belt_review_computation_for_window(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
   let builder_revision = match computation {
     BeltReviewComputationReady { plan: p } => p.revision
     BeltReviewComputationRefused { reason: _ } => ""
@@ -726,7 +727,7 @@ test fn the_environment_refused_review_resumes_under_the_same_plan_identity() ->
   let died = match computation {
     BeltReviewComputationReady { plan: p } =>
       all(p.calls, c => spawn_reviewer_death(instance: instance, nid: nid, head: fixture.head, criterion: belt_review_call_key(plan: p, call: c, round: 0)))
-        && wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: fixture.head, criterion_key: "witness-directory-fixture" }))])
+        && wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as MintedIdentity, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: fixture.head, criterion_key: "witness-directory-fixture" }))])
     BeltReviewComputationRefused { reason: _ } => false
   }
   let resumed = belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)

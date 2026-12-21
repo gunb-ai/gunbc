@@ -14,7 +14,8 @@ import gunbc.roadmap.roadmap_model {
   LiveReceiptJoinsUndeclaredNode, LiveReceiptJoinsAmbiguousDeclaredNode,
   live_receipt_join_found, node_criteria_digest, receipt_evidence_complete,
 }
-import gunbc.roadmap.roadmap_event_log { RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused }
+import gunbc.roadmap.roadmap_event_log { RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused }
+import gunbc.planning.piece { MintedIdentity }
 
 type RoadmapIssueAcceptanceStanding
   = IssueAcceptanceUndeclared { node: String }
@@ -85,8 +86,9 @@ fn roadmap_issue_acceptance_standing(
   plan: RoadmapAuthorityProjection,
   nodes: List<RoadmapNode>,
   acceptance: fn() -> RoadmapAcceptanceReceiptsProjection,
-  retired: fn() -> RoadmapRetiredNodeIds,
+  retired: fn() -> RoadmapRetiredIdentities,
   node_id: String,
+  identity: MintedIdentity,
 ) -> RoadmapIssueAcceptanceStanding {
   match plan {
     RoadmapAuthorityProjectionRefused { detail } =>
@@ -105,7 +107,7 @@ fn roadmap_issue_acceptance_standing(
                 detail: join([roadmap_issue_acceptance_history_refused_detail, ": ", detail], ""),
               }
             RoadmapAcceptanceReceiptsProjected { receipts } => {
-              let receipts = filter(receipts, r => (r.node as String) == node_id)
+              let receipts = filter(receipts, r => r.identity == identity)
               if count(receipts) == 0 {
                 if any(withheld, id => (id as String) == node_id) {
                   IssueAcceptanceWithheld { node: node_id, cause: roadmap_issue_acceptance_withheld_cause }
@@ -128,18 +130,18 @@ fn roadmap_issue_acceptance_standing(
                       cause: "the receipt set says one receipt names this node and it cannot be taken from it; the acceptance is not stated from an account that contradicts itself",
                     }
                     Present { value: r } => match retired() {
-                      RetiredNodeIdsRefused { detail } =>
+                      RetiredIdentitiesRefused { detail } =>
                         IssueAcceptanceAccountRefused {
                           node: node_id, step: "retired-node-ids",
                           detail: join(["the retired-node ledger cannot be read: ", detail as String], ""),
                         }
-                      RetiredNodeIdsLoaded { ids } =>
-                        match live_receipt_join_found(r: r, found: rows, retired: ids) {
-                          LiveReceiptJoinsRetiredNode { node } =>
+                      RetiredIdentitiesLoaded { identities } =>
+                        match live_receipt_join_found(r: r, found: rows, retired: identities) {
+                          LiveReceiptJoinsRetiredNode { identity: _ } =>
                             IssueAcceptanceRetiredWithLiveReceipt { node: node_id, cause: roadmap_issue_acceptance_retired_cause }
-                          LiveReceiptJoinsUndeclaredNode { node } =>
+                          LiveReceiptJoinsUndeclaredNode { identity: _ } =>
                             IssueAcceptanceUndeclared { node: node_id }
-                          LiveReceiptJoinsAmbiguousDeclaredNode { node } =>
+                          LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } =>
                             IssueAcceptanceAcceptanceAmbiguous {
                               node: node_id, cause: roadmap_issue_acceptance_ambiguous_cause,
                               declarations: count(rows),

@@ -8,7 +8,7 @@ import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_walk_in, LineageRo
 import gunbc.roadmap.roadmap_status { line_ticket }
 import gunbc.planning.positions { plan_positions }
 import gunbc.planning.plan { plan }
-import gunbc.planning.piece { plan_index, reached_from, pid }
+import gunbc.planning.piece { plan_index, reached_from, pid, MintedIdentity }
 import test.claim.roadmap.roadmap_work_item_projection_witness { first_slice_item_with_leaves_in_flight_shows_every_declared_field }
 import gunbc.roadmap.roadmap_decomposition {
   decomposition_for, decomposition_has_node, decomposition_dependencies_well_formed,
@@ -185,7 +185,7 @@ test fn a_planted_binding_to_a_node_that_does_not_exist_refuses() -> Bool {
 }
 
 test fn a_planted_decomposition_for_a_row_that_does_not_exist_refuses() -> Bool {
-  !decomposition_has_node(d: decomposition(node: "roadmap-schedule-a-row-nobody-declared", waits_on: [
+  !decomposition_has_node(d: decomposition(node: "roadmap-schedule-a-row-nobody-declared", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_A_ROW_NOBODY_DECLARED" as MintedIdentity, waits_on: [
   ], stages: [
     [
       leaf(label: "planted", days: 1),
@@ -195,14 +195,14 @@ test fn a_planted_decomposition_for_a_row_that_does_not_exist_refuses() -> Bool 
 
 test fn a_planted_waits_on_into_a_stage_that_does_not_exist_refuses() -> Bool {
   let dependency = "roadmap-schedule-list-scheduling"
-  let planted_row = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
+  let planted_row = decomposition(node: "roadmap-schedule-calendar-binding", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_CALENDAR_BINDING" as MintedIdentity, waits_on: [
     waits(item: dependency, from_stage: 7, into_stage: 0),
   ], stages: [
     [
       leaf(label: "planted", days: 1),
     ],
   ])
-  let the_same_row_at_the_stage_the_parent_has = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
+  let the_same_row_at_the_stage_the_parent_has = decomposition(node: "roadmap-schedule-calendar-binding", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_CALENDAR_BINDING" as MintedIdentity, waits_on: [
     waits(item: dependency, from_stage: 0, into_stage: 0),
   ], stages: [
     [

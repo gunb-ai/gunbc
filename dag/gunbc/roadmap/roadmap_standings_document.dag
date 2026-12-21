@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_standings_document
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, roadmap_node_minted_identity }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
 import gunbc.roadmap.roadmap_page { issue_detail_nodes_from }
 import gunbc.roadmap.roadmap_observation_index { index_node_rows, indexed_node_rows }
@@ -54,15 +54,17 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
 fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
   let issued = issue_detail_nodes_from(declared: declared, proj: plan)
   let issues_by_id = index_node_rows(rows: issued, node: n => n.node as String)
+  let issues_by_identity = index_node_rows(rows: issued, node: n => n.identity as String)
   let declared_by_id = index_node_rows(rows: declared, node: n => n.node as String)
-  let standings_by_id = index_node_rows(rows: rows, node: r => r.node_id)
+  let declared_by_identity = index_node_rows(rows: declared, node: n => roadmap_node_minted_identity(rn: n) as String)
+  let standings_by_identity = index_node_rows(rows: rows, node: r => r.identity as String)
   let mismatched = plan_receipt_mismatched(plan: plan)
   let declared_rows = map(declared, n => {
-    let observed = StandingsObserved { rows: indexed_node_rows(index: standings_by_id, node_id: n.node as String) }
+    let observed = StandingsObserved { rows: indexed_node_rows(index: standings_by_identity, node_id: roadmap_node_minted_identity(rn: n) as String) }
     let refusal = plan_acceptance_refusal(mismatched: mismatched, node: n.node as String)
     RoadmapStandingsDocumentRow {
       node: n.node as String,
-      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, node_id: n.node as String) {
+      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, identity: roadmap_node_minted_identity(rn: n)) {
         Present { value: s } => roadmap_node_standing_key(s: s)
         Absent => roadmap_node_standing_key(s: NodeOpen)
       }),
@@ -72,18 +74,27 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
     }
   })
   let undeclared_rows = map(
-    filter(rows, r => count(indexed_node_rows(index: declared_by_id, node_id: r.node_id)) == 0),
-    r => RoadmapStandingsDocumentRow {
-      node: r.node_id,
-      standing_key: roadmap_node_standing_key(s: r.standing),
-      declared: false,
-      issue_page: count(indexed_node_rows(index: issues_by_id, node_id: r.node_id)) > 0,
-      acceptance_refusal: none,
+    filter(rows, r => count(indexed_node_rows(index: declared_by_identity, node_id: r.identity as String)) == 0),
+    r => match indexed_node_rows(index: issues_by_identity, node_id: r.identity as String).first() {
+      Present { value: issued_node } => RoadmapStandingsDocumentRow {
+        node: issued_node.node as String,
+        standing_key: roadmap_node_standing_key(s: r.standing),
+        declared: false,
+        issue_page: true,
+        acceptance_refusal: none,
+      }
+      Absent => RoadmapStandingsDocumentRow {
+        node: r.identity as String,
+        standing_key: roadmap_node_standing_key(s: r.standing),
+        declared: false,
+        issue_page: false,
+        acceptance_refusal: none,
+      }
     })
   let plan_only_rows = map(
     filter(issued, p =>
       count(indexed_node_rows(index: declared_by_id, node_id: p.node as String)) == 0
-        && count(indexed_node_rows(index: standings_by_id, node_id: p.node as String)) == 0),
+        && count(indexed_node_rows(index: standings_by_identity, node_id: p.identity as String)) == 0),
     p => RoadmapStandingsDocumentRow {
       node: p.node as String,
       standing_key: roadmap_node_standing_key(s: NodeOpen),

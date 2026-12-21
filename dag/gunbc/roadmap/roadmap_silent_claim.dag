@@ -2,7 +2,8 @@ module gunbc.roadmap.roadmap_silent_claim
 
 import std.types { String, Int, Bool, List }
 import std.list { first_where }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { LeafPath, ClaimGrain, Pathless, AtPath }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEventEnvelope, RoadmapEventId, RoadmapEventKind,
   Claimed, Released, Progress, Blocked, HandedBack, Retired, AcceptanceRecordedEvent, AcceptanceRevokedEvent,
@@ -19,7 +20,7 @@ import gunbc.roadmap.roadmap_event_log {
   ReplanEscalation, FromClaimStanding,
 }
 import gunbc.roadmap.roadmap_decomposition {
-  WorkDecomposition, decompositions_in, roadmap_decompositions, piece_member_days, stages_leaf_days, Priced, DayEstimateAbsent, Unpriced,
+  WorkDecomposition, roadmap_decompositions, piece_member_days, stages_leaf_days, Priced, DayEstimateAbsent, Unpriced,
 }
 import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between }
 import gunbc.roadmap.roadmap_leaf_realized_duration { claim_day, prior_exhausted }
@@ -29,17 +30,17 @@ type DeclaredClaimDeadline
   = DeadlineDeclared { working_days: Int }
   | DeadlineUndeclared { cause: ClaimDeadlineUndeclaredCause }
 
-fn declared_claim_deadline(pieces: List<WorkDecomposition>, item: RoadmapNodeId, grain: ClaimGrain) -> DeclaredClaimDeadline {
-  let rows = decompositions_in(pieces: pieces, node: item)
+fn declared_claim_deadline(pieces: List<WorkDecomposition>, identity: MintedIdentity, grain: ClaimGrain) -> DeclaredClaimDeadline {
+  let rows = filter(pieces, d => d.identity == identity)
   match rows.first() {
-    Absent => DeadlineUndeclared { cause: UndeclaredNoItemPlan { item: item, rows: count(rows) } }
+    Absent => DeadlineUndeclared { cause: UndeclaredNoItemPlan { identity: identity, rows: count(rows) } }
     Present { value: declared } =>
       if count(rows) != 1 {
-        DeadlineUndeclared { cause: UndeclaredNoItemPlan { item: item, rows: count(rows) } }
+        DeadlineUndeclared { cause: UndeclaredNoItemPlan { identity: identity, rows: count(rows) } }
       } else {
         match grain {
           AtPath { path } =>
-            if (path.item as String) != (item as String) {
+            if path.identity != identity {
               DeadlineUndeclared { cause: UndeclaredClaimedLeafPricesNoDays { leaf: path } }
             } else {
               match piece_member_days(d: declared, path: path) {
@@ -49,8 +50,8 @@ fn declared_claim_deadline(pieces: List<WorkDecomposition>, item: RoadmapNodeId,
             }
           Pathless => match stages_leaf_days(stages: declared.stages) {
             Priced { days: days } => DeadlineDeclared { working_days: days }
-            DayEstimateAbsent => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { item: item } }
-            Unpriced { families: _ } => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { item: item } }
+            DayEstimateAbsent => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { identity: identity } }
+            Unpriced { families: _ } => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { identity: identity } }
           }
         }
       }
@@ -132,8 +133,7 @@ fn claim_item_envs(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> L
   match (filter(envs, e => (e.id as String) == (claim as String))).first() {
     Absent => envs
     Present { value: entry } =>
-      let item_text = entry.event.node as String
-      filter(envs, e => (e.event.node as String) == item_text)
+      filter(envs, e => e.event.identity == entry.event.identity)
   }
 }
 
@@ -155,7 +155,7 @@ fn silent_open_claim_standing_in(
           if days_between(from: claimed_on, to: read_on) < 0 {
             ClaimDayAfterRead { claim: claim, claimed_on: claimed_on, read_on: read_on }
           } else {
-            match declared_claim_deadline(pieces: pieces, item: envelope.event.node, grain: grain) {
+            match declared_claim_deadline(pieces: pieces, identity: envelope.event.identity, grain: grain) {
               DeadlineUndeclared { cause } => ClaimDeadlineUndeclared { claim: claim, cause: cause }
               DeadlineDeclared { working_days: declared } => {
                 let elapsed = working_days_between(start: claimed_on, finish: read_on)
@@ -201,20 +201,19 @@ fn silent_claim_escalation_of_standing(standing: ClaimStanding) -> ReplanEscalat
 
 fn silent_claim_standings_of_item(
   envs: List<RoadmapEventEnvelope>,
-  item: RoadmapNodeId,
+  identity: MintedIdentity,
   read_on: Iso8601CivilDate,
 ) -> List<ClaimStanding> {
-  silent_claim_standings_of_item_in(pieces: roadmap_decompositions, envs: envs, item: item, read_on: read_on)
+  silent_claim_standings_of_item_in(pieces: roadmap_decompositions, envs: envs, identity: identity, read_on: read_on)
 }
 
 fn silent_claim_standings_of_item_in(
   pieces: List<WorkDecomposition>,
   envs: List<RoadmapEventEnvelope>,
-  item: RoadmapNodeId,
+  identity: MintedIdentity,
   read_on: Iso8601CivilDate,
 ) -> List<ClaimStanding> {
-  let item_text = item as String
-  let item_envs = filter(envs, e => (e.event.node as String) == item_text)
+  let item_envs = filter(envs, e => e.event.identity == identity)
   let claimed = filter(item_envs, e => claimed_entry_is_a_claim(envs: item_envs, claim: e.id))
   map(claimed, e => silent_claim_standing_in(pieces: pieces, envs: item_envs, claim: e.id, read_on: read_on))
 }
