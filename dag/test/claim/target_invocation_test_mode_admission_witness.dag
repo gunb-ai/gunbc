@@ -5,6 +5,7 @@ import gunbc.test_admission {
   TestModeFlags, TestExecutionModeAdmission,
   TestExecutionModeGranted, TestExecutionModeGrantedUnspelled, TestExecutionModeDenied,
   admit_test_execution_mode, test_selection_batch_route, test_execution_mode_refusal_rendered,
+  test_execution_mode_default,
 }
 import gunbc.test_operands { TestOperandSelection, admit_test_operands }
 import extdeps.bazel.target_pattern { TargetPattern, SubtreeTargets }
@@ -367,4 +368,36 @@ test fn a_selection_that_named_nothing_is_no_operands_selected() -> Bool {
     NoOperandsSelected => true
     _ => false
   }
+}
+
+test fn an_unspelled_claim_batch_asks_the_model_and_it_answers_hermetic() -> Bool {
+  granted_mode(admission: TestExecutionModeGranted {
+    mode: test_execution_mode_default(is_claim: true, dry_run: false)
+  }) == "hermetic"
+}
+
+test fn an_unspelled_claim_batch_under_dry_run_answers_hermetic() -> Bool {
+  granted_mode(admission: TestExecutionModeGranted {
+    mode: test_execution_mode_default(is_claim: true, dry_run: true)
+  }) == "hermetic"
+}
+
+test fn an_unspelled_ordinary_run_asks_the_model_and_it_answers_wet() -> Bool {
+  granted_mode(admission: TestExecutionModeGranted {
+    mode: test_execution_mode_default(is_claim: false, dry_run: false)
+  }) == "wet"
+}
+
+test fn an_unspelled_dry_run_answers_hermetic() -> Bool {
+  granted_mode(admission: TestExecutionModeGranted {
+    mode: test_execution_mode_default(is_claim: false, dry_run: true)
+  }) == "hermetic"
+}
+
+test fn a_claim_route_unspelled_admission_and_the_default_agree_on_hermetic() -> Bool {
+  let unspelled = admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: no_flags())) == "unspelled";
+  let decided = granted_mode(admission: TestExecutionModeGranted {
+    mode: test_execution_mode_default(is_claim: true, dry_run: false)
+  }) == "hermetic";
+  unspelled && decided
 }
