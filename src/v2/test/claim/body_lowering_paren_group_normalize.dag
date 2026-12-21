@@ -1,0 +1,66 @@
+module v2.test.claim.body_lowering_paren_group_normalize
+
+import v2.compiler.normalize { normalize }
+import v2.compiler.parse { parse_module_prepared }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { tokenize_prepared }
+import v2.std.diagnostic { Accepted, None, Rejected, diagnostics_has_reason }
+import v2.std.grammar { ParseTree }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Optional, Present }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data blpg_group_call_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { (filter(verbs, v => v == label)).first() }\n"
+
+data blpg_closed_call_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { filter(verbs, v => v == label).first() }\n"
+
+data blpg_trailing_comma_source: String =
+  "module m\nimport std.types { String }\nfn specimen_joined(a: String, b: String) -> String {\n  concat(\n    a,\n    b,\n  )\n}\n"
+
+data blpg_nested_group_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { ((filter(verbs, v => v == label)).first()) }\n"
+
+data blpg_unreadable_group_source: String =
+  "module m\nfn pair() -> Int { (1, 2) }\n"
+
+fn blpg_normalize(source: String) -> Bool {
+  match tokenize_prepared(text: source, file: ^blpg_probe_file, prepared: dag_prepared_lex()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: ts, diagnostics: _ } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: prepared, diagnostics: _ } =>
+          match parse_module_prepared(tokens: ts, prepared: prepared, validation_residue: None) {
+            Rejected { diagnostics: _ } => false
+            Accepted { value: artifact, diagnostics: _ } =>
+              match normalize(parse_tree: artifact.tree) {
+                Accepted { value: _, diagnostics: _ } => true
+                Rejected { diagnostics: _ } => false
+              }
+          }
+      }
+  }
+}
+
+test fn blpg_group_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_group_call_source)
+}
+
+test fn blpg_closed_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_closed_call_source)
+}
+
+test fn blpg_trailing_comma_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_trailing_comma_source)
+}
+
+test fn blpg_nested_group_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_nested_group_source)
+}
+
+test fn blpg_unreadable_group_refuses() -> Bool {
+  !blpg_normalize(source: blpg_unreadable_group_source)
+}

@@ -3,20 +3,17 @@
 use std::process::ExitCode;
 use std::rc::Rc;
 
+mod witness_closure;
 use v1_compiler::cli_run::workspace_root;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFile};
+use witness_closure::{resolve_imports_transitively, source_roots};
 
 type WitnessCase = (&'static str, fn());
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("bootstrap_witness: {msg}");
     ExitCode::from(1)
-}
-
-fn source_roots() -> [std::path::PathBuf; 2] {
-    let ws = workspace_root();
-    [ws.join("src/v1"), ws.join("dag")]
 }
 
 fn cargo_infra_failure_transient(stderr: &str) -> bool {
@@ -50,25 +47,6 @@ where
     cold.env_remove("RUSTC_WRAPPER");
     cold.env("CARGO_BUILD_JOBS", "1");
     cold.output().expect("failed to spawn cargo cold retry")
-}
-
-fn pool_root_strings() -> Vec<String> {
-    source_roots()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Compile-subject closure of a witness entry. Not an import-line BFS.
-fn resolve_imports_transitively(entry_path: &str, entry_content: &str) -> Vec<Rc<SourceFile>> {
-    v1_compiler::cli_run::resolve_seeded_compile_closure(
-        vec![Rc::new(SourceFile {
-            path: entry_path.to_string(),
-            content: entry_content.to_string(),
-        })],
-        &pool_root_strings(),
-    )
-    .unwrap_or_else(|e| panic!("witness compile-subject closure: {e}"))
 }
 
 fn compile_dag_named(filename: &str, source: &str, target: RenderTarget) -> Rc<PipelineResult> {
