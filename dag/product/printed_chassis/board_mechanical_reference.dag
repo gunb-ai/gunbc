@@ -40,11 +40,17 @@ type MeasuredMountPoint {
 }
 type MeasuredOutlineEdge {letter:NonEmptyStr,place:NonEmptyStr,axis:NonEmptyStr,low_nm:Int,high_nm:Int}
 type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer}
+type StandardFeatureStanding = CorrespondenceJudgedByOperatorDespiteUnexplainedOffset
+type StandardFeatureCorrespondence {
+ label:NonEmptyStr,feature:NonEmptyStr,source:ExternalAuthority,standing:StandardFeatureStanding,
+ from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
+}
+type StandardSpacingCheck {from:NonEmptyStr,to:NonEmptyStr,method:NonEmptyStr,reading_um:Int,reference_um:Int}
 type MeasuredCentreReading {from:NonEmptyStr,to:NonEmptyStr,along_axis:NonEmptyStr,distance_hundredths_mm:Nat,cross_offset_bound_um:Nat,projected_low_nm:Int,projected_high_nm:Int}
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
  envelope_width:Micrometer,envelope_depth:Micrometer,
- published:List<PublishedExtent>,centre_readings:List<MeasuredCentreReading>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:EvidenceProvenance,standing:CitedFigureStanding
+ published:List<PublishedExtent>,centre_readings:List<MeasuredCentreReading>,standard_features:List<StandardFeatureCorrespondence>,standard_spacing:List<StandardSpacingCheck>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:EvidenceProvenance,standing:CitedFigureStanding
 }
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
@@ -180,6 +186,18 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"distance_hundredths_mm",value:json_int(n:c.distance_hundredths_mm)),
  json_kv(key:"cross_offset_bound_um",value:json_int(n:c.cross_offset_bound_um)),
  json_kv(key:"projected_along_axis_nm",value:json_array(elements:[json_int(n:c.projected_low_nm),json_int(n:c.projected_high_nm)]))
+ ])))),
+ json_kv(key:"standard_features",value:json_array(elements:map(r.standard_features,f=>json_object(members:[
+ json_kv(key:"label",value:json_string(s:f.label)),json_kv(key:"feature",value:json_string(s:f.feature)),
+ json_kv(key:"source",value:json_string(s:uri_wire(uri:f.source.uri) as String)),
+ json_kv(key:"standing",value:json_string(s:match f.standing {CorrespondenceJudgedByOperatorDespiteUnexplainedOffset=>"judged by the operator: hole size, spacing proportions and cutout width agree, while the measured spacings sit 0.8 to 1.1 mm short of the reference for a reason not established; positions are the reference placed on the surveyed cutout, not measured"})),
+ json_kv(key:"from_left_nm",value:json_array(elements:[json_int(n:f.from_left_low_nm),json_int(n:f.from_left_high_nm)])),
+ json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:f.from_front_low_nm),json_int(n:f.from_front_high_nm)]))
+ ])))),
+ json_kv(key:"standard_spacing_checks",value:json_array(elements:map(r.standard_spacing,c=>json_object(members:[
+ json_kv(key:"from",value:json_string(s:c.from)),json_kv(key:"to",value:json_string(s:c.to)),json_kv(key:"method",value:json_string(s:c.method)),
+ json_kv(key:"reading_um",value:json_int(n:c.reading_um)),json_kv(key:"reference_um",value:json_int(n:c.reference_um)),
+ json_kv(key:"reading_minus_reference_um",value:json_int(n:c.reading_um-c.reference_um))
  ])))),
  json_kv(key:"published_extents",value:json_array(elements:map(r.published,x=>json_object(members:[
  json_kv(key:"source",value:json_string(s:uri_wire(uri:x.source.uri) as String)),

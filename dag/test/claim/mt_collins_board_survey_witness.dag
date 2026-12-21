@@ -3,7 +3,7 @@ module test.claim.mt_collins_board_survey_witness
 import std.types { Bool, List, String }
 import std.integer { Int }
 import std.measure { micrometer_count }
-import std.orthogonal_geometry { Axis2X, Axis2Y, axis2_eq }
+import std.orthogonal_geometry { Axis2X, Axis2Y, axis2_eq, loop2_contains_box }
 import std.interval_difference_constraints { DifferenceBoundsContradict, DifferenceNodeUnreached }
 import extdeps.external_authority { ObservedByReceipt }
 import product.printed_chassis.mt_collins_board_survey {
@@ -16,10 +16,13 @@ import product.printed_chassis.mt_collins_board_survey {
   survey_refusal_text, CollinsMh1, CollinsMh8, SurveyCrossOffsetBeyondBound, SurveyCentreReadingNotBetweenHoles, SurveyCentreDistanceInfeasible, SurveyCentreReadingNotPositive, SurveyCentreReadingsRepeated,
   SurveyedEdge, SurveyedHole,
   collins_board_survey_2026_12_21, solve_collins_board_survey, reading_nanometres, reading_half_width_nanometres,
+  guide_correspondence, guide_spacing_checks, collins_ocp_guide_spacing_2026_12_21, collins_board_frame,
 }
 import product.printed_chassis.cassette_profiles { mt_collins_profile }
+import extdeps.standards.ocp_nic_3_0 { ocp_nic_3_sff_straddle_guide_reference }
+import std.affine_space { point2 }
 import product.printed_chassis.cassette_profile { BoardOutlineKnown, BoardOutlinePending }
-import product.printed_chassis.board_mechanical_reference { MeasuredLocationReference, StandardLocationReference, ImageLocationReference, MountingReferencePending, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ResolutionAssumedFromStatedUnit }
+import product.printed_chassis.board_mechanical_reference { StandardFeatureCorrespondence, MeasuredLocationReference, StandardLocationReference, ImageLocationReference, MountingReferencePending, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ResolutionAssumedFromStatedUnit }
 
 fn recorded() -> CollinsBoardSurvey { collins_board_survey_2026_12_21.value }
 
@@ -256,4 +259,24 @@ test fn a_second_centre_reading_for_the_same_pair_refuses() -> Bool {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyCentreReadingsRepeated { low: _, high: _ } => true _ => false }
   }
+}
+
+fn guide_is(fs: List<StandardFeatureCorrespondence>, label: String, xl: Int, xh: Int, yl: Int, yh: Int) -> Bool {
+  count(filter(fs, f => f.label == label && f.from_left_low_nm == xl && f.from_left_high_nm == xh && f.from_front_low_nm == yl && f.from_front_high_nm == yh)) == 1
+}
+
+test fn the_ocp_guide_holes_sit_on_the_surveyed_cutout_and_on_the_board() -> Bool {
+  match solve_collins_board_survey(survey: recorded()) {
+    CollinsSurveyRefused { cause: _ } => false
+    CollinsSurveySolved { edges: es, holes: _, outline: o, envelope: _ } =>
+      let fs = guide_correspondence(edges: es, g: ocp_nic_3_sff_straddle_guide_reference)
+      count(fs) == 6
+        && guide_is(fs: fs, label: "MH24", xl: 190331250, xh: 191175000, yl: 414001250, yh: 416588750)
+        && guide_is(fs: fs, label: "MH23", xl: 276831250, xh: 277675000, yl: 497601250, yh: 500188750)
+        && all(fs, f => loop2_contains_box(l: o, min: point2(frame: collins_board_frame(), x: f.from_left_low_nm, y: f.from_front_low_nm), max: point2(frame: collins_board_frame(), x: f.from_left_high_nm, y: f.from_front_high_nm)))
+  }
+}
+
+test fn the_guide_spacing_readings_report_their_shortfall_against_the_reference() -> Bool {
+  map(guide_spacing_checks(g: ocp_nic_3_sff_straddle_guide_reference, readings: collins_ocp_guide_spacing_2026_12_21.value), c => c.reading_um - c.reference_um) == [-760, -760, -760, -800, -1100]
 }

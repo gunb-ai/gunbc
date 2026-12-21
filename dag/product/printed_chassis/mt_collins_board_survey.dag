@@ -5,7 +5,7 @@ import std.integer { Int }
 import std.nat { Nat }
 import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
-import std.measure { Micrometer, micrometer }
+import std.measure { Micrometer, micrometer, micrometer_count }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.realization_width { int_min, int_max }
 import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
@@ -14,8 +14,9 @@ import std.orthogonal_geometry { Axis2, Axis2X, Axis2Y, OrthogonalLoop2, Orthogo
 import std.interval_difference_constraints { DifferenceBound, NodeInterval, DifferenceSystemRefusal, DifferenceSystemSolved, DifferenceSystemRefused, DifferenceNodeUndeclared, DifferenceNodeDeclaredTwice, DifferenceDatumUndeclared, DifferenceNodeUnreached, DifferenceBoundsContradict, solve_difference_system, solved_interval }
 import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
+import extdeps.standards.ocp_nic_3_0 { OcpNic3BaseboardGuideReference, ocp_nic_3_0_cad_0v91_authority }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
+import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceJudgedByOperatorDespiteUnexplainedOffset, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -590,4 +591,115 @@ fn centre_readings(survey: CollinsBoardSurvey) -> List<MeasuredCentreReading> {
     RulerHalfMillimetres { half_millimetres: _ } => []
     ObservedFlush => []
   })
+}
+
+type GuideColumn = GuideColumnTongue | GuideColumnIo
+
+type GuideHoleCorrespondence {
+  label: NonEmptyStr
+  column: GuideColumn
+  row: Int
+}
+
+type GuideContactMethod = OuterEdgeToOuterEdgeAsRecalled
+
+type GuideSpacingReading {
+  from: NonEmptyStr
+  to: NonEmptyStr
+  reading: LengthReading
+  method: GuideContactMethod
+}
+
+data collins_ocp_guide_holes: List<GuideHoleCorrespondence> = [
+  GuideHoleCorrespondence { label: "MH24", column: GuideColumnTongue, row: 0 },
+  GuideHoleCorrespondence { label: "MH25", column: GuideColumnTongue, row: 1 },
+  GuideHoleCorrespondence { label: "MH26", column: GuideColumnTongue, row: 2 },
+  GuideHoleCorrespondence { label: "MH21", column: GuideColumnIo, row: 0 },
+  GuideHoleCorrespondence { label: "MH22", column: GuideColumnIo, row: 1 },
+  GuideHoleCorrespondence { label: "MH23", column: GuideColumnIo, row: 2 },
+]
+
+data collins_ocp_guide_spacing_2026_12_21: RecordedFact<List<GuideSpacingReading>> = RecordedFact {
+  id: "mt-collins-ocp-guide-spacing-2026-12-21",
+  value: [
+    GuideSpacingReading { from: "MH24", to: "MH21", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH25", to: "MH22", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH26", to: "MH23", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH24", to: "MH25", reading: RulerMillimetres { millimetres: 41 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH24", to: "MH26", reading: RulerHalfMillimetres { half_millimetres: 165 }, method: OuterEdgeToOuterEdgeAsRecalled },
+  ],
+}
+
+fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
+
+fn row_offset_um(g: OcpNic3BaseboardGuideReference, row: Int) -> Int? {
+  first(map(filter(enumerate(g.guide_row_offsets_from_floor), p => p.first == row), p => um(m: p.second)))
+}
+
+fn guide_reference_x_um(g: OcpNic3BaseboardGuideReference, c: GuideColumn) -> Int {
+  match c {
+    GuideColumnTongue => 0 - um(m: g.guide_hole_offset_from_wall)
+    GuideColumnIo => um(m: g.cutout_width) + um(m: g.guide_hole_offset_from_wall)
+  }
+}
+
+fn guide_hole(label: NonEmptyStr) -> GuideHoleCorrespondence? {
+  first(filter(collins_ocp_guide_holes, h => h.label == label))
+}
+
+fn guide_reference_distance_um(g: OcpNic3BaseboardGuideReference, from: NonEmptyStr, to: NonEmptyStr) -> Int? {
+  match guide_hole(label: from) {
+    Absent => none
+    Present { value: a } => match guide_hole(label: to) {
+      Absent => none
+      Present { value: b } => match row_offset_um(g: g, row: a.row) {
+        Absent => none
+        Present { value: ya } => match row_offset_um(g: g, row: b.row) {
+          Absent => none
+          Present { value: yb } =>
+            let dx = guide_reference_x_um(g: g, c: b.column) - guide_reference_x_um(g: g, c: a.column)
+            let dy = yb - ya
+            if dx == 0 { Present { value: if dy < 0 { 0 - dy } else { dy } } }
+            else if dy == 0 { Present { value: if dx < 0 { 0 - dx } else { dx } } }
+            else { none }
+        }
+      }
+    }
+  }
+}
+
+fn guide_spacing_checks(g: OcpNic3BaseboardGuideReference, readings: List<GuideSpacingReading>) -> List<StandardSpacingCheck> {
+  flat_map(readings, r => match guide_reference_distance_um(g: g, from: r.from, to: r.to) {
+    Absent => []
+    Present { value: d } => [StandardSpacingCheck {
+      from: r.from, to: r.to,
+      method: match r.method { OuterEdgeToOuterEdgeAsRecalled => "outer edge to outer edge, as the operator recalls it" },
+      reading_um: reading_nanometres(r: r.reading) / 1000,
+      reference_um: d,
+    }]
+  })
+}
+
+fn guide_correspondence(edges: List<SurveyedEdge>, g: OcpNic3BaseboardGuideReference) -> List<StandardFeatureCorrespondence> {
+  match edge_interval(edges: edges, e: CollinsEdgeF) {
+    Absent => []
+    Present { value: f } => match edge_interval(edges: edges, e: CollinsEdgeD) {
+      Absent => []
+      Present { value: d } => match edge_interval(edges: edges, e: CollinsEdgeE) {
+        Absent => []
+        Present { value: e } => flat_map(collins_ocp_guide_holes, h => match row_offset_um(g: g, row: h.row) {
+          Absent => []
+          Present { value: y } =>
+            let wall = match h.column { GuideColumnTongue => f GuideColumnIo => d }
+            let shift = match h.column { GuideColumnTongue => 0 - um(m: g.guide_hole_offset_from_wall) GuideColumnIo => um(m: g.guide_hole_offset_from_wall) }
+            [StandardFeatureCorrespondence {
+              label: h.label, feature: "OCP NIC 3.0 SFF straddle-mount card-guide hole",
+              source: ocp_nic_3_0_cad_0v91_authority, standing: CorrespondenceJudgedByOperatorDespiteUnexplainedOffset,
+              from_left_low_nm: wall.low_nm + shift * 1000, from_left_high_nm: wall.high_nm + shift * 1000,
+              from_front_low_nm: e.low_nm + y * 1000, from_front_high_nm: e.high_nm + y * 1000,
+            }]
+        })
+      }
+    }
+  }
 }
