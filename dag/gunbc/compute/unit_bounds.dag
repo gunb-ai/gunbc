@@ -1,5 +1,8 @@
 module gunbc.compute.unit_bounds
 
+import gunbc.compute.user_work_standing {
+  UserWorkScopeStanding, AlreadyInSlice, BoundedByObservedCgroup, RunnerSlotExempt, CiExempt, UnitTestExempt, ExemptSystemUnit, UncappedSystemSlice, UserSessionAbsent, UserManagerOwed, CgroupUnreadable, UserManagerProbeFailed, UserWorkSliceAbsent, UserWorkSliceUncapped, CallerEnvelopeUnreadable, ExemptBoundedContainer, BoundedContainerUncapped, BoundedContainerUnreadable, ExternallyBoundedExecutor, OperatorHostWithoutCgroups,
+}
 import gunbc.gunbc_cli_command { gunbc_command_argv, gunbc_test_command, gunbc_run_command, gunbc_test_batch_command, TestBatchMode }
 import std.types { String, List, NonEmptyStr, Bool, EpochSecs }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnUserManager }
@@ -275,32 +278,6 @@ type SystemServiceCgroup
   = SystemServiceNamed { unit: String, slice: String }
   | NotSystemService
 
-type UserWorkScopeStanding
-  = AlreadyInSlice
-  | BoundedByObservedCgroup { cgroup: String, memory_max: ByteSize }
-  | RunnerSlotExempt
-  | CiExempt
-  | UnitTestExempt
-  | ExemptSystemUnit { unit: String, slice: String, bound: ByteSize }
-  | UncappedSystemSlice { unit: String, slice: String }
-  | UserSessionAbsent
-  | UserManagerOwed
-  | CgroupUnreadable
-  | UserManagerProbeFailed
-  | UserWorkSliceAbsent
-  | UserWorkSliceUncapped
-  | CallerEnvelopeUnreadable
-  | ExemptBoundedContainer { bytes: ByteSize }
-  | BoundedContainerUncapped
-  | BoundedContainerUnreadable
-  | ExternallyBoundedExecutor { run_id: NonEmptyStr }
-  | OperatorHostWithoutCgroups
-
-type UserWorkScopeStandingEffect
-  = WrapIntoUserWorkSlice
-  | SkipUserWorkScope { standing: UserWorkScopeStanding }
-  | RefuseUserWorkScope { standing: UserWorkScopeStanding }
-
 fn cgroup_path_segments(text: String) -> List<String> {
   split(s: text.replace(from: "\n", to: "/"), delimiter: "/")
     |> map(seg => trim(s: seg))
@@ -543,60 +520,6 @@ fn user_work_scope_standing(
           }
         }
     }
-  }
-}
-
-fn user_work_scope_standing_wire(s: UserWorkScopeStanding) -> String {
-  match s {
-    AlreadyInSlice => "AlreadyInSlice"
-    BoundedByObservedCgroup { cgroup: _, memory_max: _ } => "BoundedByObservedCgroup"
-    RunnerSlotExempt => "RunnerSlotExempt"
-    CiExempt => "CiExempt"
-    UnitTestExempt => "UnitTestExempt"
-    ExemptSystemUnit { unit, slice, bound } =>
-      join(["ExemptSystemUnit:", slice, ":", unit, ":", to_string(value: byte_size_count(b: bound))], "")
-    UncappedSystemSlice { unit, slice } => join(["UncappedSystemSlice:", slice, ":", unit], "")
-    UserSessionAbsent => "UserSessionAbsent"
-    UserManagerOwed => "UserManagerOwed"
-    CgroupUnreadable => "CgroupUnreadable"
-    UserManagerProbeFailed => "UserManagerProbeFailed"
-    UserWorkSliceAbsent => "UserWorkSliceAbsent"
-    UserWorkSliceUncapped => "UserWorkSliceUncapped"
-    CallerEnvelopeUnreadable => "CallerEnvelopeUnreadable"
-    ExemptBoundedContainer { bytes } =>
-      join(["ExemptBoundedContainer:", to_string(value: byte_size_count(b: bytes))], "")
-    BoundedContainerUncapped => "BoundedContainerUncapped"
-    BoundedContainerUnreadable => "BoundedContainerUnreadable"
-    ExternallyBoundedExecutor { run_id } => join(["ExternallyBoundedExecutor:", run_id as String], "")
-    OperatorHostWithoutCgroups => "OperatorHostWithoutCgroups:no memory bound on this host"
-  }
-}
-
-fn user_work_scope_standing_effect(s: UserWorkScopeStanding) -> UserWorkScopeStandingEffect {
-  match s {
-    UserManagerOwed => WrapIntoUserWorkSlice
-    AlreadyInSlice => SkipUserWorkScope { standing: AlreadyInSlice }
-    BoundedByObservedCgroup { cgroup: g, memory_max: m } => SkipUserWorkScope { standing: BoundedByObservedCgroup { cgroup: g, memory_max: m } }
-    UnitTestExempt => SkipUserWorkScope { standing: UnitTestExempt }
-    RunnerSlotExempt => SkipUserWorkScope { standing: RunnerSlotExempt }
-    CiExempt => SkipUserWorkScope { standing: CiExempt }
-    ExemptSystemUnit { unit, slice, bound } =>
-      SkipUserWorkScope { standing: ExemptSystemUnit { unit: unit, slice: slice, bound: bound } }
-    UncappedSystemSlice { unit, slice } =>
-      RefuseUserWorkScope { standing: UncappedSystemSlice { unit: unit, slice: slice } }
-    CgroupUnreadable => RefuseUserWorkScope { standing: CgroupUnreadable }
-    UserManagerProbeFailed => RefuseUserWorkScope { standing: UserManagerProbeFailed }
-    UserSessionAbsent => RefuseUserWorkScope { standing: UserSessionAbsent }
-    UserWorkSliceAbsent => RefuseUserWorkScope { standing: UserWorkSliceAbsent }
-    UserWorkSliceUncapped => RefuseUserWorkScope { standing: UserWorkSliceUncapped }
-    CallerEnvelopeUnreadable => RefuseUserWorkScope { standing: CallerEnvelopeUnreadable }
-    ExemptBoundedContainer { bytes } =>
-      SkipUserWorkScope { standing: ExemptBoundedContainer { bytes: bytes } }
-    BoundedContainerUncapped => RefuseUserWorkScope { standing: BoundedContainerUncapped }
-    BoundedContainerUnreadable => RefuseUserWorkScope { standing: BoundedContainerUnreadable }
-    ExternallyBoundedExecutor { run_id } =>
-      SkipUserWorkScope { standing: ExternallyBoundedExecutor { run_id: run_id } }
-    OperatorHostWithoutCgroups => SkipUserWorkScope { standing: OperatorHostWithoutCgroups }
   }
 }
 
