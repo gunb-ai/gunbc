@@ -107,6 +107,40 @@ fn trait_derive_emit_fn_clone_bound_keyed_carrier_module(module_path: String) ->
   )
 }
 
+data trait_derive_emit_emitted_record_closed_module_allowlist: List<String> = [
+  "gunbc.instruments.multi_module_compile_fixture",
+]
+
+fn trait_derive_emit_emitted_record_closed_module(module_path: String) -> Bool {
+  fold(
+    trait_derive_emit_emitted_record_closed_module_allowlist,
+    init: false,
+    f: fn(acc, m) { acc || m == module_path }
+  )
+}
+
+fn trait_derive_emit_emitted_record_closedness_attr(
+  module_path: String,
+  name: String,
+  deserialize_forbidden: Bool
+) -> String {
+  if trait_derive_emit_emitted_record_closed_module(module_path: module_path) {
+    if deserialize_forbidden {
+      v1_trait_derive_refuse(concat(
+        "trait_derive_emit: '",
+        module_path,
+        "' declares its records closed, but '",
+        name,
+        "' is deserialize-forbidden, so #[serde(deny_unknown_fields)] has no undeclared field to refuse"
+      ))
+    } else {
+      "\n#[serde(deny_unknown_fields)]"
+    }
+  } else {
+    ""
+  }
+}
+
 type StructCapabilityEmit {
   derive_attr: String
   impl_bodies: String
@@ -2392,7 +2426,12 @@ fn v1_emit_struct_from_capability_table(
       v1_freemonoid_unroutable_row_refusal(),
       rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: base)),
       "\n",
-      v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params)
+      v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params),
+      trait_derive_emit_emitted_record_closedness_attr(
+        module_path: module_path,
+        name: name,
+        deserialize_forbidden: deserialize_forbidden
+      )
     )
     let impl_bodies = concat(
       "\n\n",
@@ -2409,7 +2448,12 @@ fn v1_emit_struct_from_capability_table(
       let derive_attr = concat(
         set_row_refusal,
         rust_trait_derive_attr_from_traits(derived_traits),
-        v1_set_serde_bound_attr_for_traits(traits: base, generic_param_names: generic_param_names, set_params: ord_params)
+        v1_set_serde_bound_attr_for_traits(traits: base, generic_param_names: generic_param_names, set_params: ord_params),
+        trait_derive_emit_emitted_record_closedness_attr(
+          module_path: module_path,
+          name: name,
+          deserialize_forbidden: deserialize_forbidden
+        )
       )
       let impl_bodies = concat(
         "\n\n",
@@ -2419,14 +2463,21 @@ fn v1_emit_struct_from_capability_table(
       )
       StructCapabilityEmit { derive_attr: derive_attr, impl_bodies: impl_bodies }
     } else {
-      let derive_attr = v1_emit_struct_derives(
-        name: name,
-        children: children,
-        declared_shared: declared_shared,
-        has_fn_fields: has_fn_fields,
-        map_key_required: map_key_required,
-        deserialize_forbidden: deserialize_forbidden,
-        source_indices: source_indices
+      let derive_attr = concat(
+        v1_emit_struct_derives(
+          name: name,
+          children: children,
+          declared_shared: declared_shared,
+          has_fn_fields: has_fn_fields,
+          map_key_required: map_key_required,
+          deserialize_forbidden: deserialize_forbidden,
+          source_indices: source_indices
+        ),
+        trait_derive_emit_emitted_record_closedness_attr(
+          module_path: module_path,
+          name: name,
+          deserialize_forbidden: deserialize_forbidden
+        )
       )
       let impl_bodies = if repr_grounding_group_completion_carrier(module_path: module_path, name: name)
         && repr_grounding_derive_completeness_predicate(
