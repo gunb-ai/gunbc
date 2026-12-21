@@ -1610,7 +1610,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      nothing, and the entry that declares it refuses its own launch"
                 );
                 assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
-                let text = std::fs::read_to_string(root.join(&file))
+                let text = std::fs::read_to_string(root.join(file))
                     .expect("the declaring entry file must exist");
                 let entry_fns = defined_function_names(&text);
                 let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();

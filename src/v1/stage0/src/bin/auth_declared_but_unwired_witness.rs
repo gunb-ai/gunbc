@@ -3,9 +3,10 @@
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use v1_compiler::cli_run::workspace_root;
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult, SourceFile};
+mod witness_closure;
+use v1_compiler::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult};
 use v1_compiler::v1_interpreter::{self, AuthResolution, ExecutionMode, InterpError};
+use witness_closure::resolve_imports_transitively;
 
 type WitnessCase = (&'static str, fn());
 
@@ -251,30 +252,6 @@ fn probe() -> String {
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("auth_declared_but_unwired_witness: {msg}");
     ExitCode::from(1)
-}
-
-fn source_roots() -> [std::path::PathBuf; 2] {
-    let ws = workspace_root();
-    [ws.join("src/v1"), ws.join("dag")]
-}
-
-fn pool_root_strings() -> Vec<String> {
-    source_roots()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Compile-subject closure of a witness entry. Not an import-line BFS.
-fn resolve_imports_transitively(entry_path: &str, entry_content: &str) -> Vec<Rc<SourceFile>> {
-    v1_compiler::cli_run::resolve_seeded_compile_closure(
-        vec![Rc::new(SourceFile {
-            path: entry_path.to_string(),
-            content: entry_content.to_string(),
-        })],
-        &pool_root_strings(),
-    )
-    .unwrap_or_else(|e| panic!("witness compile-subject closure: {e}"))
 }
 
 // A hard error is what the diagnostic disposition authority says blocks the interpreter;
