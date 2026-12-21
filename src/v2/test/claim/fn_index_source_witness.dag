@@ -1,10 +1,10 @@
 module v2.test.claim.fn_index_source_witness
 
-import std.algebra { Cons, Empty, fold_list, length, list_snoc_item }
+import std.algebra { Cons, Empty, fold_list, length, list_snoc_item, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Absent, Optional, Present }
 import std.types { List, String }
-import v2.compiler.fn_index_source { FnIndexBodyUnloweredRefusal, FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnread, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_census_members, fn_arrow_decls_of_source, fn_index_census_source_read, fn_index_source_of_home_read, fn_index_source_read }
+import v2.compiler.fn_index_source { FnIndexBodyUnloweredRefusal, FnIndexDeclRefused, FnIndexDecls, FnIndexDeclsRead, FnIndexProvenanceRefusal, FnIndexSignatureRefusal, FnIndexSourceRefusal, FnIndexSourceUnread, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_census_members, fn_arrow_decls_of_source, fn_index_census_source_read, fn_index_source_of_home_read, fn_index_source_read }
 import v2.compiler.module_file_read { home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.lens.wiring_liveness { FnArrowDecl, wiring_fn_dead_wires }
@@ -428,7 +428,31 @@ fn params_in_order(names: List<String>, wanted: List<String>) -> Bool {
   }
 }
 
-test fn the_parameter_liveness_rule_drops_underscore_prefixed_and_duplicate_labels_and_keeps_declared_order() -> Bool {
+fn liveness_rule_repeated_label_text() -> String {
+  "module fn_index_source_lowering_refusal_specimen\n\nfn liveness_rule_repeated_label(flag: Bool, flag: Bool) -> Bool { flag }\n"
+}
+
+fn liveness_rule_repeated_label_cause(refusal: FnIndexSourceRefusal) -> Bool {
+  match refusal {
+    FnIndexSourceUnreadRefusal { cause: c } =>
+      string_contains(s: c, pattern: "body_lowering_reason_arrow_domain_param_binding_repeated")
+    FnIndexBodyUnloweredRefusal { cause: c } =>
+      string_contains(s: c, pattern: "body_lowering_reason_arrow_domain_param_binding_repeated")
+    FnIndexSignatureRefusal { cause: c } =>
+      string_contains(s: c, pattern: "body_lowering_reason_arrow_domain_param_binding_repeated")
+    FnIndexProvenanceRefusal { cause: c } =>
+      string_contains(s: c, pattern: "body_lowering_reason_arrow_domain_param_binding_repeated")
+  }
+}
+
+fn liveness_rule_repeated_label_is_a_typed_refusal() -> Bool {
+  match refusal_probe_readied(text: liveness_rule_repeated_label_text()) {
+    FnIndexDeclsRead { decls: _ } => false
+    FnIndexDeclRefused { refusal: r } => liveness_rule_repeated_label_cause(refusal: r)
+  }
+}
+
+test fn the_parameter_liveness_rule_drops_underscore_prefixed_and_type_parameters_keeps_declared_order_and_refuses_repeated_labels() -> Bool {
   let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
   match declared_from(decls: decls, name: "fn_index_source_specimen_param_liveness_rule") {
     Present { value: d } =>
@@ -442,6 +466,7 @@ test fn the_parameter_liveness_rule_drops_underscore_prefixed_and_duplicate_labe
         && has_name(names: dead_wire_names(decl: d), wanted: "kept")
         && has_name(names: dead_wire_names(decl: d), wanted: "tail")
         && !has_name(names: dead_wire_names(decl: d), wanted: "seed")
+        && liveness_rule_repeated_label_is_a_typed_refusal()
     Absent => false
   }
 }
