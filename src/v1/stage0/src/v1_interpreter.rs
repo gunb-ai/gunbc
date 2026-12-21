@@ -11086,8 +11086,7 @@ fn operation_declared_but_unloaded(
         module.items.iter().any(|item| {
             item.span.file.as_ref() as &str == path
                 && item_kind(item.clone()) == ItemKind::ServiceItem
-                && (authored_name_at(si.clone(), item.clone()) == service
-                    || item.name == service)
+                && (authored_name_at(si.clone(), item.clone()) == service || item.name == service)
                 && item
                     .children
                     .iter()
