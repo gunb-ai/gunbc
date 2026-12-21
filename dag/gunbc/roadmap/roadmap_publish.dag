@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_publish
 
+import gunbc.planning.piece { MintedIdentity }
 import std.algebra { trim }
 
 import std.types { String, NonEmptyStr, Int, Bool, List, CommitSha, HttpStatus }
@@ -33,6 +34,8 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject,
 }
+
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key, attempt_subject_refusal_detail }
 
 type RemoteBranch {
   remote: NonEmptyStr
@@ -392,7 +395,7 @@ fn publication_detail(outcome: PublicationOutcome) -> String {
 }
 
 type RoadmapPublicationSubject {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   repository: Repository
   branch: NonEmptyStr
@@ -566,7 +569,7 @@ fn publication_repository_json(repo: Repository) -> JsonValue {
 
 fn publication_subject_json(subject: RoadmapPublicationSubject) -> JsonValue {
   json_object(members: [
-    json_kv(key: "node_id", value: json_string(s: subject.node_id)),
+    json_kv(key: "node_id", value: json_string(s: subject.node_id as String)),
     json_kv(key: "attempt_key", value: json_string(s: subject.attempt_key)),
     json_kv(
       key: "repository",
@@ -870,7 +873,18 @@ fn publication_repository_decode(doc: JsonValue) -> Repository? {
 fn publication_subject_decode(doc: JsonValue) -> PublicationSubjectDecode {
   match publication_receipt_member(doc: doc, key: "node_id") {
     ReceiptMemberUnreadable { reason: _ } => subject_member_missing(member: "node_id")
-    ReceiptMemberRead { value: node_id } =>
+    ReceiptMemberRead { value: node_key } => {
+      let read = attempt_subject_of_key(key: node_key)
+      match read {
+        AttemptSubjectNotMinted { key: _ } => SubjectUndecodable { reason: attempt_subject_refusal_detail(read: read, located: "the publication subject") }
+        AttemptSubjectUnaddressable { key: _ } => SubjectUndecodable { reason: attempt_subject_refusal_detail(read: read, located: "the publication subject") }
+        AttemptSubjectMinted { identity: node_id } => publication_subject_decode_of(doc: doc, node_id: node_id)
+      }
+    }
+  }
+}
+
+fn publication_subject_decode_of(doc: JsonValue, node_id: MintedIdentity) -> PublicationSubjectDecode {
       match publication_receipt_member(doc: doc, key: "attempt_key") {
         ReceiptMemberUnreadable { reason: _ } => subject_member_missing(member: "attempt_key")
         ReceiptMemberRead { value: attempt_key } =>
@@ -910,7 +924,6 @@ fn publication_subject_decode(doc: JsonValue) -> PublicationSubjectDecode {
             JsonMemberNotAnObject => subject_member_missing(member: "repository")
           }
       }
-  }
 }
 
 fn publication_receipt_decode_document(doc: JsonValue) -> PublicationReceiptDecode {
@@ -990,7 +1003,7 @@ fn publication_receipt_subject_match(
   found: RoadmapPublicationSubject,
 ) -> PublicationSubjectMatch {
   if found.node_id != expected.node_id {
-    SubjectDiffers { field: "node_id", expected: expected.node_id, found: found.node_id }
+    SubjectDiffers { field: "node_id", expected: expected.node_id as String, found: found.node_id as String }
   } else if found.attempt_key != expected.attempt_key {
     SubjectDiffers {
       field: "attempt_key",

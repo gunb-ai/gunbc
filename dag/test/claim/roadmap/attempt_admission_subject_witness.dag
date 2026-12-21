@@ -1,10 +1,11 @@
 module test.claim.roadmap.attempt_admission_subject_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.content_hash { Sha1Digest, Sha1DigestHex, content_hash_eq_structural }
 import extdeps.git.object_store { GitObjectId, GitSha1ObjectId, git_object_id_eq }
 import gunbc.merge_admission_subject { parse_git_object_id_wire }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+
 import gunbc.roadmap.roadmap_execution_contract {
   ExecutionContract, ExecutionContractUnspecified, PathsUnrestricted, PathsAllowed, CargoFmtValidation,
   CargoTestValidation, CargoCapability, PublicWorktreeLayout, PinnedPublicPlusLocalRoot,
@@ -20,7 +21,7 @@ import gunbc.roadmap.roadmap_dispatch_destination {
   admit_attempt_subject, join_attempt_subject, attempt_admission_subject_identity,
 }
 
-data fixture_node: RoadmapNodeIdentity = "rnfx_ADMISSIONSUBJECT000000001" as RoadmapNodeIdentity
+data fixture_node: MintedIdentity = "rnfx_ADMISSIONSUBJECT000000001" as MintedIdentity
 
 fn fixture_admission(change: String) -> AttemptSubjectAdmission {
   let base_id = parse_git_object_id_wire(raw: if change == "invalid_base" { "sha1:x" }
@@ -56,7 +57,7 @@ fn fixture_admission(change: String) -> AttemptSubjectAdmission {
         else { DestinationDefaultBranchObserved { branch: if change == "branch" { "release" } else if change == "empty_branch" { "" } else { "main" } } },
     } } }
   admit_attempt_subject(
-    node: if change == "node" { "rnfx_ADMISSIONSUBJECT000000002" as RoadmapNodeIdentity } else { fixture_node },
+    node: if change == "node" { "rnfx_ADMISSIONSUBJECT000000002" as MintedIdentity } else { fixture_node },
     destination: destination,
     base: base,
     public_revision: public_revision,
