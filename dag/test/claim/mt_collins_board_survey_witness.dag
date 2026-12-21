@@ -10,7 +10,7 @@ import product.printed_chassis.mt_collins_board_survey {
   CollinsBoardSurvey, SurveySpan, SurveyFeature, CollinsBoardEdge, CollinsMountingHole,
   CollinsEdgeA, CollinsEdgeB, CollinsEdgeC, CollinsEdgeD, CollinsEdgeE, CollinsEdgeF, CollinsEdgeG, CollinsEdgeH, CollinsEdgeI, CollinsEdgeJ,
   CollinsMh3, CollinsMh5, CollinsMh9, CollinsMh12,
-  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres, SpanStatedByOperator,
+  SurveyEdge, SurveyHoleCentre, TapeInchSixteenths, RulerMillimetres,
   CollinsSurveySolved, CollinsSurveyRefused,
   SurveySpanOffAxis, SurveyAxisRefused, SurveyHoleOutsideOutline, SurveyDatumNotExtreme, SurveyOutlineCornerUndefined,
   SurveyedEdge, SurveyedHole,
@@ -18,7 +18,7 @@ import product.printed_chassis.mt_collins_board_survey {
 }
 import product.printed_chassis.cassette_profiles { mt_collins_profile }
 import product.printed_chassis.cassette_profile { BoardOutlineKnown, BoardOutlinePending }
-import product.printed_chassis.board_mechanical_reference { MeasuredLocationReference, StandardLocationReference, ImageLocationReference, MountingReferencePending }
+import product.printed_chassis.board_mechanical_reference { MeasuredLocationReference, StandardLocationReference, ImageLocationReference, MountingReferencePending, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ResolutionAssumedFromStatedUnit }
 
 fn recorded() -> CollinsBoardSurvey { collins_board_survey_2026_12_21.value }
 
@@ -140,6 +140,8 @@ test fn the_collins_cassette_profile_reads_the_survey() -> Bool {
   }
   let mounting = match mt_collins_profile.mounting {
     MeasuredLocationReference { reading: r } => count(r.points) == 10 && count(r.edges) == 10 && count(r.published) == 1
+      && all(r.points, p => match p.assignment { SpanPairOrderInferredFromPhotograph => true SpanStatedByOperator => false })
+      && match r.resolution { ResolutionAssumedFromStatedUnit => true }
     StandardLocationReference { roster: _ } => false
     ImageLocationReference { reading: _ } => false
     MountingReferencePending { read_obligation: _ } => false

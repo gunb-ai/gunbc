@@ -10,11 +10,12 @@ import std.checked_arithmetic { checked_int_to_nat }
 import std.realization_width { int_max }
 import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
 import std.affine_space { Point2, point2 }
-import std.orthogonal_geometry { Axis2, Axis2X, Axis2Y, OrthogonalLoop2, OrthogonalRefusal, OrthogonalReady, OrthogonalRefused, orthogonal_loop2, loop2_contains_point, axis2_eq }
+import std.orthogonal_geometry { Axis2, Axis2X, Axis2Y, OrthogonalLoop2, OrthogonalRefusal, OrthogonalReady, OrthogonalRefused, orthogonal_loop2, loop2_contains_box, axis2_eq }
 import std.interval_difference_constraints { DifferenceBound, NodeInterval, DifferenceSystemRefusal, DifferenceSystemSolved, DifferenceSystemRefused, solve_difference_system, solved_interval }
 import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
+import product.printed_chassis.board_mechanical_reference { SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -34,10 +35,6 @@ type LengthReading
   | RulerHalfMillimetres { half_millimetres: Nat }
   | ObservedFlush
 
-type SpanAssignmentStanding
-  = SpanStatedByOperator
-  | SpanPairOrderInferredFromPhotograph
-
 type SurveySpan {
   axis: Axis2
   low: SurveyFeature
@@ -45,8 +42,6 @@ type SurveySpan {
   reading: LengthReading
   assignment: SpanAssignmentStanding
 }
-
-type ReadingResolutionStanding = ResolutionAssumedFromStatedUnit
 
 type CollinsBoardSurvey {
   outline: List<CollinsBoardEdge>
@@ -312,7 +307,7 @@ fn outline_corners(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdge>) -
 }
 
 fn hole_box_inside(outline: OrthogonalLoop2, h: SurveyedHole) -> Bool {
-  all([h.from_left.low_nm, h.from_left.high_nm], x => all([h.from_front.low_nm, h.from_front.high_nm], y => loop2_contains_point(l: outline, p: point2(frame: collins_board_frame(), x: x, y: y))))
+  loop2_contains_box(l: outline, min: point2(frame: collins_board_frame(), x: h.from_left.low_nm, y: h.from_front.low_nm), max: point2(frame: collins_board_frame(), x: h.from_left.high_nm, y: h.from_front.high_nm))
 }
 
 fn datum_is_extreme(edges: List<SurveyedEdge>, datum: CollinsBoardEdge) -> Bool {
@@ -384,4 +379,13 @@ fn covering_envelope(edges: List<SurveyedEdge>) -> SurveyEnvelope? {
       Present { value: d } => Present { value: SurveyEnvelope { width: w, depth: d } }
     }
   }
+}
+
+fn feature_is_hole(f: SurveyFeature, h: CollinsMountingHole) -> Bool {
+  match f { SurveyEdge { edge: _ } => false SurveyHoleCentre { hole: x } => x == h }
+}
+
+fn hole_assignment(survey: CollinsBoardSurvey, h: CollinsMountingHole) -> SpanAssignmentStanding {
+  let touching = filter(survey.spans, s => feature_is_hole(f: s.low, h: h) || feature_is_hole(f: s.high, h: h))
+  if any(touching, s => match s.assignment { SpanPairOrderInferredFromPhotograph => true SpanStatedByOperator => false }) { SpanPairOrderInferredFromPhotograph } else { SpanStatedByOperator }
 }

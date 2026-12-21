@@ -27,10 +27,12 @@ type ImageMountReading {
  source:ExternalAuthority,source_read:SpecificationCitationReadReceipt,
  standing:BoardLocationStanding,coverage:ImageMountCoverage,accuracy:ImageMountAccuracy
 }
+type SpanAssignmentStanding = SpanStatedByOperator | SpanPairOrderInferredFromPhotograph
+type ReadingResolutionStanding = ResolutionAssumedFromStatedUnit
 type MeasuredMountKind = KeyholePadRoundEnd
 type MeasuredMountFastening = FasteningUndetermined
 type MeasuredMountPoint {
- label:NonEmptyStr,kind:MeasuredMountKind,
+ label:NonEmptyStr,kind:MeasuredMountKind,assignment:SpanAssignmentStanding,
  from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
 }
 type MeasuredOutlineEdge {letter:NonEmptyStr,place:NonEmptyStr,axis:NonEmptyStr,low_nm:Int,high_nm:Int}
@@ -38,7 +40,7 @@ type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
  envelope_width:Micrometer,envelope_depth:Micrometer,
- published:List<PublishedExtent>,fastening:MeasuredMountFastening,standing:CitedFigureStanding
+ published:List<PublishedExtent>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,standing:CitedFigureStanding
 }
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
@@ -157,11 +159,13 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"evidence",value:cited_figure_json(standing:r.standing)),
  json_kv(key:"datum",value:json_string(s:match r.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left corner of the measured outline's bounding box; X right from the left edge, depth rearward from the front edge."})),
  json_kv(key:"fastening",value:json_string(s:match r.fastening {FasteningUndetermined=>"undetermined: keyhole slot geometry and the stud or screw form are unmeasured"})),
+ json_kv(key:"resolution",value:json_string(s:match r.resolution {ResolutionAssumedFromStatedUnit=>"assumed: each reading good to half its stated unit (1/32 in, 0.5 mm or 0.25 mm; a flush statement to 0.5 mm); not stated by the observer"})),
  json_kv(key:"envelope_um",value:json_array(elements:[json_int(n:micrometer_count(m:r.envelope_width)),json_int(n:micrometer_count(m:r.envelope_depth))])),
  json_kv(key:"edges",value:json_array(elements:map(r.edges,e=>json_object(members:[json_kv(key:"edge",value:json_string(s:e.letter)),json_kv(key:"place",value:json_string(s:e.place)),json_kv(key:"axis",value:json_string(s:e.axis)),json_kv(key:"low_nm",value:json_int(n:e.low_nm)),json_kv(key:"high_nm",value:json_int(n:e.high_nm))])))),
  json_kv(key:"points",value:json_array(elements:map(r.points,p=>json_object(members:[
  json_kv(key:"label",value:json_string(s:p.label)),
  json_kv(key:"feature",value:json_string(s:match p.kind {KeyholePadRoundEnd=>"keyhole pad, centre of the round end"})),
+ json_kv(key:"pair_assignment",value:json_string(s:match p.assignment {SpanStatedByOperator=>"stated by the observer" SpanPairOrderInferredFromPhotograph=>"which reading belongs to which edge was inferred from a photograph"})),
  json_kv(key:"from_left_nm",value:json_array(elements:[json_int(n:p.from_left_low_nm),json_int(n:p.from_left_high_nm)])),
  json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:p.from_front_low_nm),json_int(n:p.from_front_high_nm)]))
  ])))),
