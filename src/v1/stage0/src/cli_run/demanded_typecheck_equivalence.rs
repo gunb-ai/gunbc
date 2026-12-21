@@ -1153,7 +1153,7 @@ fn service_op_surface_in_the_pull_request_decode_witness_entry_is_realized() {
 // grain with NoSuchVariable { name: "github.Pulls" } since #16156 -- a real production instrument
 // (it blocks #16251's stage0 partition projection). Mirrors main.rs's run path exactly:
 // resolve -> make_eval_context (Wet, non-claim) -> bind_run_args_for_entry ->
-// run_in_context_with_args. RED at main (BB fcc42fff), must be GREEN at head.
+// evaluate_entry. RED at main (BB fcc42fff), must be GREEN at head.
 #[test]
 fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
     std::thread::Builder::new()
@@ -1199,7 +1199,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                     panic!("main_wet_one argv admission refused: {message}");
                 }
             };
-            let result = crate::v1_interpreter::run_in_context_with_args(
+            let result = crate::v1_interpreter::evaluate_entry(
                 &ctx,
                 "main_wet_one",
                 &bound,
@@ -1610,7 +1610,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      nothing, and the entry that declares it refuses its own launch"
                 );
                 assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
-                let text = std::fs::read_to_string(root.join(&file))
+                let text = std::fs::read_to_string(root.join(file))
                     .expect("the declaring entry file must exist");
                 let entry_fns = defined_function_names(&text);
                 let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
@@ -2259,7 +2259,7 @@ fn with_frame_reference_run(
                 source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            check(crate::v1_interpreter::run_in_context(&ctx, root));
+            check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
         })
         .unwrap()
         .join()

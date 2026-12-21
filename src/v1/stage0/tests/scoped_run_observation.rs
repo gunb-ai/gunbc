@@ -162,6 +162,54 @@ fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
 }
 
 #[test]
+fn reuse_requires_the_linked_sources_and_the_complete_toolchain_stamp() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use v1_compiler::cli_run::build_slice_identity::build_slice_files;
+    use v1_compiler::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY;
+
+    let (root, unrelated) = primary_fixture();
+    for (relative, path) in build_slice_files(&repo_root()).unwrap() {
+        let dest = root.join(relative);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::copy(path, dest).unwrap();
+    }
+    let rustc = root.join("test-rustc");
+    fs::write(
+        &rustc,
+        "#!/bin/sh\n[ \"$*\" = '--version --verbose' ] && [ \"$PWD\" = \"$CANDIDATE\" ] || exit 2\nprintf '%s\\n' \"$STAMP\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&rustc, fs::Permissions::from_mode(0o755)).unwrap();
+    let verify = |stamp: &str| {
+        Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .args(["stage0", "verify-compiler"])
+            .arg(&root)
+            .arg(&rustc)
+            .env("STAMP", stamp)
+            .env("CANDIDATE", &root)
+            .output()
+            .unwrap()
+    };
+    let stamp = CARRIED_BUILD_TOOLCHAIN_IDENTITY.replace("; ", "\n");
+    let first = verify(&stamp);
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(
+        String::from_utf8(first.stdout).unwrap().trim(),
+        v1_compiler::closure_identity::carried_compiler_identity()
+    );
+    fs::write(unrelated, "module test.another_revision\n").unwrap();
+    assert!(verify(&stamp).status.success());
+    assert!(!verify(&format!("{stamp}\nLLVM version: changed"))
+        .status
+        .success());
+    assert!(!verify("").status.success());
+    fs::write(root.join("Cargo.toml"), "changed").unwrap();
+    assert!(!verify(&stamp).status.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_them() {
     use std::os::unix::fs::PermissionsExt;
     let (root, entry) = primary_fixture();
@@ -256,6 +304,10 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
     assert!(!missing.status.success(), "{missing:?}");
     let cold = both(&staged);
     assert!(cold.status.success(), "{cold:?}");
+    assert!(
+        stderr(&cold).contains("readbacks after writes=2"),
+        "{cold:?}"
+    );
     assert_eq!(
         stderr(&cold).matches("prepare-programs: ready").count(),
         2,
@@ -264,6 +316,20 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
     std::fs::rename(&staged, &installed).unwrap();
     let warm = both(&installed);
     assert!(warm.status.success(), "{warm:?}");
+    assert!(
+        stderr(&warm).contains("readbacks after writes=0"),
+        "{warm:?}"
+    );
+    let keys = |out: &Output| {
+        stderr(out)
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("prepare-programs: ready ")
+                    .map(String::from)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&cold), keys(&warm));
     assert_eq!(
         stderr(&warm)
             .matches("[resolved-program] reuse key=")
@@ -308,6 +374,35 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
         stderr(&still_warm).contains("[resolved-program] reuse key="),
         "{still_warm:?}"
     );
+    change_message("mixed");
+    let mixed = both(&installed);
+    assert!(mixed.status.success(), "{mixed:?}");
+    assert_eq!(
+        stderr(&mixed)
+            .matches("[resolved-program] reuse key=")
+            .count(),
+        1
+    );
+    assert!(
+        stderr(&mixed).contains("readbacks after writes=2"),
+        "{mixed:?}"
+    );
+    assert_eq!(keys(&mixed)[0], keys(&warm)[0]);
+    assert_ne!(keys(&mixed)[1], keys(&warm)[1]);
+    change_message("reverse");
+    let reverse = prepare(&installed)
+        .arg(&other)
+        .arg("second_failure")
+        .arg(&entry)
+        .arg("exit_failure")
+        .output()
+        .unwrap();
+    assert!(reverse.status.success(), "{reverse:?}");
+    assert!(
+        stderr(&reverse).contains("readbacks after writes=1"),
+        "{reverse:?}"
+    );
+    assert_eq!(keys(&reverse)[1], keys(&warm)[0]);
     std::fs::remove_dir_all(root).unwrap();
 }
 

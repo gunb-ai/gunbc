@@ -100,6 +100,7 @@ pub fn eval_symbol_lexeme(
     Ok(str_value(sym))
 }
 
+#[cfg(test)]
 fn nullary_connective_variant(ctx: &InterpContext, name: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Connective"),
@@ -108,6 +109,7 @@ fn nullary_connective_variant(ctx: &InterpContext, name: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn atom_connective_variant(ctx: &InterpContext, identity: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Connective"),
@@ -116,6 +118,7 @@ fn atom_connective_variant(ctx: &InterpContext, identity: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_kind_type_node(ctx: &InterpContext, connective: Value) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeKind"),
@@ -124,6 +127,7 @@ fn node_kind_type_node(ctx: &InterpContext, connective: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn synthetic_occurrence(ctx: &InterpContext) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeOccurrenceIdentity"),
@@ -132,6 +136,7 @@ fn synthetic_occurrence(ctx: &InterpContext) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_record(ctx: &InterpContext, kind: Value, children: Vec<Value>) -> Value {
     Value::Record {
         type_name: ctx.sym("Node"),
@@ -146,6 +151,7 @@ fn node_record(ctx: &InterpContext, kind: Value, children: Vec<Value>) -> Value 
     }
 }
 
+#[cfg(test)]
 fn edge_named(ctx: &InterpContext, name: &str, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -163,14 +169,7 @@ fn edge_named(ctx: &InterpContext, name: &str, target: Value) -> Value {
     }
 }
 
-fn unit_type_node(ctx: &InterpContext) -> Value {
-    node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Conj")),
-        vec![],
-    )
-}
-
+#[cfg(test)]
 fn type_expr_authored_name(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     type_expr: &Rc<Node>,
@@ -204,6 +203,7 @@ fn type_expr_authored_name(
     String::new()
 }
 
+#[cfg(test)]
 fn marshal_type_expr_ref(
     ctx: &InterpContext,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -222,32 +222,7 @@ fn marshal_type_expr_ref(
     ))
 }
 
-fn marshal_variant_arm_target(
-    ctx: &InterpContext,
-    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    variant: &Rc<Node>,
-) -> InterpResult<Value> {
-    if variant.children.is_empty() {
-        return Ok(unit_type_node(ctx));
-    }
-    let mut edges = Vec::with_capacity(variant.children.len());
-    for field in variant.children.iter() {
-        let field_name = authored_name_at(si.clone(), field.clone());
-        let type_expr = field
-            .inferred
-            .as_ref()
-            .and_then(|inf| inferred_to_node(inf.clone()))
-            .unwrap_or_else(|| field_node_type_expr(field.clone()));
-        let target = marshal_field_binder(ctx, si, field, &field_name, &type_expr)?;
-        edges.push(edge_named(ctx, &field_name, target));
-    }
-    Ok(node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Conj")),
-        edges,
-    ))
-}
-
+#[cfg(test)]
 fn core_edge_value(ctx: &InterpContext, marker: &str, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -279,6 +254,7 @@ fn core_edge_value(ctx: &InterpContext, marker: &str, target: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 // ONE std.optional LAYER over a payload: an Instantiation whose head is the declaration reference
 // std.optional.Optional and whose second child is the payload, the node v2.std.optional_layers
 // wrap_type_node_occupancy builds at depth one (differential claim:
@@ -316,6 +292,7 @@ fn optional_layer_node(ctx: &InterpContext, payload: Value) -> Value {
     )
 }
 
+#[cfg(test)]
 // A DECLARED FIELD IS A BINDER NODE, the one shape v2.std.node_query binder_node builds and
 // declared_field_list reads: a Conj of a BinderTypeEdge to the field's type and, when the field
 // declares a default, a BinderDefaultEdge. An optional field (`f: T?`) targets one std.optional layer over its
@@ -389,68 +366,7 @@ fn marshal_field_binder(
     ))
 }
 
-pub fn marshal_disj_type_item(
-    ctx: &InterpContext,
-    si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    item: &Rc<Node>,
-) -> InterpResult<Value> {
-    if item.connective != Connective::Disj {
-        return Err(InterpError::TypeError {
-            msg: "marshal_disj_type_item: type is not a closed coproduct (Disj)".to_string(),
-        });
-    }
-    let mut edges = Vec::with_capacity(item.children.len());
-    for child in item.children.iter() {
-        let label = authored_name_at(si.clone(), child.clone());
-        let target = marshal_variant_arm_target(ctx, si, child)?;
-        edges.push(edge_named(ctx, &label, target));
-    }
-    Ok(node_record(
-        ctx,
-        node_kind_type_node(ctx, nullary_connective_variant(ctx, "Disj")),
-        edges,
-    ))
-}
-
-pub(crate) fn data_item_declared_type_name(
-    item: &Rc<Node>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    match item.type_annotation.as_ref() {
-        Some(ann) => {
-            let authored = authored_name_at(source_indices.clone(), ann.clone());
-            if authored.is_empty() {
-                ann.name.clone()
-            } else {
-                authored
-            }
-        }
-        None => String::new(),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypeRow {
-    pub module_path: String,
-    pub decl_name: String,
-    pub type_name: String,
-    pub rel_path: String,
-}
-
-/// Every source this walk ACCOUNTED FOR, whether or not it declared any `data`.
-///
-/// EXISTENCE BEFORE MEANING. A consumer asking "is every declared row rostered" cannot answer
-/// from the rows alone: a source that contributed no row and a source the walk never reached
-/// render identically in a list of rows, and "it did not parse" is not an exclusion policy. The
-/// module inventory is therefore returned beside the rows, so a caller can join it against the
-/// files on disk and refuse, naming the source, for anything unaccounted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataDeclTypePopulation {
-    pub rows: Vec<DataDeclTypeRow>,
-    /// `(module_path, rel_path)` for every module this walk read, in path order.
-    pub accounted_modules: Vec<(String, String)>,
-}
-
+#[cfg(test)]
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -468,6 +384,7 @@ fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn atom_identity_node(ctx: &InterpContext, identity: &str) -> Value {
     node_record(
         ctx,
@@ -476,6 +393,7 @@ fn atom_identity_node(ctx: &InterpContext, identity: &str) -> Value {
     )
 }
 
+#[cfg(test)]
 fn nullary_behavior_variant(ctx: &InterpContext, name: &str) -> Value {
     Value::Variant {
         type_name: ctx.sym("Behavior"),
@@ -484,6 +402,7 @@ fn nullary_behavior_variant(ctx: &InterpContext, name: &str) -> Value {
     }
 }
 
+#[cfg(test)]
 fn node_kind_computation_node(ctx: &InterpContext, behavior: Value) -> Value {
     Value::Variant {
         type_name: ctx.sym("NodeKind"),
@@ -492,6 +411,7 @@ fn node_kind_computation_node(ctx: &InterpContext, behavior: Value) -> Value {
     }
 }
 
+#[cfg(test)]
 fn literal_source_lexeme(
     node: &Rc<Node>,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -784,6 +704,7 @@ fn sort_decl_facts(out: &mut [DeclFactRaw]) {
     });
 }
 
+#[cfg(test)]
 /// The KEYED declaration read: the census rows whose `qualified_name` is in `qualified_names`,
 /// without walking the pool. A top-level item's qualified name is its module + "." + its name, so
 /// the module is the name minus its last segment; each module's files are located from the NAME

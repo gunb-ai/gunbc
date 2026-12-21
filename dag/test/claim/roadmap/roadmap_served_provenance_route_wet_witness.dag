@@ -1,6 +1,8 @@
 module test.claim.roadmap.roadmap_served_provenance_route_wet_witness
 
 import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import test.claim.roadmap.roadmap_projection_reuse_witness { projection_snapshot, inputs_for }
 import std.types { String, NonEmptyStr, FilePath }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout, instance_receipts_dir }
@@ -20,6 +22,7 @@ import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_re
 import gunbc.roadmap.roadmap_served_observation {
   ServedObservationSnapshot, ServedObservationSurface, ServedObservationSource,
   StandingsJson,
+  ProjectionJson, served_projection_previous_body, served_observation_body_path_for_instance,
   served_observation_write_for_instance, served_observation_kind_key, served_provenance_unrecorded_word,
   served_provenance_surface_field, served_provenance_standing_field,
   served_provenance_observed_at_field, served_provenance_age_field,
@@ -127,4 +130,28 @@ test fn the_served_stored_surface_route_carries_the_account_of_the_bytes_it_read
     && header_value(headers: r.headers, name: served_provenance_verdict_field) != ""
     && header_value(headers: r.headers, name: served_provenance_verdict_cause_field) != ""
     && header_value(headers: r.headers, name: served_provenance_identity_field) != ""
+}
+
+test fn only_intact_projection_bytes_are_reusable_from_a_previous_tick() -> Bool {
+  match inputs_for() {
+    Absent => false
+    Present { value: inputs } => {
+      let root = fresh_root()
+      let instance = wet_instance(root: root)
+      let placed = shell.Mkdir.Parents(path: instance_receipts_dir(instance_root: root) as FilePath)
+      let before = served_projection_previous_body(instance: instance, inputs: inputs)
+      let stored = served_observation_write_for_instance(
+        instance: instance, snapshot: projection_snapshot(), projection_inputs: Present { value: inputs },
+      )
+      let hit = served_projection_previous_body(instance: instance, inputs: inputs)
+      let changed = Filesystem.Write(
+        path: served_observation_body_path_for_instance(instance: instance, kind: ProjectionJson),
+        content: "body from another snapshot",
+      )
+      let after = served_projection_previous_body(instance: instance, inputs: inputs)
+      let cleared = shell.Remove.RecursiveForce(path: root as FilePath)
+      placed.success && written(stored) && changed.success && cleared.success
+        && before == none && hit == Present { value: "prior projection" } && after == none
+    }
+  }
 }

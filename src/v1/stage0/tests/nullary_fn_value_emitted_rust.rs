@@ -67,7 +67,12 @@ fn unique_rlib(deps: &Path, name: &str) -> PathBuf {
 fn nullary_fn_value_emits_buildable_rust_equal_to_the_interpreter() {
     let resolved = compile_to_resolved(source());
     let graph = resolved.graph.as_ref().expect("resolved graph");
-    let interpreted = match v1_interpreter::run(graph, resolved.source_indices.clone(), "probe") {
+    let probe_ctx = v1_compiler::cli_run::make_eval_context(
+        graph,
+        resolved.source_indices.clone(),
+        v1_interpreter::ExecutionMode::Wet,
+    );
+    let interpreted = match v1_interpreter::evaluate_entry(&probe_ctx, "probe", &[]) {
         Ok(Value::Int(n)) => n,
         other => panic!("interpreter did not produce an Int: {other:?}"),
     };

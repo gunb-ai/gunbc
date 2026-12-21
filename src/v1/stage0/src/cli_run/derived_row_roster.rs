@@ -29,7 +29,8 @@
 //! rows, and the parse sweep, the module indexes and entry lookup see one population. The parse
 //! sweep is load-bearing: modules import each roster (`gunbc.design_ledgers`,
 //! `gunbc.ledger_row_coherence`, and for rung drops `gunbc.rung_drop.standing` and its readers),
-//! and the parse join reads that module from the sweep index, or reports `RosterModuleAbsent`.
+//! so the parse sweep must index the rendered roster module beside the files for those imports to
+//! resolve.
 //!
 //! An earlier realization wrote a gitignored `roster.dag` into the row directory on every walk.
 //! That made every invocation dirty its own checkout, so deploy candidate admission refused the
@@ -72,14 +73,6 @@ pub use crate::source_layout_seed_projection_generated::{
     GUNBC_RECURRING_FAILURE_MODE, GUNBC_RUNG_DROP,
 };
 
-/// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is
-/// specific to that ledger: its directory holds rows only, so every file must be a member. The
-/// rung-drop directory also holds helper modules, so for it the type-selected membership and the
-/// parse join's `DeclaredNotRostered` are the whole check.
-pub const ROW_MODULE: &str = GUNBC_RECURRING_FAILURE_MODE.row_module;
-pub const ROSTER_MODULE: &str = GUNBC_RECURRING_FAILURE_MODE.roster_module;
-pub const ROW_DIR_REL: &str = GUNBC_RECURRING_FAILURE_MODE.row_dir_rel;
-
 /// Which derived roster, if any, `rel` IS -- under any sweep root.
 ///
 /// THE ROSTER HAS NO BASE SIDE IN A DIFF, WHICH IS THE WHOLE REASON THIS PREDICATE EXISTS.
@@ -102,6 +95,7 @@ pub fn is_derived_roster_path(rel: &str) -> bool {
     derived_roster_at(rel).is_some()
 }
 
+#[cfg(test)]
 /// The sweep-root prefix of a derived roster path: `dag/gunbc/recurring_failure_mode/roster.dag`
 /// -> `dag`. `None` when `rel` is not a roster path.
 pub fn roster_root_prefix(rel: &str) -> Option<&str> {

@@ -34,7 +34,8 @@ import v2.std.data_initializer_identity {
   ProjectionRowAdmitted,
   ProjectionRowKindNotDataItem,
   ProjectionRowKindUnrecognized,
-  data_initializer_projection_structural_admit
+  data_initializer_projection_structural_admit,
+  decl_fact_qualified_path_optional
 }
 import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
 import v2.std.node {
@@ -145,10 +146,10 @@ fn dip_rows_write(rows: List<DeclFact>, candidate: DeclFact) -> Bool {
 }
 
 fn dip_row_is_the_written_one(row: DeclFact, candidate: DeclFact) -> Bool {
-  match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: row) {
+  match decl_fact_qualified_path_optional(fact: row) {
     Absent => false
     Present { value: row_path } =>
-      match v2.std.data_initializer_identity.decl_fact_qualified_path_optional(fact: candidate) {
+      match decl_fact_qualified_path_optional(fact: candidate) {
         Absent => false
         Present { value: candidate_path } =>
           row_path == candidate_path

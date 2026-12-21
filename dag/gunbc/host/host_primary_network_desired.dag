@@ -7,9 +7,14 @@ import std.measure { ByteSize }
 import product.host_identity { HostIdentity }
 import extdeps.network.mac { Eui48Address }
 import extdeps.netplan.netplan { NetplanRenderer }
-import gunbc.host.host_primary_network_observed { OperatorHandNetworkChange, srv1_primary_network_receipt_2026_10_25, srv1_hand_move_to_1g }
+import gunbc.fleet.site_router_site { SiteRouterSite, site_router_01 }
+import gunbc.host.host_primary_network_observed { srv1_primary_network_receipt_2026_10_25, dan_primary_network_receipt_2026_12_19 }
 
 type PrimaryAddressing = PrimaryDhcp4 { route_metric: Nat? }
+
+type PrimaryAttachment
+  = PrimaryOnRecordedLan
+  | PrimaryBehindSiteRouter { site: SiteRouterSite }
 
 type HostPrimaryNetworkDesired {
   host: HostIdentity
@@ -17,7 +22,7 @@ type HostPrimaryNetworkDesired {
   renderer: NetplanRenderer
   addressing: PrimaryAddressing
   mtu: ByteSize
-  adopted: OperatorHandNetworkChange
+  attachment: PrimaryAttachment
 }
 
 data srv1_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetworkDesired {
@@ -26,7 +31,16 @@ data srv1_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetwor
   renderer: srv1_primary_network_receipt_2026_10_25.renderer,
   addressing: PrimaryDhcp4 { route_metric: Present { value: srv1_primary_network_receipt_2026_10_25.lease.route_metric } },
   mtu: srv1_primary_network_receipt_2026_10_25.mtu,
-  adopted: srv1_hand_move_to_1g,
+  attachment: PrimaryOnRecordedLan,
 }
 
-data host_primary_network_rows: List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired]
+data dan_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetworkDesired {
+  host: dan_primary_network_receipt_2026_12_19.host,
+  nic: dan_primary_network_receipt_2026_12_19.lease.holder,
+  renderer: dan_primary_network_receipt_2026_12_19.renderer,
+  addressing: PrimaryDhcp4 { route_metric: none },
+  mtu: dan_primary_network_receipt_2026_12_19.mtu,
+  attachment: PrimaryBehindSiteRouter { site: site_router_01 },
+}
+
+data host_primary_network_rows: List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired, dan_primary_network_desired]

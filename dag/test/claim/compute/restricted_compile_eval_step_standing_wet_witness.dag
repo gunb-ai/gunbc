@@ -9,7 +9,7 @@ import std.optional { Present, Absent }
 import std.algebra { skip }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.measure { eval_step_count_value }
-import gunbc.compute.restricted_compile_units { restricted_compile_claim_command }
+import gunbc.compute.restricted_compile_units { restricted_compile_claim_command, restricted_compile_claim_recorded_line }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimRunOutcomes, RestrictedClaimRunDecided, RestrictedClaimVerdict,
@@ -29,7 +29,7 @@ fn w_gunbc(labels: List<String>) -> String? {
     bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: concat(restricted_compile_claim_command() |> skip(n: 1), labels),
   )
-  if result.exit_code == 0 { Present { value: result.stdout } } else { none }
+  if result.exit_code == 0 { Present { value: join([result.stdout, restricted_compile_claim_recorded_line(labels: labels), concat("\tExit status: ", to_string(value: result.exit_code))], "\n") } } else { none }
 }
 
 fn w_decided(entry: String, functions: List<String>, labels: List<String>, stdout: String) -> RestrictedClaimRunOutcomes? {
