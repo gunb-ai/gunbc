@@ -1,0 +1,32 @@
+module gunbc.integration_concern.where_refined_receiver_loses_its_record_fields_at_emit
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern {
+  CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork,
+  where_refined_receiver_authorities, where_refined_receiver_base_revision,
+}
+
+data where_refined_receiver_loses_its_record_fields_at_emit: IntegrationConcern = IntegrationConcern {
+  identity: "where_refined_receiver_loses_its_record_fields_at_emit",
+  kind: SuspectedFork {
+    authorities: where_refined_receiver_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+    tail: [decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_receiver_has_callable_method_field"), decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_generic_method_call")],
+  },
+  question: "Who decides the members of a where-refined receiver? A call through `type Alias = Rec where pred` is admitted by the method route and stamped PlainMethodSemantics, because the field lookup reports no callable field through the refinement, and the emitter then renders a method call on the emitted struct. rustc refuses two of those shapes on the pinned channel: a callable field emits `o.clone().on_int(3)` on `Rc<Ops>` (E0599, field not a method); the simple-method spec template emits `(b.clone().len() as i64)` on the record struct `Rc<Bag>` (E0599, no method named len). The same source has two answers: the seed's judgment route accepts the call, the emitted program refuses it.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: where_refined_receiver_base_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_receiver_has_callable_method_field") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolve_known_method_node") }],
+      },
+      account: "Seen while pinning the field/method split in emit_typed_method_call (PR #18425, work item v1-tlc-field-calls). The two shapes were emitted at 60ccefd8927aecdc66928294dd60485153ddccaa and at that PR's head with byte-identical output, then built as the emitted cargo workspace on the pinned 1.93.0 channel: rustc reports E0599 field-not-a-method at the callable-field alias and E0599 no-method-named-len at the record-plus-spec-template alias. A where-refined alias over List<Int> keeps the spec template `(xs.clone().len() as i64)` and compiles, so the loss is in the receiver's field identity, not in the template table. No fix is attempted here: the field-call witness test.claim.v1_tlc_field_calls_witness drops the rows that would certify these emissions.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}
