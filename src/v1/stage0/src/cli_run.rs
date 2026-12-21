@@ -11809,11 +11809,7 @@ mod budget_completion_tests {
     /// The two clocks are asserted to be INDEPENDENTLY carried: a receipt that stored one
     /// value under both names would pass a weaker test while reintroducing the conflation.
     fn performance_receipt_carries_the_enforced_cpu_clock_beside_wall() {
-        let receipt = v1_interpreter::performance_receipt_from_witness(
-            9_000_000,
-            4_000_000,
-            77,
-        );
+        let receipt = v1_interpreter::performance_receipt_from_witness(9_000_000, 4_000_000, 77);
         assert_eq!(
             receipt.wall_nanos, 9_000_000,
             "wall is the measurement basis"
