@@ -853,6 +853,11 @@ fn srv1_host_root_effect(subject: NonEmptyStr, required: List<AuthorizationScope
   }
 }
 
+data github_repository_administration_held_by_no_principal: DivergenceReason = DivergenceReason {
+  statement: "repository Administration: write is held by no workflow token and no GitHub App (operator ruling 2026-12-19: none is granted it), so no approval-loop principal can perform the environment PUT; the operator runs the modeled entry in their own session with their own credential supplied as a file, and the entry reads the protection back" as NonEmptyStr,
+  dissolution: unbound_dissolution(description: "an operator ruling that admits repository Administration: write to one App, and an approval-loop authority adapter that performs the environment PUT and branch-policy POST under a redeemed ApprovalCapability with this entry's read-back" as NonEmptyStr),
+}
+
 data manual_api_effect_beside_unlanded_approval_adapter: DivergenceReason = DivergenceReason {
   statement: "the effect has an API surface, but the approval loop has no authority adapter that performs it under a redeemed capability, so an operator performs it by hand in their own session and the instruction text is the only record that it happened (completion_evidence is NoDischargeSiteModeled or a dashboard act no fold observes)" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "an authority adapter, registered against gunbc.auth.approval_device_redemption redeem_device_over_store, that performs this one effect under a redeemed ApprovalCapability and reads the result back, so the step's entry point requests the capability (gunbc.auth.access_request) instead of emitting an instruction. NOT satisfied by modeling the instruction, nor by a converge member that applies without post-apply readback" as NonEmptyStr),
@@ -958,6 +963,22 @@ data secret_copy_wet_site: PrivilegedEffectSite = PrivilegedEffectSite {
     },
     realized: RealizedOperatorSession { arm: OperatorTokenFile },
     divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
+  }
+
+data provision_arrival_environment_wet_site: PrivilegedEffectSite = PrivilegedEffectSite {
+    site: site(module_path: "gunbc.auth.github_environment_provision", decl_name: "provision_arrival_environment_wet"),
+    effect: PrivilegedEffect {
+      subject: "create or update one arrival GitHub deployment environment with its modeled protection (required reviewers from the ruled decision, custom branch policies holding exactly main) and read the protection back" as NonEmptyStr,
+      frequency: DeviceOnce,
+      reversibility: ReversibleByReapply,
+      surface: ApiSurface,
+      workload_identity: WorkloadIdentityUnbindable { cause: "the Actions token's Administration axis is none and no modeled GitHub App holds repository Administration: write; the operator ruled (2026-12-19) that no app gets it" as NonEmptyStr },
+      minted_reach: MintsNoCredential,
+      billing: NoBillingConsequence,
+      witness_discharge: NoWitnessDischarge,
+    },
+    realized: RealizedOperatorSession { arm: OperatorTokenFile },
+    divergence_reason: Present { value: github_repository_administration_held_by_no_principal },
   }
 
 data privileged_effect_registry: List<PrivilegedEffectSite> = [
@@ -1495,6 +1516,7 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
   },
   secret_copy_wet_site,
+  provision_arrival_environment_wet_site,
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.printer_delivery_wet_run", decl_name: "run"),
     effect: PrivilegedEffect {

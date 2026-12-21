@@ -21,6 +21,7 @@ import gunbc.auth.privileged_effect_registry {
   unrostered_unreasoned_divergences, rostered_but_not_diverging, follow_up_sites,
   reasoned_divergences, reasoned_divergences_with_fired_triggers,
   site_verdict, SiteVerdict, DivergenceReason, Conforms, DivergesWithReason, Diverges, SiteNotDecidable,
+  github_repository_administration_held_by_no_principal, provision_arrival_environment_wet_site,
   interim_gcp_iam_adapter_unlanded, secret_copy_wet_site,
   mtcollins1_boot_effect, privileged_effect_interlocks, privileged_effect_interlock_hold, interlocked_sites_missing_from_registry, rulings_without_a_rostered_interlock,
   ruling_roots_missing_from_registry, registry_sites_outside_ruling_roots,
@@ -872,6 +873,18 @@ test fn the_secret_copy_entry_selects_the_approval_route_and_states_the_unlanded
     v => selected_approved(s: v.selection)
       && match v.conformance {
         DivergesWithReason { reason: r } => (r.statement as String) == (interim_gcp_iam_adapter_unlanded.statement as String)
+        Conforms => false
+        Diverges => false
+        SiteNotDecidable { standing: _ } => false
+      }
+  }
+}
+
+test fn the_environment_entry_selects_the_approval_route_and_states_that_no_principal_holds_administration() -> Bool {
+  match site_verdict(row: provision_arrival_environment_wet_site) {
+    v => selected_approved(s: v.selection)
+      && match v.conformance {
+        DivergesWithReason { reason: r } => (r.statement as String) == (github_repository_administration_held_by_no_principal.statement as String)
         Conforms => false
         Diverges => false
         SiteNotDecidable { standing: _ } => false
