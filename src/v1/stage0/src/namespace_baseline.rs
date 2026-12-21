@@ -1,10 +1,9 @@
-//! Read revision sources and parse environments for the joint claim join and revision tests.
+//! Read revision sources and parse environments for revision tests.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::cli_run::declaration_index::{record_from_module, ModuleDeclarationRecord};
 use crate::cli_run::DAG_PARSE_SWEEP_ROOTS;
 
 // ---------------------------------------------------------------------------
@@ -93,66 +92,6 @@ pub fn diff_sides(name_status_z: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     (head_touched, base_side)
-}
-
-/// One base-side source parsed into records, or a refusal naming what could not be read.
-///
-/// A BASE FILE THAT DOES NOT PARSE IS AN UNOBSERVABLE BASELINE, NOT AN EMPTY ONE, and the
-/// difference decides the verdict of whatever compares against it. An earlier revision returned
-/// an empty vec as "the conservative direction" because it only made the caller quieter.
-/// Backwards, and review 56449 was right to reject it: rows with no base side are not deltas,
-/// so every row that file carried silently STOPS BEING COMPARED while the caller answers
-/// success — the empty-observation narrow, ⊥-as-answer conflated with ⊥-as-ignorance, strictly
-/// worse than the widen gunbc.design_argument::fail_closed forbids: a widen is expensive, a narrow is silently uncovered.
-///
-/// The head sweep refuses on diagnostics, so refusing here keeps both sides on ONE instrument.
-/// History is not this module's to repair — but "I cannot see the baseline" is a refusal to
-/// state, not a fact to assume.
-///
-/// Annotation binding cannot refuse (std.source_annotation attaches every comment to its gap), so
-/// the annotation-grain exception `fail_closed_gate_refuses_its_own_repair` once needed has no
-/// population: any diagnostic, or a file that produced no module, is an unobservable base.
-/// THE ENVIRONMENT IS REQUIRED, NOT DEFAULTED. A default would be the HEAD grammar, and this
-/// function's entire job is reading the BASE revision -- so a forgetful caller would read base text
-/// under head rules and answer confidently, which is
-/// `gunbc.recurring_failure_mode.base_readability_gate_refuses_a_grammar_change` itself. A caller
-/// that genuinely means the head environment says so at the call site.
-pub fn base_records(
-    rel: &str,
-    content: &str,
-    environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-) -> Result<Vec<ModuleDeclarationRecord>, String> {
-    let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
-        std::rc::Rc::new(
-            vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                path: rel.to_string(),
-                content: content.to_string(),
-            })]
-            .into(),
-        ),
-        environment,
-    );
-    if !fill.diagnostics.is_empty() {
-        return Err(format!(
-            "{rel} does not parse at the base revision ({} diagnostic(s)), so its base-side \
-             declarations cannot be read",
-            fill.diagnostics.len()
-        ));
-    }
-    let source_indices: std::rc::Rc<
-        im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>,
-    > = std::rc::Rc::new(
-        fill.newline_indices
-            .iter()
-            .fold(im::HashMap::new(), |acc, i| {
-                acc.update(i.file.clone(), i.clone())
-            }),
-    );
-    Ok(fill
-        .modules
-        .iter()
-        .map(|module| record_from_module(module, &source_indices, rel, &fill.occurrence_transport))
-        .collect())
 }
 
 // THE PARSE ENVIRONMENT OF A REVISION THAT IS NOT THE RUNNING BINARY'S.
