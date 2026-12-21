@@ -195,39 +195,40 @@ fn output_channel_word_declared(word: String) -> Bool {
 
 fn policy_pair_shape_refusal(value: String) -> String? {
   match list_find_first(xs: installed_policy_entries(value: value), predicate: e => !installed_policy_entry_is_well_formed(entry: e)) {
-    Present { value: e } => installed_output_policy_pair_refusal(entry: e)
+    Present { value: e } => Present { value: installed_output_policy_pair_refusal(entry: e) }
     Absent => none
   }
 }
 
 fn policy_unknown_channel_refusal(value: String) -> String? {
   match list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && !output_channel_word_declared(word: installed_policy_pair_channel(entry: e))) {
-    Present { value: e } => installed_output_policy_unknown_channel_refusal(word: installed_policy_pair_channel(entry: e))
+    Present { value: e } => Present { value: installed_output_policy_unknown_channel_refusal(word: installed_policy_pair_channel(entry: e)) }
     Absent => none
   }
 }
 
 fn policy_decision_word_refusal(value: String) -> String? {
   match list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && output_channel_word_declared(word: installed_policy_pair_channel(entry: e)) && optional_is_absent(output_decision_from_word(word: installed_policy_pair_decision(entry: e)))) {
-    Present { value: e } =>
-      installed_output_policy_decision_refusal(
+    Present { value: e } => Present {
+      value: installed_output_policy_decision_refusal(
         channel: installed_policy_pair_channel(entry: e),
         word: installed_policy_pair_decision(entry: e)
       )
+    }
     Absent => none
   }
 }
 
 fn policy_missing_channel_refusal(value: String) -> String? {
   match list_find_first(xs: output_channels, predicate: c => !any(installed_policy_entries(value: value), e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c))) {
-    Present { value: c } => installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: c))
+    Present { value: c } => Present { value: installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: c)) }
     Absent => none
   }
 }
 
 fn policy_duplicate_channel_refusal(value: String) -> String? {
   match list_find_first(xs: output_channels, predicate: c => count_where(xs: installed_policy_entries(value: value), predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c)) > 1) {
-    Present { value: c } => installed_output_policy_duplicate_channel_refusal(word: output_channel_word(channel: c))
+    Present { value: c } => Present { value: installed_output_policy_duplicate_channel_refusal(word: output_channel_word(channel: c)) }
     Absent => none
   }
 }
