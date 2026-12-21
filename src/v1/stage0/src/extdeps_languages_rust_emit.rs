@@ -160,31 +160,25 @@ pub fn rust_simple_method_specs() -> Rc<Vec<Rc<SimpleMethodSpec>>> {
     CACHED.with(|c: &Rc<Vec<Rc<SimpleMethodSpec>>>| c.clone())
 }
 
-pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
-    rust_simple_method_specs().iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, String>(),
-        |acc: Rc<HashMap<String, String>>, spec: Rc<SimpleMethodSpec>| {
-            v1_rt::rc_map_insert(acc, spec.method_name.clone(), spec.template.clone())
-        },
-    )
-}
-
-pub fn rust_method_wraps_result() -> Rc<HashMap<String, bool>> {
+pub fn rust_simple_method_spec(method_name: String) -> Option<Rc<SimpleMethodSpec>> {
     Rc::new({
         let mut __result = Vec::new();
         for s in rust_simple_method_specs().iter().cloned() {
-            if s.wraps_result.clone() {
+            if (s.method_name.clone() == method_name.clone()) {
                 __result.push(s);
             }
         }
         __result
     })
-    .iter()
+    .first()
     .cloned()
-    .fold(
-        v1_rt::rc_empty_map::<String, bool>(),
-        |acc: Rc<HashMap<String, bool>>, spec: Rc<SimpleMethodSpec>| {
-            v1_rt::rc_map_insert(acc, spec.method_name.clone(), true)
+}
+
+pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
+    rust_simple_method_specs().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, String>(),
+        |acc: Rc<HashMap<String, String>>, spec: Rc<SimpleMethodSpec>| {
+            v1_rt::rc_map_insert(acc, spec.method_name.clone(), spec.template.clone())
         },
     )
 }
@@ -538,10 +532,88 @@ pub fn rust_lambda_template() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn rust_impl_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "impl ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_dyn_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "dyn ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_move_prefix() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "move ".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_fn_trait_name() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Fn".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_fn_trait_signature(params: String, result: String) -> String {
+    v1_rt::concat(
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(rust_fn_trait_name(), "(".to_string()),
+                    params.clone(),
+                ),
+                ")".to_string(),
+            ),
+            rust_return_arrow(),
+        ),
+        result.clone(),
+    )
+}
+
+pub fn rust_callable_param_type(params: String, result: String, needs_static: bool) -> String {
+    {
+        let lifetime = if needs_static.clone() {
+            " + 'static".to_string()
+        } else {
+            "".to_string()
+        };
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(rust_impl_prefix(), rust_fn_trait_signature(params, result)),
+                " + Clone".to_string(),
+            ),
+            lifetime.clone(),
+        )
+    }
+}
+
+pub fn rust_callable_type_template() -> String {
+    thread_local! {
+        static CACHED: String = {
+            v1_rt::concat(v1_rt::concat(v1_rt::concat("Rc<".to_string(), rust_dyn_prefix()), rust_fn_trait_signature("{params}".to_string(), "{return}".to_string())), ">".to_string())
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn rust_callable_value_wrap_template() -> String {
     thread_local! {
         static CACHED: String = {
-            "Rc::new(move {0})".to_string()
+            v1_rt::concat(v1_rt::concat("Rc::new(".to_string(), rust_move_prefix()), "{0})".to_string())
         };
     }
     CACHED.with(|c: &String| c.clone())

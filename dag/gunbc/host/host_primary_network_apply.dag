@@ -1,5 +1,6 @@
 module gunbc.host.host_primary_network_apply
 
+import gunbc.hostname_allocation { registered_host_handle }
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
 import std.algebra { trim }
 import std.measure { Second, second, second_count }
@@ -18,6 +19,7 @@ import extdeps.systemd { StandardInputProperty, StandardOutputProperty }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, systemd_run_transient_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail }
 import extdeps.systemd.systemctl { systemctl_stop_argv }
 import extdeps.iproute2.ip_show { ip_show_link_args, ip_show_ipv4_addr_args, ip_show_ipv4_default_route_args }
+import extdeps.systemd.resolved { resolvectl_dns_argv }
 import gunbc.file_access { FileTreeScope }
 import extdeps.sudo.elevation { sudo_elevate_argv }
 import gunbc.runner.runner_host_file_converge {
@@ -46,7 +48,7 @@ import gunbc.host.host_primary_network {
   PrimaryNetworkRow, PrimaryRowDeclared, PrimaryRowRenderRefused, PrimaryRowAwaitingRead, PrimaryRowUnmodeled,
   primary_network_row_for, primary_network_netplan_file, primary_network_netplan_file_name,
   primary_network_cloud_init_guard,
-  PrimaryNetworkIpReads, PrimaryEffectiveVerdict, PrimaryEffectiveHolds, PrimaryEffectiveUnjudged, primary_effective_verdict, primary_effective_refusal, primary_effective_settling,
+  PrimaryNetworkReads, PrimaryEffectiveVerdict, PrimaryEffectiveHolds, PrimaryEffectiveUnjudged, primary_effective_verdict, primary_effective_refusal, primary_effective_settling,
   NetplanDirectoryListing, NetplanDirectoryListed, NetplanDirectoryUnread, netplan_yaml_names,
   PrimaryNetworkObservation, PrimaryNetplanSwap,
   plan_primary_network, primary_network_plan_wire,
@@ -209,6 +211,7 @@ fn observe_primary_effective(subject: FleetHostFileSubject, context: FleetSshExe
   let links = primary_leg(subject: subject, context: context, command: concat(["ip"], ip_show_link_args))
   let addrs = primary_leg(subject: subject, context: context, command: concat(["ip"], ip_show_ipv4_addr_args))
   let route = primary_leg(subject: subject, context: context, command: concat(["ip"], ip_show_ipv4_default_route_args))
+  let dns = primary_leg(subject: subject, context: context, command: resolvectl_dns_argv)
   match primary_leg_stdout(read: links) {
     Absent => PrimaryEffectiveUnjudged { cause: primary_leg_cause(read: links, what: "ip link") as NonEmptyStr }
     Present { value: l } =>
@@ -217,7 +220,11 @@ fn observe_primary_effective(subject: FleetHostFileSubject, context: FleetSshExe
         Present { value: a } =>
           match primary_leg_stdout(read: route) {
             Absent => PrimaryEffectiveUnjudged { cause: primary_leg_cause(read: route, what: "ip route") as NonEmptyStr }
-            Present { value: r } => primary_effective_verdict(d: d, reads: PrimaryNetworkIpReads { links: l, ipv4_addresses: a, ipv4_default_route: r })
+            Present { value: r } =>
+              match primary_leg_stdout(read: dns) {
+                Absent => PrimaryEffectiveUnjudged { cause: primary_leg_cause(read: dns, what: "resolvectl dns") as NonEmptyStr }
+                Present { value: n } => primary_effective_verdict(d: d, reads: PrimaryNetworkReads { links: l, ipv4_addresses: a, ipv4_default_route: r, resolvers: n })
+              }
           }
       }
   }
@@ -575,36 +582,40 @@ fn host_primary_network_ci_wet(mode: FleetHostFileConvergeMode) -> ProcessExit
   match fleet_converge_split_read() {
     SplitRefused { reason: why } => exit_failure(reason: primary_network_split_refusal(reason: why))
     SplitOk { executor_runner_name: _, subject_host: raw_host } =>
-      match primary_network_row_for(host: raw_host as HostIdentity) {
-        PrimaryRowUnmodeled { host: h } => exit_failure(reason: join(["host_primary_network: ", h as String, " has no primary network row"], ""))
-        PrimaryRowAwaitingRead { change: _, read_obligation: o } => exit_failure(reason: join(["host_primary_network: ", raw_host, " was moved by hand and not read; owed: ", o as String], ""))
-        PrimaryRowRenderRefused { host: h, cause: c } => exit_failure(reason: join(["host_primary_network: ", h as String, ": ", c as String], ""))
-        PrimaryRowDeclared { row: r } => {
-          let d = r.desired
-                  match administrator_ssh_target(host: d.host) {
-                    SshTargetRefused { endpoint: e, refusal: why } => exit_failure(reason: ssh_target_refusal_text(endpoint: e, refusal: why))
-                    SshTargetResolved { target: target } =>
-                      match prepare_fleet_ssh_agent_context(attempt_raw: host_primary_network_attempt_raw) {
-                        FleetSshContextRefused { cause: c } => exit_failure(reason: c)
-                        FleetSshContextReady { context: context, receipt: context_receipt } => {
-                          let subject = FleetHostFileSubject { host: d.host, target: target }
-                          let outcome = match observe_fleet_host_administrator_privilege(subject: subject, context: context) {
-                            AdministratorPrivilegeRefused { reason: why } => stopped_before_launch(step: "privilege", cause: why)
-                            AdministratorPrivilegeAvailable => apply_primary_network(subject: subject, context: context, r: r, mode: mode)
+      match registered_host_handle(raw: raw_host) {
+        Absent => exit_failure(reason: "host_primary_network_apply: dispatch requires a registered machine handle")
+        Present { value: host } =>
+          match primary_network_row_for(host: host) {
+            PrimaryRowUnmodeled { host: h } => exit_failure(reason: join(["host_primary_network: ", h as String, " has no primary network row"], ""))
+            PrimaryRowAwaitingRead { change: _, read_obligation: o } => exit_failure(reason: join(["host_primary_network: ", raw_host, " was moved by hand and not read; owed: ", o as String], ""))
+            PrimaryRowRenderRefused { host: h, cause: c } => exit_failure(reason: join(["host_primary_network: ", h as String, ": ", c as String], ""))
+            PrimaryRowDeclared { row: r } => {
+              let d = r.desired
+                      match administrator_ssh_target(host: d.host) {
+                        SshTargetRefused { endpoint: e, refusal: why } => exit_failure(reason: ssh_target_refusal_text(endpoint: e, refusal: why))
+                        SshTargetResolved { target: target } =>
+                          match prepare_fleet_ssh_agent_context(attempt_raw: host_primary_network_attempt_raw) {
+                            FleetSshContextRefused { cause: c } => exit_failure(reason: c)
+                            FleetSshContextReady { context: context, receipt: context_receipt } => {
+                              let subject = FleetHostFileSubject { host: d.host, target: target }
+                              let outcome = match observe_fleet_host_administrator_privilege(subject: subject, context: context) {
+                                AdministratorPrivilegeRefused { reason: why } => stopped_before_launch(step: "privilege", cause: why)
+                                AdministratorPrivilegeAvailable => apply_primary_network(subject: subject, context: context, r: r, mode: mode)
+                              }
+                              let body = join([
+                                "host_primary_network probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " host=", d.host as String, "\n",
+                                context_receipt,
+                                "outcome ", primary_apply_outcome_wire(o: outcome), "\n",
+                              ], "")
+                              let w = Filesystem.Write(path: host_primary_network_receipt_path, content: body)
+                              if !w.success { exit_failure(reason: join(["host_primary_network: receipt write failed: ", w.error, "\n", body], "")) }
+                              else if !primary_apply_outcome_settled(o: outcome) { exit_failure(reason: body) }
+                              else { ExitSuccess }
+                            }
                           }
-                          let body = join([
-                            "host_primary_network probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " host=", d.host as String, "\n",
-                            context_receipt,
-                            "outcome ", primary_apply_outcome_wire(o: outcome), "\n",
-                          ], "")
-                          let w = Filesystem.Write(path: host_primary_network_receipt_path, content: body)
-                          if !w.success { exit_failure(reason: join(["host_primary_network: receipt write failed: ", w.error, "\n", body], "")) }
-                          else if !primary_apply_outcome_settled(o: outcome) { exit_failure(reason: body) }
-                          else { ExitSuccess }
-                        }
                       }
-                  }
-        }
+            }
+          }
       }
   }
 }

@@ -8,7 +8,14 @@ import extdeps.shell
 import extdeps.crypto.hash { Digest, sha256_digest }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  inline_fixture_module,
   row_with_emitted_text,
+  row_classes_eq,
+  row_count,
+  selector_all_blocking,
+  cmp_eq,
+  measure_occurrences,
+  severity_blocking,
   single_module_fixture,
   tree_file_fixture_module
 }
@@ -20,9 +27,6 @@ import gunbc.compute.work_provider_local {
   digest_batch_plan,
   digest_batch_merged,
   digest_batch_fold
-}
-import gunbc.compile_census_probe {
-  CensusVerdict, blocking_class_census, total_blocking_census, census_verdict, census_exit
 }
 import test.claim.compute.digest_batches_fold_shape_specimen {
   DigestFoldReading,
@@ -237,14 +241,6 @@ data tail_fold_source: String = "module dbg_tail_fold\n\nimport std.types { Stri
 
 data scrutinee_fold_source: String = "module dbg_scrutinee_fold\n\nimport std.types { String, List, FilePath }\nimport std.algebra { take_prefix, skip }\nimport std.nat { Nat }\nimport extdeps.gunbc\nimport gunbc.output_policy { OutcomeIsData }\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading {\n  let r = gunbc.WitnessBin.Run(workdir: directory as FilePath, bin_path: \"sha256sum\" as FilePath, args: concat([\"--\"], paths), expect: OutcomeIsData)\n  if r.success {\n    DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n  } else {\n    DbgRefused { detail: join([\"the reader refused \", directory, \" at \", to_string(value: count(paths))], \"\") }\n  }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>) -> DbgReading {\n  match dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, map(take_prefix(paths, 2), p => join([\"v:\", p], \"\")))) {\n    DbgRefused { detail } => dbg_effectful_batch(directory: directory, paths: [])\n    DbgRead { values: head } => DbgRead { values: head }\n  }\n}\n"
 
-fn shape_no_blocking(source: String) -> CensusVerdict {
-  census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
-}
-
-fn shape_one_class(source: String, wanted: String) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == 1 })
-}
-
 fn specimen_plan_batch_size(paths: List<String>) -> Int {
   count(digest_fold_shape_plan(paths: paths).batch)
 }
@@ -297,13 +293,24 @@ test fn the_shipped_shape_folds_supplied_readings_like_the_production_rule() -> 
   }
 }
 
-test fn the_direct_tail_call_is_realized() -> ProcessExit {
-  census_exit(shape_no_blocking(source: tail_fold_source))
-}
+test data the_direct_tail_call_is_realized: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: tail_fold_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 
-test fn the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence() -> ProcessExit {
-  census_exit(shape_one_class(source: scrutinee_fold_source, wanted: "EffectfulSelfRecursionUnrealized"))
-}
+
+test data the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence: CompileFixtureRow =
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: scrutinee_fold_source)),
+    classes: ["EffectfulSelfRecursionUnrealized"],
+    severity: severity_blocking(),
+    k: 1,
+  )
+
 
 test fn the_fold_shape_emits_the_tco_loop() -> CompileFixtureRow {
   row_with_emitted_text(

@@ -15,7 +15,7 @@ import gunbc.machine_intake.arrival_subject {
 }
 import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_srv15 }
 import gunbc.machine_intake.arrival_unit_captures {
-  arrival_unit_capture_row, arrival_unit_capture_rows, arrival_row_subject_names_its_unit,
+  arrival_unit_capture_row, arrival_unit_capture_rows, arrival_step_subject,
 }
 
 data unit_a: HostIdentity = "arrival-fixture-a"
@@ -133,10 +133,10 @@ test fn every_rowed_arrival_unit_keys_its_fold_steps_under_its_own_identity() ->
   length(arrival_unit_capture_rows) == 2
     && match arrival_unit_capture_row(unit: operator_host_srv15) {
       none => false
-      Present { value: row } => arrival_row_subject_names_its_unit(row: row) && (row.subject_key as String) == "srv15"
+      Present { value: row } => (arrival_step_subject(row: row) as String) == "srv15"
     }
     && match arrival_unit_capture_row(unit: operator_host_mtjade1) {
       none => false
-      Present { value: row } => arrival_row_subject_names_its_unit(row: row) && (row.subject_key as String) == "mtjade1"
+      Present { value: row } => (arrival_step_subject(row: row) as String) == "mtjade1"
     }
 }

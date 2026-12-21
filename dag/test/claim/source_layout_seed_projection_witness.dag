@@ -1,0 +1,357 @@
+module test.claim.source_layout_seed_projection_witness
+
+import std.algebra { fold_list, length, list_map, string_contains }
+import std.coercion { unicode_scalar_unfold }
+import std.integer { int_to_decimal_string }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, Int, List, String, bool_text }
+import std.optional { Absent, Present }
+import std.unicode.char_class { unicode_char_code_point }
+import gunbc.generated_artifact { artifact_path, SourceLayoutSeedProjectionGeneratedRsArtifact }
+import gunbc.source_layout {
+  LayoutCharRange,
+  LayoutDerivedRoster,
+  LayoutNamespaceRoot,
+  LayoutTreeDag,
+  LayoutTreeV2,
+  layout_code_point_is_in_ranges,
+  layout_default_tree,
+  layout_derived_rosters,
+  layout_governed_roots,
+  layout_identifier_continue_code_point_ranges,
+  layout_identifier_start_code_point_ranges,
+  layout_module_storage_path,
+  layout_name_segment_is_identifier,
+  layout_namespace_roots,
+  layout_roster_declaration_of,
+  layout_roster_module_of,
+  layout_row_directory_of,
+  layout_tree_directory,
+}
+import gunbc.source_layout_seed_projection_emit {
+  char_range_section,
+  default_tree_section,
+  governed_roots_section,
+  namespace_root_const_definition,
+  namespace_root_const_name,
+  namespace_root_section,
+  reader_section,
+  roster_const_section,
+  rust_const_name,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data projection_seed_path: String = "src/v1/stage0/src/source_layout_seed_projection_generated.rs"
+
+fn quoted(value: String) -> String {
+  concat("\"", concat(value, "\""))
+}
+
+fn seed_field(name: String, value: String) -> String {
+  concat("    ", concat(name, concat(": ", concat(quoted(value), ",\n"))))
+}
+
+fn seed_bool_field(name: String, value: Bool) -> String {
+  concat("    ", concat(name, concat(": ", concat(bool_text(b: value), ",\n"))))
+}
+
+fn roster_const_head_of(roster: LayoutDerivedRoster) -> String {
+  concat(
+    "pub const ",
+    concat(rust_const_name(row_namespace: roster.row_namespace), ": DerivedRowRoster = DerivedRowRoster \{\n")
+  )
+}
+
+fn roster_field_run(roster: LayoutDerivedRoster) -> String {
+  concat(
+    seed_field(name: "row_module", value: roster.row_namespace),
+    concat(
+      seed_field(name: "row_dir_rel", value: layout_row_directory_of(row_namespace: roster.row_namespace)),
+      concat(
+        seed_field(name: "row_type", value: roster.row_type),
+        concat(
+          seed_field(name: "roster_module", value: layout_roster_module_of(row_namespace: roster.row_namespace)),
+          concat(
+            seed_field(name: "roster_declaration", value: layout_roster_declaration_of(row_namespace: roster.row_namespace)),
+            seed_bool_field(name: "rows_only", value: roster.rows_only)
+          )
+        )
+      )
+    )
+  )
+}
+
+fn const_block_of_roster_is_composed_by_the_layout(roster: LayoutDerivedRoster) -> Bool {
+  string_contains(
+    s: roster_const_section(roster: roster),
+    pattern: concat(roster_const_head_of(roster: roster), roster_field_run(roster: roster))
+  )
+}
+
+fn exactly_one_roster_named(namespace: String, check: fn(LayoutDerivedRoster) -> Bool) -> Bool {
+  let matched = filter(layout_derived_rosters(), roster => roster.row_namespace == namespace)
+  length(xs: matched) == 1 && any(matched, r => check(r))
+}
+
+fn root_const_head_of(root: LayoutNamespaceRoot) -> String {
+  concat(
+    "pub const ",
+    concat(namespace_root_const_name(root: root), ": LayoutRoot = LayoutRoot \{\n")
+  )
+}
+
+fn root_field_run(root: LayoutNamespaceRoot) -> String {
+  concat(
+    seed_field(name: "namespace", value: root.namespace),
+    concat(
+      seed_field(name: "tree_directory", value: layout_tree_directory(tree: root.tree)),
+      seed_bool_field(name: "elides_namespace", value: root.elides_namespace)
+    )
+  )
+}
+
+fn char_range_head(name: String, ranges: List<LayoutCharRange>) -> String {
+  concat(
+    "pub const ",
+    concat(name, concat(": [LayoutCharRange; ", concat(int_to_decimal_string(value: length(xs: ranges)), "] = [\n")))
+  )
+}
+
+fn char_range_literal_run(range: LayoutCharRange) -> String {
+  concat(
+    "    LayoutCharRange \{\n",
+    concat(
+      "        first_code_point: ",
+      concat(
+        int_to_decimal_string(value: range.first_code_point),
+        concat(
+          ",\n        last_code_point: ",
+          concat(int_to_decimal_string(value: range.last_code_point), concat(",\n", "    \},\n"))
+        )
+      )
+    )
+  )
+}
+
+fn answer_for(module: String) -> String {
+  match layout_module_storage_path(module: module) {
+    Present { value: path } => path
+    Absent => ""
+  }
+}
+
+fn code_points_of(text: String) -> List<Int> {
+  list_map(xs: unicode_scalar_unfold(s: text), f: fn(c) { unicode_char_code_point(c: c) })
+}
+
+fn every_code_point_in(ranges: List<LayoutCharRange>, text: String) -> Bool {
+  all(code_points_of(text: text), cp => layout_code_point_is_in_ranges(cp: cp, ranges: ranges))
+}
+
+fn no_code_point_in(ranges: List<LayoutCharRange>, text: String) -> Bool {
+  all(code_points_of(text: text), cp => !layout_code_point_is_in_ranges(cp: cp, ranges: ranges))
+}
+
+test fn the_projection_is_the_seed_file_the_layout_owns() -> Bool {
+  artifact_path(a: SourceLayoutSeedProjectionGeneratedRsArtifact) == projection_seed_path
+}
+
+test fn the_recurring_failure_mode_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.recurring_failure_mode", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_rung_drop_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.rung_drop", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_guarantee_stall_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.guarantee_stall", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_layout_namespace_row_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.layout_namespace_row", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_integration_concern_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.integration_concern", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_planning_piece_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.planning.piece", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn the_planning_result_const_block_is_composed_by_the_layout() -> Bool {
+  exactly_one_roster_named(namespace: "gunbc.planning.result", check: const_block_of_roster_is_composed_by_the_layout)
+}
+
+test fn each_namespace_root_is_its_own_const_with_the_layouts_directory() -> Bool {
+  all(
+    layout_namespace_roots(),
+    root =>
+      string_contains(s: namespace_root_const_definition(root: root), pattern: concat(root_const_head_of(root: root), root_field_run(root: root)))
+        && string_contains(s: namespace_root_section(), pattern: concat("&", namespace_root_const_name(root: root)))
+  )
+    && string_contains(
+      s: namespace_root_section(),
+      pattern: concat("pub const LAYOUT_NAMESPACE_ROOTS: [&LayoutRoot; ", concat(int_to_decimal_string(value: length(xs: layout_namespace_roots())), "] = ["))
+    )
+    && length(xs: layout_namespace_roots()) == 1
+}
+
+test fn the_projection_states_the_default_tree_and_the_governed_roots_as_the_layout_does() -> Bool {
+  string_contains(
+    s: default_tree_section(),
+    pattern: concat(
+      "pub const LAYOUT_DEFAULT_TREE_DIRECTORY: &str = ",
+      concat(quoted(layout_tree_directory(tree: layout_default_tree())), ";")
+    )
+  )
+    && string_contains(
+      s: governed_roots_section(),
+      pattern: concat(
+        "pub const LAYOUT_GOVERNED_ROOTS: [&str; ",
+        concat(
+          int_to_decimal_string(value: length(xs: layout_governed_roots())),
+          concat("] = [", concat(layout_governed_roots().map(root => quoted(root)).join(", "), "];"))
+        )
+      )
+    )
+}
+
+test fn each_identifier_class_section_carries_the_authoritys_ranges() -> Bool {
+  let start_ranges = layout_identifier_start_code_point_ranges()
+  let continue_ranges = layout_identifier_continue_code_point_ranges()
+  string_contains(
+    s: char_range_section(name: "LAYOUT_IDENTIFIER_START_CODE_POINT_RANGES", ranges: start_ranges),
+    pattern: concat(char_range_head(name: "LAYOUT_IDENTIFIER_START_CODE_POINT_RANGES", ranges: start_ranges), start_ranges.map(range => char_range_literal_run(range: range)).join(""))
+  )
+    && string_contains(
+      s: char_range_section(name: "LAYOUT_IDENTIFIER_CONTINUE_CODE_POINT_RANGES", ranges: continue_ranges),
+      pattern: concat(
+        char_range_head(name: "LAYOUT_IDENTIFIER_CONTINUE_CODE_POINT_RANGES", ranges: continue_ranges),
+        continue_ranges.map(range => char_range_literal_run(range: range)).join("")
+      )
+    )
+}
+
+test fn the_governed_roots_are_the_two_tree_directories_and_nothing_else() -> Bool {
+  let roots = layout_governed_roots()
+  let trees = [LayoutTreeDag {}, LayoutTreeV2 {}]
+  length(xs: roots) == length(xs: trees)
+    && all(roots, root => any(trees, tree => layout_tree_directory(tree: tree) == root))
+    && all(trees, tree => any(roots, root => layout_tree_directory(tree: tree) == root))
+    && length(filter(roots, root => root == layout_tree_directory(tree: layout_default_tree()))) == 1
+}
+
+test fn each_root_holds_only_its_own_trees_modules() -> Bool {
+  let dag_root = layout_tree_directory(tree: LayoutTreeDag {})
+  let v2_root = layout_tree_directory(tree: LayoutTreeV2 {})
+  starts_with(s: answer_for(module: "gunbc.source_layout"), prefix: concat(dag_root, "/"))
+    && !starts_with(s: answer_for(module: "gunbc.source_layout"), prefix: concat(v2_root, "/"))
+    && starts_with(s: answer_for(module: "v2.compiler.source_authority"), prefix: concat(v2_root, "/"))
+    && !starts_with(s: answer_for(module: "v2.compiler.source_authority"), prefix: concat(dag_root, "/"))
+    && answer_for(module: "v2.compiler.source_authority") == concat(v2_root, "/compiler/source_authority.dag")
+    && answer_for(module: "gunbc.source_layout") == concat(dag_root, "/gunbc/source_layout.dag")
+}
+
+test fn a_rosters_parts_are_its_namespace_composed_and_never_a_second_table() -> Bool {
+  all(
+    layout_derived_rosters(),
+    roster =>
+      layout_roster_module_of(row_namespace: roster.row_namespace) == concat(roster.row_namespace, ".roster")
+        && layout_row_directory_of(row_namespace: roster.row_namespace) == replace(s: roster.row_namespace, from: ".", to: "/")
+        && !string_contains(s: layout_row_directory_of(row_namespace: roster.row_namespace), pattern: ".")
+        && !string_contains(s: layout_roster_declaration_of(row_namespace: roster.row_namespace), pattern: ".")
+        && ends_with(s: layout_roster_declaration_of(row_namespace: roster.row_namespace), suffix: "_roster")
+        && layout_roster_declaration_of(row_namespace: roster.row_namespace)
+          == concat(last_dot_segment(name: roster.row_namespace), "_roster")
+  )
+    && length(xs: layout_derived_rosters()) == 7
+}
+
+fn last_dot_segment(name: String) -> String {
+  fold_list(
+    xs: std.host_text.string_split_on(s: name, delimiter: "."),
+    empty: "",
+    cons: fn(ignored, segment) { segment }
+  )
+}
+
+test fn a_ledger_whose_directory_holds_rows_only_refuses_a_helper_beside_its_rows() -> Bool {
+  all(
+    filter(layout_derived_rosters(), roster => roster.rows_only),
+    roster =>
+      roster.row_namespace == "gunbc.recurring_failure_mode"
+        || roster.row_namespace == "gunbc.layout_namespace_row"
+        || roster.row_namespace == "gunbc.planning.piece"
+        || roster.row_namespace == "gunbc.planning.result"
+  )
+    && all(
+      filter(layout_derived_rosters(), roster => !roster.rows_only),
+      roster =>
+        roster.row_namespace == "gunbc.rung_drop"
+          || roster.row_namespace == "gunbc.guarantee_stall"
+          || roster.row_namespace == "gunbc.integration_concern"
+    )
+    && length(filter(layout_derived_rosters(), roster => roster.rows_only)) == 4
+    && length(filter(layout_derived_rosters(), roster => !roster.rows_only)) == 3
+}
+
+test fn the_identifier_start_class_is_ascii_letters_and_the_underscore() -> Bool {
+  every_code_point_in(ranges: layout_identifier_start_code_point_ranges(), text: "Az_")
+    && no_code_point_in(ranges: layout_identifier_start_code_point_ranges(), text: "09")
+    && no_code_point_in(ranges: layout_identifier_start_code_point_ranges(), text: "- ")
+}
+
+test fn the_identifier_continue_class_is_the_start_class_plus_the_ascii_digits() -> Bool {
+  every_code_point_in(ranges: layout_identifier_continue_code_point_ranges(), text: "Az_09")
+    && no_code_point_in(ranges: layout_identifier_continue_code_point_ranges(), text: "- ")
+    && length(xs: layout_identifier_continue_code_point_ranges())
+      == length(xs: layout_identifier_start_code_point_ranges()) + 1
+}
+
+test fn the_authority_admits_one_segment_of_each_class_and_refuses_the_other() -> Bool {
+  layout_name_segment_is_identifier(segment: "a")
+    && layout_name_segment_is_identifier(segment: "_x")
+    && layout_name_segment_is_identifier(segment: "Z9")
+    && layout_name_segment_is_identifier(segment: "a_b_c")
+    && !layout_name_segment_is_identifier(segment: "1a")
+    && !layout_name_segment_is_identifier(segment: "9")
+    && !layout_name_segment_is_identifier(segment: "a-b")
+    && !layout_name_segment_is_identifier(segment: "a b")
+    && !layout_name_segment_is_identifier(segment: "")
+}
+
+test fn the_projection_emits_its_readers_over_the_projected_data_not_a_second_copy() -> Bool {
+  string_contains(s: reader_section(), pattern: "pub fn layout_root_is_governed(candidate: &str) -> bool")
+    && string_contains(
+      s: reader_section(),
+      pattern: "LAYOUT_GOVERNED_ROOTS.contains(&candidate)"
+    )
+    && string_contains(
+      s: reader_section(),
+      pattern: "pub fn layout_namespace_root_for(namespace: &str) -> Option<&'static LayoutRoot>"
+    )
+    && string_contains(s: reader_section(), pattern: ".find(|root| root.namespace == namespace)")
+}
+
+test fn each_identifier_reader_delegates_to_its_own_projected_class() -> Bool {
+  string_contains(
+    s: reader_section(),
+    pattern: "pub fn layout_code_point_is_identifier_start(code_point: i32) -> bool"
+  )
+    && string_contains(
+      s: reader_section(),
+      pattern: "layout_code_point_is_in_ranges(code_point, &LAYOUT_IDENTIFIER_START_CODE_POINT_RANGES)"
+    )
+    && string_contains(
+      s: reader_section(),
+      pattern: "pub fn layout_code_point_is_identifier_continue(code_point: i32) -> bool"
+    )
+    && string_contains(
+      s: reader_section(),
+      pattern: "layout_code_point_is_in_ranges(code_point, &LAYOUT_IDENTIFIER_CONTINUE_CODE_POINT_RANGES)"
+    )
+    && !string_contains(s: reader_section(), pattern: "first_code_point: 65")
+}

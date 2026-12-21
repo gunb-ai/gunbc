@@ -13,8 +13,9 @@ import gunbc.hostname_read {
   HostnameShortCaptureRefused,
   hostname_short_read,
 }
+import gunbc.fleet.fleet_intent { ComputeHost }
 import gunbc.fleet.fleet_converge_apply { converge_apply_for_host, fleet_compute_host_for_identity }
-import gunbc.host.host_layout { fleet_converge_receipt_dir, srv1_gunbc_repo_root }
+import gunbc.host.host_layout { fleet_converge_receipt_path, fleet_converge_receipt_staging_path, srv1_gunbc_repo_root }
 import gunbc.fleet.origin_main_revision_observe {
   FleetRevisionStanding,
   RevisionConverged,
@@ -44,8 +45,8 @@ import gunbc.host.host_effect {
 import gunbc.host.host_effect_realize { host_effect_apply }
 import std.realization_reconcile { Converged, NotConverged }
 import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { resolve_host_selector, HostSelectorResolved, HostSelectorAmbiguous, HostSelectorUnknown, HostSelectorRegistryRefused }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent, enrollment_for_host }
+import gunbc.hostname_allocation { registered_host_handle, resolve_host_selector, HostSelectorResolved, HostSelectorAmbiguous, HostSelectorUnknown, HostSelectorRegistryRefused }
+import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent, fleet_enrollments }
 import gunbc.fleet.fleet_host_backing { OwnedMachine, ProviderGuest }
 import gunbc.host.provider_guest_adoption {
   GuestAdopted,
@@ -141,7 +142,15 @@ fn converge_cli_compute_inventory_absent_reason(host: String) -> String {
 }
 
 fn absent_converge_target_cause(host: String) -> ConvergeCliRefusalCause {
-  match runner_host_deployment_for(p: runner_deployment_plan(), host: host as HostIdentity) {
+  match registered_host_handle(raw: host) {
+    Absent => UnknownHost { host: host }
+    Present { value: identity } => absent_registered_converge_target(identity: identity)
+  }
+}
+
+fn absent_registered_converge_target(identity: HostIdentity) -> ConvergeCliRefusalCause {
+  let host = identity as String
+  match runner_host_deployment_for(p: runner_deployment_plan(), host: identity) {
     HostRunnerDeploymentRefused { refusal: r } =>
       match r.cause {
         HostNotEnrolledInFleet => UnknownHost { host: host }
@@ -196,8 +205,15 @@ fn converge_cli_receipt_converged(r: ConvergeCliReceipt) -> Bool {
   r.verdict == VerdictConverged
 }
 
+fn converge_compute_host(host: String) -> ComputeHost? {
+  match registered_host_handle(raw: host) {
+    Absent => none
+    Present { value: identity } => fleet_compute_host_for_identity(identity: identity)
+  }
+}
+
 fn converge_cli_is_fleet_compute_host(host: String) -> Bool {
-  match fleet_compute_host_for_identity(identity: host as HostIdentity) {
+  match converge_compute_host(host: host) {
     Present { value: _ } => true
     Absent => false
   }
@@ -261,7 +277,7 @@ fn converge_provider_runtime_codex_receipt(host: String) -> ConvergeCliReceipt? 
         },
       }
     } else {
-    match fleet_compute_host_for_identity(identity: target as HostIdentity) {
+    match converge_compute_host(host: target) {
       Present { value: compute_host } =>
         Present {
           value: match host_effect_apply(
@@ -340,7 +356,7 @@ type FleetConvergeApplicability
   | ConvergeOutsideFleet
 
 fn enrolled_provider_guest(host: String) -> HostEnrollmentIntent? {
-  match enrollment_for_host(host: host as HostIdentity) {
+  match filter(fleet_enrollments, e => (e.host as String) == host).first() {
     Absent => none
     Present { value: e } => match e.backing {
       ProviderGuest { route: _, entitlement: _, resource: _ } => Present { value: e }
@@ -520,43 +536,43 @@ fn converge_cli_receipt_from_memory_cap_verify(host: String, result: RunnerMemor
   }
 }
 
+fn converge_memory_target(host: String) -> HostConverge? {
+  match registered_host_handle(raw: host) {
+    Absent => none
+    Present { value: identity } => runner_memory_host_converge(host: identity)
+  }
+}
+
 fn converge_cli_routes_to_memory_cap_verify(host: String) -> Bool {
-  match runner_memory_host_converge(host: host as HostIdentity) {
+  match converge_memory_target(host: host) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 fn converge_cli_verify_run(host: String) -> ConvergeCliReceipt {
-  if converge_cli_routes_to_memory_cap_verify(host: host) {
-    converge_cli_receipt_from_memory_cap_verify(
-      host: host,
-      result: runner_memory_cap_verify_run(host: host as HostIdentity)
-    )
-  } else {
-    ConvergeCliReceipt {
-      host: host,
-      applied: 0,
-      drifted: 0,
-      verdict: VerdictAbsent,
-      reason: Present {
-        value: KnobFrontier {
-          reason: concat(
-            "host_runner_memory_cap_verify: no memory-cap converge knobs in fleet_converge_policy for ",
-            host
-          ),
+  match converge_memory_target(host: host) {
+    Present { value: target } =>
+      converge_cli_receipt_from_memory_cap_verify(
+        host: host,
+        result: runner_memory_cap_verify_run(host: target.identity)
+      )
+    Absent =>
+      ConvergeCliReceipt {
+        host: host,
+        applied: 0,
+        drifted: 0,
+        verdict: VerdictAbsent,
+        reason: Present {
+          value: KnobFrontier {
+            reason: concat(
+              "host_runner_memory_cap_verify: no memory-cap converge knobs in fleet_converge_policy for ",
+              host
+            ),
+          },
         },
-      },
-    }
+      }
   }
-}
-
-fn fleet_converge_receipt_path(host: String) -> String {
-  join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.txt"], "")
-}
-
-fn fleet_converge_receipt_staging_path(host: String) -> String {
-  join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.staging"], "")
 }
 
 fn converge_cli_atomic_receipt_write(host: String, content: String) -> String? {
@@ -748,8 +764,13 @@ fn converge_cli_run(host: String) -> ConvergeCliReceipt {
   }
 }
 
+fn listed_host_by_handle(hosts: List<HostConverge>, raw: String) -> HostConverge? {
+  let matches = filter(hosts, h => (h.identity as String) == raw)
+  if count(matches) == 1 { matches.first() } else { none }
+}
+
 fn converge_cli_receipt_for_listed_host(hosts: List<HostConverge>, host: String) -> ConvergeCliReceipt {
-  match host_converge_for_identity(hosts: hosts, identity: host as HostIdentity) {
+  match listed_host_by_handle(hosts: hosts, raw: host) {
     Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
     Absent =>
       ConvergeCliReceipt {
@@ -792,7 +813,7 @@ fn converge_cli_run_host_knobs(host: String) -> ConvergeCliReceipt {
             reason: Present { value: SparkPreEnrollment { host: host } },
           }
         ConvergeSparkRoute { access: SparkManagedAccessGrounded } =>
-          match host_converge_for_identity(hosts: hosts, identity: host as HostIdentity) {
+          match listed_host_by_handle(hosts: hosts, raw: host) {
             Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
             Absent =>
               ConvergeCliReceipt {

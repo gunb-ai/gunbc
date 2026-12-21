@@ -103,6 +103,7 @@ data compiler_pipeline_entry: CompilerEntryDriver = RetainedHostCliKernel
 
 
 type PipelineResult {
+  source_indices: Map<String, NewlineIndex>
   files: List<TextFile>
   diagnostics: List<ErrorNode>
   complexity: ComplexityReport
@@ -1401,7 +1402,7 @@ fn interpreter_blocking_diagnostic_messages_with_source_indices(
 fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) -> String? {
   let hard_messages = interpreter_blocking_diagnostic_messages_with_source_indices(
     diagnostics: result.diagnostics,
-    source_indices: fold(result.newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si))
+    source_indices: result.source_indices
   )
   if hard_messages |> count > 0 {
     Present {
@@ -1454,7 +1455,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         graph: none,
         diagnostics: frontend.diagnostics,
         provider_demands: [],
-        source_indices: empty_map(),
+        source_indices: frontend.source_indices,
         complexity: empty_complexity_report(),
         ownership: [],
         newline_indices: newline_indices
@@ -1532,6 +1533,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: empty_artifact_plan(),
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: [],
         rust_crates: []
@@ -1561,6 +1563,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: artifact_plan,
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: if emit_errors |> count > 0 { [] } else { emit_result.emitted_edges },
         rust_crates: if emit_errors |> count > 0 { [] } else { emit_result.rust_crates }
