@@ -111,7 +111,6 @@ pub mod http_ingress_host;
 mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
-pub mod rostered_row_join;
 #[cfg(test)]
 pub mod scope_rank_view;
 mod serve_budget_refusal;
