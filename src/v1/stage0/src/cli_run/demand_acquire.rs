@@ -1550,7 +1550,7 @@ pub(super) fn read_derived_roster_module_under(
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
-    let located_dir = located_directory_identity(&located);
+    let located_dir = std::fs::canonicalize(&located).unwrap_or_else(|_| located.clone());
     let held = source_roots
         .iter()
         .any(|root| located_dir.starts_with(source_root_identity(root)));
