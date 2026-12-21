@@ -28,6 +28,15 @@ fn with_spans(spans: List<SurveySpan>) -> CollinsBoardSurvey {
   CollinsBoardSurvey { outline: s.outline, holes: s.holes, x_datum: s.x_datum, y_datum: s.y_datum, spans: spans, resolution: s.resolution }
 }
 
+fn keeps(f: SurveyFeature, holes: List<CollinsMountingHole>) -> Bool {
+  match f { SurveyEdge { edge: _ } => true SurveyHoleCentre { hole: h } => count(filter(holes, k => k == h)) == 1 }
+}
+
+fn keeping(holes: List<CollinsMountingHole>, spans: List<SurveySpan>) -> CollinsBoardSurvey {
+  let s = recorded()
+  CollinsBoardSurvey { outline: s.outline, holes: holes, x_datum: s.x_datum, y_datum: s.y_datum, spans: filter(spans, x => keeps(f: x.low, holes: holes) && keeps(f: x.high, holes: holes)), resolution: s.resolution }
+}
+
 fn is_edge(f: SurveyFeature, e: CollinsBoardEdge) -> Bool {
   match f { SurveyEdge { edge: x } => x == e SurveyHoleCentre { hole: _ } => false }
 }
@@ -99,7 +108,7 @@ test fn an_overall_width_the_chain_cannot_reach_refuses() -> Bool {
 
 test fn a_hole_read_from_the_wrong_side_of_its_edge_refuses() -> Bool {
   let spans = map(recorded().spans, s => if axis2_eq(a: s.axis, b: Axis2X) && is_hole(f: s.low, h: CollinsMh9) { SurveySpan { axis: s.axis, low: s.high, high: s.low, reading: s.reading, assignment: s.assignment } } else { s })
-  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+  match solve_collins_board_survey(survey: keeping(holes: [CollinsMh9], spans: spans)) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyHoleOutsideOutline { hole: h } => h == CollinsMh9 _ => false }
   }
@@ -184,7 +193,7 @@ test fn a_hole_box_straddling_the_riser_cutout_refuses_though_its_corners_are_on
 
 test fn a_hole_inside_the_nominal_outline_but_within_an_edge_band_refuses_and_says_so() -> Bool {
   let spans = map(recorded().spans, s => if axis2_eq(a: s.axis, b: Axis2X) && spans_between(s: s, a: SurveyHoleCentre { hole: CollinsMh9 }, b: SurveyEdge { edge: CollinsEdgeB }) { reread(s: s, r: RulerMillimetres { millimetres: 1 }) } else { s })
-  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+  match solve_collins_board_survey(survey: keeping(holes: [CollinsMh9], spans: spans)) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c {
       SurveyHoleMayCrossOutline { hole: h, edge: e } => h == CollinsMh9 && e == CollinsEdgeB && string_contains(s: survey_refusal_text(c: c) as String, pattern: "MH9's uncertainty box meets the uncertainty band of edge B")
@@ -195,7 +204,7 @@ test fn a_hole_inside_the_nominal_outline_but_within_an_edge_band_refuses_and_sa
 
 test fn a_second_reading_off_by_a_hundredth_refuses_without_blaming_it() -> Bool {
   let extra = SurveySpan { axis: Axis2Y, low: SurveyHoleCentre { hole: CollinsMh12 }, high: SurveyEdge { edge: CollinsEdgeC }, reading: RulerMillimetres { millimetres: 240 }, assignment: SpanStatedByOperator }
-  match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [extra]))) {
+  match solve_collins_board_survey(survey: keeping(holes: [CollinsMh12], spans: concat(recorded().spans, [extra]))) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c {
       SurveyAxisRefused { axis: a, cause: d } => match a { Axis2Y => true Axis2X => false }
@@ -220,7 +229,7 @@ test fn a_centre_to_centre_micrometer_reading_allows_for_its_cross_offset() -> B
 
 test fn a_cross_offset_bound_the_solution_exceeds_refuses() -> Bool {
   let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 1000 }) } else { s })
-  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+  match solve_collins_board_survey(survey: keeping(holes: [CollinsMh1, CollinsMh8], spans: spans)) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyCrossOffsetBeyondBound { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
   }
@@ -236,7 +245,7 @@ test fn a_centre_reading_from_an_edge_refuses() -> Bool {
 
 test fn a_centre_distance_no_admitted_positions_reach_refuses() -> Bool {
   let spans = map(recorded().spans, s => if is_centre_reading(s: s) { reread(s: s, r: MicrometerCentreToCentre { hundredths: 13100, cross_offset_bound_micrometres: 5000 }) } else { s })
-  match solve_collins_board_survey(survey: with_spans(spans: spans)) {
+  match solve_collins_board_survey(survey: keeping(holes: [CollinsMh1, CollinsMh8], spans: spans)) {
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c { SurveyCentreDistanceInfeasible { low: l, high: h } => l == "MH1" && h == "MH8" _ => false }
   }
