@@ -270,6 +270,30 @@ fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
   }
 }
 
+type InstanceReleaseRecord sole_constructor {
+  source_revision: NonEmptyStr
+  artifact_digest: NonEmptyStr
+}
+
+fn instance_release_record(body: String, observed_digest: String) -> InstanceReleaseRecord? {
+  match release_locus_parse_receipt(body: body) {
+    ReceiptParseRefused { cause: _ } => Absent
+    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      if observed_digest != (installed_digest as String) {
+        Absent
+      } else {
+        Present { value: InstanceReleaseRecord { source_revision: revision, artifact_digest: installed_digest } }
+      }
+  }
+}
+
+fn instance_release_current(record: InstanceReleaseRecord?, desired: CommitSha) -> Bool {
+  match record {
+    Absent => false
+    Present { value } => (value.source_revision as String) == (desired as String)
+  }
+}
+
 fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr) -> ReleaseTreeReceiptRead {
   if !success {
     TreeReceiptUnreadable { detail: error }

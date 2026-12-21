@@ -8,7 +8,8 @@ import v2.lens.reference_deps { import_rows_from_parsed_module, ImportRowsOk, Im
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert, string_contains }
+import std.algebra { Cons, Empty, FreeMonoid, collection_concat_shape, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert, string_contains }
+import std.host_text { starts_with, string_length, substring }
 import v2.std.witness { map_get_checked }
 import std.optional {
   Absent,
@@ -356,11 +357,11 @@ fn reference_derived_path_excluded(path: String, exclude_substrings: List<String
 }
 
 fn reference_derived_path_under_roots(path: String, roots: List<String>) -> Bool {
-  any(xs: roots, predicate: fn(root) { starts_with(s: path, prefix: concat(root, "/")) })
+  any(xs: roots, predicate: fn(root) { starts_with(text: path, prefix: concat(root, "/")) })
 }
 
 fn path_is_under_pool_root(path: String, root: String) -> Bool {
-  path == root || starts_with(s: path, prefix: concat(root, "/"))
+  path == root || starts_with(text: path, prefix: concat(root, "/"))
 }
 
 fn discovering_pool_root(path: String, pool_roots: List<String>) -> Optional<String> {
@@ -2530,11 +2531,8 @@ fn import_closure_live(entry_path: String, pool_roots: List<String>) -> KeyedImp
 }
 
 fn strip_leading_dot_slash(s: String) -> String {
-  if starts_with(s: s, prefix: "./") {
-    substring(s: s, start: 2, end: string_length(s: s))
-  } else {
-    s
-  }
+  let start = if starts_with(text: s, prefix: "./") { 2 } else { 0 }
+  substring(text: s, start: start, end: string_length(text: s))
 }
 
 fn path_matches_touched(closure_path: String, touched_path: String) -> Bool {

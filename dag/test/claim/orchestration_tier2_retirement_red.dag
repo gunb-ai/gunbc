@@ -1,36 +1,22 @@
 module test.claim.orchestration_tier2_retirement_red
 
-import std.types { String, Int, Bool }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_total_count,
-}
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  selector_all_blocking,
+  selector_subject_located,
+  severity_blocking,
+  single_module_fixture,
+}
+
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking_count_at_subject(source: String, subject: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: rows) |> filter(r => r.subject_name == subject))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
 data red_call_step_source: String = "module probe_retired_call\nimport v2.std.orchestration { PipelineStep, Call }\nfn probe() -> PipelineStep { Call { callee: \"f\", args: [] } }\n"
 
@@ -38,14 +24,29 @@ data red_procedure_import_source: String = "module probe_retired_procedure\nimpo
 
 data green_let_step_source: String = "module probe_kept_let\nimport v2.std.orchestration { PipelineStep, Let, ExprLit }\nfn probe() -> PipelineStep { Let { name: \"X\", value: ExprLit { spelling: \"1\" } } }\n"
 
-test fn constructing_the_retired_call_step_is_refused_at_call() -> Bool {
-  blocking_count_at_subject(source: red_call_step_source, subject: "Call") >= 1
-}
+test data constructing_the_retired_call_step_is_refused_at_call: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: red_call_step_source)),
+    selector: selector_subject_located(subject_name: "Call", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
-test fn importing_the_retired_procedure_type_is_refused_at_procedure() -> Bool {
-  blocking_count_at_subject(source: red_procedure_import_source, subject: "Procedure") >= 1
-}
+test data importing_the_retired_procedure_type_is_refused_at_procedure: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: red_procedure_import_source)),
+    selector: selector_subject_located(subject_name: "Procedure", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
-test fn the_same_source_constructing_a_kept_let_step_is_accepted() -> Bool {
-  blocking_count(source: green_let_step_source) == 0
-}
+test data the_same_source_constructing_a_kept_let_step_is_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: green_let_step_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
