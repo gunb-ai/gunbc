@@ -196,11 +196,6 @@ pub struct ModuleDeclarationRecord {
     pub decl_fields: BTreeMap<String, BTreeSet<String>>,
     pub imports: Vec<ImportClaim>,
     pub cited: Vec<CitedSymbol>,
-    /// Top-level `data` declarations in source order: (name, declared-type spelling), the
-    /// spelling from `coproduct_reflection::data_item_declared_type_name`. Recorded from the
-    /// sweep's own parse so the rostered-row join reads it here instead of parsing the pool
-    /// again.
-    pub data_decl_types: Vec<(String, String)>,
     /// Callee spellings authored in this module. Used only to partition cited authorities by
     /// whether the citing module also calls the cited declaration; it is not a resolver.
     pub called: BTreeSet<String>,
@@ -778,6 +773,55 @@ struct LexicalReads {
     values: BTreeSet<(String, String)>,
 }
 
+/// The same lexical environments protect short reads and newly introduced path heads.
+pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+
+impl<'a> LexicalScopes<'a> {
+    pub fn new(transport: &'a OccurrenceTransport) -> Self {
+        Self::from_occurrences(&module_occurrences(transport))
+    }
+
+    fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
+        let transport = occurrences.transport;
+        // In Wrap { inner: u }, the parser stamps u under the field binding.
+        // Its scope is the whole arm, so peel one such ancestor per nesting level.
+        let field_bindings: HashSet<_> = transport
+            .declarations
+            .iter()
+            .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
+            .map(|d| d.occurrence)
+            .collect();
+        let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
+        for binder in transport.declarations.iter() {
+            if binder.category != OccurrenceCategory::LexicalValueOccurrence {
+                continue;
+            }
+            let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
+                continue;
+            };
+            let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
+            while scope.last().is_some_and(|id| field_bindings.contains(id)) {
+                scope.pop();
+            }
+            scopes
+                .entry(&projection.authored_name)
+                .or_default()
+                .push(scope);
+        }
+
+        Self(scopes)
+    }
+
+    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+        let path = &reference.containment.ancestors;
+        self.0.get(spelling).is_some_and(|candidates| {
+            candidates
+                .iter()
+                .any(|scope| path.iter().take(scope.len()).eq(scope))
+        })
+    }
+}
+
 /// A local value shadows both reads of its name and calls through that name.
 /// A binder is in scope when its path is a prefix of the reference's path.
 fn lexical_reads_from_transport(
@@ -785,31 +829,7 @@ fn lexical_reads_from_transport(
     declared: &BTreeSet<String>,
 ) -> LexicalReads {
     let transport = occurrences.transport;
-    // In Wrap { inner: u }, the parser stamps u under the field binding.
-    // Its scope is the whole arm, so peel one such ancestor per nesting level.
-    let field_bindings: HashSet<_> = transport
-        .declarations
-        .iter()
-        .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
-        .map(|d| d.occurrence)
-        .collect();
-    let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
-    for binder in transport.declarations.iter() {
-        if binder.category != OccurrenceCategory::LexicalValueOccurrence {
-            continue;
-        }
-        let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
-            continue;
-        };
-        let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
-        while scope.last().is_some_and(|id| field_bindings.contains(id)) {
-            scope.pop();
-        }
-        scopes
-            .entry(&projection.authored_name)
-            .or_default()
-            .push(scope);
-    }
+    let scopes = LexicalScopes::from_occurrences(occurrences);
 
     // The first argument inherits the call's role. Visit parents first so
     // take(label: convert(x)) counts take and convert, skipping the argument
@@ -857,12 +877,7 @@ fn lexical_reads_from_transport(
         if !declared.contains(enclosing) {
             continue;
         }
-        let path = &reference.containment.ancestors;
-        let shadowed = scopes.get(spelling).is_some_and(|candidates| {
-            candidates
-                .iter()
-                .any(|scope| path.iter().take(scope.len()).eq(scope))
-        });
+        let shadowed = scopes.shadows(spelling, reference);
         if !shadowed {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
@@ -881,19 +896,10 @@ pub fn record_from_module(
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
     let mut decl_fields = BTreeMap::new();
-    let mut data_decl_types: Vec<(String, String)> = Vec::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
         if name.is_empty() {
             continue;
-        }
-        if crate::v1_compiler_infer_items::item_kind(item.clone())
-            == crate::v1_compiler_infer_items::ItemKind::DataItem
-        {
-            data_decl_types.push((
-                name.clone(),
-                crate::coproduct_reflection::data_item_declared_type_name(item, source_indices),
-            ));
         }
         if item.connective == Connective::Disj {
             for v in item.children.iter() {
@@ -996,7 +1002,6 @@ pub fn record_from_module(
         decl_fields,
         imports,
         cited,
-        data_decl_types,
     }
 }
 

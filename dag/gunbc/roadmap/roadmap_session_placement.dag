@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_session_placement
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds }
 import std.nat { Nat }
 import std.measure { Kibibyte, kibibyte, kibibyte_count, millicore }
@@ -82,6 +83,8 @@ import extdeps.languages.json.parse {
 }
 import gunbc.systemd_unit_names { dispatch_attempt_unit_name, dispatch_attempt_unit_name_resumed, dispatch_attempt_unit_stem }
 
+import gunbc.roadmap.roadmap_attempt_key { attempt_subject_of_key, attempt_subject_minted_of_key, attempt_subject_refusal_detail }
+
 
 
 data session_worker_role: String = "worker"
@@ -94,11 +97,11 @@ fn session_placement_pool(instance: HostDashboardInstance) -> HostCapacityPool {
   AgentSessionPool { slots: instance.belt_max_concurrent }
 }
 
-fn session_attempt_identity(node_id: String, attempt_key: String) -> String {
-  join([node_id, ":", attempt_key], "")
+fn session_attempt_identity(node_id: MintedIdentity, attempt_key: String) -> String {
+  join([node_id as String, ":", attempt_key], "")
 }
 
-fn session_unit(node_id: String, attempt_key: String, ordinal: Int) -> SystemdUnitNameAdmission {
+fn session_unit(node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> SystemdUnitNameAdmission {
   if ordinal <= 0 {
     dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key)
   } else {
@@ -110,7 +113,7 @@ fn session_unit(node_id: String, attempt_key: String, ordinal: Int) -> SystemdUn
   }
 }
 
-fn session_unit_wire(node_id: String, attempt_key: String, ordinal: Int) -> NonEmptyStr? {
+fn session_unit_wire(node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> NonEmptyStr? {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     SystemdUnitNameAdmitted { name } => Present { value: systemd_unit_name_wire(name: name) }
     SystemdUnitNameStemEmpty => none
@@ -119,11 +122,11 @@ fn session_unit_wire(node_id: String, attempt_key: String, ordinal: Int) -> NonE
   }
 }
 
-fn session_unit_unnameable_detail(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn session_unit_unnameable_detail(node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   systemd_unit_name_refusal_detail(admission: session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
 }
 
-fn session_reference_ordinal(reference: String, node_id: String, attempt_key: String) -> Int? {
+fn session_reference_ordinal(reference: String, node_id: MintedIdentity, attempt_key: String) -> Int? {
   let base_wire = match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
     Present { value: base } => base as String
     Absent => ""
@@ -148,7 +151,7 @@ fn session_reference_ordinal(reference: String, node_id: String, attempt_key: St
   }
 }
 
-fn session_reference_is_this_attempt_unit(reference: String, node_id: String, attempt_key: String) -> Bool {
+fn session_reference_is_this_attempt_unit(reference: String, node_id: MintedIdentity, attempt_key: String) -> Bool {
   match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
     Present { value: _ } => true
     Absent => false
@@ -159,14 +162,14 @@ type SessionWorkerOrdinalReading
   = SessionWorkerOrdinals { ordinals: List<Int> }
   | SessionWorkerOrdinalsUnobservable { detail: String }
 
-fn session_worker_ordinals_for_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> SessionWorkerOrdinalReading {
+fn session_worker_ordinals_for_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
   match session_placement_stores(instance: instance) {
     SessionStoresUnresolved { detail } => SessionWorkerOrdinalsUnobservable { detail: detail }
     SessionStoresResolved { stores } => session_worker_ordinals_in_store(stores: stores, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn session_worker_ordinals_in_store(stores: SessionPlacementStores, node_id: String, attempt_key: String) -> SessionWorkerOrdinalReading {
+fn session_worker_ordinals_in_store(stores: SessionPlacementStores, node_id: MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
   match attempt_slot_keys(store: stores.slots.slots) {
     AttemptSlotKeysRefused { detail } => SessionWorkerOrdinalsUnobservable { detail: detail }
     AttemptSlotKeysAbsent { store: _ } => SessionWorkerOrdinals { ordinals: [] }
@@ -195,7 +198,7 @@ type SessionWorkerOrdinalsFold {
 
 fn session_worker_ordinals_step(
   stores: SessionPlacementStores,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   acc: SessionWorkerOrdinalsFold,
   key: NonEmptyStr,
@@ -211,7 +214,7 @@ fn session_worker_ordinals_step(
 }
 
 fn session_worker_ordinals_add(
-  node_id: String, attempt_key: String, acc: SessionWorkerOrdinalsFold, observed: SessionSlotObserved,
+  node_id: MintedIdentity, attempt_key: String, acc: SessionWorkerOrdinalsFold, observed: SessionSlotObserved,
 ) -> SessionWorkerOrdinalsFold {
   if acc.unobservable { acc } else {
     match observed {
@@ -231,7 +234,7 @@ fn session_worker_ordinals_add(
 
 fn session_ordinals_fold_by_keys(
   acc: SessionWorkerOrdinalsFold,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   reference: String,
   identity: String,
@@ -260,14 +263,14 @@ fn session_worker_ordinal_max(reading: SessionWorkerOrdinalReading) -> Int? {
   }
 }
 
-fn session_current_worker_ordinal(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> Int? {
+fn session_current_worker_ordinal(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> Int? {
   match session_placement_stores(instance: instance) {
     SessionStoresUnresolved { detail: _ } => Absent
     SessionStoresResolved { stores } => session_current_worker_ordinal_in_store(stores: stores, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host: String, node_id: String, attempt_key: String) -> Int? {
+fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host: String, node_id: MintedIdentity, attempt_key: String) -> Int? {
   session_current_worker_ordinal_over(
     reading: session_worker_ordinals_in_store(stores: stores, node_id: node_id, attempt_key: attempt_key),
     start_of: o => session_worker_start_standing(observation: session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
@@ -297,7 +300,7 @@ fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, sta
   }
 }
 
-fn session_slot_binding_mismatch(record: AttemptRecord, node_id: String, attempt_key: String) -> String {
+fn session_slot_binding_mismatch(record: AttemptRecord, node_id: MintedIdentity, attempt_key: String) -> String {
   let expected = attempt_record_reference(r: record)
   if record.unit != expected {
     join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
@@ -311,7 +314,7 @@ fn session_slot_binding_mismatch(record: AttemptRecord, node_id: String, attempt
 }
 
 type SessionAttemptName {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
 }
 
@@ -320,7 +323,12 @@ fn session_attempt_name_of(identity: String) -> SessionAttemptName? {
   if count(parts) < 2 { none } else {
     let key = match first(skip(parts, count(parts) - 1)) { Absent => ""  Present { value: p } => p }
     let node = join(parts |> take(count(parts) - 1), ":")
-    if key == "" || node == "" { none } else { Present { value: SessionAttemptName { node_id: node, attempt_key: key } } }
+    if key == "" || node == "" { none } else {
+      match attempt_subject_minted_of_key(key: node) {
+        Absent => none
+        Present { value: identity } => Present { value: SessionAttemptName { node_id: identity, attempt_key: key } }
+      }
+    }
   }
 }
 
@@ -363,7 +371,7 @@ fn session_placement_stores(instance: HostDashboardInstance) -> SessionStoresRes
 }
 
 type SessionPlacementGrant {
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   ordinal: Int
   unit: NonEmptyStr
@@ -379,7 +387,7 @@ type SessionPlacementAcquisition
   = SessionPlacementGranted { grant: SessionPlacementGrant }
   | SessionPlacementRefused { detail: String }
 
-fn session_attempt_record(node_id: String, attempt_key: String, unit: NonEmptyStr, granted: Kibibyte, now: EpochSecs) -> AttemptRecord {
+fn session_attempt_record(node_id: MintedIdentity, attempt_key: String, unit: NonEmptyStr, granted: Kibibyte, now: EpochSecs) -> AttemptRecord {
   let principal = node_id as NonEmptyStr
   let work_key = session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as NonEmptyStr
   AttemptRecord {
@@ -398,7 +406,7 @@ fn session_attempt_record(node_id: String, attempt_key: String, unit: NonEmptySt
   }
 }
 
-fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPlacementStores, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementAcquisition {
+fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPlacementStores, node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementAcquisition {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     SystemdUnitNameStemEmpty =>
       SessionPlacementRefused { detail: systemd_unit_name_refusal_detail(admission: SystemdUnitNameStemEmpty) }
@@ -545,11 +553,11 @@ fn session_placement_role(ordinal: Int) -> String {
   if ordinal <= 0 { session_worker_role } else { attempt_unit_role_token(role: AttemptWorkerResumedRole { ordinal: ordinal }) }
 }
 
-fn session_placement_record_basename(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn session_placement_record_basename(node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   join(["session-placement-", node_id, "-a", attempt_key, "-", session_placement_role(ordinal: ordinal), ".json"], "")
 }
 
-fn session_placement_release_basename(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn session_placement_release_basename(node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   join(["session-placement-", node_id, "-a", attempt_key, "-", session_placement_role(ordinal: ordinal), ".release.json"], "")
 }
 
@@ -559,7 +567,7 @@ fn session_placement_note_basename(unit: String) -> String {
 
 type SessionPlacementRecord {
   schema: String
-  node_id: String
+  node_id: MintedIdentity
   attempt_key: String
   host: String
   unit: String
@@ -662,7 +670,7 @@ fn session_release_detail(r: ComputeRelease) -> String {
   }
 }
 
-fn session_placement_release_write(records_dir: String, node_id: String, attempt_key: String, ordinal: Int, grant_binding: SessionGrantBinding?, reason: NonEmptyStr, freed: ComputeRelease) -> SessionPlacementWrite {
+fn session_placement_release_write(records_dir: String, node_id: MintedIdentity, attempt_key: String, ordinal: Int, grant_binding: SessionGrantBinding?, reason: NonEmptyStr, freed: ComputeRelease) -> SessionPlacementWrite {
   let path = join([records_dir, "/", session_placement_release_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)], "")
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementWriteFailed { path: path, error: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
@@ -697,6 +705,14 @@ fn session_field_cause<T>(key: String, r: JsonFieldRead<T>) -> String {
     FieldAbsent => join([key, " is missing"], "")
     FieldMalformed { cause } => cause
     FieldRead { value: _ } => ""
+  }
+}
+
+fn session_subject_cause(r: JsonFieldRead<String>) -> String {
+  match r {
+    FieldAbsent => ""
+    FieldMalformed { cause: _ } => ""
+    FieldRead { value } => attempt_subject_refusal_detail(read: attempt_subject_of_key(key: value), located: "the record's node_id")
   }
 }
 
@@ -761,6 +777,7 @@ fn session_placement_record_decode(doc: JsonValue) -> SessionFieldsAcc {
   let causes = filter([
     session_field_cause(key: "schema", r: schema),
     session_field_cause(key: "node_id", r: node_id),
+    session_subject_cause(r: node_id),
     session_field_cause(key: "attempt_key", r: attempt_key),
     session_field_cause(key: "host", r: host),
     session_field_cause(key: "unit", r: unit),
@@ -810,7 +827,7 @@ fn session_placement_record_decode(doc: JsonValue) -> SessionFieldsAcc {
   }
 }
 
-fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: String, attempt_key: String, host: String) -> String {
+fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: MintedIdentity, attempt_key: String, host: String) -> String {
   if r.schema != session_placement_schema {
     join(["the placement record's schema is ", r.schema, ", not ", session_placement_schema], "")
   } else if r.node_id != node_id || r.attempt_key != attempt_key {
@@ -842,7 +859,7 @@ type SessionGrantReading
   | SessionGrantUnreadable { path: String, detail: String }
   | SessionGrantForeign { path: String, detail: String }
 
-fn session_grant_reading_of(path: String, obs: FilesystemFileObservation, node_id: String, attempt_key: String, host: String) -> SessionGrantReading {
+fn session_grant_reading_of(path: String, obs: FilesystemFileObservation, node_id: MintedIdentity, attempt_key: String, host: String) -> SessionGrantReading {
   match obs {
     FilesystemFileAbsent(_) => SessionGrantNotRecorded { path: path }
     FilesystemFileRead { path: _, content } =>
@@ -902,7 +919,7 @@ fn session_release_grant_mismatch(doc: JsonValue, grant: SessionGrantReading) ->
   }
 }
 
-fn session_release_observation_of(path: String, obs: FilesystemFileObservation, node_id: String, attempt_key: String, grant: SessionGrantReading) -> SessionReleaseObservation {
+fn session_release_observation_of(path: String, obs: FilesystemFileObservation, node_id: MintedIdentity, attempt_key: String, grant: SessionGrantReading) -> SessionReleaseObservation {
   match obs {
     FilesystemFileAbsent(_) => SessionReleaseNotRecorded { path: path }
     FilesystemFileRead { path: _, content } =>
@@ -916,7 +933,7 @@ fn session_release_observation_of(path: String, obs: FilesystemFileObservation, 
           let reason = json_field_string(obj: doc, key: "reason")
           let detail = json_field_string(obj: doc, key: "detail")
           let causes = filter([
-            session_field_cause(key: "node_id", r: nd), session_field_cause(key: "attempt_key", r: ak),
+            session_field_cause(key: "node_id", r: nd), session_subject_cause(r: nd), session_field_cause(key: "attempt_key", r: ak),
             session_field_cause(key: "reference", r: rf), session_field_cause(key: "outcome", r: outcome),
             session_field_cause(key: "reason", r: reason), session_field_cause(key: "detail", r: detail),
           ], c => c != "")
@@ -969,7 +986,7 @@ type SessionPlacementObservation
   | SessionPlacementUnnameable { detail: String }
 
 fn session_placement_observation_of(
-  node_id: String, attempt_key: String, host: String, ordinal: Int,
+  node_id: MintedIdentity, attempt_key: String, host: String, ordinal: Int,
   slot: AttemptSlotReading,
   record_path: String, record: FilesystemFileObservation,
   release_path: String, released: FilesystemFileObservation,
@@ -1014,7 +1031,7 @@ fn session_placement_file(dir: String, name: String) -> FilesystemFileObservatio
   )
 }
 
-fn session_placement_observe_at(stores: SessionPlacementStores, host: String, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
+fn session_placement_observe_at(stores: SessionPlacementStores, host: String, node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
       detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
@@ -1032,7 +1049,7 @@ fn session_placement_observe_at(stores: SessionPlacementStores, host: String, no
   }
 }
 
-fn session_placement_observe_for_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
+fn session_placement_observe_for_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
       detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
@@ -1130,7 +1147,7 @@ fn session_launch_manager_admissible(
 fn session_launch_manager_reading_of(
   path: String,
   obs: FilesystemFileObservation,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
 ) -> SessionLaunchManagerReading {
   match obs {
@@ -1159,7 +1176,7 @@ fn session_launch_manager_reading_of(
   }
 }
 
-fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: String, attempt_key: String, ordinal: Int) -> SessionLaunchManagerReading {
+fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> SessionLaunchManagerReading {
   let name = session_placement_record_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
   let path = join([stores.records_dir, "/", name], "")
   session_launch_manager_reading_of(
@@ -1374,7 +1391,7 @@ fn session_worker_unit_lifecycle_for_instance(instance: HostDashboardInstance, u
   }
 }
 
-fn session_worker_unit_reboot_liveness_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, unit: NonEmptyStr) -> DurableHoldHolderLiveness {
+fn session_worker_unit_reboot_liveness_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, unit: NonEmptyStr) -> DurableHoldHolderLiveness {
   match attempt_unit_observation(unit: unit) {
     AttemptUnitAbsent =>
       match session_placement_stores(instance: instance) {
@@ -1473,11 +1490,11 @@ fn session_worker_start_standing_of_slot(slot: AttemptRecord, grant: SessionGran
   }
 }
 
-fn attempt_worker_unit_observe_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int) -> AttemptUnitObservation {
+fn attempt_worker_unit_observe_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, ordinal: Int) -> AttemptUnitObservation {
   attempt_worker_unit_observe_with_manager(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: u => attempt_unit_observation(unit: u))
 }
 
-fn attempt_worker_unit_observe_with_manager(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int, loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation) -> AttemptUnitObservation {
+fn attempt_worker_unit_observe_with_manager(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, ordinal: Int, loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation) -> AttemptUnitObservation {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     SystemdUnitNameStemEmpty =>
       AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameStemEmpty) }
@@ -1803,14 +1820,14 @@ fn session_slot_snapshot_records(snapshot: SessionSlotSnapshot) -> SessionSlotRe
   }
 }
 
-fn session_snapshot_worker_ordinals(observed: List<SessionSlotObserved>, node_id: String, attempt_key: String) -> SessionWorkerOrdinalReading {
+fn session_snapshot_worker_ordinals(observed: List<SessionSlotObserved>, node_id: MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
   let acc = fold(observed, init: SessionWorkerOrdinalsFold { unobservable: false, detail: "", ordinals: [] },
     f: fn(acc, row) { session_worker_ordinals_add(node_id: node_id, attempt_key: attempt_key, acc: acc, observed: row) })
   if acc.unobservable { SessionWorkerOrdinalsUnobservable { detail: acc.detail } }
   else { SessionWorkerOrdinals { ordinals: acc.ordinals } }
 }
 
-fn session_snapshot_worker_ordinal(snapshot: SessionSlotSnapshot, host: String, node_id: String, attempt_key: String) -> Int? {
+fn session_snapshot_worker_ordinal(snapshot: SessionSlotSnapshot, host: String, node_id: MintedIdentity, attempt_key: String) -> Int? {
   match snapshot {
     SessionSlotsRefused { detail: _ } => none
     SessionSlotsAbsent => session_worker_ordinal_max(reading: SessionWorkerOrdinals { ordinals: [] })

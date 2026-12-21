@@ -125,7 +125,16 @@ pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile>
         // headless arm was never printed and still is not: it is not a parse diagnostic, and the
         // censuses that skip on None have always read it as absence.
         Err(refusal @ DagParseRefusal::ParseDiagnostic { .. }) => {
-            eprintln!("{}", dag_parse_refusal_sentence(&refusal));
+            // ALLOWED, WITH ITS REASON: clippy.toml asks a library for a structured return
+            // instead of a print, and that return is `parse_dag_content_checked`. This
+            // Option boundary exists for the unreconciled None consumers named above, so
+            // converting them here would change census denominators, which is that
+            // population's own subject. Until it is reconciled, the print is the
+            // RFM repair that keeps the diagnostic from being swallowed.
+            #[allow(clippy::disallowed_macros)]
+            {
+                eprintln!("{}", dag_parse_refusal_sentence(&refusal));
+            }
             None
         }
         Err(DagParseRefusal::ModuleHeadAbsent { .. }) => None,

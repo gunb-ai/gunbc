@@ -261,7 +261,7 @@ fn verify_base_before_dispatch(
   node: RoadmapNode,
 ) -> VerificationOutcome {
   verify_contract(
-    node_id: node.node as String,
+    node_id: node.identity as String,
     instance: instance,
     workdir: instance.repo_root,
     contract: node.execution,
@@ -352,7 +352,7 @@ fn verify_attempt(
   worktree: FilePath,
   revision: NonEmptyStr,
 ) -> AttemptVerification {
-  let node_id = node.node as String
+  let node_id = node.identity as String
   match contract_closure(contract: node.execution) {
     ContractNotAgentWork { mode } =>
       AttemptVerificationNotAgentWork { node_id: node_id, mode: mode }
@@ -506,10 +506,10 @@ fn persist_verification_receipt(
         ], ""),
       }
     DashboardLocalProvision => {
-      let write = attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: receipt.attempt_key, member: AttemptVerificationRecord, content: legacy_single_validation_verification_receipt_json(receipt: receipt))
+      let write = attempt_state_write_at(instance: instance, node: node.identity, attempt_key: receipt.attempt_key, member: AttemptVerificationRecord, content: legacy_single_validation_verification_receipt_json(receipt: receipt))
       match write {
         FilesystemWritten { path: _ } =>
-          ReceiptPersisted { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node.node as String, attempt_key: receipt.attempt_key), member: AttemptVerificationRecord) }
+          ReceiptPersisted { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node.identity, attempt_key: receipt.attempt_key), member: AttemptVerificationRecord) }
         FilesystemWriteRefused { path: _, error: e } =>
           ReceiptPersistRefused {
             reason: join(["verification receipt write failed: ", e], ""),

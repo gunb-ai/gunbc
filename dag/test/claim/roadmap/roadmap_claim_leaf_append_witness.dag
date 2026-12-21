@@ -4,6 +4,7 @@ import std.types { Bool, Int, String, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import gunbc.principal_projection { PrincipalRef }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless, ClaimGrain }
 import gunbc.roadmap.roadmap_event_log {
@@ -35,8 +36,12 @@ fn item() -> RoadmapNodeId {
   "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId
 }
 
+fn item_identity() -> MintedIdentity {
+  "rn_FIXTURE_EMITTER_PRODUCES_MAIN_RS" as MintedIdentity
+}
+
 fn leaf_fixture_pieces() -> List<WorkDecomposition> {
-  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
+  [ decomposition(node: "emitter-produces-main-rs", identity: item_identity(), waits_on: [], stages: [
       [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
       [ findings_family(
           label: "one host body behind an emitted boundary (fixture findings family)",
@@ -78,12 +83,13 @@ type ClaimRoute
 fn record_claimed_through_the_guard_route(
   layout: RoadmapEventCarrierLayout,
   node: RoadmapNodeId,
+  identity: MintedIdentity,
   leaf_stage: String,
   leaf_piece: String,
   leaf_member: String,
   operation: String,
 ) -> ClaimRoute {
-  match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
+  match roadmap_claim_grain_parse(identity: identity, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
     Malformed { field, why } => ParserMalformed { field: field, why: why }
     Parsed { grain } => match leaf_guard(node: node, grain: grain) {
       Refused { reason } => GuardRefused {
@@ -92,7 +98,7 @@ fn record_claimed_through_the_guard_route(
       }
       Admitted { grain: admitted } => match issue_command_apply(layout: layout,
         command: AssignIssue {
-          subject: IssueCommandSubject { node: node, author: witness_principal(),
+          subject: IssueCommandSubject { identity: identity, author: witness_principal(),
             operation: operation as NonEmptyStr, expected: none },
           assignee: witness_principal(), return_to: witness_principal(), grain: admitted },
         recorded_at: recorded_at()) {
@@ -112,14 +118,14 @@ type LogSnapshot
   | Unreadable { step: String, reason: String }
 
 fn read_log_snapshot(layout: RoadmapEventCarrierLayout) -> LogSnapshot {
-  match roadmap_events_read(layout: layout, node: item()) {
-    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } => Observed {
+  match roadmap_events_read(layout: layout, identity: item_identity()) {
+    CarrierClosed { result: EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
       wire_joined: join(map(envelopes, e => roadmap_event_wire_text(env: e)), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+    CarrierClosed { result: EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
@@ -154,9 +160,9 @@ fn ledger_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch: Roa
 
 fn planted_envelope_id() -> RoadmapEventId {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: witness_principal(), parent: none,
+    identity: item_identity(), author: witness_principal(), parent: none,
     kind: Claimed { assignee: witness_principal(), return_to: witness_principal(),
-      grain: AtPath { path: LeafPath { item: item(), stage: 1, piece: 0, member: 0 } } },
+      grain: AtPath { path: LeafPath { identity: item_identity(), stage: 1, piece: 0, member: 0 } } },
     recorded_at: recorded_at() }).id
 }
 
@@ -174,7 +180,7 @@ fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
       claim("the fresh ledger could not be read (" + step + ": " + reason + ") -- nothing can be judged unchanged", false)
   }
   let route = record_claimed_through_the_guard_route(
-    layout: layout, node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
+    layout: layout, node: item(), identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
     operation: "op-cool-moth-146-real-leaf-000")
   match route {
     ParserMalformed { field: field, why: why } => claim(
@@ -193,7 +199,7 @@ fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
                 Present { value: env } => match env.event.kind {
                   Claimed { grain } => match grain {
                     AtPath { path } => claim("the reader decodes a Claimed whose grain names item/stage/piece/member the claim named",
-                      path.item == item() && path.stage == 0 && path.piece == 0 && path.member == 0)
+                      path.identity == item_identity() && path.stage == 0 && path.piece == 0 && path.member == 0)
                     Pathless => claim("the reader decoded a PATHLESS grain where the claim named 0/0/0 -- the wire lost the leaf", false)
                   }
                   _ => claim("the reader decoded a kind other than Claimed", false)
@@ -222,14 +228,14 @@ test fn append_refuses_planted_nonexistent_leaf_with_log_unchanged() -> Bool {
 
 fn planted_refusal_claims(layout: RoadmapEventCarrierLayout) -> Bool {
   let seed = record_claimed_through_the_guard_route(
-    layout: layout, node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
+    layout: layout, node: item(), identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
     operation: "op-cool-moth-146-seed-000")
   match seed {
     WriterAppended { id: seed_id, close_lines: seed_close } => match read_log_snapshot(layout: layout) {
       Observed { events: seed_events, ids_joined: seed_ids, wire_joined: seed_wire, envelopes: _ } => {
         let planted_id = planted_envelope_id()
         let route = record_claimed_through_the_guard_route(
-          layout: layout, node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0",
+          layout: layout, node: item(), identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0",
           operation: "op-cool-moth-146-planted-100")
         claim("the accepted real claim is on the log (clean close, one event), so 'unchanged' is measured against a non-empty log",
           count(seed_close) == 0 && seed_events == 1 && seed_ids == (seed_id as String))
