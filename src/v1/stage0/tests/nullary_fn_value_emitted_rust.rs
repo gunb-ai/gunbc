@@ -68,7 +68,7 @@ fn nullary_fn_value_emits_buildable_rust_equal_to_the_interpreter() {
     let resolved = compile_to_resolved(source());
     let graph = resolved.graph.as_ref().expect("resolved graph");
     let probe_ctx = v1_compiler::cli_run::make_eval_context(
-        &**graph,
+        graph,
         resolved.source_indices.clone(),
         v1_interpreter::ExecutionMode::Wet,
     );

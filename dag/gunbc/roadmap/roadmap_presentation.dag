@@ -23,7 +23,7 @@ import gunbc.roadmap.roadmap_model {
   roadmap_primary_parent,
   RoadmapParent, TopLevel, UnderParent,
   WorkItemDispatch, NotDispatchable, Dispatchable,
-  node_sizing_derivation,
+  node_sizing_derivation, roadmap_node_minted_identity,
 }
 import gunbc.roadmap.roadmap_sizing {
   NodeSizingDerivation, SizingDerived, SizingNotDerivable,
@@ -902,9 +902,12 @@ fn work_row_view_in(
   let scheduling = work_scheduling_in(rn: rn, graph: graph, merged: merged)
   let retired_blockers = match scheduling {
     SchedulingNotReady { missing } => filter(flat_map(missing, g => readiness_gap_blockers(g: g)), b =>
-      match standing_for_node(standings: standings, node_id: b) {
-        Present { value } => match value { NodeRetired { by: _, reason: _ } => true _ => false }
+      match map_get(graph.lineage, b) {
         Absent => false
+        Present { value: blocker } => match standing_for_node(standings: standings, identity: roadmap_node_minted_identity(rn: blocker)) {
+          Present { value } => match value { NodeRetired { by: _, reason: _ } => true _ => false }
+          Absent => false
+        }
       })
     _ => [] as List<String>
   }

@@ -15,11 +15,10 @@ import gunbc.fleet.fleet_host_identity {
 import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
 import gunbc.serving.serving_host_memory {
   ServingEngineMemory, ServingMemoryAssumed, ServingMemoryRead, ServingMemoryReading, ServingMemoryUnread,
-  srv1_vllm_engine_memory, srv3_strata_engine_memory, srv4_serving_engine_memory,
+  srv1_vllm_engine_memory,
 }
 import gunbc.serving.serving_layout {
-  ServingSharedArtifact, host_6ce85c_routed_expert_artifact, srv3_routed_expert_artifact,
-  srv4_routed_expert_artifact,
+  ServingSharedArtifact, host_6ce85c_routed_expert_artifact,
 }
 import gunbc.serving.serving_capacity_anchor {
   ServingWarmSwap, SwapTierHostRam, WarmStoreKeeps, WarmStoreUnread, WarmSwapAbsent,
@@ -31,7 +30,7 @@ import gunbc.serving.serving_replica_profile {
   ReplicaRunIdentity, ResolvedFigures, ServingReplicaProfile,
   configuration_charges, expert_rungs_of, replica_figures_refusal, replica_run_identity, replicas_on_host,
   resolve_replica_figures,
-  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile,
+  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_qwen4_card_figures, srv4_qwen4_card_figures,
 }
 
 type ReplicaConfiguration {
@@ -171,76 +170,34 @@ data srv1_tp2_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration {
   provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
 }
 
-data srv3_batch8_ram_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv3,
-  id: "srv3-batch8-ram" as NonEmptyStr,
-  label: "one Strata engine, --batch 8, RAM tier only" as NonEmptyStr,
-  description: "What srv3 runs today: the batched engine, its conversations in host RAM, no disk tier (batch >1 refuses the slot endpoint)" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv3),
-  replica_count: 1,
-  warm_ladder: srv3_strata_profile.warm_ladder,
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  figures: srv3_strata_profile.figures,
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+fn host_first_engine_memory(host: HostIdentity) -> Optional<ServingEngineMemory> {
+  match replicas_on_host(host: host).first() {
+    Absent => Absent,
+    Present { value: row } => row.engine_memory,
+  }
 }
 
-data srv3_batch1_slotfile_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv3,
-  id: "srv3-batch1-slotfile" as NonEmptyStr,
-  label: "one Strata engine, --batch 1, RAM tier + slot-file disk tier" as NonEmptyStr,
-  description: "The same engine at batch 1, which admits the slot-file disk tier: conversations then survive a process restart, at a throughput nobody has measured on srv3" as NonEmptyStr,
-  replicas: [] as List<ServingReplicaProfile>,
-  replica_count: 1,
-  warm_ladder: concat(
-    warm_rungs_without_disk(ladder: srv3_strata_profile.warm_ladder),
-    [no_disk_rung()] as List<ServingWarmSwap>
-  ),
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  figures: FiguresUnmeasured {
-    obligation: "read srv3 at --batch 1 with the slot-file tier: aggregate decode tok/s at the fleet's 229376-token window, and the save and restore milliseconds of one ~200k conversation" as NonEmptyStr,
-  },
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "never launched on srv3; composed from srv3's own refusal rows (the slot endpoint becomes admissible at batch 1) and from the shape srv4 runs, and neither is a reading of srv3" as NonEmptyStr,
+fn per_card_configuration(host: HostIdentity, id: String, figures: ReplicaFigures) -> ReplicaConfiguration {
+  ReplicaConfiguration {
+    host: host,
+    id: id as NonEmptyStr,
+    label: "one Qwen4-35B-A3B Compact replica per RTX 2000 Ada card, weights and KV on the card" as NonEmptyStr,
+    description: "Independent strata-q4-lite replicas, one per card and one slot each, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as NonEmptyStr,
+    replicas: replicas_on_host(host: host),
+    replica_count: replicas_on_host(host: host).length(),
+    warm_ladder: [] as List<ServingWarmSwap>,
+    expert_artifact: Absent,
+    engine_memory: host_first_engine_memory(host: host),
+    figures: figures,
+    concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
+    prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
+    provenance: "composed from the host's own rows: its per-card roster rows, the card class profile they are laid out under, and the engine memory the layout derives" as NonEmptyStr,
+  }
 }
 
-data srv4_batch1_slotfile_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv4,
-  id: "srv4-batch1-slotfile" as NonEmptyStr,
-  label: "one Strata engine, --batch 1, RAM tier + slot-file disk tier" as NonEmptyStr,
-  description: "What srv4 runs today: the parked tier with its disk rung, conversations surviving a restart, experts mapped under the engine cgroup cap" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv4),
-  replica_count: 1,
-  warm_ladder: srv4_strata_profile.warm_ladder,
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  figures: srv4_strata_profile.figures,
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
-}
+data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: operator_host_srv3, id: "srv3-qwen4-per-card", figures: srv3_qwen4_card_figures)
 
-data srv4_batch8_ram_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv4,
-  id: "srv4-batch8-ram" as NonEmptyStr,
-  label: "one Strata engine, --batch 8, RAM tier only" as NonEmptyStr,
-  description: "The same engine batched: the disk tier is refused by batch >1, so nothing survives a restart and the host holds no warm disk budget" as NonEmptyStr,
-  replicas: [] as List<ServingReplicaProfile>,
-  replica_count: 1,
-  warm_ladder: warm_rungs_without_disk(ladder: srv4_strata_profile.warm_ladder),
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  figures: FiguresUnmeasured {
-    obligation: "read srv4 at --batch 8 with no disk tier: aggregate decode tok/s at the fleet's 229376-token window" as NonEmptyStr,
-  },
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "never launched on srv4 batched; composed from srv4's own refusal rows for batch >1" as NonEmptyStr,
-}
+data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: operator_host_srv4, id: "srv4-qwen4-per-card", figures: srv4_qwen4_card_figures)
 
 data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
   host: operator_host_6ce85c,
@@ -278,10 +235,8 @@ data replica_configuration_field: List<ReplicaConfiguration> = [
   srv1_pair_l1_l2_configuration,
   srv1_pair_l1_only_configuration,
   srv1_tp2_l1_l2_configuration,
-  srv3_batch8_ram_only_configuration,
-  srv3_batch1_slotfile_configuration,
-  srv4_batch1_slotfile_configuration,
-  srv4_batch8_ram_only_configuration,
+  srv3_per_card_configuration,
+  srv4_per_card_configuration,
   h11_four_engines_configuration,
   h11_two_engines_configuration,
 ]

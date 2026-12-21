@@ -10,6 +10,9 @@ import std.measure {
   gibibyte_count,
 }
 import gunbc.host.host_memory_carrier { HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
+import gunbc.serving.serving_replica_profile { qwen4_card_engine_memory }
+import gunbc.serving.serving_layout { srv3_grant, srv3_layout, srv4_grant, srv4_layout, rtx_2000_ada_sm89_card_class, srv3_card_0, srv4_card_1 }
+import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names, strata_card_group }
 import gunbc.serving.serving_host_memory {
   ServingMemoryReading, ServingMemoryRead, ServingMemoryUnread,
   ServingEngineMemory, ServingDedicatedHostMemory,
@@ -17,7 +20,7 @@ import gunbc.serving.serving_host_memory {
   ServingMemoryUndetermined, ServingMemoryFits,
   serving_host_memory_verdict, serving_engine_cache_allowance, engine_warm_sessions, conversation_snapshot_bytes,
   strata_iq3_s_snapshot_cost, host_6ce85c_serving_memory_observed, host_6ce85c_engine_as_launched,
-  srv1_vllm_engine_memory, srv3_strata_engine_memory, srv4_serving_engine_memory, serving_engine_missing,
+  srv1_vllm_engine_memory, serving_engine_missing,
   srv1_lmcache_l1_configured, srv1_lmcache_l1_bytes, srv1_replica_container_memory_cap, serving_reading_bytes_or_zero,
 }
 
@@ -145,11 +148,17 @@ test fn witness_snapshot_cost_covers_observed_parks() -> Bool {
     && byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: token_count(count: 176183))) >= 2420042020
 }
 
+fn layout_engine_reads_every_figure(e: ServingEngineMemory?) -> Bool {
+  match e {
+    Present { value: m } => serving_engine_missing(e: m).length() == 0 && !is_absent_count(x: engine_warm_sessions(e: m, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)))
+    Absent => false
+  }
+}
+
 test fn witness_shared_host_rows_name_their_unread_figures() -> Bool {
   serving_engine_missing(e: srv1_vllm_engine_memory).length() == 1
-    && serving_engine_missing(e: srv3_strata_engine_memory).length() == 0
-    && serving_engine_missing(e: srv4_serving_engine_memory).length() == 0
-    && !is_absent_count(x: engine_warm_sessions(e: srv4_serving_engine_memory, cost: strata_iq3_s_snapshot_cost, context: token_count(count: 80000)))
+    && layout_engine_reads_every_figure(e: qwen4_card_engine_memory(grant: srv3_grant, class: rtx_2000_ada_sm89_card_class, layout: srv3_layout, group: strata_card_group(names: srv3_strata_names, bus: srv3_card_0.bus)))
+    && layout_engine_reads_every_figure(e: qwen4_card_engine_memory(grant: srv4_grant, class: rtx_2000_ada_sm89_card_class, layout: srv4_layout, group: strata_card_group(names: srv4_strata_names, bus: srv4_card_1.bus)))
 }
 
 test fn the_srv1_engine_record_cites_the_launch_shape_it_describes() -> Bool {

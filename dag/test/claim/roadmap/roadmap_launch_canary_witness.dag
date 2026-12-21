@@ -2,10 +2,11 @@ module test.claim.roadmap.roadmap_launch_canary_witness
 
 import std.types { String, Bool, List }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapNodeIdentity, RoadmapNode, RoadmapEdge,
+  RoadmapNodeId, RoadmapNode, RoadmapEdge, roadmap_node_minted_identity,
   ManualAcceptance,
   SectionElement, Group, SectionGroup,
 }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_status {
   TicketLine, DerivableLine,
 }
@@ -48,7 +49,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn canary_node(
-  identity: RoadmapNodeIdentity,
+  identity: MintedIdentity,
   id: RoadmapNodeId,
   execution: WorkItemExecutionContract,
 ) -> RoadmapNode {
@@ -236,7 +237,7 @@ fn lifecycle_is_done(l: WorkLifecycle) -> Bool {
   }
 }
 
-fn canary_log_holds_none_retired() -> List<RoadmapNodeId> { [] }
+fn canary_log_holds_none_retired() -> List<MintedIdentity> { [] }
 
 fn child_blocked_under(parent: RoadmapNode) -> Bool {
   blocked_exactly_by(
@@ -294,7 +295,7 @@ test fn witness_spawner_and_page_scheduler_answer_from_the_same_population() -> 
 
 test fn witness_canary_a_retired_parent_closes_the_dependency_and_an_unretired_one_does_not() -> Bool {
   let parent = canary_parent_derivable()
-  node_closes_dependency(retired: [parent.node], n: parent)
+  node_closes_dependency(retired: [roadmap_node_minted_identity(rn: parent)], n: parent)
     && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
 }
 

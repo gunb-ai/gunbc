@@ -3,6 +3,7 @@ module test.claim.compute.execution_attempt_one_record_l3_session_fold_witness
 import std.types { Bool, String, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.measure { kibibyte }
+import gunbc.planning.piece { MintedIdentity }
 import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DefaultAccessCreateOnly, slot_commit }
@@ -29,7 +30,7 @@ fn only_one(ordinals: List<Int>, expected: Int) -> Bool {
   count(ordinals) == 1 && (match first(ordinals) { Present { value: o } => o == expected  Absent => false })
 }
 
-fn eaor_l3_snapshot_matches(stores: SessionPlacementStores, node: String, key: String) -> Bool {
+fn eaor_l3_snapshot_matches(stores: SessionPlacementStores, node: MintedIdentity, key: String) -> Bool {
   match session_slot_snapshot_in_store(stores: stores) {
     SessionSlotsCaptured { stores: _, observed } => match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: key) {
       SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_snapshot_worker_ordinals(observed: observed, node_id: node, attempt_key: "l3foreignkey") {
