@@ -105,6 +105,14 @@ data aliashom_alias_owner_source: String = "module fx_aliashom_alias_owner\n\nty
 
 data aliashom_alias_twin_source: String = "module fx_aliashom_alias_twin\n\ntype AliashomCarrier = Int\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
 
+data aliashom_record_owner_source: String = "module fx_aliashom_record_owner\n\ntype AliashomCarrier \{ n: Int \}\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
+
+test data w_aliashom_alias_and_record_declarers_are_noninterfering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(aliashom_manifest(second_owner_path: "fx_aliashom_record_owner.dag", second_owner_source: aliashom_record_owner_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: aliashom_manifest(second_owner_path: "fx_aliashom_record_owner.dag", second_owner_source: aliashom_record_owner_source), selector: Located { diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: SeverityBlocking }, cmp: CountEq, k: 0, measure: MeasureRows)
+  ])
+
 data aliashom_carrier_consumer_source: String = "module fx_aliashom_carrier_consumer\n\nimport fx_aliashom_alias_owner \{ AliashomCarrier \}\n\nfn carrier_as_int(c: AliashomCarrier) -> Int \{\n  c\n\}\n"
 
 data aliashom_policy_source: String = "module fx_aliashom_policy\n\nimport fx_aliashom_alias_owner \{ owner_rank \}\n\nfn policy_rank() -> Int \{\n  owner_rank() + 1\n\}\n"
@@ -197,7 +205,7 @@ fn enumopt_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFi
 }
 
 test data w_nested_optional_marked_match_emits_shared_branch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(crate::fx_enumopt_marked::Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
 
 test data w_nested_optional_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumopt_manifest())
