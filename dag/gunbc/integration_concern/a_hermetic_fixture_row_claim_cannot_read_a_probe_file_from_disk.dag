@@ -1,0 +1,54 @@
+module gunbc.integration_concern.a_hermetic_fixture_row_claim_cannot_read_a_probe_file_from_disk
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data a_hermetic_fixture_row_claim_cannot_read_a_probe_file_from_disk: IntegrationConcern = IntegrationConcern {
+  identity: "a_hermetic_fixture_row_claim_cannot_read_a_probe_file_from_disk",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "single_module_fixture"),
+    requirement: "a fixture-row claim (test data whose CompileFixtureRow is built from single_module_fixture(inline_fixture_module(...))) can take its fixture content from filesystem_read of a probe file under dag/test/probe/, so the claim judges the probe file as it stands in the checkout rather than a copy, while the hermetic refusal of unapproved disk reads keeps its force everywhere else",
+    standing: RequirementUnestablished {
+      decided_by: "src/v1/stage0/src/v1_interpreter.rs :: eval_filesystem_read_builtin, which requires Filesystem.Read in the import closure of the evaluating context and, in hermetic mode, refuses the read outright as a TypeError -- the fixture-row claim context never carries the operation key, so the read cannot be approved from the claim module by importing extdeps.filesystem.filesystem_io",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "test.claim.refinement_seam_enforcement_witness_probe_read_gap", decl_name: "every_non_literal_seam_and_the_alias_mediated_literal_still_admit_a_blank"),
+    tail: [
+      decl_ref(module_path: "test.claim.refinement_seam_enforcement_witness_probe_read_gap", decl_name: "no_path_segment_safety_character_is_refused_at_any_seam"),
+      decl_ref(module_path: "test.claim.refinement_seam_enforcement_witness_probe_read_gap", decl_name: "a_branded_path_segment_can_be_forged_from_any_module"),
+      decl_ref(module_path: "test.claim.infer_algebra_length_homonym_witness", decl_name: "a_user_length_on_host_string_is_not_emitted_as_string_length"),
+    ],
+  },
+  question: "Which subject owns reading a probe file into a hermetic fixture-row claim: the claim-scope route (which historically allowed the read because the claim ran as a test fn outside the hermetic row context), the fixture-row instrument module gunbc.instruments.multi_module_compile_fixture (growing an approved probe-content entry), or the interpreter's import-closure rule in eval_filesystem_read_builtin (extending Filesystem.Read approval into the hermetic row context for reads under the probe directory)?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "cdf5041303cce1371d95c03b0e9862385d98b6ff",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.refinement_seam_enforcement_witness_probe_read_gap", decl_name: "probe_source") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.infer_algebra_length_homonym_witness", decl_name: "algebra_length_homonym_probe_source") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "row_census_pair") },
+        ],
+      },
+      account: "While porting dag/test/claim/refinement_seam_enforcement_witness.dag off the deleted seed diagnostic-census route (L3 half B batch 2 of gunbc.plans.interpreter_back_doors), its three claims that read a probe file inside the claim expression each returned UNOBSERVED with the interpreter's verbatim refusal: hermetic mode: filesystem_read requires Filesystem.Read in the import closure (import extdeps.filesystem.filesystem_io) -- refusing direct disk read. The module imports extdeps.filesystem.filesystem_io and declares data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree, the same shape the on-main precedent test.claim.infer_algebra_length_homonym_witness uses, and that precedent shows the same refusal for its one probe-reading claim under the same gunbc test --local --eval-step-standing runner, so the gap is in the row context's import closure, not in either port. The seed-era claims were test fn bodies and reached the probe files; the runner route's fixture rows cannot, so the three claims were moved, identities preserved, to the sibling module rather than faked by inlining the probe content, which would have turned a live-file premise into a copy.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: HomeUnresolved {
+      question: "the claim-scope route's probe-reading allowance, if fixture rows are meant to inherit it; gunbc.instruments.multi_module_compile_fixture, if the instrument is meant to expose an approved probe-content entry; or the interpreter's eval_filesystem_read_builtin import-closure rule, if the hermetic row context is meant to approve Filesystem.Read for reads under dag/test/probe/",
+    },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "single_module_fixture"),
+        control: Absent,
+        statement: "hermetic fixture-row claims keep refusing unapproved disk reads: the refusal is loud (UNOBSERVED with the verbatim TypeError per claim), and a probe-backed premise stays a live-file premise -- it is moved to a gap module and recorded here rather than frozen into an inlined copy",
+      },
+    ],
+    next: climbs_when(capability: "a fixture-row claim reading a probe file under dag/test/probe/ executes and returns HELD or DID-NOT-HOLD instead of UNOBSERVED, the refusal still firing for reads outside that directory"),
+  },
+}
