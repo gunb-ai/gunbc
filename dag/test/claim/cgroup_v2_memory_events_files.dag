@@ -110,7 +110,7 @@ fn diag_leaf_entries() -> List<String> {
   [
     "/sys/fs/cgroup/runner.slice/job memory.current=4096",
     "/sys/fs/cgroup/runner.slice/job memory.peak=8192",
-    "/sys/fs/cgroup/runner.slice/job memory.events=low 0\nhigh 3\nmax 1\nom 0\nom_kill 2\n",
+    "/sys/fs/cgroup/runner.slice/job memory.events=low 0\nhigh 3\nmax 1\noom 0\noom_kill 2\n",
     "/sys/fs/cgroup/runner.slice/job memory.stat=anon 4096\nfile 8192\n",
     "/sys/fs/cgroup/runner.slice/job memory.max=max",
     "/sys/fs/cgroup/runner.slice/job memory.high=max",
@@ -121,8 +121,8 @@ fn diag_stat_segment() -> String {
   "memory.stat[anon=4096 file=8192 kernel=absent slab=absent shmem=absent file_mapped=absent file_dirty=absent file_writeback=absent swapcached=absent inactive_anon=absent active_anon=absent inactive_file=absent active_file=absent unevictable=absent]"
 }
 
-fn diag_limits_segment(dir: String, high: String, swap: String) -> String {
-  join([dir, "[memory.max=", high, " memory.high=", swap, " memory.swap.max=absent]"], "")
+fn diag_limits_segment(dir: String, limit_max: String, limit_high: String) -> String {
+  join([dir, "[memory.max=", limit_max, " memory.high=", limit_high, " memory.swap.max=absent]"], "")
 }
 
 test fn the_observation_group_prints_the_three_gauges_and_marks_an_absent_one() -> Bool {
@@ -131,7 +131,7 @@ test fn the_observation_group_prints_the_three_gauges_and_marks_an_absent_one() 
 }
 
 test fn the_events_group_collapses_the_bodies_newlines_to_single_spaces() -> Bool {
-  cgroup_memory_events_group(fn(n) { fixture_read(entries: ["memory.events=low 0\nhigh 3\nmax 1\nom 0\nom_kill 2\n"], broken: [], name: n) })
+  cgroup_memory_events_group(fn(n) { fixture_read(entries: ["memory.events=low 0\nhigh 3\nmax 1\noom 0\noom_kill 2\n"], broken: [], name: n) })
     == "memory.events=low 0 high 3 max 1 oom 0 oom_kill 2"
 }
 
