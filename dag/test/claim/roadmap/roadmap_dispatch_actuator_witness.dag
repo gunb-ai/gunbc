@@ -90,7 +90,7 @@ import extdeps.llm.cli {
   reasoning_effort_label,
 }
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptWorkerRole }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_audit_unit_command, dispatch_reviewer_attempt_identity, dispatch_actuator_selection, dispatch_actuator_vendor_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_provider_inner_argv_for_launch, attempt_selection_launching, attempt_launch_provider, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, DispatchSpawnPlan, provider_kind_to_dispatch_cli, DispatchProviderInnerArgv, DispatchProviderInnerArgvReady, CursorProviderOffCustodyHost, CursorProviderCredentialUnbound, CodexProviderOffCustodyHost, CodexProviderExecutableAbsent, ClaudeProviderCredentialUnbound, dispatch_tmux_session_name, dispatch_tmux_session_prefix, dispatch_tmux_process_fingerprint_observation_dissolution_trigger, fill_dispatch_brief, filled_dispatch_brief_for_node, claude_spawn_argv, codex_spawn_argv, dispatch_codex_exec_spec, dispatch_spawn_commands_for_launch, dispatch_brief_fields_for_environment, dispatch_review_unit_command, dispatch_unit_exec_argv, DispatchSpawnCommands, HostExecArgv, SystemdUnitContainer, TmuxSessionContainer, dispatch_session_container_for_provider, DispatchSessionContainerPlan, DispatchSessionContainerReady, DispatchSessionContainerUnavailable, DispatchSpawnReady, DispatchSpawnRefused, git_worktree_add_argv, tmux_spawn_argv, tmux_kill_session_argv, tmux_ls_argv, filter_dispatch_tmux_sessions, classify_dispatch_request_for_process_fingerprint, classify_dispatch_lease_upsert, classify_tmux_session, dispatch_tmux_session_scope_for_process_fingerprint, dispatch_live_session_row_for_scope, dispatch_live_sessions_from_entries, fixture_projection_standing_refusal_tmux_entry, classify_dispatch_request, dispatch_provider_instance_for_kind, session_lease_reuses_process_port_classifier_shape, hostile_node_id_stays_single_argv_token, DispatchPermitted, DispatchRefused, SessionAbsent, SessionNameObserved, SessionObserved, SpawnSession, dispatch_current_attempt_events_projection_argv_for_instance, gunbc_harness_review_argv, attempt_state_prepare_argvs_for_instance, dispatch_actuator_selection_for_provider_on, dispatch_attempt_unit_name, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, dispatch_worker_run_placement_ordinal }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_audit_unit_command, dispatch_reviewer_attempt_identity, dispatch_actuator_selection, dispatch_actuator_vendor_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_provider_inner_argv_for_launch, attempt_selection_launching, attempt_launch_provider, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, DispatchSpawnPlan, provider_kind_to_dispatch_cli, DispatchProviderInnerArgv, DispatchProviderInnerArgvReady, CursorProviderOffCustodyHost, CursorProviderCredentialUnbound, CodexProviderOffCustodyHost, CodexProviderExecutableAbsent, ClaudeProviderCredentialUnbound, dispatch_tmux_session_name, dispatch_tmux_session_prefix, dispatch_tmux_process_fingerprint_observation_dissolution_trigger, fill_dispatch_brief, filled_dispatch_brief_for_node, claude_spawn_argv, codex_spawn_argv, dispatch_codex_exec_spec, dispatch_spawn_commands_for_launch, dispatch_brief_fields_for_environment, dispatch_review_unit_command, dispatch_unit_exec_argv, DispatchSpawnCommands, HostExecArgv, SystemdUnitContainer, TmuxSessionContainer, dispatch_session_container_for_provider, DispatchSessionContainerPlan, DispatchSessionContainerReady, DispatchSessionContainerUnavailable, DispatchSpawnReady, DispatchSpawnRefused, git_worktree_add_argv, tmux_spawn_argv, tmux_kill_session_argv, tmux_ls_argv, filter_dispatch_tmux_sessions, classify_dispatch_request_for_process_fingerprint, classify_dispatch_lease_upsert, classify_tmux_session, dispatch_tmux_session_scope_for_process_fingerprint, dispatch_live_session_row_for_scope, dispatch_live_sessions_from_entries, DispatchSessionEntry, dispatch_session_entries_addressed, DispatchSessionEntriesAddressed, DispatchSessionEntriesRefused, fixture_projection_standing_refusal_tmux_entry, classify_dispatch_request, dispatch_provider_instance_for_kind, session_lease_reuses_process_port_classifier_shape, hostile_node_id_stays_single_argv_token, DispatchPermitted, DispatchRefused, SessionAbsent, SessionNameObserved, SessionObserved, SpawnSession, dispatch_current_attempt_events_projection_argv_for_instance, gunbc_harness_review_argv, attempt_state_prepare_argvs_for_instance, dispatch_actuator_selection_for_provider_on, dispatch_attempt_unit_name, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, dispatch_worker_run_placement_ordinal }
 import gunbc.dispatch_selection {
   dispatch_selection_standing_ineligible_reason,
   default_provider_selection_request,
@@ -726,7 +726,7 @@ test fn witness_live_sessions_panel_rows() -> Bool {
               process_fingerprint: dispatch_codex_process_fingerprint,
             )
             let row = dispatch_live_session_row_for_scope(
-              entry: entry,
+              session: DispatchSessionEntry { entry: entry, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") },
               scope: scope,
               instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
             )
@@ -755,7 +755,7 @@ test fn witness_projection_standing_refusal_specimen_holds() -> Bool {
       reason == dispatch_selection_standing_ineligible_reason
     DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint: _ } => false
   }
-    && count(dispatch_live_sessions_from_entries(entries: [entry], selection: selection)) == 0
+    && count(dispatch_live_sessions_from_entries(sessions: [DispatchSessionEntry { entry: entry, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") }], selection: selection)) == 0
     && match classify_dispatch_request(
       instance: srv1_live_dashboard_instance(),
       node: node,
@@ -1408,4 +1408,21 @@ test fn the_attempt_subject_admits_only_a_minted_identity() -> Bool {
     AttemptSubjectUnaddressable { key: _ } => true
     _ => false
   }
+}
+
+test fn witness_live_session_entries_address_by_minted_identity_and_refuse_a_name() -> Bool {
+  let minted = TmuxLsEntry { session_name: "gunbc-dispatch-rnfx_panel-a", windows: 1 }
+  let named = TmuxLsEntry { session_name: "gunbc-dispatch-panel-a", windows: 1 }
+  let foreign = TmuxLsEntry { session_name: "other-session", windows: 1 }
+  let addressed = match dispatch_session_entries_addressed(entries: [minted, foreign]) {
+    DispatchSessionEntriesAddressed { sessions } =>
+      count(sessions) == 1 && any(sessions, s => s.node_id == roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") && s.entry.session_name == "gunbc-dispatch-rnfx_panel-a")
+    DispatchSessionEntriesRefused { detail: _ } => false
+  }
+  let refused = match dispatch_session_entries_addressed(entries: [minted, named]) {
+    DispatchSessionEntriesAddressed { sessions: _ } => false
+    DispatchSessionEntriesRefused { detail } =>
+      string_contains(s: detail, pattern: "gunbc-dispatch-panel-a") && string_contains(s: detail, pattern: "not a minted item identity")
+  }
+  addressed && refused
 }

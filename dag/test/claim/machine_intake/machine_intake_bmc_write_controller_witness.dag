@@ -8,13 +8,13 @@ import extdeps.board_authority { BoardAuthorityRef }
 import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_srv2, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_srv2, operator_host_021171 }
 import gunbc.runner.runner_throughput_qualification { RunnerThroughputAssessment }
 import gunbc.machine_intake.bmc_write_controller {
   BmcWriteRoute, ByStandingGrant, ByPerWriteApproval, UntilRunnerQualified,
   BmcWriteControllerSelected, BmcWriteControllerRefused,
   NoControllerRowForHost, ControllerRowIsAnotherEndpoint, ControllerRowIsAnotherBoard, ControllerWritesHeld, StandingGrantNotAdmittedForController,
-  mtjade1_bmc_write_controller, srv15_bmc_write_controller, select_bmc_write_controller, hold_released,
+  mtjade1_bmc_write_controller, host_021171_bmc_write_controller, select_bmc_write_controller, hold_released,
   bmc_write_controller_row,
 }
 import test.claim.machine_intake.machine_intake_bmc_credential_policy_witness { first_contact_capture_controller }
@@ -61,7 +61,7 @@ fn jade() -> BmcControllerEndpoint {
 }
 
 fn box2() -> BmcControllerEndpoint {
-  srv15_bmc_write_controller.endpoint
+  host_021171_bmc_write_controller.endpoint
 }
 
 fn box2_at_first_contact() -> BmcControllerEndpoint {
@@ -82,20 +82,20 @@ test fn an_assessment_for_another_host_releases_nothing() -> Bool {
 }
 
 test fn srv15_admits_a_per_write_approval_at_its_own_controller() -> Bool {
-  verdict(host: operator_host_srv15, target: box2(), route: ByPerWriteApproval, qualification: no_release()) == "selected"
-    && verdict(host: operator_host_srv15, target: box2(), route: ByStandingGrant, qualification: no_release()) == "standing-grant-not-admitted"
-    && verdict(host: operator_host_srv15, target: box2_at_first_contact(), route: ByPerWriteApproval, qualification: no_release()) == "another-endpoint"
+  verdict(host: operator_host_021171, target: box2(), route: ByPerWriteApproval, qualification: no_release()) == "selected"
+    && verdict(host: operator_host_021171, target: box2(), route: ByStandingGrant, qualification: no_release()) == "standing-grant-not-admitted"
+    && verdict(host: operator_host_021171, target: box2_at_first_contact(), route: ByPerWriteApproval, qualification: no_release()) == "another-endpoint"
 }
 
 test fn no_row_and_another_endpoint_refuse() -> Bool {
   verdict(host: operator_host_srv2, target: box2(), route: ByPerWriteApproval, qualification: no_release()) == "no-row"
-    && verdict(host: operator_host_srv15, target: jade(), route: ByPerWriteApproval, qualification: no_release()) == "another-endpoint"
+    && verdict(host: operator_host_021171, target: jade(), route: ByPerWriteApproval, qualification: no_release()) == "another-endpoint"
 }
 
 test fn a_reading_of_another_board_selects_no_controller() -> Bool {
   let other: BoardAuthorityRef? = Present { value: mt_collins_board_authority }
   let undeclared: BoardAuthorityRef? = none
-  verdict_on(host: operator_host_srv15, target: box2(), board: other, route: ByPerWriteApproval, qualification: no_release()) == "another-board"
-    && verdict_on(host: operator_host_srv15, target: box2(), board: undeclared, route: ByPerWriteApproval, qualification: no_release()) == "another-board"
-    && verdict_on(host: operator_host_mtjade1, target: jade(), board: srv15_bmc_write_controller.board, route: ByPerWriteApproval, qualification: qualified()) == "another-board"
+  verdict_on(host: operator_host_021171, target: box2(), board: other, route: ByPerWriteApproval, qualification: no_release()) == "another-board"
+    && verdict_on(host: operator_host_021171, target: box2(), board: undeclared, route: ByPerWriteApproval, qualification: no_release()) == "another-board"
+    && verdict_on(host: operator_host_mtjade1, target: jade(), board: host_021171_bmc_write_controller.board, route: ByPerWriteApproval, qualification: qualified()) == "another-board"
 }
