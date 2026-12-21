@@ -4,7 +4,6 @@ import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.nat { Nat }
 import std.algebra { string_contains }
 import std.list { first_where }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.user_work_standing {
@@ -28,9 +27,6 @@ import gunbc.compute.work_provider_local {
   SeatStopRecord, SeatStopRecordFound, SeatStopRecordNone,
 }
 
-fn check_or_name(name: String, held: Bool) -> String {
-  if held { "" } else { concat(name, " ") }
-}
 
 fn witness_root(kind: String) -> String {
   shell.Mktemp.DirWithTemplate(template: concat("/tmp/gunbc-seat-cgroup-", concat(kind, ".XXXXXX"))).path
@@ -59,7 +55,7 @@ fn plant_unit(root: String, parent: String, unit: String, body: String) -> Bool 
     kind: user_work_scope_service_unit_suffix as String, body: body)
 }
 
-fn an_absent_seat_cgroup_proves_the_end() -> Bool {
+test fn an_absent_seat_cgroup_proves_the_end() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentNotContainingUnit { parent: "/x/user@1005.service/gunbc-user-work.slice" },
     ParentNotContainingUnit { parent: "/x/user@1005.service/app.slice" },
@@ -69,7 +65,7 @@ fn an_absent_seat_cgroup_proves_the_end() -> Bool {
   }
 }
 
-fn an_empty_seat_cgroup_proves_the_end() -> Bool {
+test fn an_empty_seat_cgroup_proves_the_end() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentNotContainingUnit { parent: "/x/user@1005.service/gunbc-user-work.slice" },
     ParentHasUnitEmpty { parent: "/x/user@1005.service/app.slice", detail: "the unit's cgroup reports populated 0: drained, not yet reaped" },
@@ -79,7 +75,7 @@ fn an_empty_seat_cgroup_proves_the_end() -> Bool {
   }
 }
 
-fn a_populated_seat_cgroup_is_preserved() -> Bool {
+test fn a_populated_seat_cgroup_is_preserved() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentHasUnitPopulated { parent: "/x/user@1005.service/gunbc-user-work.slice", detail: "processes remain" },
     ParentNotContainingUnit { parent: "/x/user@1005.service/app.slice" },
@@ -89,7 +85,7 @@ fn a_populated_seat_cgroup_is_preserved() -> Bool {
   }
 }
 
-fn an_unobservable_standing_never_ends_the_seat() -> Bool {
+test fn an_unobservable_standing_never_ends_the_seat() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentUnobservable { parent: "/x/user@1005.service/app.slice", detail: "EACCES" },
     ParentNotContainingUnit { parent: "/x/user@1005.service/gunbc-user-work.slice" },
@@ -113,7 +109,7 @@ fn an_unobservable_standing_never_ends_the_seat() -> Bool {
     }
 }
 
-fn the_observer_reports_an_absent_unit_absent() -> Bool {
+test fn the_observer_reports_an_absent_unit_absent() -> Bool {
   let root = witness_root(kind: "absent")
   plant_usrd(root: root)
     && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-deadbeef" as NonEmptyStr) {
@@ -122,7 +118,7 @@ fn the_observer_reports_an_absent_unit_absent() -> Bool {
       }
 }
 
-fn the_observer_reports_a_populated_unit_populated() -> Bool {
+test fn the_observer_reports_a_populated_unit_populated() -> Bool {
   let root = witness_root(kind: "populated")
   plant_usrd(root: root)
     && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-live", body: "populated 1\n")
@@ -132,7 +128,7 @@ fn the_observer_reports_a_populated_unit_populated() -> Bool {
       }
 }
 
-fn the_observer_reports_a_drained_unit_empty() -> Bool {
+test fn the_observer_reports_a_drained_unit_empty() -> Bool {
   let root = witness_root(kind: "empty")
   plant_usrd(root: root)
     && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-drained", body: "populated 0\n")
@@ -142,7 +138,7 @@ fn the_observer_reports_a_drained_unit_empty() -> Bool {
       }
 }
 
-fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
+test fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
   let root = witness_root(kind: "historical")
   plant_usrd(root: root)
     && plant_unit(root: root, parent: "app.slice", unit: "gunbc-compute-legacy", body: "populated 1\n")
@@ -152,7 +148,7 @@ fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
       }
 }
 
-fn a_live_scope_seat_in_the_slice_is_still_running() -> Bool {
+test fn a_live_scope_seat_in_the_slice_is_still_running() -> Bool {
   let root = witness_root(kind: "scope-live")
   plant_usrd(root: root)
     && plant_unit_kind(
@@ -164,7 +160,7 @@ fn a_live_scope_seat_in_the_slice_is_still_running() -> Bool {
       }
 }
 
-fn a_live_scope_seat_in_the_default_app_slice_is_still_running() -> Bool {
+test fn a_live_scope_seat_in_the_default_app_slice_is_still_running() -> Bool {
   let root = witness_root(kind: "scope-app")
   plant_usrd(root: root)
     && plant_unit_kind(
@@ -176,7 +172,7 @@ fn a_live_scope_seat_in_the_default_app_slice_is_still_running() -> Bool {
       }
 }
 
-fn a_drained_scope_seat_is_seen_ended() -> Bool {
+test fn a_drained_scope_seat_is_seen_ended() -> Bool {
   let root = witness_root(kind: "scope-drained")
   plant_usrd(root: root)
     && plant_unit_kind(
@@ -188,7 +184,7 @@ fn a_drained_scope_seat_is_seen_ended() -> Bool {
       }
 }
 
-fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
+test fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
   let root = witness_root(kind: "no-root")
   match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-any" as NonEmptyStr) {
     SeatCgroupUnobservable { detail: d } => string_contains(s: d, pattern: "could not be listed")
@@ -196,7 +192,7 @@ fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
   }
 }
 
-fn garbage_events_are_unreadable_not_ended() -> Bool {
+test fn garbage_events_are_unreadable_not_ended() -> Bool {
   let root = witness_root(kind: "garbage")
   plant_usrd(root: root)
     && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-junk", body: "populated maybe\n")
@@ -206,7 +202,7 @@ fn garbage_events_are_unreadable_not_ended() -> Bool {
       }
 }
 
-fn the_placement_set_names_the_documented_parents() -> Bool {
+test fn the_placement_set_names_the_documented_parents() -> Bool {
   join(seat_cgroup_candidate_parents(), "|") == concat(user_work_slice_unit_name as String, concat("|", "app.slice"))
     && match first_where(seat_unit_kinds(), keep: k => k == user_work_scope_service_unit_suffix as String) {
         Present { value: _ } => true
@@ -220,7 +216,7 @@ fn the_placement_set_names_the_documented_parents() -> Bool {
       == "gunbc-compute-ab12.scope"
 }
 
-fn the_derivation_matches_the_placement_rule() -> Bool {
+test fn the_derivation_matches_the_placement_rule() -> Bool {
   seat_unit_cgroup_prefix(mount: "/sys/fs/cgroup" as NonEmptyStr, uid: 1005) as String
     == "/sys/fs/cgroup/user.slice/user-1005.slice/user@1005.service/gunbc-user-work.slice"
     && seat_unit_cgroup_dir(mount: "/sys/fs/cgroup" as NonEmptyStr, uid: 1005, unit: "gunbc-compute-ab12" as NonEmptyStr) as String
@@ -250,28 +246,28 @@ fn unknown_population() -> UnitPopulation {
   PopulationUnknown { detail: "no readable events file" }
 }
 
-fn an_absent_unit_with_an_absent_seat_cgroup_is_ended() -> Bool {
+test fn an_absent_unit_with_an_absent_seat_cgroup_is_ended() -> Bool {
   match fold_none_record(proof: SeatCgroupEnded { detail: "the kernel confirms its cgroup is gone at /x" }, population: unknown_population()) {
     UnitTerminatedCauseUnknown { detail: d } => string_contains(s: d, pattern: "kernel confirms")
     _ => false
   }
 }
 
-fn an_absent_unit_with_a_populated_seat_cgroup_keeps_its_charge() -> Bool {
+test fn an_absent_unit_with_a_populated_seat_cgroup_keeps_its_charge() -> Bool {
   match fold_none_record(proof: SeatCgroupPreserve { detail: "processes remain" }, population: unknown_population()) {
     UnitLifecycleUnknown { detail: _ } => true
     _ => false
   }
 }
 
-fn an_absent_unit_with_an_unobservable_seat_cgroup_keeps_its_charge() -> Bool {
+test fn an_absent_unit_with_an_unobservable_seat_cgroup_keeps_its_charge() -> Bool {
   match fold_none_record(proof: SeatCgroupUnobservable { detail: "root not listable" }, population: unknown_population()) {
     UnitLifecycleUnknown { detail: _ } => true
     _ => false
   }
 }
 
-fn a_live_population_outranks_the_seat_cgroup_end_proof() -> Bool {
+test fn a_live_population_outranks_the_seat_cgroup_end_proof() -> Bool {
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: not_found(),
     stop_record: SeatStopRecordNone,
@@ -285,7 +281,7 @@ fn a_live_population_outranks_the_seat_cgroup_end_proof() -> Bool {
   }
 }
 
-fn the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end() -> Bool {
+test fn the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end() -> Bool {
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: not_found(),
     stop_record: SeatStopRecordFound { invocation_id: "i-1", end: "2026-11-26T00:00:00Z" },
@@ -300,7 +296,7 @@ fn the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end() -> Bool {
   }
 }
 
-fn the_cgroup_proof_stays_silent_when_the_manager_did_not_answer() -> Bool {
+test fn the_cgroup_proof_stays_silent_when_the_manager_did_not_answer() -> Bool {
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: unasked(),
     stop_record: SeatStopRecordNone,
@@ -315,33 +311,3 @@ fn the_cgroup_proof_stays_silent_when_the_manager_did_not_answer() -> Bool {
   }
 }
 
-fn run_seat_cgroup_absence_witness() -> ProcessExit {
-  let red = join([
-    check_or_name(name: "an_absent_seat_cgroup_proves_the_end", held: an_absent_seat_cgroup_proves_the_end()),
-    check_or_name(name: "an_empty_seat_cgroup_proves_the_end", held: an_empty_seat_cgroup_proves_the_end()),
-    check_or_name(name: "a_populated_seat_cgroup_is_preserved", held: a_populated_seat_cgroup_is_preserved()),
-    check_or_name(name: "an_unobservable_standing_never_ends_the_seat", held: an_unobservable_standing_never_ends_the_seat()),
-    check_or_name(name: "the_observer_reports_an_absent_unit_absent", held: the_observer_reports_an_absent_unit_absent()),
-    check_or_name(name: "the_observer_reports_a_populated_unit_populated", held: the_observer_reports_a_populated_unit_populated()),
-    check_or_name(name: "the_observer_reports_a_drained_unit_empty", held: the_observer_reports_a_drained_unit_empty()),
-    check_or_name(name: "a_seat_in_the_historical_app_slice_is_still_seen", held: a_seat_in_the_historical_app_slice_is_still_seen()),
-    check_or_name(name: "a_live_scope_seat_in_the_slice_is_still_running", held: a_live_scope_seat_in_the_slice_is_still_running()),
-    check_or_name(name: "a_live_scope_seat_in_the_default_app_slice_is_still_running", held: a_live_scope_seat_in_the_default_app_slice_is_still_running()),
-    check_or_name(name: "a_drained_scope_seat_is_seen_ended", held: a_drained_scope_seat_is_seen_ended()),
-    check_or_name(name: "a_missing_manager_directory_is_unobservable_not_absent", held: a_missing_manager_directory_is_unobservable_not_absent()),
-    check_or_name(name: "garbage_events_are_unreadable_not_ended", held: garbage_events_are_unreadable_not_ended()),
-    check_or_name(name: "the_placement_set_names_the_documented_parents", held: the_placement_set_names_the_documented_parents()),
-    check_or_name(name: "the_derivation_matches_the_placement_rule", held: the_derivation_matches_the_placement_rule()),
-    check_or_name(name: "an_absent_unit_with_an_absent_seat_cgroup_is_ended", held: an_absent_unit_with_an_absent_seat_cgroup_is_ended()),
-    check_or_name(name: "an_absent_unit_with_a_populated_seat_cgroup_keeps_its_charge", held: an_absent_unit_with_a_populated_seat_cgroup_keeps_its_charge()),
-    check_or_name(name: "an_absent_unit_with_an_unobservable_seat_cgroup_keeps_its_charge", held: an_absent_unit_with_an_unobservable_seat_cgroup_keeps_its_charge()),
-    check_or_name(name: "a_live_population_outranks_the_seat_cgroup_end_proof", held: a_live_population_outranks_the_seat_cgroup_end_proof()),
-    check_or_name(name: "the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end", held: the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end()),
-    check_or_name(name: "the_cgroup_proof_stays_silent_when_the_manager_did_not_answer", held: the_cgroup_proof_stays_silent_when_the_manager_did_not_answer()),
-  ], "")
-  if red == "" {
-    ExitSuccess
-  } else {
-    ExitFailure { code: 1, reason: join(["seat cgroup end-proof claim red: ", red], "") }
-  }
-}
