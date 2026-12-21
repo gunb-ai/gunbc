@@ -111,17 +111,13 @@ import gunbc.compute.restricted_request_attempt {
   restricted_compile_consumption_expectation, restricted_compile_reservation_reference,
   restricted_compile_transfer_unit, restricted_compile_reservation_request
 }
-import gunbc.compute.remote_build_serve {ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide}
-import product.fabric.isolation {IsolationProfile, FreshWritableRoot, DedicatedKernel}
+import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
+import product.fabric.isolation { IsolationProfile }
 import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildOperation,
-  remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation
+  remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation, remote_work_isolation_bar,
 }
-import gunbc.compute.remote_build_wire {
-  RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape,
-  RestrictedDeclaredShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding,
-  ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully
-}
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedDeclaredShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupStep,
   restricted_compile_setup_step_line,
@@ -265,7 +261,7 @@ fn w_client_shape(isolation: IsolationProfile) -> Bool {
 
 test fn the_clients_own_compile_request_is_the_admitted_shape() -> Bool {
   w_client_shape(isolation: remote_build_shared_os_isolation)
-    && !w_client_shape(isolation: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] })
+    && !w_client_shape(isolation: remote_work_isolation_bar)
 }
 
 data w_sandbox_lines: List<String> = [
