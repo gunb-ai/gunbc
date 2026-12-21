@@ -36435,19 +36435,11 @@ pub fn annotation_node_reference_errors(
             let mut __result = Vec::new();
             for c in item.children.clone().iter().cloned() {
                 __result.extend(
-                    (*v1_rt::concat(
-                        annotation_inferred_type_channel(
-                            census.clone(),
-                            module_name.clone(),
-                            c.clone(),
-                            source_indices.clone(),
-                        ),
-                        annotation_node_reference_errors(
-                            census.clone(),
-                            module_name.clone(),
-                            c.clone(),
-                            source_indices.clone(),
-                        ),
+                    (*annotation_node_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        c.clone(),
+                        source_indices.clone(),
                     ))
                     .iter()
                     .cloned(),
