@@ -37,17 +37,18 @@ fn cgroup_bind_decision(
   memory_controller_available: Bool,
   cgroup_tree_writable: Bool
 ) -> CgroupBindDecision<ByteSize, HostBudgetSource> {
-  let source = match existing {
+  let source: HostBudgetSource? = match existing {
     Absent => Absent
     Present { value: observed } => match observed {
       HostBudgetObserved { source: s, bytes: _ } => Present { value: s }
     }
   }
+  let bounds: fn(HostBudgetSource) -> Bool = fn(s) { host_budget_source_bounds_this_process(s: s) }
+  let smaller: fn(ByteSize, ByteSize) -> Bool = fn(a, b) { byte_size_count(b: a) < byte_size_count(b: b) }
   decide_binding(
     request: request, existing: source, machine_memory: machine_memory, current_usage: current_usage,
     memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable,
-    bounds_process: s => host_budget_source_bounds_this_process(s: s),
-    less: (a, b) => byte_size_count(b: a) < byte_size_count(b: b)
+    bounds_process: bounds, less: smaller
   )
 }
 
