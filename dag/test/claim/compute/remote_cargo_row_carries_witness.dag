@@ -1,0 +1,65 @@
+module test.claim.compute.remote_cargo_row_carries_witness
+
+import std.types { Bool, String }
+import std.algebra { string_contains }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import gunbc.compute.declared_operation { ClippyAllTargets, declared_operation_keys, declared_operation_word }
+import gunbc.compute.remote_build_client {
+  remote_build_operator_cli_dispatch,
+  remote_cargo_carries_answer,
+  remote_cargo_carries_document,
+  remote_cargo_row_not_carried_exit_code,
+}
+import gunbc.invocation_termination {
+  invocation_exit_status, InvocationObservationHeld, InvocationObservationDidNotHold, InvocationSubjectUnreached, InvocationRefused,
+}
+
+data w_nowhere: String = "/nonexistent.remote-cargo-row-carries-witness"
+
+fn w_dispatch(operation: String, target: String) -> ProcessExit {
+  remote_build_operator_cli_dispatch(operation: operation, target: target, receipt_path: w_nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+}
+
+fn w_not_carried(exit: ProcessExit, verb: String, row: String) -> Bool {
+  match exit {
+    ExitFailure { code: c, reason: r } =>
+      c == remote_cargo_row_not_carried_exit_code
+        && string_contains(s: r, pattern: concat(verb, ": this client does not carry the declared row "))
+        && string_contains(s: r, pattern: concat(row, "; it carries "))
+        && string_contains(s: r, pattern: "Nothing was snapshotted or asked remotely")
+    ExitSuccess => false
+  }
+}
+
+test fn the_probe_answers_success_for_every_declared_row() -> Bool {
+  (declared_operation_keys |> count) > 0
+    && declared_operation_keys |> all(k => remote_cargo_carries_answer(row_word: declared_operation_word(key: k) as String) == ExitSuccess)
+    && remote_cargo_carries_answer(row_word: declared_operation_word(key: ClippyAllTargets {}) as String) == ExitSuccess
+}
+
+test fn the_probe_refuses_an_undeclared_row_with_the_not_carried_exit() -> Bool {
+  w_not_carried(exit: remote_cargo_carries_answer(row_word: "miri"), verb: "gunbc remote carries", row: "miri")
+}
+
+test fn the_probe_receipt_states_the_answer_the_exit_carries() -> Bool {
+  let row = declared_operation_word(key: ClippyAllTargets {}) as String
+  let carried = remote_cargo_carries_document(row_word: row, answer: remote_cargo_carries_answer(row_word: row))
+  let refused = remote_cargo_carries_document(row_word: "miri", answer: remote_cargo_carries_answer(row_word: "miri"))
+  string_contains(s: carried, pattern: concat(concat("\"row\": \"", row), "\", \"carried\": true"))
+    && string_contains(s: refused, pattern: "\"row\": \"miri\", \"carried\": false")
+    && string_contains(s: refused, pattern: concat(concat("\"carried_rows\": [\"", row), "\""))
+}
+
+test fn asking_an_undeclared_row_refuses_with_the_same_exit_before_any_snapshot() -> Bool {
+  w_not_carried(exit: w_dispatch(operation: "cargo", target: "miri"), verb: "gunbc remote cargo", row: "miri")
+}
+
+test fn the_not_carried_exit_is_outside_every_invocation_termination() -> Bool {
+  let terminations = [
+    invocation_exit_status(t: InvocationObservationHeld {}),
+    invocation_exit_status(t: InvocationObservationDidNotHold {}),
+    invocation_exit_status(t: InvocationSubjectUnreached {}),
+    invocation_exit_status(t: InvocationRefused {}),
+  ]
+  !(terminations |> any(c => c == remote_cargo_row_not_carried_exit_code))
+}

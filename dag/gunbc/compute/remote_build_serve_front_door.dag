@@ -33,12 +33,13 @@ import gunbc.compute.host_capacity {
   ComputeSeatTermRequest,
   ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused,
 }
+import gunbc.fabric.fabric_event_log { PoolCheckpointWrite, PoolCheckpointNotDue, PoolCheckpointWritten, PoolCheckpointContended, PoolCheckpointRefused, pool_checkpoint_write_wire }
 import gunbc.compute.restricted_request_attempt {
   RestrictedRequestAttemptHeld, restricted_request_attempt_key, restricted_request_attempt_open, restricted_request_attempt_term,
   RestrictedRequestAttemptOpening, AttemptOpened, AttemptAlreadyOpen, AttemptPoolFull, AttemptHostBelowFloor,
   AttemptLedgerUnreadable, AttemptSubjectUnresolved, AttemptNotOpened,
   RequestLedgerRead, RequestLedgerUnreadable, RequestLedgerSubjectUnresolved,
-  restricted_request_ledger_read, restricted_request_open_charge_count, restricted_request_open_attempt_of,
+  restricted_request_ledger_read, restricted_request_open_charge_count, restricted_request_open_attempt_of, restricted_request_ledger_checkpoint,
   restricted_request_attempt_release, restricted_request_record_head, restricted_compile_records_root, restricted_request_transfer_listing_args,
   restricted_request_transfer_standing_of, RestrictedRequestTransferStanding,
   restricted_request_attempt_settlement, RestrictedRequestAttemptSettlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
@@ -536,7 +537,17 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
 
 fn remote_build_front_door_settle_attempt(host: String, attempt: RestrictedRequestAttemptHeld, answer: CliWireResponse, end: RestrictedRequestChildEnd?) -> CliWireResponse {
   let door = remote_build_front_door_door_standing(attempt: attempt)
-  remote_build_front_door_settle_attempt_after(host: host, attempt: attempt, door: door, end: end, answer: remote_build_front_door_door_note(answer: answer, door: door))
+  let settled = remote_build_front_door_settle_attempt_after(host: host, attempt: attempt, door: door, end: end, answer: remote_build_front_door_door_note(answer: answer, door: door))
+  remote_build_front_door_checkpoint_note(answer: settled, checkpoint: restricted_request_ledger_checkpoint(instance: remote_build_serving_instance(host: host as HostIdentity), attempt: attempt))
+}
+
+fn remote_build_front_door_checkpoint_note(answer: CliWireResponse, checkpoint: PoolCheckpointWrite) -> CliWireResponse {
+  match checkpoint {
+    PoolCheckpointNotDue { events: _, due_after: _ } => answer
+    PoolCheckpointWritten { id: _, compacted: _, kept: _ } => answer
+    PoolCheckpointContended { attempts: _ } => remote_build_front_door_note(answer: answer, note: concat("remote-build: the capacity ledger's checkpoint was not written, and the next request's settlement writes it: ", pool_checkpoint_write_wire(w: checkpoint)))
+    PoolCheckpointRefused { step: _, reason: _ } => remote_build_front_door_note(answer: answer, note: concat("remote-build: the capacity ledger's checkpoint was refused, and the ledger stays exact but long until one is written: ", pool_checkpoint_write_wire(w: checkpoint)))
+  }
 }
 
 fn remote_build_front_door_door_note(answer: CliWireResponse, door: RestrictedRequestDoorStanding) -> CliWireResponse {

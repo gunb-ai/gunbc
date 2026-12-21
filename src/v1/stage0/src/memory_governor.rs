@@ -720,18 +720,6 @@ pub fn leaf_cgroup_dir() -> Option<PathBuf> {
     Some(Path::new("/sys/fs/cgroup").join(rel))
 }
 
-#[cfg(test)]
-/// The cgroup-v1 memory controller's directory for this process: the `cgroup` mount whose super
-/// options carry `memory` (proc_pid_mountinfo(5): field 4 is the mount's root within the
-/// hierarchy, field 5 the mount point, then optional fields up to `-`, fstype, source, super
-/// options), joined with the process's path on that hierarchy (`N:...memory...:path` in
-/// `/proc/self/cgroup`) relative to the mount's root. `None` when no v1 memory hierarchy is
-/// mounted, the process has no line on it, or its path is outside the mounted subtree — each of
-/// which leaves the budget to the other sources or to `Unreadable`, never to a guess.
-pub fn cgroup_v1_memory_dir(self_cg: &str, mountinfo: &str) -> Option<PathBuf> {
-    crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo).map(PathBuf::from)
-}
-
 // Retain the runtime's distinction between unlimited and unreadable through the budget join.
 pub use crate::v1_rt::{
     host_budget_cgroup_v1_from_stat as cgroup_v1_hierarchical_limit_from_stat,
@@ -757,7 +745,7 @@ pub fn read_cgroup_memory(
     dir: &Path,
 ) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
         CgroupMemorySnapshotRefused { refusal: r } => Err(r),
@@ -766,7 +754,7 @@ pub fn read_cgroup_memory(
 
 pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
     let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
-    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one.clone());
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one);
     match (*read).clone() {
         CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
         CgroupSwapSnapshotRefused { refusal: r } => Err(r),
@@ -1459,7 +1447,10 @@ mod tests {
             }
             CgroupCountRefused { refusal: _ } => None,
         };
-        assert_eq!(cgroup_v1_memory_dir(self_cg, mountinfo), None);
+        assert_eq!(
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo),
+            None
+        );
         let _ = std::fs::remove_dir_all(&root);
         let r = resolve_host_budget(None, None, max, None, None);
         assert_eq!(r.bytes(), Some(8_589_934_592));
@@ -1473,13 +1464,19 @@ mod tests {
         let mountinfo =
             "34 1 0:30 /docker/abc /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n";
         assert_eq!(
-            cgroup_v1_memory_dir("4:memory:/docker/abcdef\n", mountinfo),
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir("4:memory:/docker/abcdef\n", mountinfo),
             None
         );
-        assert_eq!(cgroup_v1_memory_dir("4:memory:/other\n", mountinfo), None);
         assert_eq!(
-            cgroup_v1_memory_dir("4:memory:/docker/abc/inner\n", mountinfo),
-            Some(std::path::PathBuf::from("/sys/fs/cgroup/memory/inner"))
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir("4:memory:/other\n", mountinfo),
+            None
+        );
+        assert_eq!(
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir(
+                "4:memory:/docker/abc/inner\n",
+                mountinfo
+            ),
+            Some("/sys/fs/cgroup/memory/inner".to_string())
         );
     }
 
