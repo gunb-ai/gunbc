@@ -4,7 +4,7 @@ import std.types { Bool, List, String, NonEmptyStr }
 import std.algebra { trim, list_head, length, skip }
 import std.optional { Absent, Present }
 import gunbc.host.host_axis_caps { SurplusSlotObservation, SurplusSlotsObserved, SurplusSlotsUnobserved }
-import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range }
+import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range, committed_unit_names_at }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.runner.runner_width_transition {
   required_retirees_for_host,
@@ -241,14 +241,26 @@ data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthoriza
 }
 
 data srv3_width_cut_2026_12_17_retirees: List<NonEmptyStr> = [
+  "actions-runner@srv3-10.service" as NonEmptyStr,
+  "actions-runner@srv3-11.service" as NonEmptyStr,
   "actions-runner@srv3-12.service" as NonEmptyStr,
   "actions-runner@srv3-13.service" as NonEmptyStr,
 ]
 
 data srv3_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: srv3_width_cut_2026_12_17_retirees,
-  operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (11, gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): slots 12 and 13, which srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 join this row with the change that commits srv3's width below 11; naming them here would grant a mask over committed members. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+  operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (9, the per-build grant window's CI cost under gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17): slots 10 to 13. Slots 12 and 13 are the ones srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 joined this row with the window that commits srv3's width at 9, so no committed member is named. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
   drain_first: srv3_width_cut_2026_12_17_retirees,
+}
+
+data srv4_width_cut_2026_12_17_retirees: List<NonEmptyStr> = [
+  "actions-runner@srv4-12.service" as NonEmptyStr,
+]
+
+data srv4_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
+  scope: srv4_width_cut_2026_12_17_retirees,
+  operator_reason: "operator approval of 2026-12-17 of the per-build grant window's CI cost (gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17, relayed by the lead of the remote-build program, paraphrased): srv4 goes to CI width 11 while the window lasts, so slot 12 is a retiree that srv4_transition_interruption_authorization (slots 13-21) does not name. It is retired only after it drains: a slot with a job in flight is never stopped. Its admission is closed first and it is masked only once its cgroup holds no Runner.Worker. The approval does not extend to srv4's committed slots, its sessions, the deployment service or anything else the host runs" as NonEmptyStr,
+  drain_first: srv4_width_cut_2026_12_17_retirees,
 }
 
 fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
@@ -325,15 +337,29 @@ fn host_width_interruption_authorization(host: HostIdentity) -> WidthDecisionAut
   } else if (host as String) == (operator_host_srv3 as String) {
     WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization] }
   } else if (host as String) == (operator_host_srv4 as String) {
-    WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization] }
+    WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization, srv4_width_cut_2026_12_17_interruption_authorization] }
   } else {
     WidthDecisionUnnamed
   }
 }
 
+fn host_committed_unit_names(host: HostIdentity) -> Optional<List<String>> {
+  match gunbc_runner_committed_width(host: host) {
+    RunnerWidthDerived { slots: w } => Present { value: committed_unit_names_at(host: host, committed: w) }
+    RunnerWidthUnresolved { cause: _ } => Absent {}
+  }
+}
+
+fn units_above_committed_width(host: HostIdentity, units: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  match host_committed_unit_names(host: host) {
+    Present { value: committed } => units |> filter(u => !any(committed, c => c == (u as String)))
+    Absent {} => [] as List<NonEmptyStr>
+  }
+}
+
 fn host_width_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
-    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.scope)
+    WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.scope))
     WidthDecisionUnnamed => []
   }
 }
@@ -348,7 +374,7 @@ fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> 
 
 fn host_width_drain_first(host: HostIdentity) -> List<NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
-    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.drain_first)
+    WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.drain_first))
     WidthDecisionUnnamed => []
   }
 }

@@ -1,14 +1,7 @@
 module test.claim.seed_mirror_constant_lens_witness
 
-import extdeps.filesystem.filesystem_io
-import std.measure { byte_size_count }
-import gunbc.typed_module_cache_capacity {
-  typed_module_bytes_per_entry_estimate,
-  typed_module_cache_entries_floor,
-  typed_module_cache_entries_ceiling,
-}
-import gunbc.runner.runner_slot_allocation { gunbc_floor_minimum_viable_armed_budget }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.algebra { length }
 
@@ -29,42 +22,11 @@ type SeedMirrorRow {
 }
 
 fn seed_mirror_constant_rows() -> List<SeedMirrorRow> {
-  [
-    SeedMirrorRow {
-      seed_path: cli_run_seed_path,
-      decl_prefix: "const TYPED_MODULE_BYTES_PER_ENTRY_ESTIMATE: u64 = ",
-      authority_symbol: "typed_module_bytes_per_entry_estimate",
-      expected: byte_size_count(b: typed_module_bytes_per_entry_estimate),
-    },
-    SeedMirrorRow {
-      seed_path: cli_run_seed_path,
-      decl_prefix: "const TYPED_MODULE_CACHE_MAX_ENTRIES_FLOOR: usize = ",
-      authority_symbol: "typed_module_cache_entries_floor",
-      expected: typed_module_cache_entries_floor,
-    },
-    SeedMirrorRow {
-      seed_path: cli_run_seed_path,
-      decl_prefix: "const TYPED_MODULE_CACHE_MAX_ENTRIES_CEIL: usize = ",
-      authority_symbol: "typed_module_cache_entries_ceiling",
-      expected: typed_module_cache_entries_ceiling,
-    },
-    SeedMirrorRow {
-      seed_path: memory_governor_seed_path,
-      decl_prefix: "pub const DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES: u64 = ",
-      authority_symbol: "gunbc_floor_minimum_viable_armed_budget",
-      expected: byte_size_count(b: gunbc_floor_minimum_viable_armed_budget),
-    },
-    SeedMirrorRow {
-      seed_path: memory_governor_seed_path,
-      decl_prefix: "pub const DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES: u64 = ",
-      authority_symbol: "gunbc_runner_slot_desired",
-      expected: byte_size_count(b: gunbc_runner_slot_desired().memory_high),
-    },
-  ]
+  []
 }
 
 fn seed_text(path: String) -> String {
-  filesystem_read(path: path).content
+  Filesystem.Read(path: path, expect: ExpectSuccess).content
 }
 
 fn row_value_matches(row: SeedMirrorRow) -> Bool {

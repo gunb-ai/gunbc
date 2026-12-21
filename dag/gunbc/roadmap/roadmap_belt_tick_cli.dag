@@ -1,6 +1,18 @@
 module gunbc.roadmap.roadmap_belt_tick_cli
 
-import std.types { String, List, NonEmptyStr }
+import gunbc.planning.piece { MintedIdentity }
+import std.types { String, List, NonEmptyStr, CommitSha }
+import extdeps.git.object_store { git_object_id_wire_hex }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
+import gunbc.live_deploy.spec { deployment_pair_root }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
+import gunbc.live_deploy.release_pair_activation {
+  InstanceActivationTarget, pair_activation_target, ActivatedWithRevision,
+  ActivationPendingReadiness, ActivationUndetermined, Refused,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_observe_instance_activation, ActivationVerdictRun, ActivationUnobservable, ActivationCrossInvocation,
+}
 import gunbc.dispatch_credential_acquisition {
   credential_acquisition_slots, credential_acquisition_store, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready,
   credential_recover_root,
@@ -22,7 +34,7 @@ import gunbc.host.host_layout { attempt_unit_spool_stall_record_path }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import gunbc.live_deploy.release_locus {
-  ReleaseRecordReport, ReleaseRecordUnreadable, release_record_report_of,
+  ReleaseRecordReport, ReleaseRecordMatched, ReleaseRecordUnreadable, release_record_report_of,
   observe_release_tree_receipt,
 }
 import gunbc.live_deploy.release_locus { release_locus_sibling_tree_receipt_path }
@@ -121,6 +133,7 @@ import gunbc.roadmap.roadmap_launch_deployment_observe {
   HealthzServed, HealthzRefused, observe_healthz,
 }
 import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
+
 
 fn belt_run_once_cli() -> ProcessExit {
   match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
@@ -296,21 +309,64 @@ fn belt_release_record_read(instance: HostDashboardInstance) -> ReleaseRecordRep
   }
 }
 
+fn belt_lab_activation_error(instance: HostDashboardInstance, revision: CommitSha, record: ReleaseRecordReport) -> String? {
+  if instance.instance_id != srv1_dashboard_lab_id {
+    Absent
+  } else {
+    match record {
+      ReleaseRecordMatched { source_revision, artifact_digest } =>
+        if source_revision != (revision as String) {
+          Present { value: "lab release receipt and running revision disagree" }
+        } else {
+          match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            DesiredDeploymentFound { row } => {
+              let expected = match deployment_pair_root(mode: row.pair_delivery) {
+                Present { value: base_root } =>
+                  pair_activation_target(selection: pair_invocation_selection(
+                    base_root: base_root as String, head: revision, digest: artifact_digest as NonEmptyStr,
+                  ))
+                Absent => InstanceActivationTarget {
+                  head: revision, digest: artifact_digest as NonEmptyStr,
+                  executable: instance.serve_binary as String, source_root: instance.repo_root as String,
+                }
+              }
+              match exec_observe_instance_activation(unit: row.names.unit_name, expected: expected, port: instance.listen_port as Int) {
+                ActivationVerdictRun { verdict: ActivatedWithRevision { revision: _ } } => Absent
+                ActivationVerdictRun { verdict: ActivationPendingReadiness { reason } } => Present { value: reason as String }
+                ActivationVerdictRun { verdict: ActivationUndetermined { reason } } => Present { value: reason as String }
+                ActivationVerdictRun { verdict: Refused { cause } } => Present { value: cause as String }
+                ActivationCrossInvocation { cause } => Present { value: cause as String }
+                ActivationUnobservable { cause } => Present { value: cause as String }
+              }
+            }
+            _ => Present { value: "lab service unit could not be identified" }
+          }
+        }
+      _ => Present { value: "lab release receipt is missing or invalid" }
+    }
+  }
+}
+
 fn belt_served_observation_exit(instance: HostDashboardInstance, observed_at: String, binding: DeployedReleaseBinding) -> ProcessExit {
   match binding {
     ReleaseBoundToTree { revision: r, surface: sfc } =>
-      match served_observation_observe_and_write_for_instance(
-        instance: instance,
-        observed_at: observed_at,
-        identity: ServedReleaseIdentity { revision: r, surface: sfc },
-        record: belt_release_record_read(instance: instance),
-      ) {
-        BeltPassRecorded => ExitSuccess
-        BeltPassFailed { reason: r } => exit_failure(reason: r)
-        BeltPassDeferred { reason: r } =>
-          exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
-        BeltPassRefused { reason: r } =>
-          exit_failure(reason: join(["served observation write returned refused: ", r], ""))
+      let record = belt_release_record_read(instance: instance)
+      match belt_lab_activation_error(instance: instance, revision: git_object_id_wire_hex(oid: r) as CommitSha, record: record) {
+        Present { value } => exit_failure(reason: concat("lab standings withheld because release activation could not be confirmed. ", value))
+        Absent =>
+          match served_observation_observe_and_write_for_instance(
+            instance: instance,
+            observed_at: observed_at,
+            identity: ServedReleaseIdentity { revision: r, surface: sfc },
+            record: record,
+          ) {
+            BeltPassRecorded => ExitSuccess
+            BeltPassFailed { reason: r } => exit_failure(reason: r)
+            BeltPassDeferred { reason: r } =>
+              exit_failure(reason: join(["served observation write returned deferred: ", r], ""))
+            BeltPassRefused { reason: r } =>
+              exit_failure(reason: join(["served observation write returned refused: ", r], ""))
+          }
       }
     ReleaseMixed { tree_revision: _, process_revision: _ } =>
       exit_failure(reason: "served observation refused: deployed release is not bound to one tree revision")
@@ -351,7 +407,7 @@ fn belt_observe_once_cli() -> ProcessExit {
 }
 
 
-fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_review_head_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } =>
@@ -367,7 +423,7 @@ fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String,
   }
 }
 
-fn belt_review_report_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_review_report_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_report_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } => {
@@ -380,7 +436,7 @@ fn belt_review_report_cli(repo_root: String, node_id: String, attempt_key: Strin
 
 fn belt_review_outcome_cli(
   repo_root: String,
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   criterion_key: String,
   head_sha: String,
@@ -423,7 +479,7 @@ fn belt_review_resume_result_json(r: BeltReviewResumeResult) -> JsonValue {
   }
 }
 
-fn belt_review_resume_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_review_resume_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_resume_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } => {
@@ -461,7 +517,7 @@ fn belt_verify_one_result_json(r: BeltVerifyOneResult) -> JsonValue {
   }
 }
 
-fn belt_verify_one_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_verify_one_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_verify_one_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } => {
@@ -474,7 +530,7 @@ fn belt_verify_one_cli(repo_root: String, node_id: String, attempt_key: String, 
   }
 }
 
-fn belt_verify_resume_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_verify_resume_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_verify_resume_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } => {
@@ -516,7 +572,7 @@ fn belt_integrate_one_result_json(r: BeltIntegrationCoreStep) -> JsonValue {
   }
 }
 
-fn belt_integrate_one_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+fn belt_integrate_one_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_integrate_one_cli: no dashboard instance is rooted at ", w], ""))
     DashboardInstanceResolved { instance } =>
@@ -570,14 +626,14 @@ fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligation
 
 data belt_attempt_obligation_pass_bound: Int = 3
 
-fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
+fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, passes_left: Int) -> List<String> {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => [join(["withheld, nothing claimed or run: ", work_withheld_text(w: withheld)], "")]
     AttemptStepAdmitted { admitted } => belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left)
   }
 }
 
-fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
+fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, passes_left: Int) -> List<String> {
   match belt_exit_entries_claim(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     BeltExitClaimRefused { reason } => [reason]
     BeltExitClaimed { entries: claimed } => {
@@ -606,7 +662,7 @@ fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admit
   }
 }
 
-fn belt_attempt_obligations_cli(node_id: String, attempt_key: String) -> ProcessExit {
+fn belt_attempt_obligations_cli(node_id: MintedIdentity, attempt_key: String) -> ProcessExit {
   belt_instance_from_env(entry: "belt_attempt_obligations_cli", continuation: instance => {
     let run_failures = belt_attempt_obligations_pass(instance: instance, node_id: node_id, attempt_key: attempt_key, passes_left: belt_attempt_obligation_pass_bound)
     let tail = belt_obligations_enqueued_exit(
@@ -726,7 +782,7 @@ fn attempt_unit_stall_release_cli() -> ProcessExit {
     })
 }
 
-fn belt_credential_reader_for(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> CredentialReaderStanding {
+fn belt_credential_reader_for(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> CredentialReaderStanding {
   credential_reader_standing(process: attempt_process_for_node(
     instance: instance,
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
@@ -843,7 +899,7 @@ fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(Ope
   }
 }
 
-fn belt_operator_step_start_cli(repo_root: String, node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+fn belt_operator_step_start_cli(repo_root: String, node_id: MintedIdentity, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
   belt_operator_step_kind_cli(entry: "belt_operator_step_start_cli", step: step, continuation: kind =>
     match dashboard_instance_for_repo_root(repo_root: repo_root) {
       DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_operator_step_start_cli: no dashboard instance is rooted at ", w], ""))
@@ -855,7 +911,7 @@ fn belt_operator_step_start_cli(repo_root: String, node_id: String, attempt_key:
     })
 }
 
-fn belt_operator_step_run_cli(node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+fn belt_operator_step_run_cli(node_id: MintedIdentity, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
   belt_operator_step_kind_cli(entry: "belt_operator_step_run_cli", step: step, continuation: kind =>
     belt_instance_from_env(entry: "belt_operator_step_run_cli", continuation: instance => {
       let ran = belt_operator_step_run_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head)

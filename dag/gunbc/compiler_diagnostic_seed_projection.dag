@@ -47,7 +47,7 @@ data compiler_diagnostic_seed_projection_anchors: List<CoproductProjectionAnchor
       decl_name: "compile_clean_diagnostic_histogram_key" as NonEmptyStr,
       field: WholeDeclaration
     },
-    boundary: "src/v1/stage0/src/cli_run/compile_clean.rs compile_clean_diagnostic_histogram_key carries BOTH total matches over CompilerDiagnostic -- the class match and the name match -- so extending the coproduct forces two arms in ONE hand-Rust item and adds none. The item's own signature, callers and behaviour are untouched by a coproduct extension; what changes is arm count. Severity and gate disposition are NOT decided here: v1.std.core diagnostic_disposition is the single total authority for both and is exhaustive by construction, so a variant with no stated disposition does not compile." as NonEmptyStr
+    boundary: "compile_clean_diagnostic_histogram_key projects each CompilerDiagnostic variant into its class, subject and optional rendered type pair in one exhaustive match. The variant spelling supplies the class. v1.std.core diagnostic_disposition owns severity and gate disposition." as NonEmptyStr
   }
 ]
 
@@ -63,7 +63,7 @@ type CoproductExtensionObligation {
 
 data compiler_diagnostic_extension_obligations: List<CoproductExtensionObligation> = [
   CoproductExtensionObligation {
-    obligation: "Add one arm to each total match in compile_clean_diagnostic_histogram_key. Not enforced by a gate and not needing one: the seed does not compile without them, so the class is structurally impossible rather than validated, and it disappears with the seed." as NonEmptyStr,
+    obligation: "Add a row to the exhaustive match in compile_clean_diagnostic_histogram_key. Each row must supply a subject and explicitly state whether the diagnostic carries a rendered type pair." as NonEmptyStr,
     status: ObligationStandingUntilSeedDeletion
   },
   CoproductExtensionObligation {

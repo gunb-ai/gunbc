@@ -52,7 +52,7 @@ import gunbc.compute.remote_build {
   remote_build_request_words, remote_build_request_work,
   remote_build_execution_requirements_isolated,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_host_is_serving_candidate }
 import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
@@ -102,11 +102,14 @@ import gunbc.compute.remote_build_client {
   RemoteTestRounds, RemoteTestRound, remote_test_summary_line, remote_build_walk_reattach,
   remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
-  remote_build_client_job_root, remote_build_client_job_root_child,
+  remote_build_client_job_root, remote_build_client_job_root_child, remote_build_reattach_probe_words,
 }
 import extdeps.tools.coreutils_stat { PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type_of }
 import extdeps.rust.cargo { cargo_default_target_dir }
 import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
+import gunbc.compute.remote_build_wire { remote_build_leg_probe_key }
+import gunbc.compute.remote_build_serve_front_door { remote_build_door_attempt_key }
+import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -493,6 +496,18 @@ test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
     && string_contains(s: detail, pattern: "walk stops")
 }
 
+test fn srv1_is_off_the_dispatch_roster_and_a_pin_of_it_is_refused_while_its_installation_rows_stay() -> Bool {
+  !any(remote_build_serving_hosts(), h => h == operator_host_srv1)
+    && !any(remote_build_pinned_candidates(pin: none), c => c.host == operator_host_srv1)
+    && match remote_build_host_pin(text: Present { value: operator_host_srv1 as String }) {
+      Present { value: PinOffRoster { pin, roster } } => pin == (operator_host_srv1 as String) && !any(roster, h => h == operator_host_srv1) && count(roster) > 0
+      _ => false
+    }
+    && remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
+    && remote_build_host_is_serving_candidate(host: operator_host_srv1)
+}
+
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
   second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: d, now: now)))
 }
@@ -546,17 +561,17 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
       ExitSuccess => false
     }
     && match unknown {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile or test; got deploy")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile, test, cargo or carries; got deploy")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
 }
 
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
-  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile or test; got deploy")
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile, test, cargo or carries; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
     && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
-    && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
+    && string_contains(s: d, pattern: "OPERATION must be compile, test, cargo or carries; got deploy")
 }
 
 test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
@@ -1009,6 +1024,7 @@ fn w_door_serves(r: RemoteBuildRequest) -> Bool {
   match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
     RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
     RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => true
+    RestrictedDeclaredShape { commit_word: _, source_word: _, row: _, byte_count: _ } => true
     RestrictedShapeRefused { reason: _ } => false
   }
 }
@@ -1277,6 +1293,24 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
     && remote_build_reattach_deadline(started: 1000, pin: pin) == 1000 + (compute_reservation_term_seconds as Int) + outer
     && remote_build_reattach_rounds(pin: pin) * second_count(s: remote_build_reattach_interval()) <= second_count(s: remote_build_reattach_window(pin: pin))
     && remote_build_reattach_rounds(pin: pin) >= remote_build_reattach_rounds_within(window: second(count: compute_reservation_term_seconds + 2135))
+}
+
+test fn the_reattach_reads_back_the_attempt_under_the_key_the_door_takes_its_seat_by() -> Bool {
+  match w_request() {
+    Absent => false
+    Present { value: r } => {
+      let sent = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.parentless))
+      let door_key = match remote_build_door_attempt_key(raw: join(remote_build_raw_payload_words(byte_count: 4096, request_words: sent), " ")) { Present { value: k } => k as String  Absent => "" }
+      let worktree_key = match restricted_request_attempt_key(request_words: remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))) { Present { value: k } => k as String  Absent => "" }
+      match remote_build_reattach_probe_words(request: r) {
+        Absent => false
+        Present { value: words } =>
+          door_key != ""
+            && (match remote_build_leg_probe_key(raw: join(words, " ")) { Present { value: k } => (k as String) == door_key  Absent => false })
+            && worktree_key != door_key
+      }
+    }
+  }
 }
 
 test fn the_walk_starts_at_each_roster_host_in_turn() -> Bool {

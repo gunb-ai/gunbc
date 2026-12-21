@@ -897,35 +897,77 @@ fn prepare_emitted_compiler_for_entry(
         // consumed (gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards).
         crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
-    let prepared = super::emission::prepare(&request, super::IndexResidency::SharedProcessPool)
-        .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
-    let product_key = store
-        .as_ref()
-        .map(|_| {
-            super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
-        })
-        .transpose()?;
-    // THE SUBJECT IS EMITTED ONCE PER PREPARATION, ON EVERY PATH. The cold path builds the probe
-    // crate from this emission below; a serve writes the same emission as the producer's workspace
-    // before it may admit the product — the emitted inputs are the evidence the consumers owe, so
-    // no path skips them and no path emits twice.
-    eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
-    let run = prepared.emit();
-    match &run.disposition {
-        super::CompileDisposition::Completed { .. } => {}
-        super::CompileDisposition::Refused { phase, cause }
-        | super::CompileDisposition::NotExecuted {
-            earlier_phase: phase,
-            cause,
-        } => {
-            return Err(PreparationRefusal::emission(phase, cause));
+    // An entry with a complete, still-current read set can try its product
+    // before resolving. Missing evidence and all fresh runs use the cold route.
+    let early = store.as_ref().and_then(|root| {
+        super::native_product_cache::probe_entry(root, &workspace, source_roots, entry)
+    });
+    let prepare = || {
+        let resolve =
+            || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
+        let (prepared, reads) = if store.is_some()
+            && super::native_product_cache::event_may_publish(
+                std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+            ) {
+            let (result, reads) = super::demand_acquire::with_read_facts(resolve);
+            (result, Some(reads))
+        } else {
+            (resolve(), None)
+        };
+        let prepared = prepared
+            .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
+        let key = store
+            .as_ref()
+            .map(|_| {
+                super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
+                    .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+            })
+            .transpose()?;
+        let inputs = match (&store, &key, reads) {
+            (Some(root), Some(key), Some(reads)) => {
+                super::native_product_cache::capture_entry_inputs(
+                    root,
+                    &workspace,
+                    source_roots,
+                    entry,
+                    key,
+                    &prepared,
+                    &reads,
+                )
+            }
+            _ => None,
+        };
+        // Even a product with no local emission must supply the current workspace.
+        // Emit at most once and retain this run for a cold build after any refusal.
+        eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
+        let run = prepared.emit();
+        match &run.disposition {
+            super::CompileDisposition::Completed { .. } => {}
+            super::CompileDisposition::Refused { phase, cause }
+            | super::CompileDisposition::NotExecuted {
+                earlier_phase: phase,
+                cause,
+            } => {
+                return Err(PreparationRefusal::emission(phase, cause));
+            }
         }
-    }
+        let inputs =
+            inputs.and_then(|i| super::native_product_cache::capture_entry_emission(i, &run));
+        Ok::<_, PreparationRefusal>((run, key, inputs))
+    };
+    let prepared_once = if early.is_none() {
+        Some(prepare()?)
+    } else {
+        None
+    };
+    let lookup_key = early
+        .as_ref()
+        .map(|probe| &probe.key)
+        .or_else(|| prepared_once.as_ref().and_then(|(_, key, _)| key.as_ref()));
     // A labeled block so an INCOMPATIBLE Hit can fall through to the cold-production path
     // below -- the same route a miss takes -- instead of refusing the preparation.
     'product: {
-        if let (Some(root), Some(key)) = (&store, &product_key) {
+        if let (Some(root), Some(key)) = (&store, lookup_key) {
             let mut looked = super::native_product_cache::lookup(root, key);
             let mut restore_miss: Option<&'static str> = None;
             if matches!(looked, super::native_product_cache::Lookup::Miss) {
@@ -1043,15 +1085,44 @@ fn prepare_emitted_compiler_for_entry(
                     // emitted view diverges from the producer's: count exactly once with the cause,
                     // leave the entry standing (deletion is the writer's standing), and fall to the
                     // cold path -- the consumers never see a foreign workspace.
-                    let emitted = super::emitted_closure_compile_host::write_probe_crate(
-                        &run,
-                        &probe_root,
-                        entry,
-                    )
-                    .map_err(|cause| {
-                        format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}")
-                    })
-                    .map_err(PreparationRefusal::from)?;
+                    // Use the ordinary writer in both cases. An earlier verified
+                    // emission supplies its input files, edges and crate declarations,
+                    // never a previously built directory or a carried parse identity.
+                    let emitted = if let Some(probe) = &early {
+                        let snapshot = &probe.emission;
+                        match super::emitted_closure_compile_host::write_probe_crate_files(
+                            &snapshot.files,
+                            &snapshot.edges,
+                            &snapshot.crates,
+                            &probe_root,
+                            entry,
+                        ) {
+                            Ok(emitted) => emitted,
+                            Err(cause) => {
+                                super::native_product_cache::record_outcome(
+                                    root,
+                                    entry,
+                                    key,
+                                    "refused",
+                                    Some(&cause),
+                                    None,
+                                );
+                                break 'product;
+                            }
+                        }
+                    } else {
+                        let (run, _, _) = prepared_once
+                            .as_ref()
+                            .expect("an ordinary lookup has its emission");
+                        super::emitted_closure_compile_host::write_probe_crate(
+                            run,
+                            &probe_root,
+                            entry,
+                        )
+                        .map_err(|cause| {
+                            format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}")
+                        })?
+                    };
                     let served_closure =
                         emitted_closure_identity(&emitted).map_err(PreparationRefusal::from)?;
                     if let Err(cause) = super::native_product_cache::serve_workspace_verification(
@@ -1098,6 +1169,10 @@ fn prepare_emitted_compiler_for_entry(
                     .is_err()
                     {
                         break 'product;
+                    }
+                    if let Some(probe) = &early {
+                        super::demand_acquire::read_set_replay(&probe.reads);
+                        eprintln!("v2-native-route: verified entry before resolution entry={entry} key={}", key.digest);
                     }
                     let seed_identity = std::env::current_exe()
                         .ok()
@@ -1147,7 +1222,14 @@ fn prepare_emitted_compiler_for_entry(
             }
         }
     }
+    drop(early);
     eprintln!("v2-native-route: building {entry} cold (seed, in-process)");
+    // A refused early hit has not performed acquisition yet. Key the
+    // replacement on what the actual emission consumes, even if inputs moved.
+    let (run, product_key, inputs) = match prepared_once {
+        Some(cold) => cold,
+        None => prepare()?,
+    };
     let emitted = super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
         .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}"))?;
     let crate_dir = emitted.root.clone();
@@ -1396,13 +1478,12 @@ fn prepare_emitted_compiler_for_entry(
     } else {
         String::new()
     };
-    // THE WRITER COMMIT records the artifact the entry built, keyed by the requested key. The manifest carries
-    // the executable digest and build provenance ONLY — no travelling hit identity. A restored candidate is
-    // refused for both required entries (see the finding at the usable-hit rule), so the cache currently serves
-    // store integrity and future reuse (N2), never a published hit. The required `fresh` route has no store, so
-    // this block does not run at all.
+    // Only the protected writer retains local emission inputs. A restored
+    // consumer must still establish its own parse identity and workspace.
+    // The required fresh route has no store and never enters this block.
     if let (true, Some(root), Some(key)) = (publish, &store, &product_key) {
         let manifest = super::native_product_cache::Manifest {
+            inputs,
             key: key.digest.clone(),
             binary_sha256: binary_identity.clone(),
             closure_identity: closure_identity.clone(),
@@ -3341,18 +3422,21 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let two_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            two_v2.display().to_string(),
-        ],
-    )?;
+    let emit_two_roots = |second: &Path| {
+        run_cli_door(
+            binary,
+            &[
+                "emit".into(),
+                "--entry".into(),
+                "test.fixture.native_ingest_two_roots_entry".into(),
+                "--source-root".into(),
+                two_dag.display().to_string(),
+                "--source-root".into(),
+                second.display().to_string(),
+            ],
+        )
+    };
+    let two_obs = emit_two_roots(&two_v2)?;
     if two_obs.status != Some(0)
         || !two_obs.stdout.contains("native_ingest_dag_entry_value")
         || two_obs.stdout.contains("native_ingest_v2_other_value")
@@ -3366,18 +3450,7 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         ));
     }
 
-    let duplicate_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "test.fixture.native_ingest_two_roots_entry".into(),
-            "--source-root".into(),
-            two_dag.display().to_string(),
-            "--source-root".into(),
-            copied_dag.display().to_string(),
-        ],
-    )?;
+    let duplicate_obs = emit_two_roots(&copied_dag)?;
     if duplicate_obs.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
         || !duplicate_obs.stdout.is_empty()
         || !duplicate_obs
@@ -6949,16 +7022,23 @@ mod native_served_fixture {
             crate::v1_compiler_artifact::RenderTarget::Rust,
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
         );
-        let mut prepared = match super::super::emission::prepare(
-            &request,
-            super::super::IndexResidency::SharedProcessPool,
-        ) {
+        let (resolved, reads) = super::super::demand_acquire::with_read_facts(|| {
+            super::super::emission::prepare(
+                &request,
+                super::super::IndexResidency::SharedProcessPool,
+            )
+        });
+        let prepared = match resolved {
             Ok(prepared) => prepared,
             Err(_) => panic!("seed preparation"),
         };
         let key =
             super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
                 .expect("seed key");
+        let inputs = super::super::native_product_cache::capture_entry_inputs(
+            &root, &workspace, roots, entry, &key, &prepared, &reads,
+        )
+        .expect("native entry read set");
         let run = prepared.emit();
         assert!(
             matches!(
@@ -6967,6 +7047,8 @@ mod native_served_fixture {
             ),
             "seed emission completed"
         );
+        let inputs = super::super::native_product_cache::capture_entry_emission(inputs, &run)
+            .expect("seed Rust emission");
         let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let emitted =
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
@@ -6998,6 +7080,7 @@ mod native_served_fixture {
             None => sha256_file(&std::env::current_exe().expect("seed exe")).expect("seed hash"),
         };
         let manifest = super::super::native_product_cache::Manifest {
+            inputs: Some(inputs),
             key: key.digest.clone(),
             binary_sha256,
             closure_identity,
@@ -7013,6 +7096,10 @@ mod native_served_fixture {
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
+        let early =
+            super::super::native_product_cache::probe_entry(&root, &workspace, roots, entry)
+                .expect("the seeded product is eligible before acquisition");
+        assert_eq!(early.key.digest, key.digest);
         SeedProduct {
             store,
             root,
@@ -7159,6 +7246,7 @@ mod native_served_restore_tests {
             axes: vec![],
         };
         let manifest = super::super::native_product_cache::Manifest {
+            inputs: None,
             key: key.digest.clone(),
             binary_sha256: "0".repeat(64),
             closure_identity: "install-fail-closure".to_string(),
@@ -7218,6 +7306,7 @@ mod native_served_restore_tests {
             axes: vec![],
         };
         let manifest = super::super::native_product_cache::Manifest {
+            inputs: None,
             key: key.digest.clone(),
             binary_sha256: "0".repeat(64),
             closure_identity: "install-ok-closure".to_string(),

@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_spawner
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId,
@@ -9,7 +10,7 @@ import gunbc.roadmap.roadmap_model {
   SectionElement, Prose, Group, SectionGroup,
   RoadmapParent, TopLevel, UnderParent, roadmap_primary_parent, roadmap_parent_ids,
   section_group, roadmap_nodes_by_id, roadmap_nodes_with_id, roadmap_parent_index, roadmap_parent_ids_in,
-  roadmap_node_ids_contain,
+  roadmap_node_ids_contain, minted_identities_contain, roadmap_node_minted_identity,
 }
 import std.types { Map, Set }
 import std.algebra { empty_map, map_insert, map_lookup }
@@ -191,8 +192,8 @@ fn node_dep_done(
   )) == 0
 }
 
-fn node_closes_dependency(retired: List<RoadmapNodeId>, n: RoadmapNode) -> Bool {
-  roadmap_node_ids_contain(ids: retired, node: n.node)
+fn node_closes_dependency(retired: List<MintedIdentity>, n: RoadmapNode) -> Bool {
+  minted_identities_contain(identities: retired, identity: roadmap_node_minted_identity(rn: n))
 }
 
 fn node_is_spawnable(
