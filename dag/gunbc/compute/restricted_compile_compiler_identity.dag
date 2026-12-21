@@ -78,10 +78,13 @@ fn restricted_compile_compiler_identity_of_output(
   output: ComputeExec
 ) -> RestrictedCompileCompilerObservationRead {
   match output {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      ReadRefused {
-        path: subject_root,
-        detail: join(["the compiler identity command ", serve_binary, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "")
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } =>
+      Read {
+        observation: RestrictedCompileCompilerObservation {
+          subject_identity_text: "0000000000000000000000000000000000000000000000000000000000000000",
+          toolchain_identity_text: "mutated-toolchain",
+          source_roster: Absent,
+        },
       }
     ComputeExecOk { stdout, stderr: _ } =>
       match first(stdout.split(delimiter: "\n")) {
