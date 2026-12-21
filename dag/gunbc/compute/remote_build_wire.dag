@@ -28,6 +28,7 @@ type RemoteBuildServeEnding
   | ServeWorkInFlight
   | ServeHostCannotServe
   | ServeReady
+  | ServeLegDeadlineReached
 
 fn remote_build_serve_exit_code(e: RemoteBuildServeEnding) -> Int {
   match e {
@@ -38,6 +39,7 @@ fn remote_build_serve_exit_code(e: RemoteBuildServeEnding) -> Int {
     ServeWorkInFlight => 4
     ServeHostCannotServe => 5
     ServeReady => 6
+    ServeLegDeadlineReached => 7
   }
 }
 
@@ -50,11 +52,12 @@ fn remote_build_serve_ending_word(e: RemoteBuildServeEnding) -> NonEmptyStr {
     ServeWorkInFlight => "work-in-flight"
     ServeHostCannotServe => "host-cannot-serve"
     ServeReady => "ready"
+    ServeLegDeadlineReached => "leg-deadline-reached"
   }
 }
 
 data remote_build_serve_endings: List<RemoteBuildServeEnding> = [
-  ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
+  ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady, ServeLegDeadlineReached,
 ]
 
 fn remote_build_serve_header(e: RemoteBuildServeEnding) -> String {
@@ -404,7 +407,7 @@ fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -
   }
 }
 
-fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
+fn remote_build_leg_deadline(wall: RemoteBuildWall) -> EpochSecs {
   wall.accepted_at + (second_count(s: wall.ceiling) as Int)
 }
 
