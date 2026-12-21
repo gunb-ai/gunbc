@@ -10,6 +10,7 @@ import v1.std.core {
 }
 
 import v1.compiler.artifact { RenderTarget }
+import extdeps.languages.string_literal { escape_cooked_string_literal_body }
 import std.unicode.scalar { ascii_lowercase, ascii_uppercase, ascii_uppercase_first }
 import gunbc.rust_emitted_edge { EmittedEdge, module_to_filename }
 import gunbc.rust_emitted_crate { EmittedRustCrate }
@@ -277,18 +278,7 @@ fn language_spec(target: RenderTarget) -> LanguageSpec {
 }
 
 fn escape_string_literal_body(s: String) -> String {
-  let escaped_backslash = s
-    |> split(delimiter: "\\") |> join(separator: "\\\\")
-  let escaped_quote = escaped_backslash
-    |> split(delimiter: "\"") |> join(separator: "\\\"")
-  let escaped_newline = escaped_quote
-    |> split(delimiter: "\n") |> join(separator: "\\n")
-  let escaped_return = escaped_newline
-    |> split(delimiter: "\x0d") |> join(separator: "\\x0d")
-  let escaped_nul = escaped_return
-    |> split(delimiter: "\x00") |> join(separator: "\\x00")
-  escaped_nul
-    |> split(delimiter: "\t") |> join(separator: "\\t")
+  escape_cooked_string_literal_body(s: s)
 }
 
 fn has_mock_prefix(name: String) -> Bool {

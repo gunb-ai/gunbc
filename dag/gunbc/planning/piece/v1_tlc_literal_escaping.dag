@@ -4,6 +4,10 @@ import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_t
 
 data v1_tlc_literal_escaping_witness_module: NewModule = new_module(path: "test.claim.v1_tlc_literal_escaping_witness")
 
+data v1_tlc_literal_escaping_shared_literal_module: NewModule = new_module(path: "extdeps.languages.string_literal")
+
+data v1_tlc_literal_escaping_interp_witness_module: NewModule = new_module(path: "test.claim.v1_tlc_literal_escaping_interp_witness")
+
 data v1_tlc_literal_escaping: Piece = Piece {
   id: pid(s: "v1-tlc-literal-escaping"),
   identity: minted(s: "rn_JAPE6X5ZLN6ZKG5TEHDGM3VN3U"),
@@ -11,8 +15,20 @@ data v1_tlc_literal_escaping: Piece = Piece {
   name: "Rust literals preserve source bytes across target and seed escaping",
   produces: [
     changes(module_path: "extdeps.languages.rust.string_literal", decl_name: "escape_rust_cooked_string_literal_body"),
+    changes(module_path: "extdeps.languages.rust.string_literal", decl_name: "rust_string_interp_escape_pairs"),
+    changes(module_path: "extdeps.languages.python.emit", decl_name: "python_string_interp_escape_pairs"),
+    changes(module_path: "extdeps.languages.go.emit", decl_name: "go_string_interp_escape_pairs"),
     changes(module_path: "v1.compiler.emit_core_support", decl_name: "escape_string_literal_body"),
     changes(module_path: "v1.compiler.emit", decl_name: "escape_rust_interp_text"),
+    changes(module_path: "v1.compiler.languages", decl_name: "StringInterpSyntax"),
+    changes(module_path: "v1.compiler.languages", decl_name: "rust_spec"),
+    changes(module_path: "v1.compiler.languages", decl_name: "python_spec"),
+    changes(module_path: "v1.compiler.languages", decl_name: "go_spec"),
+    changes(module_path: "v1.compiler.languages", decl_name: "dag_spec"),
+    changes(module_path: "v1.compiler.emit", decl_name: "escape_go_interp_text"),
+    changes(module_path: "v1.compiler.emit", decl_name: "escape_python_interp_text"),
+    creates(module_path: v1_tlc_literal_escaping_shared_literal_module),
+    creates(module_path: v1_tlc_literal_escaping_interp_witness_module),
     creates(module_path: v1_tlc_literal_escaping_witness_module),
   ],
   delivers: [],
@@ -21,5 +37,6 @@ data v1_tlc_literal_escaping: Piece = Piece {
     seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_carriage_return_becomes_backslash_r"),
     seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_double_quote_is_escaped"),
     owed_tests(module_path: v1_tlc_literal_escaping_witness_module),
+    owed_tests(module_path: v1_tlc_literal_escaping_interp_witness_module),
   ],
 }

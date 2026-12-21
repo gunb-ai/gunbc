@@ -1,6 +1,7 @@
 module extdeps.languages.rust.string_literal
 
 import extdeps.external_authority { ExternalAuthority }
+import extdeps.languages.string_literal { StringEscapePair, escape_cooked_string_literal_body }
 import extdeps.uri { Https, Uri }
 import std.types { String }
 
@@ -12,14 +13,7 @@ data rust_string_literal_grammar_authority: ExternalAuthority = ExternalAuthorit
 }
 
 fn escape_rust_cooked_string_literal_body(s: String) -> String {
-  replace(
-    replace(
-      replace(
-        replace(s, "\\", "\\\\"),
-        "\"", "\\\""
-      ),
-      "\n", "\\n"
-    ),
-    "\r", "\\r"
-  )
+  escape_cooked_string_literal_body(s: s)
 }
+
+data rust_string_interp_escape_pairs: List<StringEscapePair> = [StringEscapePair { from: "{", to: "{{" }, StringEscapePair { from: "}", to: "}}" }]
