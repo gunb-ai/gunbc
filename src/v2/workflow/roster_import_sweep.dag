@@ -5160,12 +5160,17 @@ fn roster_qualify_expect_refusal(name: String, before: String, needle: String, s
 }
 
 fn roster_qualify_head_list_control(name: String, text: String, spelling: String, want_free: Bool, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_free_heads_opt(text: text, prepared: prepared, lex: lex) {
+  let kind_read = roster_free_heads_opt(text: text, prepared: prepared, lex: lex)
+  match kind_read {
     RosterKindRefused { reason: reason } => "CONTROL-FAIL " + name + ": the specimen was refused before sites: " + roster_refusal_text(reason: reason) + "\n"
-    RosterKindSites { sites: heads } =>
-      let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
-      if mentioned == want_free { "" } else {
-        if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+    RosterKindSites { sites: _ } =>
+      match roster_free_heads_of(kind_read: kind_read) {
+        Absent => "CONTROL-FAIL " + name + ": sites present but the free-head population was absent\n"
+        Present { value: heads } =>
+          let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
+          if mentioned == want_free { "" } else {
+            if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+          }
       }
   }
 }
