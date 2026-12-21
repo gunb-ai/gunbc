@@ -568,3 +568,15 @@ pub fn binary_freshness_rendered(f: Rc<BinaryFreshness>) -> String {
         ),
     }
 }
+
+pub fn test_execution_mode_default(is_claim: bool, dry_run: bool) -> ExecutionMode {
+    if is_claim.clone() {
+        ExecutionMode::Hermetic
+    } else {
+        if dry_run.clone() {
+            ExecutionMode::Hermetic
+        } else {
+            ExecutionMode::Wet
+        }
+    }
+}
