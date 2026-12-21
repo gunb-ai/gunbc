@@ -2730,19 +2730,14 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
-    // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
-    // precedence level and never deduplicates discoveries by physical file, so a nearer config
-    // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
-    // across occurrences would fold the nearer occurrence away and mint one digest for two
-    // different effective configs (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer
-    // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
-    // The set is per occurrence, where it keeps THAT occurrence's include chain finite.
+    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
+        std::collections::BTreeSet::new();
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
             collect_discovered_cargo_config(
                 &home.join(name),
                 &format!("cargo-home/{name}"),
-                &mut std::collections::BTreeSet::new(),
+                &mut seen,
                 &mut entries,
             )?;
         }
@@ -2765,7 +2760,7 @@ fn discovered_cargo_config_digest_at(
             collect_discovered_cargo_config(
                 &cursor.join(".cargo").join(name),
                 &format!("ancestor-{depth}/.cargo/{name}"),
-                &mut std::collections::BTreeSet::new(),
+                &mut seen,
                 &mut entries,
             )?;
         }
