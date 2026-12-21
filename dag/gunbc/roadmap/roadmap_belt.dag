@@ -46,12 +46,12 @@ data roadmap_belt_default_capacity: BeltCapacity =
 type DispatchMemberAt = String
 
 type DispatchMember
-  = DesiredMember { node_id: String, node: RoadmapNode }
+  = DesiredMember { node: RoadmapNode }
   | ObservedMember { node_id: String, session: DispatchLiveSession }
 
 fn dispatch_member_key(m: DispatchMember) -> String {
   match m {
-    DesiredMember { node_id, node: _ } => node_id
+    DesiredMember { node } => node.identity as String
     ObservedMember { node_id, session: _ } => node_id
   }
 }
@@ -70,12 +70,12 @@ fn belt_session_ownership(session: DispatchLiveSession) -> Ownership? {
 fn dispatch_member_ownership(m: DispatchMember) -> Ownership? {
   match m {
     ObservedMember { node_id: _, session } => belt_session_ownership(session: session)
-    DesiredMember { node_id: _, node: _ } => belt_ownership_unknown()
+    DesiredMember { node: _ } => belt_ownership_unknown()
   }
 }
 
 fn belt_desired_members(frontier: SpawnFrontier) -> List<DispatchMember> {
-  frontier.ready |> map(n => DesiredMember { node_id: n.node as String, node: n })
+  frontier.ready |> map(n => DesiredMember { node: n })
 }
 
 fn belt_observed_members(live: List<DispatchLiveSession>) -> List<DispatchMember> {
