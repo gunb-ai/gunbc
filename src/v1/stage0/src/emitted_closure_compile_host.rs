@@ -2725,10 +2725,14 @@ pub(crate) fn probe_build_configuration_for_key_with_roots(
     ))
 }
 
+#[allow(unreachable_code, unused_variables)]
 fn discovered_cargo_config_digest_at(
     probe_root: &Path,
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
+    // STUB: discovery folded to a constant; the axis cannot move with the environment.
+    let _ = (probe_root, cargo_home);
+    return Ok(format!("{:x}", sha2::Sha256::digest(b"r9-disc-stub")));
     let mut entries: Vec<String> = Vec::new();
     // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
     // precedence level and never deduplicates discoveries by physical file, so a nearer config
