@@ -213,7 +213,7 @@ test fn the_first_leaf_b_deliver_writes_where_the_belt_reads_and_the_launcher_ad
   }
 }
 
-fn exercise_upgrade(block_rename: Bool) -> Bool {
+fn exercise_upgrade(block_rename: Bool, existing_pair: Bool = false) -> Bool {
   let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-pair-upgrade.XXXXXX")
   if !scratch.success || (scratch.path as String) == "" {
     false
@@ -231,11 +231,20 @@ fn exercise_upgrade(block_rename: Bool) -> Bool {
       && ln_force(target: a, link: current) && ln_force(target: b, link: staged)
     let digest_a = sha256_first(path: concat(a, "/gunbc"))
     let digest_b = sha256_first(path: concat(b, "/gunbc"))
-    let previous = match release_locus_tree_receipt_mint(revision_hex: sha_head_a(), installed_digest: digest_a, metadata_digest: hex64_a()) {
+    let previous = match release_locus_tree_receipt_mint(revision_hex: sha_head_a(), installed_digest: digest_a, metadata_digest: if existing_pair { "" } else { hex64_a() }) {
       ReleaseReceiptMinted { body } => body
       ReleaseReceiptMintRefused { cause: _ } => ""
     }
-    let seeded = Filesystem.Write(path: receipt, content: previous).success
+    let written = Filesystem.Write(path: receipt, content: previous).success
+    let seeded = written && if existing_pair {
+      match exec_prepare_pair_receipt_at(
+        boundary: HostLive {}, base_root: root, reading: exec_resolve_selector(base_root: root),
+        serve_binary: binary, head: head_a(), expected_digest: digest_a as NonEmptyStr,
+      ) {
+        PlacementDone {} => readlink_of(path: receipt) == exec_receipt_link_target(base_root: root)
+        PlacementContinuationRefused { cause: _ } => false
+      }
+    } else { true }
     let decision = PublicationAuthorized {
       base_root: root as NonEmptyStr, incoming_locus: b as NonEmptyStr,
       judged_against: JudgedAgainstCurrent { locus: a as NonEmptyStr },
@@ -376,5 +385,37 @@ test fn a_refused_gate_never_prepares_the_serve_program() -> Bool {
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
     made.success && written.success && executable && sum != "" && refused
       && calls.success && calls.content == "run\n" && removed.success
+  }
+}
+
+test fn the_second_deliver_replaces_the_sibling_riding_the_switch() -> Bool {
+  exercise_upgrade(block_rename: false, existing_pair: true)
+}
+
+test fn the_swap_refuses_a_staged_symlink_holding_matching_bytes() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-f4.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let made = shell.Mkdir.Parents(path: root as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() }) as FilePath).success
+  let body = minted_body(revision: sha_head_b(), digest: hex64_a())
+  let planted = Filesystem.Write(path: join([root, "/own-bytes"], ""), content: body).success
+    && sh_ok(script: "ln -s \"$1/own-bytes\" \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root)
+  let refused = match exec_prepare_pair_receipt_at(
+    boundary: HostLive {}, base_root: root, reading: exec_resolve_selector(base_root: root),
+    serve_binary: serve_binary, head: head_b(), expected_digest: hex64_a() as NonEmptyStr,
+  ) {
+    PlacementContinuationRefused { cause } => string_contains(s: cause, pattern: "cannot bind the sibling receipt")
+    PlacementDone {} => false
+  }
+  let destination_absent = !Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).success
+  let destination_is_not_a_link = sh_ok(script: "test ! -L \"$1/bin/.gunbc-tree-receipt\"", arg: root)
+  let target_bytes_intact = Filesystem.Read(path: join([root, "/own-bytes"], "")).content == body
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && planted && refused && destination_absent && destination_is_not_a_link && target_bytes_intact && removed.success
   }
 }

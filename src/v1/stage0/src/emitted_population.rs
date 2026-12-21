@@ -23,6 +23,7 @@
 // src/extdeps_languages_rust_representation.rs
 // src/extdeps_languages_rust_syntax.rs
 // src/extdeps_languages_rust_types.rs
+// src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
@@ -34,6 +35,7 @@
 // src/extdeps_uri_path.rs
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
+// src/gunbc_cli_dispatch_generated.rs
 // src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
@@ -87,6 +89,7 @@
 // src/std_kernel_type_name.rs
 // src/std_keyed_roster.rs
 // src/std_keyed_row.rs
+// src/std_list.rs
 // src/std_literal_elaboration.rs
 // src/std_machine_constraints.rs
 // src/std_measure.rs

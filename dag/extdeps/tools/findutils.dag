@@ -4,6 +4,7 @@ import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
 import std.types { String, NonEmptyStr, Int, List, Bool }
 import std.nat { Nat }
+import std.optional { Present, Absent }
 import extdeps.tools.chmod { chmod_mode_words, chmod_group_writable_mode, chmod_directory_setgid_mode, chmod_directory_sticky_mode }
 import extdeps.tools.chown { chgrp_words }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
@@ -29,12 +30,75 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [xargs_exit_status_authority]
+}
+
+data xargs_exit_status_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.gnu.org/software/findutils/manual/html_node/find_html/Invoking-xargs.html"
+  }
 }
 
 fn find_program() -> ProgramIdentity = uncataloged_program(invocation: "find")
 
 data xargs_program: NonEmptyStr = "xargs"
+
+type XargsExitStatus
+  = XargsEveryCommandSucceeded
+  | XargsACommandExitedOneTo125
+  | XargsACommandExited255
+  | XargsACommandKilledBySignal
+  | XargsCommandCannotRun
+  | XargsCommandNotFound
+  | XargsOtherError
+  | XargsStatusUndocumented { status: Int }
+
+fn xargs_exit_status_code(s: XargsExitStatus) -> Int {
+  match s {
+    XargsEveryCommandSucceeded => 0
+    XargsACommandExitedOneTo125 => 123
+    XargsACommandExited255 => 124
+    XargsACommandKilledBySignal => 125
+    XargsCommandCannotRun => 126
+    XargsCommandNotFound => 127
+    XargsOtherError => 1
+    XargsStatusUndocumented { status } => status
+  }
+}
+
+fn xargs_exit_status_of(status: Int) -> XargsExitStatus {
+  match [XargsEveryCommandSucceeded, XargsACommandExitedOneTo125, XargsACommandExited255, XargsACommandKilledBySignal, XargsCommandCannotRun, XargsCommandNotFound, XargsOtherError] |> filter(s => xargs_exit_status_code(s: s) == status) |> first {
+    Present { value: s } => s
+    Absent => XargsStatusUndocumented { status: status }
+  }
+}
+
+fn xargs_exit_status_meaning(s: XargsExitStatus) -> String {
+  match s {
+    XargsEveryCommandSucceeded => "every command it ran exited 0"
+    XargsACommandExitedOneTo125 => "a command it ran exited with a status from 1 to 125, which xargs does not pass on"
+    XargsACommandExited255 => "a command it ran exited with status 255, and xargs stopped"
+    XargsACommandKilledBySignal => "a command it ran was killed by a signal"
+    XargsCommandCannotRun => "the command could not be run"
+    XargsCommandNotFound => "the command was not found"
+    XargsOtherError => "xargs itself failed"
+    XargsStatusUndocumented { status } => join(["xargs exited ", to_string(value: status), ", which its manual does not document"], "")
+  }
+}
+
+fn xargs_exit_status_word(s: XargsExitStatus) -> String {
+  match s {
+    XargsEveryCommandSucceeded => "succeeded"
+    XargsACommandExitedOneTo125 => "command-exited-1-to-125"
+    XargsACommandExited255 => "command-exited-255"
+    XargsACommandKilledBySignal => "command-killed-by-signal"
+    XargsCommandCannotRun => "command-cannot-run"
+    XargsCommandNotFound => "command-not-found"
+    XargsOtherError => "xargs-failed"
+    XargsStatusUndocumented { status } => concat("undocumented-", to_string(value: status))
+  }
+}
 
 fn find_symlink_target_glob_command(
   search_root: String,

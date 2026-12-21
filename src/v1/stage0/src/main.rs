@@ -563,14 +563,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         entry: Option<String>,
         args: Vec<String>,
     ) -> ! {
-        run_verb(
-            &source_roots,
-            &functions,
-            entry.as_deref(),
-            self.dry_run,
-            &args,
+        gunbc_cli_dispatch_host_generated::run_verb_host_body(
+            self,
+            source_roots,
+            functions,
+            entry,
+            args,
         )
-        .apply()
     }
 
     fn invoke_bound_target_producer(
@@ -604,7 +603,15 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             &|name| std::env::var(name).ok(),
         ) {
             TestRoute::Local => {}
-            TestRoute::Remote => run_test_remotely(&operands),
+            TestRoute::Remote => {
+                if let Some(status) = try_run_test_remotely(&operands) {
+                    Verdict {
+                        status,
+                        message: None,
+                    }
+                    .apply();
+                }
+            }
             TestRoute::Refused(why) => Verdict {
                 status: 2,
                 message: Some(format!("gunbc test: REFUSED: {why}")),
@@ -726,42 +733,27 @@ fn test_route(
     TestRoute::Remote
 }
 
-/// Run each operand as `gunbc remote test <operand>` with this same binary, one after
-/// another, and exit with the worst status (2 over 1 over 0), as `gunbc test` does over
-/// several operands. No operand is retried here or run locally on a refusal.
-fn run_test_remotely(operands: &[String]) -> ! {
+/// Run each operand on a remote-build serving host in-process by default, falling back
+/// to local execution (`None`) when remote is down or unavailable.
+fn try_run_test_remotely(operands: &[String]) -> Option<i32> {
     eprintln!(
-        "gunbc test: running on a remote-build serving host (as `gunbc remote test`); receipts in .gunbc-remote-receipts/. --local runs here."
+        "gunbc test: attempting remote execution by default; receipts in .gunbc-remote-receipts/. --local runs here."
     );
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(e) => Verdict {
-            status: 2,
-            message: Some(format!(
-                "gunbc test: REFUSED: cannot locate this gunbc binary to run `remote test`: {e}"
-            )),
-        }
-        .apply(),
-    };
     let mut worst = 0;
     for operand in operands {
-        let status = std::process::Command::new(&exe)
-            .args(["remote", "test", operand.as_str()])
-            .status();
-        let code = match status {
-            Ok(s) => s.code().unwrap_or(2),
-            Err(e) => {
-                eprintln!("gunbc test: `remote test {operand}` could not start: {e}");
-                2
+        match cli_run::try_remote_dag_operation("test", operand.as_str()) {
+            cli_run::RemoteDispatchOutcome::Completed { status } => {
+                worst = worst.max(status.clamp(0, 2));
             }
-        };
-        worst = worst.max(code.clamp(0, 2));
+            cli_run::RemoteDispatchOutcome::Unavailable { reason } => {
+                eprintln!(
+                    "gunbc test: remote unavailable ({reason}); falling back to local execution"
+                );
+                return None;
+            }
+        }
     }
-    Verdict {
-        status: worst,
-        message: None,
-    }
-    .apply()
+    Some(worst)
 }
 
 #[cfg(test)]
@@ -1137,7 +1129,7 @@ fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {
 ///
 /// The seam the cut's declared boundary was missing. It calls the engine
 /// (`cli_run::resolve_entry_graph`, `cli_run::make_eval_context`) and the interpreter
-/// (`run_in_context_with_args`), re-homes neither, and adds no policy beyond decoding argv and
+/// (`evaluate_entry`), re-homes neither, and adds no policy beyond decoding argv and
 /// mapping an outcome to a status.
 ///
 /// Every failure arm REFUSES with a typed, located reason and a nonzero status; none widens,

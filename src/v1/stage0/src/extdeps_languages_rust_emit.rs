@@ -35,7 +35,6 @@ pub use crate::std_primitive_projection::{
     primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster,
     PrimitiveIdentity, PrimitiveProjection,
 };
-pub use crate::std_render_repeat_string_bootstrap::repeat_string;
 pub use crate::std_syntax::BinOp;
 use crate::std_syntax::BinOp::*;
 use crate::std_trait_derive_shape::PairCompletionBody::{
@@ -161,31 +160,25 @@ pub fn rust_simple_method_specs() -> Rc<Vec<Rc<SimpleMethodSpec>>> {
     CACHED.with(|c: &Rc<Vec<Rc<SimpleMethodSpec>>>| c.clone())
 }
 
-pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
-    rust_simple_method_specs().iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, String>(),
-        |acc: Rc<HashMap<String, String>>, spec: Rc<SimpleMethodSpec>| {
-            v1_rt::rc_map_insert(acc, spec.method_name.clone(), spec.template.clone())
-        },
-    )
-}
-
-pub fn rust_method_wraps_result() -> Rc<HashMap<String, bool>> {
+pub fn rust_simple_method_spec(method_name: String) -> Option<Rc<SimpleMethodSpec>> {
     Rc::new({
         let mut __result = Vec::new();
         for s in rust_simple_method_specs().iter().cloned() {
-            if s.wraps_result.clone() {
+            if (s.method_name.clone() == method_name.clone()) {
                 __result.push(s);
             }
         }
         __result
     })
-    .iter()
+    .first()
     .cloned()
-    .fold(
-        v1_rt::rc_empty_map::<String, bool>(),
-        |acc: Rc<HashMap<String, bool>>, spec: Rc<SimpleMethodSpec>| {
-            v1_rt::rc_map_insert(acc, spec.method_name.clone(), true)
+}
+
+pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
+    rust_simple_method_specs().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, String>(),
+        |acc: Rc<HashMap<String, String>>, spec: Rc<SimpleMethodSpec>| {
+            v1_rt::rc_map_insert(acc, spec.method_name.clone(), spec.template.clone())
         },
     )
 }
@@ -293,14 +286,6 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
             },
         )
     }
-}
-
-pub fn rust_indent_unit() -> String {
-    "    ".to_string()
-}
-
-pub fn rust_indent(level: i64) -> String {
-    crate::std_render_repeat_string_bootstrap::repeat_string(rust_indent_unit(), level)
 }
 
 pub fn rust_struct_derives() -> String {
