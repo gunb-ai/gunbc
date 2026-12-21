@@ -209,3 +209,54 @@ test fn the_real_route_projects_the_same_edges_as_the_supplied_door() -> Bool {
     && srd_has(xs: e2e, item: concat(srd_beta_path, concat("->", srd_y_module)))
     && srd_same_keys(left: e2e, right: door)
 }
+
+data srd_broken_module: String = "test.fixture.reference_derived_single_read.srd_broken"
+
+fn srd_population_with_second_read() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  let items = srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path])
+  match srd_find(xs: items, path: srd_x_path) {
+    Absent => []
+    Present { value: x } => std.algebra.list_snoc_item(xs: items, item: x)
+  }
+}
+
+fn srd_door_refuses_duplicated_read(
+  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
+  importer_path: String
+) -> Bool {
+  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
+    population: pop,
+    importer_path: importer_path,
+    pool_roots: srd_pool_roots
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      ds.head.reason == ^reference_derived_population_read_duplicated
+  }
+}
+
+test fn the_supplied_fold_refuses_a_restored_second_read() -> Bool {
+  srd_door_refuses_duplicated_read(
+    pop: srd_population_with_second_read(),
+    importer_path: srd_alpha_path
+  )
+}
+
+test fn the_guarded_fold_accepts_one_read_per_module() -> Bool {
+  let targets = srd_targets(
+    pop: srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path]),
+    importer_path: srd_alpha_path
+  )
+  srd_has(xs: targets, item: srd_x_module)
+}
+
+test fn the_valid_header_with_unparseable_body_is_unresolved_not_unreadable() -> Bool {
+  let step = v2.lens.module_graph.closure_step_for_module_observed(
+    module_name: srd_broken_module,
+    importer_names: Empty,
+    pool_roots: srd_pool_roots
+  )
+  std.algebra.count_equal(xs: step.unresolved, item: srd_broken_module, eq: v2.std.text.string_eq) == 1
+    && std.algebra.count_equal(xs: step.unreadable, item: srd_broken_module, eq: v2.std.text.string_eq) == 0
+    && std.algebra.fold_list(xs: step.facts, empty: true, cons: fn(acc, fact) { false })
+}
