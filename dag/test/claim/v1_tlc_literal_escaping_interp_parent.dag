@@ -1,0 +1,29 @@
+module test.claim.v1_tlc_literal_escaping_interp_parent
+
+import std.types { Bool, String }
+import v1.compiler.emit { escape_go_interp_text, escape_python_interp_text, escape_rust_interp_text }
+import v1.compiler.emit_core_support { escape_string_literal_body }
+
+test fn parent_core_support_spells_cr_backslash_r() -> Bool {
+  escape_string_literal_body(s: "a\rb") == "a\\rb"
+}
+
+test fn parent_core_support_spells_tab_backslash_t() -> Bool {
+  escape_string_literal_body(s: "a\tb") == "a\\tb"
+}
+
+test fn parent_core_support_spells_nul_backslash_x00() -> Bool {
+  escape_string_literal_body(s: "a\x00b") == "a\\x00b"
+}
+
+test fn parent_rust_interp_spells_cr_backslash_r() -> Bool {
+  escape_rust_interp_text(s: "a\rb x") == "a\\rb x"
+}
+
+test fn parent_go_interp_spells_cr_and_doubles_percent() -> Bool {
+  escape_go_interp_text(s: "a\rb 50%") == "a\\rb 50%%"
+}
+
+test fn parent_python_interp_spells_cr_and_doubles_braces() -> Bool {
+  escape_python_interp_text(s: "a\rb \{x\}") == "a\\rb \{\{x\}\}"
+}
