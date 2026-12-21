@@ -1,0 +1,58 @@
+module gunbc.integration_concern.a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory: IntegrationConcern = IntegrationConcern {
+  identity: "a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    requirement: "a source-root walk enters each directory once, so a root that contains a link standing for itself or for one of its ancestors contributes one census of those bytes rather than one census per level of descent",
+    standing: RequirementUnestablished {
+      decided_by: "the walk descends on is_dir(), which follows links, and prunes only a child named target beside a Cargo.toml (v1_compiler.cli_run.is_cargo_target_output_dir); nothing records which directories it has already entered, and no caller supplies a bound",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.cli_run", decl_name: "is_cargo_target_output_dir"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+      decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_result"),
+    ],
+  },
+  question: "Does the walk owe a visited-directory guard -- entering a directory at most once per walk, by the identity of the directory rather than of its spelling -- and is that guard the walker's own, in v1_compiler.cli_run beside is_cargo_target_output_dir, or does each census caller (v1_compiler.cli_run.demand_acquire custom_root_census_walk and the run-entry listing in v1_compiler.cli_run) owe its own before it hands a root to the walker?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "5e161e20494739a986d25bd982e7d32d2737c605",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order") },
+        ],
+      },
+      account: "A control added for the module-location piece stands a custom corpus on a directory that contains a link back to itself, and passes: the census keyed by module collapses the repeats. It passes for that reason, not because the walk stopped early. The same shape walked by the same code with the module-keyed collapse taken away -- a faithful replica of the walk over an equivalent corpus, two row files, one link to the root -- listed 82 file entries for the 2 real files and descended 27 levels through the link before terminating, in 18ms, with no refusal on any leg: descent ends only when the path grows past the platform limit and the link stops answering as a directory, so is_dir() is false and the level is skipped as an ordinary file. Nothing in the walk records a directory it has entered, and the only prune is a child named target beside a Cargo.toml. The work the descent does is not free: every level reads and digests every .dag byte under the corpus again, and records a read-set fact per entry, so a corpus with real content pays per level, and the level count is set by how much path budget is left, which is how long the corpus name is and how deep it sits. The fixture is small and the census dedups by module, so both the time and the duplicated read facts stay invisible today.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome {
+      model: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+        control: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order"),
+        statement: "one directory standing under two names contributes one roster in either argv order, so a guard added to the walk must not drop the roster the second name would have contributed",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "is_cargo_target_output_dir"),
+        control: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_reached_through_a_symlink_alone_is_one_authority"),
+        statement: "a governed corpus reached through a link is located as the directory it is, and a source root passed from inside a cargo output dir is still walked: only the output dir itself is refused",
+      },
+    ],
+    next: climbs_when(capability: "the walk enters each directory once per run by the identity of the directory rather than of its spelling, so a root containing a link to an ancestor lists its bytes once, and a control names a corpus under such a link and counts the listings it takes"),
+  },
+}
