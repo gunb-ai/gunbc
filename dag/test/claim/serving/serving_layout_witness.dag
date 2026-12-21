@@ -1,5 +1,6 @@
 module test.claim.serving.serving_layout_witness
 
+import product.placement_supply { PhysicalAssetIdentity }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.nat { Nat }
 import std.optional { Present, Absent }
@@ -7,10 +8,11 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, declaration_ref_display_key, declaration_ref_identity }
 import std.measure { ByteSize, byte_size, byte_size_count, token_count, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size }
 import gunbc.host.host_memory_carrier { HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
+import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
 import gunbc.serving.serving_host_memory {
   ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ServingMemoryFits,
-  conversation_snapshot_bytes, ConversationSnapshotCost, host_6ce85c_serving_memory_observed, srv3_strata_engine_memory,
-  srv4_serving_engine_memory, serving_reading_bytes_or_zero,
+  conversation_snapshot_bytes, ConversationSnapshotCost, host_6ce85c_serving_memory_observed,
+  serving_reading_bytes_or_zero,
 }
 import gunbc.serving.serving_layout {
   ServingResourceGrant, ServingDevice, ServingDeviceGroup, ServingBackendProfile, ServingRequirement, ServingReplicaConfig,
@@ -23,12 +25,20 @@ import gunbc.serving.serving_layout {
   ServingAdmitted, ServingAdmissionRefused, ServingAdmission,
   serving_layout_derive, serving_layout_with_qualification, serving_configuration_identity, serving_replica_identity, serving_replica_admit,
   host_6ce85c_grant, host_6ce85c_independent_groups, strata_iq3_s_a16_profile, serving_context_ceiling_requirement, host_6ce85c_layout,
-  srv4_grant, srv4_layer_split_groups, strata_srv4_layer_split_profile, srv4_layout,
-  srv3_grant, srv3_layer_split_groups, strata_srv3_layer_split_profile, srv3_layout,
-  srv3_routed_expert_artifact, srv4_routed_expert_artifact, serving_artifact_host_ram_charge,
+  srv4_grant, srv4_layout, srv3_grant, srv3_layout, serving_artifact_host_ram_charge,
+  ServingRetention, RetainedInHostRam, RetainedInDeviceSlots, ServingLayoutDeviceSlotsShort,
+  ServingCardClass, ServingCardRow, serving_card_devices, serving_per_card_layout,
+  rtx_2000_ada_sm89_card_class, tesla_t10_sm75_card_class, qwen4_compact_sm89_packed_profile, qwen4_compact_sm89_no_pack_profile,
+  srv3_card_rows, srv4_card_rows, ServingArtifactRung,
   ServingCapTerms, serving_cgroup_terms,
   ServingSharedArtifact, ServingArtifactMedium, ArtifactOnDevice, ArtifactInHostRam, ArtifactOnDisk,
   ArtifactHeldPinned, ArtifactHeldEvictable,
+}
+
+import test.claim.serving.retired_mmap_expert_fixtures {
+  fx_srv4_snapshot_cost, fx_srv4_engine_memory, fx_srv4_mmap_grant, fx_srv4_mmap_expert_artifact,
+  fx_srv4_layer_split_groups, fx_srv4_layer_split_profile, fx_srv4_mmap_layout, fx_srv3_mmap_grant, fx_srv3_mmap_expert_artifact,
+  fx_srv3_layer_split_groups, fx_srv3_layer_split_profile, fx_srv3_mmap_layout,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -165,8 +175,15 @@ fn sl_refusal(r: ServingLayoutResult) -> ServingLayoutRefusal? {
   }
 }
 
+fn sl_host_snapshot_cost(r: ServingRetention) -> ConversationSnapshotCost {
+  match r {
+    RetainedInHostRam { cost: c } => c
+    RetainedInDeviceSlots { slots: _, reason: _ } => ConversationSnapshotCost { fixed: byte_size(count: 0), per_token: byte_size(count: 0), provenance: "device-slot retention: no host snapshot" as NonEmptyStr, observed_up_to: token_count(count: 0) }
+  }
+}
+
 fn sl_all_grow_to_ceiling_under(r: ServingLayoutResult, b: ServingBackendProfile) -> Bool {
-  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: b.retention, context: serving_context_ceiling_requirement.max_context))
+  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: sl_host_snapshot_cost(r: b.retention), context: serving_context_ceiling_requirement.max_context))
   let floor = match b.park_free_floor { ServingMemoryRead { bytes: f, provenance: _ } => byte_size_count(b: f)  _ => 0 }
   sl_replicas(r: r).all(c => c.admitted_conversations * snapshot <= byte_size_count(b: c.retention_budget)
     && byte_size_count(b: c.retention_budget) + floor < byte_size_count(b: c.memory_max))
@@ -265,23 +282,70 @@ test fn witness_park_floor_is_charged_to_each_replica() -> Bool {
     && sl_cap_total(r: host_6ce85c_layout) == sl_cap_total(r: unfloored) + sl_replicas(r: host_6ce85c_layout).length() * byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 512)))
 }
 
-test fn witness_each_grants_cap_is_the_engine_rows_cap() -> Bool {
-  sl_grant_ram(g: srv4_grant) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_serving_engine_memory.memory_cap))
-    && sl_grant_ram(g: srv3_grant) == byte_size_count(b: serving_reading_bytes_or_zero(r: srv3_strata_engine_memory.memory_cap))
-    && 0 < sl_grant_ram(g: srv4_grant)
-    && 0 < sl_grant_ram(g: srv3_grant)
+fn sl_per_card_replicas_hold(r: ServingLayoutResult, cards: Nat) -> Bool {
+  match r {
+    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+      rs.length() == cards
+        && rs.all(c => c.devices.length() == 1 && c.active_slots == 1 && c.admitted_conversations == 1
+          && byte_size_count(b: c.retention_budget) == 0
+          && byte_size_count(b: c.memory_max) == byte_size_count(b: serving_reading_bytes_or_zero(r: qwen4_compact_sm89_no_pack_profile.replica_base_ram)))
+        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
+        && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
+    ServingLayoutRefused { refusal: _ } => false
+  }
+}
+
+test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
+  sl_per_card_replicas_hold(r: srv3_layout, cards: srv3_card_rows.length())
+    && sl_per_card_replicas_hold(r: srv4_layout, cards: srv4_card_rows.length())
+    && srv3_grant.shared.length() == 0
+    && srv4_grant.shared.length() == 0
+}
+
+fn sl_class_with_profile(class: ServingCardClass, b: ServingBackendProfile) -> ServingCardClass {
+  ServingCardClass { name: class.name, board: class.board, launch: class.launch, profile: b, memory_high: class.memory_high }
+}
+
+test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -> Bool {
+  let packed = serving_per_card_layout(g: srv3_grant, names: srv3_strata_names, class: sl_class_with_profile(class: rtx_2000_ada_sm89_card_class, b: qwen4_compact_sm89_packed_profile), cards: srv3_card_rows, r: serving_context_ceiling_requirement)
+  let unpacked = serving_per_card_layout(g: srv3_grant, names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, r: serving_context_ceiling_requirement)
+  (match sl_refusal(r: packed) { Present { value: ServingLayoutDeviceTooSmall { device: _, needed: n, has: h } } => byte_size_count(b: n) > byte_size_count(b: h)  _ => false })
+    && sl_per_card_replicas_hold(r: unpacked, cards: srv3_card_rows.length())
+}
+
+fn sl_t10_rows() -> List<ServingCardRow> {
+  [ServingCardRow { bus: "fixture-01", card: 0, board: "fixture-t10-board" as PhysicalAssetIdentity, port: 18080, vram: ServingMemoryUnread { reason: "fixture: a T10's usable memory at load is unread" as NonEmptyStr } }]
+}
+
+test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figures() -> Bool {
+  let t10_grant = ServingResourceGrant {
+    host: srv4_grant.host, usable_ram: srv4_grant.usable_ram, overhead: srv4_grant.overhead, shared: [],
+    swap_bound: srv4_grant.swap_bound, charging: srv4_grant.charging,
+    devices: serving_card_devices(class: tesla_t10_sm75_card_class, cards: sl_t10_rows()),
+  }
+  let t10 = serving_per_card_layout(g: t10_grant, names: srv4_strata_names, class: tesla_t10_sm75_card_class, cards: sl_t10_rows(), r: serving_context_ceiling_requirement)
+  (match sl_refusal(r: t10) { Present { value: ServingLayoutInputsUnread { missing: m } } => 0 < count(m)  _ => false })
+    && (tesla_t10_sm75_card_class.launch.build.cuda_arch as String) != (rtx_2000_ada_sm89_card_class.launch.build.cuda_arch as String)
+}
+
+test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
+  let two = ServingRequirement { max_context: serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
+  match sl_refusal(r: serving_per_card_layout(g: srv4_grant, names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: two)) {
+    Present { value: ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
+    _ => false
+  }
 }
 
 test fn witness_srv4_is_one_replica_across_two_gpus() -> Bool {
-  let old_release = serving_layout_derive(g: srv4_grant, groups: srv4_layer_split_groups,
-    b: sl_profile_retaining_across(b: strata_srv4_layer_split_profile, most: 1), r: serving_context_ceiling_requirement)
-  (match srv4_layout {
+  let old_release = serving_layout_derive(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups,
+    b: sl_profile_retaining_across(b: fx_srv4_layer_split_profile, most: 1), r: serving_context_ceiling_requirement)
+  (match fx_srv4_mmap_layout {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == 1
         && rs.all(c => c.devices.length() == 2 && c.admitted_conversations == 13 && byte_size_count(b: c.memory_max) <= byte_size_count(b: sl_gib(n: 96)))
         && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
         && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-        && sl_all_grow_to_ceiling_under(r: srv4_layout, b: strata_srv4_layer_split_profile)
+        && sl_all_grow_to_ceiling_under(r: fx_srv4_mmap_layout, b: fx_srv4_layer_split_profile)
     _ => false
   })
     && (match sl_refusal(r: old_release) { Present { value: ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "gunbc-srv4-daily-engine" && n == 2 && m == 1  _ => false })
@@ -289,11 +353,11 @@ test fn witness_srv4_is_one_replica_across_two_gpus() -> Bool {
 
 test fn witness_srv4_under_the_withdrawn_56g_cap_is_refused_by_its_terms() -> Bool {
   let withdrawn = ServingResourceGrant {
-    host: srv4_grant.host, usable_ram: HostUsableRamConservativeLowerBound { bytes: sl_gib(n: 56), basis: "the withdrawn 2026-11-09 MemoryHigh of gunbc-srv4-daily-engine.service (drop-in 60-expert-l1-cap.conf), re-rendered as a fixture to refuse it" as NonEmptyStr },
-    overhead: srv4_grant.overhead, shared: srv4_grant.shared, swap_bound: srv4_grant.swap_bound, devices: srv4_grant.devices, charging: srv4_grant.charging,
+    host: fx_srv4_mmap_grant.host, usable_ram: HostUsableRamConservativeLowerBound { bytes: sl_gib(n: 56), basis: "the withdrawn 2026-11-09 MemoryHigh of gunbc-srv4-daily-engine.service (drop-in 60-expert-l1-cap.conf), re-rendered as a fixture to refuse it" as NonEmptyStr },
+    overhead: fx_srv4_mmap_grant.overhead, shared: fx_srv4_mmap_grant.shared, swap_bound: fx_srv4_mmap_grant.swap_bound, devices: fx_srv4_mmap_grant.devices, charging: fx_srv4_mmap_grant.charging,
   }
-  let terms = serving_cgroup_terms(g: withdrawn, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let refused = serving_layout_derive(g: withdrawn, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let terms = serving_cgroup_terms(g: withdrawn, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let refused = serving_layout_derive(g: withdrawn, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
   byte_size_count(b: terms.expert_host_ram) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
     && byte_size_count(b: terms.minimum_cap) > byte_size_count(b: sl_gib(n: 56))
     && (match sl_refusal(r: refused) {
@@ -313,29 +377,29 @@ test fn witness_srv4_under_the_withdrawn_56g_cap_is_refused_by_its_terms() -> Bo
 }
 
 test fn witness_srv4_under_the_raised_cap_fits_its_terms() -> Bool {
-  let terms = serving_cgroup_terms(g: srv4_grant, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let cap = byte_size_count(b: serving_reading_bytes_or_zero(r: srv4_serving_engine_memory.memory_cap))
-  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: strata_srv4_layer_split_profile.retention, context: serving_context_ceiling_requirement.max_context))
-  match srv4_layout {
+  let terms = serving_cgroup_terms(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let cap = byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv4_engine_memory.memory_cap))
+  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: fx_srv4_snapshot_cost, context: serving_context_ceiling_requirement.max_context))
+  match fx_srv4_mmap_layout {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: un, evidence: e } =>
       byte_size_count(b: terms.minimum_cap) <= cap
         && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
-        && rs.all(c => byte_size_count(b: c.retention_budget) + byte_size_count(b: serving_reading_bytes_or_zero(r: strata_srv4_layer_split_profile.park_free_floor)) < cap - byte_size_count(b: terms.expert_host_ram))
+        && rs.all(c => byte_size_count(b: c.retention_budget) + byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv4_layer_split_profile.park_free_floor)) < cap - byte_size_count(b: terms.expert_host_ram))
         && byte_size_count(b: un) < snapshot
     _ => false
   }
 }
 
 test fn witness_evictable_hold_occupying_below_its_floor_is_refused() -> Bool {
-  let bad = sl_grant_shared(g: srv4_grant, shared: [sl_host_ram_hold(
-    a: srv4_routed_expert_artifact,
+  let bad = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
+    a: fx_srv4_mmap_expert_artifact,
     fl: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as NonEmptyStr },
     oc: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 10)), provenance: "fixture: an occupancy BELOW that floor, which no tier can both mean and pay for" as NonEmptyStr },
   )])
-  let refused = serving_layout_derive(g: bad, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let refused = serving_layout_derive(g: bad, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
   match sl_refusal(r: refused) {
     Present { value: ServingArtifactHoldBelowFloor { host: h, artifact: n, floor: f, occupies: o } } =>
-      h == srv4_grant.host && n == srv4_routed_expert_artifact.name
+      h == fx_srv4_mmap_grant.host && n == fx_srv4_mmap_expert_artifact.name
         && byte_size_count(b: f) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 22)))
         && byte_size_count(b: o) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 10)))
     _ => false
@@ -343,12 +407,12 @@ test fn witness_evictable_hold_occupying_below_its_floor_is_refused() -> Bool {
 }
 
 test fn witness_evictable_hold_occupying_exactly_its_floor_is_admitted() -> Bool {
-  let same = sl_grant_shared(g: srv4_grant, shared: [sl_host_ram_hold(
-    a: srv4_routed_expert_artifact,
+  let same = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
+    a: fx_srv4_mmap_expert_artifact,
     fl: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as NonEmptyStr },
     oc: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: an occupancy EQUAL to that floor" as NonEmptyStr },
   )])
-  match serving_layout_derive(g: same, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
+  match serving_layout_derive(g: same, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == 1 && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
     _ => false
@@ -450,7 +514,7 @@ fn sl_profile_with_snapshot(b: ServingBackendProfile, fixed: ByteSize, per_token
   ServingBackendProfile {
     backend: b.backend, device_fixed_vram: b.device_fixed_vram, device_min_elastic_vram: b.device_min_elastic_vram,
     replica_base_ram: b.replica_base_ram, active_slots: b.active_slots, active_slot_ram: b.active_slot_ram,
-    retention: ConversationSnapshotCost { fixed: fixed, per_token: per_token, provenance: "witness fixture" as NonEmptyStr, observed_up_to: b.retention.observed_up_to },
+    retention: RetainedInHostRam { cost: ConversationSnapshotCost { fixed: fixed, per_token: per_token, provenance: "witness fixture" as NonEmptyStr, observed_up_to: sl_host_snapshot_cost(r: b.retention).observed_up_to } },
     park_free_floor: b.park_free_floor, max_devices_with_retention: b.max_devices_with_retention, max_context: b.max_context,
   }
 }
@@ -538,32 +602,32 @@ fn sl_rung_pinned(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Bool {
 test fn witness_pinned_rungs_reserve_whole_and_evictable_ones_their_occupancy() -> Bool {
   fold(host_6ce85c_grant.shared, init: 0, f: (acc, a) => acc + byte_size_count(b: serving_artifact_host_ram_charge(a: a)))
     == byte_size_count(b: host_6ce85c_serving_memory_observed.shared_resident)
-    && !sl_rung_pinned(a: srv3_routed_expert_artifact, m: ArtifactInHostRam)
-    && byte_size_count(b: serving_artifact_host_ram_charge(a: srv3_routed_expert_artifact))
-      == sl_rung_occupies(a: srv3_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: srv3_routed_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
-      && sl_rung_floor(a: srv3_routed_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
-      && sl_rung_floor(a: srv3_routed_expert_artifact, m: ArtifactInHostRam) < sl_rung_occupies(a: srv3_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_bytes(a: srv3_routed_expert_artifact, m: ArtifactInHostRam) == 0
-      && sl_rung_bytes_unread(a: srv3_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: srv3_routed_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: srv3_routed_expert_artifact.bytes)
-    && !sl_rung_pinned(a: srv4_routed_expert_artifact, m: ArtifactInHostRam)
-    && byte_size_count(b: serving_artifact_host_ram_charge(a: srv4_routed_expert_artifact))
-      == sl_rung_occupies(a: srv4_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
-      && sl_rung_floor(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
-      && sl_rung_floor(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) < sl_rung_bytes(a: srv4_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_bytes(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 24576)))
-      && sl_rung_occupies(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) > sl_rung_bytes(a: srv4_routed_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: srv4_routed_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: srv4_routed_expert_artifact.bytes)
-    && sl_rung_pinned(a: srv4_routed_expert_artifact, m: ArtifactOnDisk)
-    && sl_rung_pinned(a: srv3_routed_expert_artifact, m: ArtifactOnDisk)
-    && sl_rung_pinned(a: srv4_routed_expert_artifact, m: ArtifactOnDevice)
-    && sl_rung_pinned(a: srv3_routed_expert_artifact, m: ArtifactOnDevice)
+    && !sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
+    && byte_size_count(b: serving_artifact_host_ram_charge(a: fx_srv3_mmap_expert_artifact))
+      == sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
+      && sl_rung_floor(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
+      && sl_rung_floor(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) < sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_bytes(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == 0
+      && sl_rung_bytes_unread(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: fx_srv3_mmap_expert_artifact.bytes)
+    && !sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
+    && byte_size_count(b: serving_artifact_host_ram_charge(a: fx_srv4_mmap_expert_artifact))
+      == sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
+      && sl_rung_floor(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
+      && sl_rung_floor(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) < sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 24576)))
+      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) > sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
+      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: fx_srv4_mmap_expert_artifact.bytes)
+    && sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactOnDisk)
+    && sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactOnDisk)
+    && sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactOnDevice)
+    && sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactOnDevice)
 }
 
 test fn witness_srv4_expert_rungs_partition_the_file_they_came_from() -> Bool {
-  let a = srv4_routed_expert_artifact
+  let a = fx_srv4_mmap_expert_artifact
   let whole = byte_size_count(b: a.bytes)
   let on_cards = sl_rung_bytes(a: a, m: ArtifactOnDevice)
   let on_disk = sl_rung_bytes(a: a, m: ArtifactOnDisk)
@@ -577,7 +641,7 @@ test fn witness_srv4_expert_rungs_partition_the_file_they_came_from() -> Bool {
 }
 
 test fn witness_srv3_expert_rungs_are_honestly_typed_not_partitioned() -> Bool {
-  let a = srv3_routed_expert_artifact
+  let a = fx_srv3_mmap_expert_artifact
   has_three_expert_rungs(a: a)
     && sl_rung_bytes_unread(a: a, m: ArtifactOnDevice)
     && sl_rung_bytes_unread(a: a, m: ArtifactInHostRam)
@@ -585,23 +649,28 @@ test fn witness_srv3_expert_rungs_are_honestly_typed_not_partitioned() -> Bool {
 }
 
 test fn witness_srv3_is_one_replica_across_two_gpus_in_its_own_slice() -> Bool {
-  sl_replicas(r: srv3_layout).length() == 1
-    && (match srv3_layout {
+  sl_replicas(r: fx_srv3_mmap_layout).length() == 1
+    && (match fx_srv3_mmap_layout {
       ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
         rs.all(c => c.group == "strata-pool" && c.devices.length() == 2 && c.active_slots == 8
           && c.admitted_conversations == 10
           && byte_size_count(b: c.memory_max) <= byte_size_count(b: sl_gib(n: 96)))
         && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
         && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-        && sl_all_grow_to_ceiling_under(r: srv3_layout, b: strata_srv3_layer_split_profile)
+        && sl_all_grow_to_ceiling_under(r: fx_srv3_mmap_layout, b: fx_srv3_layer_split_profile)
       _ => false
     })
-    && sl_replicas(r: srv3_layout).all(c => byte_size_count(b: serving_reading_bytes_or_zero(r: strata_srv3_layer_split_profile.replica_base_ram)) + byte_size_count(b: serving_reading_bytes_or_zero(r: strata_srv3_layer_split_profile.park_free_floor)) < byte_size_count(b: c.memory_max))
+    && sl_replicas(r: fx_srv3_mmap_layout).all(c => byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv3_layer_split_profile.replica_base_ram)) + byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv3_layer_split_profile.park_free_floor)) < byte_size_count(b: c.memory_max))
 }
 
 
 test fn witness_each_grants_swap_bound_keeps_its_own_label() -> Bool {
   match srv3_grant.swap_bound {
+    ServingMemoryRead { bytes: b, provenance: _ } => byte_size_count(b: b) == 0
+    ServingMemoryAssumed { bytes: _, reason: _ } => false
+    ServingMemoryUnread { reason: _ } => false
+  }
+    && match fx_srv3_mmap_grant.swap_bound {
     ServingMemoryAssumed { bytes: b, reason: _ } => byte_size_count(b: b) == 0
     ServingMemoryRead { bytes: _, provenance: _ } => false
     ServingMemoryUnread { reason: _ } => false
@@ -619,7 +688,7 @@ test fn witness_each_grants_swap_bound_keeps_its_own_label() -> Bool {
 }
 
 test fn witness_srv3_derivation_carries_the_grants_swap_label() -> Bool {
-  match serving_layout_derive(g: srv3_grant, groups: srv3_layer_split_groups, b: strata_srv3_layer_split_profile, r: serving_context_ceiling_requirement) {
+  match serving_layout_derive(g: fx_srv3_mmap_grant, groups: fx_srv3_layer_split_groups, b: fx_srv3_layer_split_profile, r: serving_context_ceiling_requirement) {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
       match rs |> first() {
         Present { value: c } => match c.swap_max {
@@ -655,19 +724,19 @@ fn ca_evictable_occupies(a: ServingSharedArtifact) -> ServingMemoryReading {
 }
 
 test fn witness_srv3_charged_assumptions_are_listed_not_promoted() -> Bool {
-  match srv3_layout {
+  match fx_srv3_mmap_layout {
     ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => {
-      let disk_assumed = match srv3_routed_expert_artifact.disk {
+      let disk_assumed = match fx_srv3_mmap_expert_artifact.disk {
         Present { value: r } => ca_reason_listed(r: r.bytes, list: e.assumptions)
         Absent => false
       }
-      let host_ram_bytes_unread = match srv3_routed_expert_artifact.host_ram {
+      let host_ram_bytes_unread = match fx_srv3_mmap_expert_artifact.host_ram {
         Present { value: r } => match r.bytes { ServingMemoryUnread { reason: _ } => true  _ => false }
         Absent => false
       }
-      ca_reason_listed(r: srv3_grant.swap_bound, list: e.assumptions)
-        && ca_reason_listed(r: ca_evictable_occupies(a: srv3_routed_expert_artifact), list: e.assumptions)
-        && ca_reason_listed(r: ca_evictable_floor(a: srv3_routed_expert_artifact), list: e.assumptions)
+      ca_reason_listed(r: fx_srv3_mmap_grant.swap_bound, list: e.assumptions)
+        && ca_reason_listed(r: ca_evictable_occupies(a: fx_srv3_mmap_expert_artifact), list: e.assumptions)
+        && ca_reason_listed(r: ca_evictable_floor(a: fx_srv3_mmap_expert_artifact), list: e.assumptions)
         && host_ram_bytes_unread
         && disk_assumed
     }
@@ -678,13 +747,13 @@ test fn witness_srv3_charged_assumptions_are_listed_not_promoted() -> Bool {
 test fn witness_unread_swap_bound_refuses_the_layout() -> Bool {
   let unread = ServingMemoryUnread { reason: "strata.slice MemorySwapMax has not been read" as NonEmptyStr }
   let refused = serving_layout_derive(
-    g: sl_grant_swap(g: srv3_grant, swap: unread), groups: srv3_layer_split_groups,
-    b: strata_srv3_layer_split_profile, r: serving_context_ceiling_requirement)
+    g: sl_grant_swap(g: fx_srv3_mmap_grant, swap: unread), groups: fx_srv3_layer_split_groups,
+    b: fx_srv3_layer_split_profile, r: serving_context_ceiling_requirement)
   let refuses = match refused {
     ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: m } } => 0 < count(m)
     _ => false
   }
-  let still_fits = match srv3_layout {
+  let still_fits = match fx_srv3_mmap_layout {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
     ServingLayoutRefused { refusal: _ } => false
   }
@@ -702,29 +771,29 @@ fn sl_device_bytes(a: ServingSharedArtifact, r: ServingMemoryReading) -> Serving
 }
 
 test fn witness_unread_charged_host_rung_refuses_the_layout_instead_of_billing_zero() -> Bool {
-  let evict = sl_grant_shared(g: srv4_grant, shared: [sl_host_ram_occupancy_unread(a: srv4_routed_expert_artifact)])
-  let evicted = match serving_layout_derive(g: evict, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
+  let evict = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_occupancy_unread(a: fx_srv4_mmap_expert_artifact)])
+  let evicted = match serving_layout_derive(g: evict, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
     ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
     _ => false
   }
-  let pin = sl_grant_shared(g: srv4_grant, shared: [sl_host_ram_pinned_bytes_unread(a: srv4_routed_expert_artifact)])
-  let pinned = match serving_layout_derive(g: pin, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
+  let pin = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_pinned_bytes_unread(a: fx_srv4_mmap_expert_artifact)])
+  let pinned = match serving_layout_derive(g: pin, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
     ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
     _ => false
   }
-  let floor_free = sl_grant_shared(g: srv4_grant, shared: [sl_host_ram_floor_unread(a: srv4_routed_expert_artifact)])
-  let floor_configured = match serving_layout_derive(g: floor_free, groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
+  let floor_free = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_floor_unread(a: fx_srv4_mmap_expert_artifact)])
+  let floor_configured = match serving_layout_derive(g: floor_free, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
     ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
     ServingLayoutRefused { refusal: _ } => false
   }
-  evicted && pinned && floor_configured && (match srv4_layout { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
+  evicted && pinned && floor_configured && (match fx_srv4_mmap_layout { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
 }
 
 test fn witness_unread_rung_bytes_is_not_a_measured_zero_in_the_identity() -> Bool {
-  let zeroed = sl_device_bytes(a: srv4_routed_expert_artifact, r: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "fixture: measured zero" as NonEmptyStr })
-  let unread = sl_device_bytes(a: srv4_routed_expert_artifact, r: ServingMemoryUnread { reason: "fixture: the on-card cache has not been read" as NonEmptyStr })
-  let c0 = serving_layout_derive(g: sl_grant_shared(g: srv4_grant, shared: [zeroed]), groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let c1 = serving_layout_derive(g: sl_grant_shared(g: srv4_grant, shared: [unread]), groups: srv4_layer_split_groups, b: strata_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let zeroed = sl_device_bytes(a: fx_srv4_mmap_expert_artifact, r: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "fixture: measured zero" as NonEmptyStr })
+  let unread = sl_device_bytes(a: fx_srv4_mmap_expert_artifact, r: ServingMemoryUnread { reason: "fixture: the on-card cache has not been read" as NonEmptyStr })
+  let c0 = serving_layout_derive(g: sl_grant_shared(g: fx_srv4_mmap_grant, shared: [zeroed]), groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let c1 = serving_layout_derive(g: sl_grant_shared(g: fx_srv4_mmap_grant, shared: [unread]), groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
   (match c0 { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
     && (match c1 { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
     && sl_configuration(r: c0) != sl_configuration(r: c1)

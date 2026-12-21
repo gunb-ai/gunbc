@@ -1,15 +1,20 @@
 module test.claim.record_emission_candidate_set_witness
 
-import std.types { String, Int, Bool }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_verdict_all, census_exit }
+import std.types { String, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
+  cmp_eq,
   inline_fixture_module,
+  measure_occurrences,
+  row_classes_eq,
+  row_count,
   row_with_emitted_text,
+  rows_all,
+  selector_located,
+  severity_blocking,
   single_module_fixture
 }
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -28,13 +33,6 @@ fn w_multi_field_nominal_struct() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module laneg_multi_res_consumer\n\nimport test.fixture.laneg_multi_res_provider \{\n  takes_point,\n\}\n\nfn probe() -> Int \{\n  takes_point(p: \{ x: 1, y: 2 \})\n\}\n"))
 }
 
-fn w_multi_field_located_refusal() -> ProcessExit {
-  census_verdict_all([
-    census_verdict(census: blocking_class_census(source: laneg_multi_amb_source(), wanted_class: "AmbiguousAnonymousRecordLiteral"), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(source: laneg_multi_amb_source(), wanted_class: "AmbiguousAnonymousRecordLiteral", wanted_subject: "LanegDupA|LanegDupB"), holds: fn(n) { n == 1 }),
-  ])
-}
-
 fn laneg_multi_amb_source() -> String {
   "module laneg_multi_amb_consumer\n\nimport test.fixture.laneg_multi_amb_provider \{\n  takes_da,\n\}\n\nfn probe() -> Int \{\n  takes_da(a: \{ left: 1, right: 2 \})\n\}\n"
 }
@@ -48,6 +46,23 @@ test data single_field_ambiguous_literal_emits_the_refusal: CompileFixtureRow =
 test data multi_field_literal_emits_nominal_struct: CompileFixtureRow =
   row_with_emitted_text(w_multi_field_nominal_struct(), "src/laneg_multi_res_consumer.rs", ["LanegPoint \{", "x: 1", "y: 2"], [refusal_text, "(1, 2)"])
 
-test fn multi_field_ambiguous_literal_refuses_with_located_diagnostic() -> ProcessExit {
-  w_multi_field_located_refusal()
-}
+test data multi_field_ambiguous_literal_refuses_with_located_diagnostic: CompileFixtureRow =
+  rows_all([
+    row_classes_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: laneg_multi_amb_source())),
+      classes: ["AmbiguousAnonymousRecordLiteral"],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: laneg_multi_amb_source())),
+      selector: selector_located(
+        diagnostic_class: "AmbiguousAnonymousRecordLiteral",
+        subject_name: "LanegDupA|LanegDupB",
+        severity: severity_blocking(),
+      ),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+  ])

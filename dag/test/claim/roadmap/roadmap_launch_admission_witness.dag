@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_launch_admission_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv1_lab_belt_max_concurrent, belt_max_concurrent_default, dashboard_instance_spawn_mode }
 import std.types { String, Int, List, Bool, NonEmptyStr }
 import std.integer { nat_to_int }
@@ -81,6 +82,8 @@ fn graph_parent_accepted() -> LaunchGraphStanding {
 
 fn parent_id() -> String { roadmap_launch_canary_parent_node_id() as String }
 fn child_id() -> String { roadmap_launch_canary_child_node_id() as String }
+fn parent_key() -> String { roadmap_launch_canary_parent_identity as String }
+fn child_key() -> String { roadmap_launch_canary_child_identity as String }
 
 fn decide(cause: LaunchCause, standing: LaunchHostStanding, g: LaunchGraphStanding, node_id: String) -> LaunchAdmission {
   launch_admission(cause: cause, standing: standing, graph: g, merged: [], node_id: node_id, reserved: 0)
@@ -106,7 +109,7 @@ fn refused_as(a: LaunchAdmission, label: String) -> Bool {
 test fn witness_operator_admitted_for_ready_parent() -> Bool {
   match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id()) {
     LaunchAdmitted { identity } =>
-      launch_identity_node_id_text(id: identity) == parent_id()
+      launch_identity_node_id_text(id: identity) == parent_key()
         && (match identity.cause { Operator => true Timer => false OperatorOrder { order_id: _ } => false })
         && identity.instance_id == launch_fixture_instance_id()
         && launch_identity_revision_hex(id: identity) == launch_fixture_desired_hex
@@ -139,7 +142,7 @@ fn no_actuation_outcome(o: BeltSpawnOutcome) -> Bool {
 test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
   let outcomes = belt_tick_admit_and_spawn(
     instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: child_id(), node: child_with_contract() } ],
+    candidates: [ DesiredMember { node_id: child_key(), node: child_with_contract() } ],
     standing: launch_fixture_standing_clear(mode: AutomaticReady),
     graph: graph_child_contracted(),
     merged: [],
@@ -172,7 +175,7 @@ test fn witness_dependency_gate_is_load_bearing() -> Bool {
   }, identity: facts.identity }
   not_ready_missing(a: launch_admission_of_facts(f: facts), gap: "dependencies")
     && (match launch_admission_of_facts(f: mutated) {
-      LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_id()
+      LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_key()
       LaunchRefused { refusal: _ } => false
     })
     && (match ledger.live { GatePassed => true _ => false })
@@ -218,7 +221,7 @@ test fn witness_timer_in_manual_ready_refused_cause_not_permitted() -> Bool {
 test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
   let outcomes = belt_tick_admit_and_spawn(
     instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: parent_id(), node: canary_parent() } ],
+    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
     standing: launch_fixture_standing_clear(mode: ManualReady),
     graph: graph(),
     merged: [],
@@ -254,7 +257,7 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
   let ui = decide(cause: Operator, standing: drifted, g: graph(), node_id: parent_id())
   let backend = belt_tick_admit_and_spawn(
     instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: parent_id(), node: canary_parent() } ],
+    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
     standing: launch_fixture_standing(mode: AutomaticReady, revision: launch_fixture_revision_unobserved(), live: [], max_concurrent: 3),
     graph: graph(),
     merged: [],
@@ -298,7 +301,7 @@ test fn witness_done_lifecycle_renders_no_dispatch_action() -> Bool {
 
 test fn witness_second_operator_admission_is_already_live() -> Bool {
   let first = decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id())
-  let running = launch_fixture_session(node_id: parent_id(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
+  let running = launch_fixture_session(node_id: parent_key(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
   let second = decide(
     cause: Operator,
     standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [running], max_concurrent: 3),
@@ -321,7 +324,7 @@ test fn witness_second_operator_admission_is_already_live() -> Bool {
 }
 
 test fn witness_retained_dead_pane_refuses_stale_not_live() -> Bool {
-  let dead = launch_fixture_session(node_id: parent_id(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
+  let dead = launch_fixture_session(node_id: parent_key(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
   refused_as(
     a: decide(
       cause: Operator,
@@ -334,8 +337,8 @@ test fn witness_retained_dead_pane_refuses_stale_not_live() -> Bool {
 }
 
 test fn witness_two_sessions_for_one_node_refuse_multiplicity() -> Bool {
-  let a = launch_fixture_session(node_id: parent_id(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
-  let b = launch_fixture_session(node_id: parent_id(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
+  let a = launch_fixture_session(node_id: parent_key(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
+  let b = launch_fixture_session(node_id: parent_key(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
   let forward = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [a, b], max_concurrent: 3), g: graph(), node_id: parent_id())
   let reverse = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [b, a], max_concurrent: 3), g: graph(), node_id: parent_id())
   refused_as(a: forward, label: "session_multiplicity_conflict")
@@ -441,7 +444,7 @@ test fn witness_accepted_parent_relaunch_refused_not_in_plan() -> Bool {
 
 test fn witness_accepted_parent_unlocks_child() -> Bool {
   match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph_parent_accepted(), node_id: child_id()) {
-    LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_id()
+    LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_key()
     LaunchRefused { refusal: _ } => false
   }
 }
@@ -491,9 +494,19 @@ test fn witness_contract_text_carries_gate_order_and_digest_is_hex16() -> Bool {
     && count(launch_gate_names()) == 8
 }
 
+fn rlm_identity_of(id: String) -> MintedIdentity {
+  if id == parent_id() {
+    roadmap_launch_canary_parent_identity
+  } else if id == child_id() {
+    roadmap_launch_canary_child_identity
+  } else {
+    "rnfx_RLMTHIRDCANARY" as MintedIdentity
+  }
+}
+
 fn rlm_ready_node(id: String) -> RoadmapNode {
   canary_node(
-    identity: roadmap_launch_canary_parent_identity,
+    identity: rlm_identity_of(id: id),
     id: id as RoadmapNodeId,
     execution: roadmap_launch_canary_execution_contract(),
   )
@@ -512,7 +525,7 @@ fn rlm_three_graph() -> LaunchGraphStanding {
 }
 
 fn rlm_three_candidates() -> List<DesiredMember> {
-  rlm_three_ready() |> map(n => DesiredMember { node_id: n.node as String, node: n })
+  rlm_three_ready() |> map(n => DesiredMember { node_id: n.identity as String, node: n })
 }
 
 fn decision_admits_node(d: BeltLaunchDecision, id: String) -> Bool {
@@ -541,7 +554,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     merged: [],
   )
   count(ds) == 3
-    && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_id()) Absent => false })
+    && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_key()) Absent => false })
     && (match nth(ds: ds, n: 1) { Present { value: d } => decision_withheld_as(d: d, id: child_id(), label: "no_capacity") Absent => false })
     && (match nth(ds: ds, n: 2) {
       Present { value: d } =>
@@ -640,7 +653,7 @@ test fn witness_halted_ledger_marks_later_gates_not_reached() -> Bool {
 test fn witness_timer_pass_clear_host_decides_ready_parent() -> Bool {
   let pass = timer_pass_over_canary(standing: launch_fixture_standing_clear(mode: AutomaticReady))
   count(pass.decisions) == 1
-    && all(pass.decisions, d => decision_admits_node(d: d, id: parent_id()))
+    && all(pass.decisions, d => decision_admits_node(d: d, id: parent_key()))
     && belt_reconcile_upsert_count(r: pass.reconcile) == 1
     && (match pass.host_refusal { Absent => true Present { value: _ } => false })
 }
@@ -694,7 +707,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     LaunchRefused { refusal: _ } => none
   }
   let timer = match (belt_tick_admit(
-    candidates: [ DesiredMember { node_id: parent_id(), node: canary_parent() } ],
+    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
     standing: standing,
     graph: graph(),
     merged: [],
@@ -715,7 +728,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
                 && launch_cause_label(c: p.cause) == "operator"
                 && launch_cause_label(c: q.cause) == "operator"
                 && launch_cause_label(c: t.cause) == "timer"
-                && launch_identity_node_id_text(id: p) == parent_id()
+                && launch_identity_node_id_text(id: p) == parent_key()
                 && p.instance_id == launch_fixture_instance_id()
                 && launch_identity_revision_hex(id: p) == launch_fixture_desired_hex
           }
@@ -724,7 +737,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
 }
 
 test fn witness_spawn_outcome_json_carries_launch_identity() -> Bool {
-  let id = launch_fixture_identity(node_id: parent_id(), cause: Operator, mode: ManualReady)
+  let id = launch_fixture_identity(node_id: parent_key(), cause: Operator, mode: ManualReady)
   let spawned = serialize_json(v: belt_spawn_outcome_json(o: Spawned { node_id: parent_id(), session_name: "s", provider: "codex", launch: id }))
   let failed = serialize_json(v: belt_spawn_outcome_json(o: SpawnFailed { node_id: parent_id(), step: "git", detail: "d", provider: "codex", launch: id }))
   string_contains(s: spawned, pattern: "\"launch\"")
@@ -737,7 +750,7 @@ test fn witness_spawn_outcome_json_carries_launch_identity() -> Bool {
 }
 
 test fn witness_tick_receipt_round_trips_launch_identities() -> Bool {
-  let id = launch_fixture_identity(node_id: parent_id(), cause: Timer, mode: AutomaticReady)
+  let id = launch_fixture_identity(node_id: parent_key(), cause: Timer, mode: AutomaticReady)
   let receipt = BeltTickReceipt {
     observed_at: "2026-08-30T00:00:00Z",
     execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: ManualReady },
@@ -796,7 +809,7 @@ test fn witness_pending_sessions_ready_parent_needs_sessions() -> Bool {
 test fn witness_pending_sessions_completed_admits_ready_parent() -> Bool {
   let completed = launch_host_with_sessions(standing: launch_fixture_standing_pending(mode: ManualReady), sessions: LaunchSessionsObserved { live: [] })
   match staged(standing: completed, g: graph(), node_id: parent_id()) {
-    LaunchStageDecided { admission: LaunchAdmitted { identity } } => launch_identity_node_id_text(id: identity) == parent_id()
+    LaunchStageDecided { admission: LaunchAdmitted { identity } } => launch_identity_node_id_text(id: identity) == parent_key()
     _ => false
   }
 }
@@ -869,7 +882,7 @@ test fn witness_withheld_identity_carries_the_withholding_gates_refusal() -> Boo
       LaunchIdentityBound { identity: _ } => false
     })
     && (match bound.identity {
-      LaunchIdentityBound { identity } => launch_identity_node_id_text(id: identity) == parent_id()
+      LaunchIdentityBound { identity } => launch_identity_node_id_text(id: identity) == parent_key()
       LaunchIdentityWithheld { refusal: _ } => false
     })
 }

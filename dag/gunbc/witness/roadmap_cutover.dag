@@ -21,10 +21,10 @@ data cutover_step_rows: List<CutoverStep> = [
     ordinal: 0
     section: "0"
     id: "precheck"
-    modeled_entry: "gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli (over roadmap_cutover_precheck_decide, on the same two readers production reads: roadmap_retired_node_ids_load and roadmap_acceptance_event_history_load)"
+    modeled_entry: "gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli (over roadmap_cutover_precheck_decide, on the same two readers production reads: roadmap_retired_identities_load and roadmap_acceptance_event_history_load)"
     host_effect: "writes ONLY its own two artifacts in the export directory — the pre-write report and the retirement roster; it reads production and changes no production state"
     writes_roadmap_state: false
-    admission: "ADMITTED only when neither reader refuses, no node of roadmap_migration_retirement_ids is already retired, and no identity of roadmap_migration_acceptance_identities is already recorded; the admitted answer then emits $D/cutover.retire.roster, one node id per line, straight from the model, which is what steps 4 and 6 iterate. REFUSES — and writes NOTHING, no report and no roster, so a second run cannot leave artifacts that read like an admitted attempt — on a reader that could not read (an unreadable log is never an empty log), on a retirement already live (named, with its authority), on an acceptance already recorded (named by its canonical identity), on an admitted answer whose report or roster did not land, or on a roster holding no node id, because a migration that retires nothing must not be able to report success"
+    admission: "ADMITTED only when neither reader refuses, no node of roadmap_migration_retirement_identities is already retired, and no identity of roadmap_migration_acceptance_identities is already recorded; the admitted answer then emits $D/cutover.retire.roster, one node id per line, straight from the model, which is what steps 4 and 6 iterate. REFUSES — and writes NOTHING, no report and no roster, so a second run cannot leave artifacts that read like an admitted attempt — on a reader that could not read (an unreadable log is never an empty log), on a retirement already live (named, with its authority), on an acceptance already recorded (named by its canonical identity), on an admitted answer whose report or roster did not land, or on a roster holding no node id, because a migration that retires nothing must not be able to report success"
   },
   CutoverStep {
     ordinal: 1
@@ -69,7 +69,7 @@ data cutover_step_rows: List<CutoverStep> = [
     modeled_entry: "gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_retire_cli (one RetiredEvent append per node of the roster, kind word retire, through the event-log carrier to origin's roadmap-events branch; it refuses unless step 0's report admitted and the roster on disk is the model's own and names the node)"
     host_effect: "appends the roster's Retired events, last, so the retirement is the newest fact about each node"
     writes_roadmap_state: true
-    admission: "the nodes are the MODEL's, not this book's: the loop iterates $D/cutover.retire.roster, which step 0 wrote straight from roadmap_migration_retirement_ids — a list retyped here would be a second home for that fact and would go stale the day the roster grows. The file must exist, be non-empty, hold one id per line, and name at least one node; the two admission files step 3 wrote are present and non-empty BEFORE the first retirement; the FIRST refused retirement aborts the loop, because a half-retired floor is not a retired floor; and after each append the retired-set reader answers that node as retired while the plan no longer contains it"
+    admission: "the nodes are the MODEL's, not this book's: the loop iterates $D/cutover.retire.roster, which step 0 wrote straight from roadmap_migration_retirement_identities — a list retyped here would be a second home for that fact and would go stale the day the roster grows. The file must exist, be non-empty, hold one id per line, and name at least one node; the two admission files step 3 wrote are present and non-empty BEFORE the first retirement; the FIRST refused retirement aborts the loop, because a half-retired floor is not a retired floor; and after each append the retired-set reader answers that node as retired while the plan no longer contains it"
   },
   CutoverStep {
     ordinal: 6
@@ -162,6 +162,7 @@ data cutover_routes_module: String = "gunbc.roadmap.roadmap_cutover_cli"
 
 data cutover_route_rows: List<CutoverRoute> = [
   CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry", why_only_for_the_migration: "reads the log and answers the one question only a not-yet-migrated log can answer; after the receipt lands it can only refuse" },
+  CutoverRoute { decl_name: "roadmap_cutover_retirement_roster", kind: "decision", why_only_for_the_migration: "the model's retirement identities as the text lines the precheck writes and the retirement door reads back" },
   CutoverRoute { decl_name: "roadmap_cutover_precheck_decide", kind: "decision", why_only_for_the_migration: "the decision behind that entry, over the migration's own two rosters" },
   CutoverRoute { decl_name: "roadmap_cutover_precheck_document", kind: "decision", why_only_for_the_migration: "renders the precheck answer for an operator; its machine line exists to be read back by the write doors" },
   CutoverRoute { decl_name: "roadmap_cutover_precheck_verdict_line", kind: "decision", why_only_for_the_migration: "writes the machine verdict line the two write doors parse" },
@@ -231,6 +232,7 @@ data cutover_module_declaration_names: List<String> = [
   "roadmap_cutover_verdict_token",
   "roadmap_cutover_precheck_verdict_line",
   "roadmap_cutover_precheck_report_verdict_parse",
+  "roadmap_cutover_retirement_roster",
   "roadmap_cutover_precheck_decide",
   "roadmap_cutover_precheck_document",
   "roadmap_cutover_precheck_cli",

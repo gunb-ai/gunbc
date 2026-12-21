@@ -1,0 +1,230 @@
+module gunbc.serving.strata_card_unit
+
+import std.types { String, NonEmptyStr, List, Int }
+import std.nat { Nat, nat_to_decimal_string }
+import std.optional { Present, Absent }
+import std.list { first_where }
+import std.measure { ByteSize, token_count_value, watt_count }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.languages.json.emit { JsonKeyValue, json_kv, json_int, json_string, json_array, json_object, serialize_json }
+import extdeps.strata.serve_flags { strata_kv_format_word }
+import extdeps.strata.q4_lite { StrataQ4LiteLaunch, StrataQ4LiteNoPack, StrataQ4LitePackedS8Copies, StrataQ4LiteMtpDrafter, StrataQ4LiteNoDrafter }
+import extdeps.systemd.unit_file {
+  SystemdUnitFile, ServiceUnitFile, Description, After,
+  ServiceType, SimpleMode, ExecStartPre, ExecStart, Restart, RestartSec, Environment, EnvironmentFile,
+  WorkingDirectory, ServiceUser, ServiceGroup, ServiceResourceControl,
+  service_memory_max, service_memory_high, service_memory_swap_max,
+  Installable, WantedBy, serialize_systemd_unit_file,
+}
+import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group, strata_card_deployment }
+import gunbc.serving.serving_host_memory { ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, serving_reading_bytes_or_zero }
+import gunbc.serving.serving_layout {
+  ServingCardClass, ServingCardRow, ServingReplicaConfig, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused,
+  rtx_2000_ada_sm89_card_class, srv3_card_rows, srv4_card_rows, srv3_layout, srv4_layout,
+}
+import gunbc.serving.gpu_power_state_policy { installed_gpu_cap_intents, gpu_power_cap_selected }
+
+type StrataCardInstall {
+  host: HostIdentity
+  names: StrataNames
+  user: NonEmptyStr
+  root: NonEmptyStr
+  python: NonEmptyStr
+  cuda_lib_dir: NonEmptyStr
+  read_on: NonEmptyStr
+}
+
+type StrataCardHost {
+  install: StrataCardInstall
+  class: ServingCardClass
+  cards: List<ServingCardRow>
+  layout: ServingLayoutResult
+}
+
+type StrataCardRender {
+  deployment: NonEmptyStr
+  unit_name: String
+  unit_text: String
+  config_path: String
+  config_text: String
+}
+
+type StrataCardRenderResult
+  = StrataCardRendered { render: StrataCardRender }
+  | StrataCardRenderRefused { cause: NonEmptyStr }
+
+data srv3_strata_card_install: StrataCardInstall = StrataCardInstall {
+  host: operator_host_srv3,
+  names: srv3_strata_names,
+  user: "ubuntu" as NonEmptyStr,
+  root: "/home/ubuntu/qwen4-percard" as NonEmptyStr,
+  python: "/home/ubuntu/strata-test/strata/.venv/bin/python" as NonEmptyStr,
+  cuda_lib_dir: "/usr/local/cuda-13.0/lib64" as NonEmptyStr,
+  read_on: "the tree both srv3 per-card replicas ran from on 2026-12-19/20 (listed over ssh 2026-12-20): the sm_89 build under strata/build-q4lite-sm89, the three model files under models, the tokenizer under packs, and the python of srv3's existing strata-test venv" as NonEmptyStr,
+}
+
+data srv4_strata_card_install: StrataCardInstall = StrataCardInstall {
+  host: operator_host_srv4,
+  names: srv4_strata_names,
+  user: "ubuntu" as NonEmptyStr,
+  root: "/home/ubuntu/qwen4-percard" as NonEmptyStr,
+  python: "/home/ubuntu/qwen4-percard/venv/bin/python" as NonEmptyStr,
+  cuda_lib_dir: "/home/ubuntu/qwen4-percard/lib" as NonEmptyStr,
+  read_on: "the tree srv4's card 0 ran from on 2026-12-20 (listed over ssh 2026-12-20): the sm_89 build, models and tokenizer as on srv3, its own venv, and libcudart.so.13 under lib" as NonEmptyStr,
+}
+
+data srv3_strata_card_host: StrataCardHost = StrataCardHost { install: srv3_strata_card_install, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, layout: srv3_layout }
+
+data srv4_strata_card_host: StrataCardHost = StrataCardHost { install: srv4_strata_card_install, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, layout: srv4_layout }
+
+fn strata_card_path(i: StrataCardInstall, rel: String) -> String {
+  concat(i.root as String, "/", rel)
+}
+
+fn strata_card_key_env_file(i: StrataCardInstall) -> String {
+  strata_card_path(i: i, rel: "api_key.env")
+}
+
+fn strata_card_config_path(i: StrataCardInstall, deployment: NonEmptyStr) -> String {
+  strata_card_path(i: i, rel: concat("run/", concat(deployment as String, ".json")))
+}
+
+fn strata_card_server_config(i: StrataCardInstall, launch: StrataQ4LiteLaunch, row: ServingCardRow, deployment: NonEmptyStr) -> String {
+  let base = [
+    json_kv(key: "exe", value: json_string(s: strata_card_path(i: i, rel: concat("strata/build-q4lite-sm", concat(launch.build.cuda_arch as String, "/strata-q4-lite"))))),
+    json_kv(key: "args", value: json_array(elements: [
+      json_string(s: "--model"), json_string(s: strata_card_path(i: i, rel: "models/Qwen4-35B-A3B-Compact.strata")),
+      json_string(s: "--ple-gguf"), json_string(s: strata_card_path(i: i, rel: "models/Qwen4-35B-A3B-PLE-Q4.gguf")),
+      json_string(s: "--max-ctx"), json_string(s: nat_to_decimal_string(value: token_count_value(t: launch.max_context))),
+      json_string(s: "--kv"), json_string(s: strata_kv_format_word(f: launch.kv_format)),
+    ])),
+    json_kv(key: "user_args", value: json_array(elements: [json_string(s: "--ple-io"), json_string(s: "direct")])),
+    json_kv(key: "cwd", value: json_string(s: strata_card_path(i: i, rel: "strata/terminal"))),
+    json_kv(key: "tokenizer", value: json_string(s: strata_card_path(i: i, rel: "packs/tokenizer"))),
+    json_kv(key: "model_name", value: json_string(s: launch.served_model_name as String)),
+    json_kv(key: "arch", value: json_string(s: "qwen4exp_q4_lite")),
+    json_kv(key: "log", value: json_string(s: strata_card_path(i: i, rel: concat("run/", concat(deployment as String, ".log"))))),
+    json_kv(key: "lib_dirs", value: json_array(elements: [json_string(s: i.cuda_lib_dir as String)])),
+    json_kv(key: "port", value: json_int(n: row.port as Int)),
+    json_kv(key: "drafting", value: json_string(s: "off")),
+    json_kv(key: "gpu", value: json_int(n: row.card as Int)),
+    json_kv(key: "parallel", value: json_int(n: 1)),
+  ]
+  let mtp = match launch.drafter {
+    StrataQ4LiteMtpDrafter { speculative_tokens: _ } => [
+      json_kv(key: "qwen4_mtp", value: json_string(s: strata_card_path(i: i, rel: "models/Qwen4-35B-A3B-MTP.strata"))),
+      json_kv(key: "qwen4_mtp_mode", value: json_string(s: "auto")),
+    ]
+    StrataQ4LiteNoDrafter => [] as List<JsonKeyValue>
+  }
+  let env = match launch.packing {
+    StrataQ4LiteNoPack => [json_kv(key: "env", value: json_object(members: [json_kv(key: "STRATA_Q4_NO_PACK", value: json_string(s: "1"))]))]
+    StrataQ4LitePackedS8Copies => [] as List<JsonKeyValue>
+  }
+  concat(serialize_json(v: json_object(members: concat(base, concat(mtp, env)))), "\n")
+}
+
+fn strata_card_replica(layout: ServingLayoutResult, group: NonEmptyStr) -> ServingReplicaConfig? {
+  match layout {
+    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => first_where(rs, r => (r.group as String) == (group as String))
+    ServingLayoutRefused { refusal: _ } => Absent
+  }
+}
+
+fn strata_card_cap_watts(host: HostIdentity, row: ServingCardRow) -> Nat? {
+  match first_where(installed_gpu_cap_intents, c => (c.host as String) == (host as String) && (c.board as String) == (row.board as String)) {
+    Present { value: c } => Present { value: watt_count(w: gpu_power_cap_selected(s: c.selection)) }
+    Absent => Absent
+  }
+}
+
+fn strata_card_unit_file(h: StrataCardHost, row: ServingCardRow, deployment: NonEmptyStr, replica: ServingReplicaConfig, memory_high: ByteSize, cap_watts: Nat) -> SystemdUnitFile {
+  let i = h.install
+  let index = nat_to_decimal_string(value: row.card)
+  ServiceUnitFile {
+    unit: [
+      Description { text: concat(h.class.launch.served_model_name as String, concat(" replica on ", concat(i.host as String, concat(" card ", concat(index, " (rendered by gunbc.serving.strata_card_unit)"))))) as NonEmptyStr },
+      After { target: "nvidia-persistenced.service" as NonEmptyStr },
+    ],
+    service: [
+      ServiceType { mode: SimpleMode },
+      ServiceUser { name: i.user },
+      ServiceGroup { name: i.user },
+      WorkingDirectory { path: strata_card_path(i: i, rel: "strata/terminal") as NonEmptyStr },
+      Environment { assignment: concat("HOME=/home/", i.user as String) as NonEmptyStr },
+      Environment { assignment: "CUDA_DEVICE_ORDER=PCI_BUS_ID" as NonEmptyStr },
+      Environment { assignment: concat("CUDA_VISIBLE_DEVICES=", index) as NonEmptyStr },
+      Environment { assignment: "STRATA_Q4_SOLO=0" as NonEmptyStr },
+      Environment { assignment: "STRATA_PARALLEL_SOLO=0" as NonEmptyStr },
+      EnvironmentFile { path: strata_card_key_env_file(i: i) as NonEmptyStr },
+      ExecStartPre { command: concat("+/usr/bin/nvidia-smi -i ", concat(index, concat(" -pl ", nat_to_decimal_string(value: cap_watts)))) as NonEmptyStr },
+      ExecStart { command: concat(i.python as String, concat(" serve/server.py --engine strata --config ", concat(strata_card_config_path(i: i, deployment: deployment), concat(" --host 0.0.0.0 --port ", nat_to_decimal_string(value: row.port))))) as NonEmptyStr },
+      ServiceResourceControl { directive: service_memory_high(bytes: memory_high) },
+      ServiceResourceControl { directive: service_memory_max(bytes: replica.memory_max) },
+      ServiceResourceControl { directive: service_memory_swap_max(bytes: serving_reading_bytes_or_zero(r: replica.swap_max)) },
+      Restart { policy: "on-failure" as NonEmptyStr },
+      RestartSec { duration: "30" as NonEmptyStr },
+    ],
+    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+  }
+}
+
+fn strata_card_render_one(h: StrataCardHost, row: ServingCardRow) -> StrataCardRenderResult {
+  let deployment = strata_card_deployment(names: h.install.names, card: row.card)
+  let group = strata_card_group(names: h.install.names, bus: row.bus)
+  match strata_card_replica(layout: h.layout, group: group) {
+    Absent => StrataCardRenderRefused { cause: concat("no derived replica for ", concat(group as String, ": the host's per-card layout refused or does not name this card, so there is no memory ceiling to render")) as NonEmptyStr }
+    Present { value: replica } => match h.class.memory_high {
+      ServingMemoryUnread { reason: why } => StrataCardRenderRefused { cause: concat("the card class's MemoryHigh is unread: ", why as String) as NonEmptyStr }
+      ServingMemoryAssumed { bytes: _, reason: why } => StrataCardRenderRefused { cause: concat("the card class's MemoryHigh is assumed, not read: ", why as String) as NonEmptyStr }
+      ServingMemoryRead { bytes: high, provenance: _ } => match strata_card_cap_watts(host: h.install.host, row: row) {
+        Absent => StrataCardRenderRefused { cause: concat("no installed power-cap intent names this card's board on ", concat(h.install.host as String, ": the unit applies the host's cap and does not invent one")) as NonEmptyStr }
+        Present { value: w } => StrataCardRendered { render: StrataCardRender {
+          deployment: deployment,
+          unit_name: concat(deployment as String, ".service"),
+          unit_text: serialize_systemd_unit_file(file: strata_card_unit_file(h: h, row: row, deployment: deployment, replica: replica, memory_high: high, cap_watts: w)),
+          config_path: strata_card_config_path(i: h.install, deployment: deployment),
+          config_text: strata_card_server_config(i: h.install, launch: h.class.launch, row: row, deployment: deployment),
+        } }
+      }
+    }
+  }
+}
+
+data strata_card_hosts: List<StrataCardHost> = [srv3_strata_card_host, srv4_strata_card_host]
+
+fn strata_card_render(host: String, card: Int) -> StrataCardRenderResult {
+  match first_where(strata_card_hosts, h => (h.install.host as String) == host) {
+    Absent => StrataCardRenderRefused { cause: concat("no per-card host is modeled under the name ", host) as NonEmptyStr }
+    Present { value: h } => match first_where(h.cards, r => (r.card as Int) == card) {
+      Absent => StrataCardRenderRefused { cause: concat(host, " has no card row at that index") as NonEmptyStr }
+      Present { value: row } => strata_card_render_one(h: h, row: row)
+    }
+  }
+}
+
+fn strata_card_write(out_dir: String, r: StrataCardRender) -> ProcessExit {
+  let unit = Filesystem.Write(path: concat(out_dir, "/", r.unit_name), content: r.unit_text)
+  let cfg = Filesystem.Write(path: concat(out_dir, "/", r.deployment as String, ".json"), content: r.config_text)
+  if !unit.success {
+    exit_failure(reason: concat("strata card render: the unit file could not be written: ", unit.error))
+  } else if !cfg.success {
+    exit_failure(reason: concat("strata card render: the server config could not be written: ", cfg.error))
+  } else {
+    ExitSuccess
+  }
+}
+
+fn render_card_unit(host: String, card: Int, out_dir: String) -> ProcessExit {
+  if out_dir == "" {
+    exit_failure(reason: "strata card render: --arg out_dir=<path> is required; the card's unit file and server config are written there")
+  } else {
+    match strata_card_render(host: host, card: card) {
+      StrataCardRenderRefused { cause: c } => exit_failure(reason: concat("strata card render refused: ", c as String))
+      StrataCardRendered { render: r } => strata_card_write(out_dir: out_dir, r: r)
+    }
+  }
+}
