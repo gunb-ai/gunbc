@@ -260,9 +260,6 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
     let Some(out) = out.filter(|o| !o.is_empty()) else {
         return;
     };
-    if !matches!(kind, "file" | "probe" | "dir") {
-        return;
-    }
     let line = format!("{kind} {path}");
     let fresh = READ_SET_SEEN.with(|seen| seen.borrow_mut().insert(format!("{out}\t{line}")));
     if !fresh {
