@@ -402,7 +402,10 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
     let store = match super::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
         Err(cause) => {
-            eprintln!("REFUSED: bootstrap operation at `{}`: {cause}", spec.entry_path);
+            eprintln!(
+                "REFUSED: bootstrap operation at `{}`: {cause}",
+                spec.entry_path
+            );
             std::process::exit(cause.exit_status());
         }
     };
@@ -425,18 +428,20 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
             )
         }
         BootstrapSourceOrigin::RunningBinary => {
-            let (repo, slice) =
-                match super::running_binary_source_slice(seed_identity, spec.source_roots) {
-                    Ok(found) => found,
-                    Err(cause) => {
-                        eprintln!(
+            let (repo, slice) = match super::running_binary_source_slice(
+                seed_identity,
+                spec.source_roots,
+            ) {
+                Ok(found) => found,
+                Err(cause) => {
+                    eprintln!(
                             "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
                              binary's sources and could not read them: {cause}. Nothing was resolved or \
                              sent"
                         );
-                        std::process::exit(2);
-                    }
-                };
+                    std::process::exit(2);
+                }
+            };
             super::load_entry_from_binary_slice(
                 &repo,
                 &slice,
@@ -464,8 +469,11 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
             std::process::exit(cause.exit_status());
         }
     };
-    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &spec.public_operands)
-    {
+    let terminal = match super::run_named_function(
+        &ctx,
+        &qualified_declaration,
+        &spec.public_operands,
+    ) {
         Ok(value) => super::classify_exit(&value, &ctx),
         Err(super::NamedFunctionRefusal::FunctionAbsent) => {
             std::mem::forget(ctx);
