@@ -3,7 +3,7 @@ module test.claim.mt_collins_board_survey_witness
 import std.types { Bool, List, String }
 import std.integer { Int }
 import std.measure { micrometer_count }
-import std.orthogonal_geometry { Axis2X, axis2_eq }
+import std.orthogonal_geometry { Axis2X, Axis2Y, axis2_eq }
 import std.interval_difference_constraints { DifferenceBoundsContradict, DifferenceNodeUnreached }
 import extdeps.external_authority { ObservedByReceipt }
 import product.printed_chassis.mt_collins_board_survey {
@@ -181,6 +181,19 @@ test fn a_hole_inside_the_nominal_outline_but_within_an_edge_band_refuses_and_sa
     CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
     CollinsSurveyRefused { cause: c } => match c {
       SurveyHoleMayCrossOutline { hole: h, edge: e } => h == CollinsMh9 && e == CollinsEdgeB && string_contains(s: survey_refusal_text(c: c) as String, pattern: "MH9's uncertainty box meets the uncertainty band of edge B")
+      _ => false
+    }
+  }
+}
+
+test fn a_second_reading_off_by_a_hundredth_refuses_without_blaming_it() -> Bool {
+  let extra = SurveySpan { axis: Axis2Y, low: SurveyHoleCentre { hole: CollinsMh12 }, high: SurveyEdge { edge: CollinsEdgeC }, reading: RulerMillimetres { millimetres: 240 }, assignment: SpanStatedByOperator }
+  match solve_collins_board_survey(survey: with_spans(spans: concat(recorded().spans, [extra]))) {
+    CollinsSurveySolved { edges: _, holes: _, outline: _, envelope: _ } => false
+    CollinsSurveyRefused { cause: c } => match c {
+      SurveyAxisRefused { axis: a, cause: d } => match a { Axis2Y => true Axis2X => false }
+        && match d { DifferenceBoundsContradict { bound: _ } => true _ => false }
+        && string_contains(s: survey_refusal_text(c: c) as String, pattern: "not necessarily the wrong one")
       _ => false
     }
   }

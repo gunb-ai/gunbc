@@ -487,7 +487,8 @@ fn edge_enters_open_box(e: LoopEdge, min: Point2, max: Point2) -> Bool {
 
 fn loop2_contains_box(l: OrthogonalLoop2, min: Point2, max: Point2) -> Bool {
   let corners = [min, point2(frame: min.frame, x: point2_x(p: max), y: point2_y(p: min)), max, point2(frame: min.frame, x: point2_x(p: min), y: point2_y(p: max))]
-  all(corners, c => loop2_contains_point(l: l, p: c))
+  point2_x(p: min) <= point2_x(p: max) && point2_y(p: min) <= point2_y(p: max)
+    && all(corners, c => loop2_contains_point(l: l, p: c))
     && !any(loop_edges(vertices: l.vertices), e => edge_enters_open_box(e: e, min: min, max: max))
 }
 
