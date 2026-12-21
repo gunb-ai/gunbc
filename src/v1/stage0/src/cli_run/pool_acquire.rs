@@ -1,7 +1,7 @@
 //! ONE ACQUISITION OF A SOURCE FILE, NOT ONE PER WALK.
 //!
 //! Four whole-tree walks stand between `gunbc compile` and a parsed closure --
-//! `entry_resolve::build_module_path_index_uncached`, `entry_resolve::reference_resolution_facts`,
+//! `entry_resolve::build_module_path_index`, `entry_resolve::reference_resolution_facts`,
 //! `extend_sources_to_both_closure_fixpoint`, and the census-only fill. Each one independently
 //! read, tokenized and newline-indexed the same file, so on the seed closure the 3,031-file tree
 //! was tokenized 12,121 times: measured `distinct_file_spellings=3031`, of which 3,030 were
