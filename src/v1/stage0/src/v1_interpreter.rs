@@ -15136,6 +15136,14 @@ fn push_key_retention_frame(
 struct KeyRetentionFrameGuard;
 
 thread_local! {
+    // The instantiation components the memo-key route RECORDED per callee, for the lifetime of
+    // the process (cleared only by the probe reset). The demand-share root evicts the eval-frame
+    // memo map when it closes (#18426), so a post-entry map peek cannot observe what a root
+    // recorded; this accumulator is the production-route witness seam for that fact -- appended
+    // at every key construction, never read by the route itself.
+    static KEY_RETENTION_INSTANTIATION_RECORDS: std::cell::RefCell<
+        std::collections::HashMap<usize, Vec<Vec<usize>>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
     static KEY_RETENTION_FRAMES: std::cell::RefCell<Vec<(usize, Rc<HashMap<String, Rc<Node>>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static KEY_RETENTION_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -15149,6 +15157,15 @@ pub(crate) fn key_retention_frames_peak() -> usize {
 pub(crate) fn key_retention_probe_reset() {
     KEY_RETENTION_DEPTH.with(|depth| depth.set(0));
     KEY_RETENTION_PEAK.with(|peak| peak.set(0));
+    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| records.borrow_mut().clear());
+}
+
+/// The instantiation components the memo-key route recorded for one callee's node, in recording
+/// order. Witnesses read this where the demand-share root has already evicted the memo map.
+pub(crate) fn key_retention_instantiation_records(fn_ptr: usize) -> Vec<Vec<usize>> {
+    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
+        records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
+    })
 }
 
 pub(crate) fn key_retention_frames_installed() -> usize {
@@ -16723,11 +16740,19 @@ fn eval_recompute_key(
     for (_, v) in args {
         keys.push(eval_recompute_arg_key(&mut memo, &interner, v)?);
     }
-    Some(EvalRecomputeKey {
+    let key = EvalRecomputeKey {
         fn_ptr: Rc::as_ptr(fn_node) as usize,
         args: keys,
         instantiation: key_retention_instantiation_ids(fn_node),
-    })
+    };
+    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
+        records
+            .borrow_mut()
+            .entry(key.fn_ptr)
+            .or_default()
+            .push(key.instantiation.clone());
+    });
+    Some(key)
 }
 
 #[cfg(test)]
@@ -18764,13 +18789,13 @@ mod key_retention_call_entry_tests {
             .find(|item| item.name == "kgr_store_and_overwrite" && item.body.is_some())
             .map(|item| Rc::as_ptr(item) as usize)
             .expect("the fixture defines kgr_store_and_overwrite as a function item");
-        let vecs: std::collections::HashSet<Vec<usize>> = ctx
-            .eval_call_memo
-            .borrow()
-            .map
-            .keys()
-            .filter(|k| k.fn_ptr == callee_ptr && !k.instantiation.is_empty())
-            .map(|k| k.instantiation.clone())
+        // The demand-share root that `evaluate_entry` opens evicts the eval-frame memo map
+        // when the entry closes (#18426), so the recorded components are read from the
+        // production-route witness accumulator -- appended at every `EvalRecomputeKey`
+        // construction, reset only by the probe reset, never read by the route itself.
+        let vecs: std::collections::HashSet<Vec<usize>> = super::key_retention_instantiation_records(callee_ptr)
+            .into_iter()
+            .filter(|ids| !ids.is_empty())
             .collect();
         assert!(
             vecs.len() >= 2,
