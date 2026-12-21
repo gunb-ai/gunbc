@@ -28,6 +28,22 @@ pub fn execution_mode_is_wet_dispatch(mode: ExecutionMode) -> bool {
     }
 }
 
+pub fn execution_mode_is_hermetic(mode: ExecutionMode) -> bool {
+    match mode.clone() {
+        crate::std_execution_mode::ExecutionMode::Hermetic => true,
+        crate::std_execution_mode::ExecutionMode::Wet => false,
+        crate::std_execution_mode::ExecutionMode::Record => false,
+    }
+}
+
+pub fn execution_mode_is_record(mode: ExecutionMode) -> bool {
+    match mode.clone() {
+        crate::std_execution_mode::ExecutionMode::Hermetic => false,
+        crate::std_execution_mode::ExecutionMode::Wet => false,
+        crate::std_execution_mode::ExecutionMode::Record => true,
+    }
+}
+
 pub fn execution_mode_eq(left: ExecutionMode, right: ExecutionMode) -> bool {
     match left.clone() {
         crate::std_execution_mode::ExecutionMode::Hermetic => match right.clone() {

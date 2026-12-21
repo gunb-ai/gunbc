@@ -1,0 +1,370 @@
+module test.claim.target_invocation_test_mode_admission_witness
+
+import gunbc.test_admission {
+  TestBatchRoute, ClaimBatch, NativeBatch, InstrumentRegistryBatch, MixedBatch, NoOperandsSelected,
+  TestModeFlags, TestExecutionModeAdmission,
+  TestExecutionModeGranted, TestExecutionModeGrantedUnspelled, TestExecutionModeDenied,
+  admit_test_execution_mode, test_selection_batch_route, test_execution_mode_refusal_rendered,
+}
+import gunbc.test_operands { TestOperandSelection, admit_test_operands }
+import extdeps.bazel.target_pattern { TargetPattern, SubtreeTargets }
+import extdeps.bazel.label { PackagePath }
+import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn flags(
+  hermetic: Bool,
+  wet: Bool,
+  record: Bool,
+  dry_run: Bool,
+  eval_step_standing: Bool,
+  store_spelled: Bool,
+  store_nonblank: Bool,
+  source_roots_nonempty: Bool,
+  fixture_store: String
+) -> TestModeFlags {
+  TestModeFlags {
+    hermetic: hermetic,
+    wet: wet,
+    record: record,
+    dry_run: dry_run,
+    eval_step_standing: eval_step_standing,
+    store_spelled: store_spelled,
+    store_nonblank: store_nonblank,
+    source_roots_nonempty: source_roots_nonempty,
+    fixture_store: fixture_store
+  }
+}
+
+fn no_flags() -> TestModeFlags {
+  flags(
+    hermetic: false,
+    wet: false,
+    record: false,
+    dry_run: false,
+    eval_step_standing: false,
+    store_spelled: false,
+    store_nonblank: false,
+    source_roots_nonempty: false,
+    fixture_store: ""
+  )
+}
+
+fn admission_word(admission: TestExecutionModeAdmission) -> String {
+  match admission {
+    TestExecutionModeGranted { mode: _ } => "granted"
+    TestExecutionModeGrantedUnspelled => "granted_unspelled"
+    TestExecutionModeDenied { cause: _ } => "denied"
+  }
+}
+
+fn granted_mode(admission: TestExecutionModeAdmission) -> String {
+  match admission {
+    TestExecutionModeGranted { mode: m } =>
+      match m {
+        Hermetic => "hermetic"
+        Wet => "wet"
+        Record => "record"
+      }
+    _ => "ungranted"
+  }
+}
+
+fn denial_text(admission: TestExecutionModeAdmission) -> String {
+  match admission {
+    TestExecutionModeDenied { cause: c } => test_execution_mode_refusal_rendered(cause: c)
+    _ => ""
+  }
+}
+
+fn native_universe() -> TargetPattern {
+  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+}
+
+fn claim_universe() -> TargetPattern {
+  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+}
+
+fn selection(operands: List<String>) -> TestOperandSelection {
+  admit_test_operands(
+    operands: operands,
+    native_universe: native_universe(),
+    claim_universe: claim_universe()
+  )
+}
+
+test fn a_claim_batch_spelling_hermetic_is_granted_hermetic() -> Bool {
+  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: true,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "hermetic"
+}
+
+test fn a_claim_batch_spelling_wet_is_granted_wet() -> Bool {
+  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: true,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "wet"
+}
+
+test fn a_claim_batch_spelling_record_with_a_store_is_granted_record() -> Bool {
+  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: false,
+      record: true,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: true,
+      store_nonblank: true,
+      source_roots_nonempty: false,
+      fixture_store: "/tmp/fixtures"
+    ))) == "record"
+}
+
+test fn a_claim_batch_spelling_no_mode_is_granted_unspelled() -> Bool {
+  admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: no_flags())) == "granted_unspelled"
+}
+
+test fn a_claim_batch_spelling_two_mode_flags_refuses_naming_both() -> Bool {
+  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: true,
+      wet: true,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))
+  admission_word(admission: admission) == "denied"
+    && denial_text(admission: admission) == "two mode flags are not one batch's mode: --hermetic and --wet. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination"
+}
+
+test fn record_and_wet_are_two_modes_and_not_one_combination() -> Bool {
+  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: true,
+      record: true,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: true,
+      store_nonblank: true,
+      source_roots_nonempty: false,
+      fixture_store: "/tmp/fixtures"
+    ))) == "two mode flags are not one batch's mode: --wet and --record. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination"
+}
+
+test fn dry_run_with_wet_refuses_because_a_mocked_wet_claim_observes_nothing() -> Bool {
+  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: true,
+      record: false,
+      dry_run: true,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))
+  admission_word(admission: admission) == "denied"
+    && denial_text(admission: admission) == "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks"
+}
+
+test fn dry_run_with_record_refuses_because_a_mocked_batch_has_nothing_to_record() -> Bool {
+  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: false,
+      record: true,
+      dry_run: true,
+      eval_step_standing: false,
+      store_spelled: true,
+      store_nonblank: true,
+      source_roots_nonempty: false,
+      fixture_store: "/tmp/fixtures"
+    ))) == "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks"
+}
+
+test fn record_without_a_fixture_store_refuses_naming_the_option_it_wants() -> Bool {
+  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: false,
+      record: true,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))
+  admission_word(admission: admission) == "denied"
+    && denial_text(admission: admission) == "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root"
+}
+
+test fn a_fixture_store_without_a_mode_refuses_naming_both_modes() -> Bool {
+  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: true,
+      store_nonblank: true,
+      source_roots_nonempty: false,
+      fixture_store: "/tmp/fixtures"
+    ))) == "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)"
+}
+
+test fn a_blank_fixture_store_is_not_a_store_for_records() -> Bool {
+  admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+      hermetic: false,
+      wet: false,
+      record: true,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: true,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: "   "
+    ))) == "denied"
+}
+
+fn other_batch() -> TestBatchRoute {
+  NativeBatch
+}
+
+test fn every_claim_route_option_refuses_on_a_native_batch_naming_itself() -> Bool {
+  denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: true,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "--hermetic is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: true,
+      record: false,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "--wet is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: false,
+      record: true,
+      dry_run: false,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "--record is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+}
+
+test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
+  denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: true,
+      store_spelled: true,
+      store_nonblank: false,
+      source_roots_nonempty: true,
+      fixture_store: ""
+    ))) == "--fixture-store is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: true,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: true,
+      fixture_store: ""
+    ))) == "--source-root is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      eval_step_standing: true,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "--eval-step-standing is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+      hermetic: false,
+      wet: false,
+      record: false,
+      dry_run: true,
+      eval_step_standing: false,
+      store_spelled: false,
+      store_nonblank: false,
+      source_roots_nonempty: false,
+      fixture_store: ""
+    ))) == "--dry-run is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+}
+
+test fn a_native_batch_with_nothing_spelled_is_granted_unspelled() -> Bool {
+  admission_word(admission: admit_test_execution_mode(batch: other_batch(), flags: no_flags())) == "granted_unspelled"
+}
+
+test fn the_batch_route_reads_the_folded_selection() -> Bool {
+  match test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim"])) {
+    ClaimBatch => true
+    _ => false
+  }
+    && match test_selection_batch_route(selection: selection(["//v2/compiler/plan:plan_node"])) {
+      NativeBatch => true
+      _ => false
+    }
+}
+
+test fn an_exact_only_batch_reports_the_registry_count() -> Bool {
+  match test_selection_batch_route(selection: selection(["//gunbc/instruments:self-host"])) {
+    InstrumentRegistryBatch { exact: n } => n == 1
+    _ => false
+  }
+}
+
+test fn a_batch_spanning_two_universes_is_mixed() -> Bool {
+  match test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim", "//v2/compiler/plan:plan_node"])) {
+    MixedBatch { native: n, claim: c, exact: e } => n == 1 && c == 1 && e == 0
+    _ => false
+  }
+}
+
+test fn a_selection_that_named_nothing_is_no_operands_selected() -> Bool {
+  match test_selection_batch_route(selection: selection([])) {
+    NoOperandsSelected => true
+    _ => false
+  }
+}
