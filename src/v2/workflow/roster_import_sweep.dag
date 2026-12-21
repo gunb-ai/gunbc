@@ -5089,17 +5089,6 @@ fn roster_row_with_qualified_appended(table: List<RosterHeadRow>, row: RosterHea
   }
 }
 
-fn roster_n7_fold_qualify_row() -> RosterHeadRow {
-  RosterHeadRow {
-    call: "fold",
-    key: "qualify/n7/fold",
-    import_name: "fold_list",
-    home: qualified_name_from_dotted_string(dotted: "std.algebra"),
-    labels: [RosterLabelRename { from: "init", to: "empty" }, RosterLabelRename { from: "f", to: "cons" }],
-    head: QualifyHead { to: "std.algebra.fold_list", positional: ["xs", "empty", "cons"], appended: [] }
-  }
-}
-
 fn roster_n7_length_qualify_row() -> RosterHeadRow {
   RosterHeadRow {
     call: "length",
@@ -5137,7 +5126,7 @@ fn roster_n7_sort_by_qualify_row() -> RosterHeadRow {
 }
 
 fn roster_n7_qualify_rows() -> List<RosterHeadRow> {
-  [roster_n7_fold_qualify_row(), roster_n7_length_qualify_row(), roster_n7_starts_with_qualify_row(), roster_n7_sort_by_qualify_row()]
+  [roster_n7_length_qualify_row(), roster_n7_starts_with_qualify_row(), roster_n7_sort_by_qualify_row()]
 }
 
 type RosterQualifyBinder {
@@ -5239,15 +5228,12 @@ fn roster_qualify_row_spelling_check() -> String {
 }
 
 fn roster_qualified_ref_sweep_fails(sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let fold_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(keys: List<String>) -> Int {\n  std.algebra.fold_list(xs: keys, empty: 0, cons: fn(a, b) { a + b })\n}\n"
   let starts_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(s: String) -> Bool {\n  std.host_text.starts_with(text: s, prefix: \"gun\")\n}\n"
   let pipe_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  std.algebra.length(xs: xs)\n}\n"
   let appended_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<Symbol>) -> List<Symbol> {\n  std.algebra.list_sort_by_key(xs: xs, key: fn(s) { s }, order: v2.std.node.symbol_total_order())\n}\n"
-  roster_qualify_expect_text_in(name: "qualify-n7-fold-direct", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(keys: List<String>) -> Int {\n  fold(keys, init: 0, f: fn(a, b) { a + b })\n}\n", after: fold_after, sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_text_in(name: "qualify-n7-starts_with-labelled", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(s: String) -> Bool {\n  starts_with(s, \"gun\")\n}\n", after: starts_after, sides: sides, prepared: prepared, lex: lex)
+  roster_qualify_expect_text_in(name: "qualify-n7-starts_with-labelled", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(s: String) -> Bool {\n  starts_with(s, \"gun\")\n}\n", after: starts_after, sides: sides, prepared: prepared, lex: lex)
     + roster_qualify_expect_text_in(name: "qualify-n7-length-pipeline", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  xs |> length()\n}\n", after: pipe_after, sides: sides, prepared: prepared, lex: lex)
     + roster_qualify_expect_text_in(name: "qualify-n7-appended-callee-qualified", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<Symbol>) -> List<Symbol> {\n  sort_by(xs, fn(s) { s })\n}\n", after: appended_after, sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_text_in(name: "qualify-n7-fold-binder-preserved", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(fold: fn(List<String>, Int, fn(Int, String) -> Int) -> Int, keys: List<String>) -> Int {\n  fold(keys, 0, fn(a, b) { a })\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(fold: fn(List<String>, Int, fn(Int, String) -> Int) -> Int, keys: List<String>) -> Int {\n  fold(keys, 0, fn(a, b) { a })\n}\n", sides: sides, prepared: prepared, lex: lex)
     + roster_qualify_expect_refusal_in_rows(name: "qualify-n7-binding-changed-refuses", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(std: Int, xs: List<String>) -> Int {\n  length(xs)\n}\n", needle: "qualify-binding-changed call=length binder=std", sides: sides, prepared: prepared, lex: lex)
     + roster_qualify_expect_refusal_in_rows(name: "qualify-n7-head-unclassified-refuses", rows: list_append(left: roster_n7_qualify_rows(), right: [RosterHeadRow { call: "probe_unclassified_n7", key: "qualify/n7/unclassified", import_name: "probe_decl_missing_n7", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: QualifyHead { to: "std.algebra.probe_decl_missing_n7", positional: ["x"], appended: [] } }]), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f() -> Int {\n  probe_unclassified_n7(1)\n}\n", needle: "home-kind-unclassified home=std.algebra name=probe_unclassified_n7", sides: sides, prepared: prepared, lex: lex)
     + roster_qualify_row_spelling_check()
