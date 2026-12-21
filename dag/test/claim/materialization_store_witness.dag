@@ -11,7 +11,7 @@ import std.content_hash {
   content_hash_family, Sha256Family, Sha512Family, Sha1Family, Fnv1a64StructuralFamily
 }
 import std.cache_identity { CacheInterfaceId }
-import std.measure { byte_size }
+import std.measure { byte_size, measure_count }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
@@ -42,8 +42,10 @@ import gunbc.persistent_instance_roots {
   materialization_store_persistent_macbook_scope, materialization_store_persistent_srv2_scope,
   MacbookLocal, Srv2Deploy,
 }
-import gunbc.compile_census_probe { census_verdict, census_verdict_all, total_blocking_census }
-import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, measure_occurrences, row_count, rows_all,
+  selector_all_blocking, single_module_fixture,
+}
 import std.access { Permit, Deny }
 import std.effect_grant { Read, Write }
 import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
@@ -889,13 +891,30 @@ data forged_persistent_store_path_source: String = "module probe_forged_persiste
 
 data accepted_frame_store_source: String = "module probe_accepted_frame_store\nimport std.materialization_store_grant { MaterializationStoreRoot, FrameJobWorkspace }\nfn accepted() -> MaterializationStoreRoot {\n  FrameJobWorkspace { frame: 1 }\n}\n"
 
-test fn a_store_root_cannot_be_constructed_on_a_caller_chosen_path() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: total_blocking_census(source: forged_frame_store_path_source), holds: fn(n) { n > 0 }),
-    census_verdict(census: total_blocking_census(source: forged_persistent_store_path_source), holds: fn(n) { n > 0 }),
-    census_verdict(census: total_blocking_census(source: accepted_frame_store_source), holds: fn(n) { n == 0 }),
+test data a_store_root_cannot_be_constructed_on_a_caller_chosen_path: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: forged_frame_store_path_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: forged_persistent_store_path_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: accepted_frame_store_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences(),
+    ),
   ])
-}
 
 test fn parse_content_hash_refuses_trailing_repeated_prefix() -> Bool {
   match sha256_hex_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
