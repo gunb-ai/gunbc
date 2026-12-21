@@ -507,6 +507,16 @@ test data the_local_emission_target_survives_the_reversed_import_order: CompileF
     includes: ["pub fn isx_homonym(v: i64) -> bool {", "pub fn probe_local(v: i64) -> bool {\n    isx_homonym(v)\n}"],
     excludes: ["isx_whole_c::isx_homonym", "isx_whole_d::isx_homonym", "\"whole_c\"", "\"whole_d\""])
 
+test data the_reader_local_definition_owns_the_spelling_it_declares: CompileFixtureRow =
+  row_resolved_rust_fn(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_a),
+    owner_module: "isx_local_reader", declaration_name: "isx_homonym", ordered_parameter_names: ["v"])
+
+test data the_local_definition_owner_survives_the_reversed_import_order: CompileFixtureRow =
+  row_resolved_rust_fn(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_b),
+    owner_module: "isx_local_reader", declaration_name: "isx_homonym", ordered_parameter_names: ["v"])
+
 test data an_explicit_selection_and_a_whole_module_provider_of_one_spelling_are_ambiguous: CompileFixtureRow =
   row_count(
     fixture: mix_fixture(reader: reader_mix_order_a),
