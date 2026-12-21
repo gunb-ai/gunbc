@@ -205,27 +205,10 @@ fn uncovered_v1_compile_row_ids() -> List<String> {
 }
 
 fn harness_source_material_opt(paths: List<String>) -> Optional<NonEmptyStr> {
-  fold_list(
-    xs: paths,
-    empty: Present { value: "guarantee-probe-harness-source" as NonEmptyStr },
-    cons: fn(acc, path) {
-      match acc {
-        Absent => Absent,
-        Present { value: seed } =>
-          let read = Filesystem.Read(path: path)
-          if read.success {
-            Present {
-              value: concat(
-                concat(concat(seed as String, "\n=== "), path as String),
-                concat(" ===\n", read.content as String),
-              ) as NonEmptyStr,
-            }
-          } else {
-            Absent
-          }
-      }
-    },
-  )
+  match harness_source_material_fold(paths: paths) {
+    Present { value: pair } => Present { value: pair.full }
+    Absent => Absent
+  }
 }
 
 fn measured_v1_compile_harness_source() -> Optional<NonEmptyStr> {
@@ -245,14 +228,7 @@ fn witness_harness_revision(probe: GuaranteeProbeId) -> Optional<MeasurementRevi
               harness_source: harness_source,
             ),
           }
-        Absent =>
-          Present {
-            value: v1_compile_harness_revision(
-              probe: probe,
-              expectation: ExpectBlockingRefusal { diagnostic_class: "witness-harness-row-absent" as NonEmptyStr },
-              harness_source: harness_source,
-            ),
-          }
+        Absent => Absent
       }
   }
 }
@@ -268,9 +244,9 @@ type HarnessSourceMaterialPair sole_constructor {
   schema_only: NonEmptyStr,
 }
 
-fn harness_source_material_pair() -> Optional<HarnessSourceMaterialPair> {
+fn harness_source_material_fold(paths: List<String>) -> Optional<HarnessSourceMaterialPair> {
   fold_list(
-    xs: v1_compile_harness_source_paths(),
+    xs: paths,
     empty: Present {
       value: HarnessSourceMaterialPair {
         full: "guarantee-probe-harness-source" as NonEmptyStr,
@@ -302,6 +278,10 @@ fn harness_source_material_pair() -> Optional<HarnessSourceMaterialPair> {
       }
     },
   )
+}
+
+fn harness_source_material_pair() -> Optional<HarnessSourceMaterialPair> {
+  harness_source_material_fold(paths: v1_compile_harness_source_paths())
 }
 
 data call_mislabel_source: String = "module probe_call_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"

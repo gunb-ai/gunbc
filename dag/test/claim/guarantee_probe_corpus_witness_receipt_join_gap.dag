@@ -1,236 +1,24 @@
 module test.claim.guarantee_probe_corpus_witness_receipt_join_gap
 
-import extdeps.filesystem.filesystem_io
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
-import std.materialization_ladder { string_list_contains }
-import gunbc.guarantee_probe_corpus {
-  guarantee_probe_corpus_charter_note,
-  v1_compile_rust_path_id,
-  v2_infer_eval_path_id,
-  guarantee_probe_paths,
-  guarantee_probe_rows,
-  guarantee_probe_class_ids,
-  guarantee_probe_ids,
-  bare_none_field_admission_class,
-  bare_none_scalar_red_probe,
-  bare_none_collection_red_probe,
-  bare_none_green_probe,
-  call_label_surplus_class,
-  method_established_surface_class,
-  declared_conformance_ground_class,
-  v2_self_grounding_frontier_class,
-  call_mislabel_red_probe,
-  call_surplus_red_probe,
-  call_deficit_red_probe,
-  call_shape_green_probe,
-  call_duplicate_red_probe,
-  call_duplicate_green_probe,
-  method_missing_red_probe,
-  method_green_probe,
-  conformance_scalar_red_probe,
-  conformance_green_probe,
-  direct_call_arg_type_v2_module_red_probe,
-  direct_call_arg_type_ordinary_module_red_probe,
-  direct_call_arg_type_v2_green_control_probe,
-  sole_constructor_cross_module_class,
-  sole_ctor_forged_red_probe,
-  sole_ctor_green_probe,
-  sole_ctor_mint_fn_hole_probe,
-  sole_ctor_cast_red_probe,
-  sole_ctor_unadmitted_caller_red_probe,
-  sole_ctor_admitted_caller_green_probe,
-  applied_alias_admits_wrong_instantiation_probe,
-  applied_alias_at_matching_formal_probe,
-  aliased_both_sides_different_instantiation_probe,
-  applied_form_spelled_directly_probe,
-  unparameterized_alias_at_target_formal_probe,
-  v2_frontier_red_probe,
-  v2_frontier_green_probe,
-  ProbeExpectation,
-  ExpectBlockingRefusal,
-  ExpectZeroDiagnostics,
-  probe_expectation_holds,
-  probe_row_expectation_holds,
-  probe_observation_from_census,
-  observation_is_blocking_refusal,
-  observation_is_clean,
-  observation_refused_count,
-  build_v1_compile_receipt,
-  receipt_joins_v1_compile_path,
-  receipt_matches_probe_row,
-  receipt_matches_v1_compile_probe_row,
-  active_probe_row,
-  active_v1_compile_probe_row,
-  executed_probe_ids_for_probe,
-  resolve_canonical_probe_row,
-  canonical_probe_row_resolution_refuses_duplicate_population,
-  ProbeRowResolved,
-  ProbeRowUnknown,
-  ProbeRowDuplicate,
-  census_blocking_rows,
-  census_total_count,
-  CensusObserved,
-  CensusNotRunnable,
-  guarantee_probe_id_strings,
-  probe_ids_are_lexicographically_ordered,
-  synthetic_program_subject_revision,
-  v1_compile_harness_revision,
-  v1_compile_harness_source_paths,
-  v2_infer_eval_harness_source_paths,
-  guarantee_probe_dark_suite_dispositions,
-  DarkSuiteWitnessDisposition,
-  MigratedToEnrolledDagProbe,
-}
-import gunbc.guarantee_measurement {
-  observed_is_verdict,
-  MeasurementRevision, ContentFingerprint, GitRevision,
-  guarantee_class_ids_unique, guarantee_path_ids_unique, guarantee_probe_ids_unique,
-  probe_set_digest,
-  distinct_string_count,
-}
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
+import gunbc.compile_census_probe { census_exit, CensusUnobserved }
 
-
-import test.claim.guarantee_floor_class_probe_witness_receipt_join_gap {
-  census_for_expectation,
-  census_of_class_for_expectation,
-}
-import test.claim.guarantee_probe_corpus_witness {
-  call_mislabel_source,
-  call_shape_green_source,
-  method_missing_source,
-  witness_harness_revision,
-}
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-
-
-
-
-
-test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      match witness_harness_revision(probe: row.probe) {
-        Absent => false
-        Present { value: harness_revision } =>
-          let receipt = build_v1_compile_receipt(
-            row: row,
-            census: census_for_expectation(expectation: row.expectation),
-            subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-            harness_revision: harness_revision,
-          )
-          receipt_joins_v1_compile_path(receipt: receipt)
-            && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-            && (receipt.anchor.path as String) == (v1_compile_rust_path_id as String)
-      }
-    Absent => false
-  }
+test fn migrated_receipt_joins_its_v1_compile_path() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the runner fixture route exposes only row checks, never List<CompileDiagnosticCensusRow>" })
 }
 
 test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
-  match active_v1_compile_probe_row(probe: method_missing_red_probe) {
-    Present { value: row } =>
-      match witness_harness_revision(probe: row.probe) {
-        Absent => census_exit(census_premise(name: "the witness harness revision is measured", holds: false))
-        Present { value: harness_revision } =>
-      let census = census_for_expectation(expectation: row.expectation)
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census,
-        subject_revision: synthetic_program_subject_revision(source: method_missing_source),
-        harness_revision: harness_revision,
-      )
-      census_verdict_all([
-        census_premise(name: "the receipt observation is a verdict", holds: observed_is_verdict(o: receipt.observed)),
-        census_premise(name: "the receipt matches the probe row", holds: receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)),
-        census_verdict(census: census_of_class_for_expectation(expectation: row.expectation, wanted: "MethodNotFound"), holds: fn(n) { observation_refused_count(o: receipt.observed) == n })
-      ])
-      }
-    Absent => census_exit(census_premise(name: "the active v1 compile probe row exists", holds: false))
-  }
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the blocking-refusal verdict must be observed, not synthesized from the expectation" })
 }
 
-test fn green_control_observation_is_accepted_clean() -> Bool {
-  match active_v1_compile_probe_row(probe: call_shape_green_probe) {
-    Present { value: row } =>
-      match witness_harness_revision(probe: row.probe) {
-        Absent => false
-        Present { value: harness_revision } =>
-          let receipt = build_v1_compile_receipt(
-            row: row,
-            census: census_for_expectation(expectation: row.expectation),
-            subject_revision: synthetic_program_subject_revision(source: call_shape_green_source),
-            harness_revision: harness_revision,
-          )
-          observation_is_clean(o: receipt.observed)
-            && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-      }
-    Absent => false
-  }
+test fn green_control_observation_is_accepted_clean() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the green control's clean observation must be observed, not synthesized" })
 }
 
-test fn wrong_expectation_does_not_fabricate_clean_receipt() -> Bool {
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: registry_row } =>
-      let census = census_for_expectation(expectation: registry_row.expectation)
-      match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: row } =>
-          match active_probe_row(probe: call_surplus_red_probe) {
-            Present { value: wrong_row } =>
-              probe_row_expectation_holds(census: census, row: registry_row)
-                && !probe_row_expectation_holds(census: census, row: wrong_row)
-                && observation_is_blocking_refusal(
-                  o: probe_observation_from_census(census: census),
-                  wanted: "CallArgumentNameUnknown" as NonEmptyStr,
-                )
-                && match witness_harness_revision(probe: row.probe) {
-                  Absent => false
-                  Present { value: harness_revision } =>
-                    observation_is_clean(o: build_v1_compile_receipt(
-                      row: row,
-                      census: census,
-                      subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-                      harness_revision: harness_revision,
-                    ).observed) == false
-                }
-            Absent => false
-          }
-        Absent => false
-      }
-    Absent => false
-  }
+test fn wrong_expectation_does_not_fabricate_clean_receipt() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the wrong-expectation control must be judged against observed rows" })
 }
 
-test fn receipt_probe_set_digest_matches_executed_probe_set() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      match witness_harness_revision(probe: row.probe) {
-        Absent => false
-        Present { value: harness_revision } =>
-      let executed = executed_probe_ids_for_probe(probe: row.probe)
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_for_expectation(expectation: row.expectation),
-        subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-        harness_revision: harness_revision,
-      )
-      receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: executed).digest)
-        && !(receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: guarantee_probe_ids()).digest))
-      }
-    Absent => false
-  }
+test fn receipt_probe_set_digest_matches_executed_probe_set() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the probe-set digest must cover the executed observed rows" })
 }
