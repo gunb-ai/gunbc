@@ -19261,66 +19261,46 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
     }
 }
 
-/// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
-/// trace sites can name their channel. The *decision* per channel is NOT computed here — the
-/// process's launcher derives it in .dag (`channel_decision_for_reader`), carries it in
-/// `GUNBC_OUTPUT_POLICY`, and gunbc's `main` installs it with `set_output_policy` through
-/// `cli_run::install_output_policy_from_environment`. Order matches the policy array index
-/// below.
-#[derive(Clone, Copy, PartialEq)]
-pub enum OutputChannel {
-    Diagnostic = 0,
-    AdvisoryDiagnostic = 1,
-    ClaimResult = 2,
-    Progress = 3,
-    ShellTrace = 4,
-    Instrumentation = 5,
+use crate::gunbc_output_policy::{
+    installed_output_decision, observed_outcome_from_exit, output_channel_word,
+    output_decision_fallback, resolve_verbosity, ExpectedOutcome, OutputChannel, OutputDecision,
+    StreamDisposition, VerbosityEnv,
+};
+
+/// The policy this process's launcher installed, kept in the authority's own encoding: the
+/// `channel:Decision` pair list `gunbc.output_policy` `installed_output_policy_value` writes.
+/// The seed stores the declaration and asks the authority what each channel means -- it holds no
+/// decision of its own, and no `[OutputDecision; N]` whose arity someone has to keep in step.
+static INSTALLED_OUTPUT_POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Install the policy string the entry binary read out of the launcher's environment, after the
+/// authority accepted it. Set once at startup (before discovery threads spawn), read
+/// process-wide; the first install wins.
+pub fn set_output_policy(value: String) {
+    let _ = INSTALLED_OUTPUT_POLICY.set(value);
 }
 
-/// The channels in `gunbc.output_policy` `output_channels` order, each with the word
-/// `output_channel_word` renders for it. An installed policy names every one of these exactly
-/// once; the decode in `cli_run::install_output_policy_from_environment` refuses anything else.
-pub const OUTPUT_CHANNEL_WORDS: [(OutputChannel, &str); 6] = [
-    (OutputChannel::Diagnostic, "diagnostic"),
-    (OutputChannel::AdvisoryDiagnostic, "advisory_diagnostic"),
-    (OutputChannel::ClaimResult, "claim_result"),
-    (OutputChannel::Progress, "progress"),
-    (OutputChannel::ShellTrace, "shell_trace"),
-    (OutputChannel::Instrumentation, "instrumentation"),
-];
-
-/// Carrier for `gunbc.output_policy.OutputDecision`. The mapping from a channel +
-/// verbosity to one of these lives entirely in the .dag authority; this enum only
-/// transports the evaluated verdict across the seed↔.dag boundary.
-#[derive(Clone, Copy, PartialEq)]
-pub enum OutputDecision {
-    Suppressed,
-    Condensed,
-    Full,
-}
-
-static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 6]> = std::sync::OnceLock::new();
-
-/// Install the per-channel decisions the entry binary evaluated from
-/// `gunbc.output_policy.resolve_channel_policy`. Set once at startup (before discovery threads
-/// spawn), read process-wide. Idempotent: the first install wins.
-pub fn set_output_policy(decisions: [OutputDecision; 6]) {
-    let _ = OUTPUT_POLICY.set(decisions);
-}
-
-/// Whether a policy was installed in this process. Absent, every channel answers its `Full`
-/// fallback, so a launcher that relies on a policy asks this rather than trusting its variable.
+/// Whether a policy was installed in this process. Absent, every channel answers the authority's
+/// `output_decision_fallback`, so a launcher that relies on a policy asks this rather than
+/// trusting its variable.
 pub fn output_policy_installed() -> bool {
-    OUTPUT_POLICY.get().is_some()
+    INSTALLED_OUTPUT_POLICY.get().is_some()
 }
 
-/// The installed decision for a channel. Falls back to `Full` (emit everything —
-/// the pre-funnel behavior) when no entry binary has installed a policy, so bins
-/// that don't opt in are unaffected.
+/// The authority's answer for a channel under the installed policy. An installed policy that
+/// names no decision for a channel the authority declares is drift between the launcher's
+/// encoding and the authority, and widening it to `Full` is the answer that reads as landed
+/// while doing nothing -- so it refuses (gunbc.design_argument::fail_closed).
 pub fn output_decision(channel: OutputChannel) -> OutputDecision {
-    match OUTPUT_POLICY.get() {
-        Some(p) => p[channel as usize],
-        None => OutputDecision::Full,
+    let Some(value) = INSTALLED_OUTPUT_POLICY.get() else {
+        return output_decision_fallback();
+    };
+    match installed_output_decision(value.clone(), channel.clone()) {
+        Some(decision) => decision,
+        None => panic!(
+            "the installed output policy names no decision for the declared channel `{}`",
+            output_channel_word(channel)
+        ),
     }
 }
 
@@ -19443,22 +19423,6 @@ mod expectation_frontier_receipt_tests {
     }
 }
 
-/// Carrier for `gunbc.output_policy.ExpectedOutcome` — what the caller DECLARED an effect
-/// would do. Deliberately no `ExpectAny`: an unknown expectation makes every observation
-/// agree, the empty set the untyped `exit != 0` proxy assumed (gunbc.design_argument::fail_closed — a failure arm
-/// refuses, never widens).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ExpectedOutcome {
-    ExpectSuccess,
-    ExpectFailure,
-    /// The exit code is an OBSERVATION consumed by a typed downstream verdict, not a pass/fail
-    /// — a probe whose non-zero exit means "subject absent". Renders ambient regardless of
-    /// code; only dispatch failure (the probe could not run) stays anomalous. Admissible ONLY
-    /// where the annotated helper returns a typed observation or verdict, never unit — see
-    /// `gunbc.output_policy` outcome_is_data_note.
-    OutcomeIsData,
-}
-
 /// The reserved call-site argument through which a caller DECLARES what it expects
 /// an effect to do — the sibling edge on the CALL node (operator decision
 /// 2026-07-25), resolving the open question this file carried at `dispatch_shell`.
@@ -19505,85 +19469,21 @@ fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
     }
 }
 
-/// Carrier for `gunbc.output_policy.StreamDisposition` — what becomes of an effect's CAPTURED
-/// SUBJECT STREAMS. Distinct from `OutputDecision`, which grades a trace line this repo
-/// authored; the `.dag` authority's note says why it is not a second spelling.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StreamDisposition {
-    SurfaceContent,
-    SummarizeCounts,
-    StreamSuppressed,
-}
-
-/// The `.dag` authority's four corners of `effect_stream_disposition` at the ShellTrace
-/// channel and the run's verbosity, plus the guard literal `neutralize_workflow_commands`
-/// prefixes each subject line with. The seed holds evaluated verdicts and one literal —
-/// never the rule.
-#[derive(Clone)]
-pub struct InstalledEffectStreamPolicy {
-    /// Indexed by `stream_policy_index(expected, observed_success)`.
-    pub dispositions: [StreamDisposition; 6],
-    pub subject_line_guard: String,
-}
-
-static EFFECT_STREAM_POLICY: std::sync::OnceLock<InstalledEffectStreamPolicy> =
-    std::sync::OnceLock::new();
-
-/// Uninstalled default, as DATA rather than a re-derivation of the `.dag` rule: the four
-/// corners at `Normal` verbosity. Behaviour-preserving — at the migration default
-/// `ExpectSuccess` it says "content on non-zero exit, counts on zero", as before the
-/// expectation axis. `effect_stream_policy_mirror_matches_dag_authority` pins it to the golden
-/// the `.dag` witness asserts, so the two cannot drift silently.
-const EFFECT_STREAM_POLICY_FALLBACK: [StreamDisposition; 6] = [
-    StreamDisposition::SummarizeCounts, // ExpectSuccess × observed success
-    StreamDisposition::SurfaceContent,  // ExpectSuccess × observed failure
-    StreamDisposition::SurfaceContent,  // ExpectFailure × observed success
-    StreamDisposition::SummarizeCounts, // ExpectFailure × observed failure
-    StreamDisposition::SummarizeCounts, // OutcomeIsData × observed success
-    StreamDisposition::SummarizeCounts, // OutcomeIsData × observed failure — the exit is
-                                        // an answer, so neither pole is an anomaly
-];
-
-/// Mirror of `extdeps.github.log_annotations.subject_text_line_guard`, used when no
-/// entry binary installed a policy. Pinned by the mirror test above.
-const SUBJECT_LINE_GUARD_FALLBACK: &str = "| ";
-
-fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usize {
-    match (expected, observed_success) {
-        (ExpectedOutcome::ExpectSuccess, true) => 0,
-        (ExpectedOutcome::ExpectSuccess, false) => 1,
-        (ExpectedOutcome::ExpectFailure, true) => 2,
-        (ExpectedOutcome::ExpectFailure, false) => 3,
-        (ExpectedOutcome::OutcomeIsData, true) => 4,
-        (ExpectedOutcome::OutcomeIsData, false) => 5,
-    }
-}
-
-/// The installed disposition for an effect whose caller declared `expected` and
-/// whose observed exit is `exit_code`.
+/// The authority's disposition for an effect whose caller declared `expected` and whose observed
+/// exit is `exit_code`, at the verbosity this entry binary actually runs at. This binary exposes
+/// no verbosity flag at all, so both flags are false and `gunbc.output_policy.resolve_verbosity`
+/// decides the corner: the six corners and the subject-line guard are the authority's, which is
+/// why no `[StreamDisposition; 6]` literal sits here any more.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
-    let idx = stream_policy_index(expected, exit_code == 0);
-    match EFFECT_STREAM_POLICY.get() {
-        Some(p) => p.dispositions[idx],
-        None => EFFECT_STREAM_POLICY_FALLBACK[idx],
-    }
-}
-
-fn subject_line_guard() -> String {
-    match EFFECT_STREAM_POLICY.get() {
-        Some(p) => p.subject_line_guard.clone(),
-        None => SUBJECT_LINE_GUARD_FALLBACK.to_string(),
-    }
-}
-
-/// Transport of `extdeps.github.log_annotations.neutralize_workflow_commands`: prefix every
-/// relayed subject line with the guard so it cannot occupy the line-initial `::` position
-/// GitHub reads as a workflow command. Unconditional — no target probe to be wrong, and the
-/// guard reads fine on a plain terminal. The transformation is the `.dag` authority's; this
-/// applies the literal it published.
-fn neutralize_workflow_commands(text: &str) -> String {
-    let guard = subject_line_guard();
-    format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
+    crate::gunbc_output_policy::effect_stream_disposition(
+        OutputChannel::ShellTrace,
+        resolve_verbosity(VerbosityEnv {
+            verbose: false,
+            quiet: false,
+        }),
+        expected,
+        observed_outcome_from_exit(exit_code as i64),
+    )
 }
 
 /// Emit a host-effect trace line under its channel's installed decision:
@@ -19806,7 +19706,11 @@ fn shell_completion_stderr_content(stderr: &[u8]) -> Option<String> {
         "{prefix}{}",
         // Trailing newlines are stripped before guarding so a subject whose stderr
         // ends in `\n` (almost all of them) does not render a stray guard-only line.
-        neutralize_workflow_commands(String::from_utf8_lossy(tail).trim_end_matches('\n'))
+        crate::extdeps_github_log_annotations::neutralize_workflow_commands(
+            String::from_utf8_lossy(tail)
+                .trim_end_matches('\n')
+                .to_string(),
+        )
     ))
 }
 
@@ -28481,17 +28385,13 @@ mod file_effect_trace_tests {
 #[cfg(test)]
 mod shell_completion_trace_tests {
     use super::hermetic_checkout_input_disposition_under;
-    use super::neutralize_workflow_commands;
     use super::render_shell_effect_begin_line_mirror;
     use super::render_shell_effect_done_line_mirror;
     use super::render_shell_effect_failed_line_mirror;
     use super::shell_argv_collapsed;
     use super::shell_completion_stderr_content;
     use super::shell_failure_surfaces;
-    use super::{
-        effect_stream_disposition, ExpectedOutcome, StreamDisposition,
-        EFFECT_STREAM_POLICY_FALLBACK, SUBJECT_LINE_GUARD_FALLBACK,
-    };
+    use super::{effect_stream_disposition, ExpectedOutcome, StreamDisposition};
 
     /// Convenience for the tests below: the disposition a failing effect gets when
     /// its caller declared success — the migration default, and what every call
@@ -28610,25 +28510,43 @@ mod shell_completion_trace_tests {
     }
 
     #[test]
-    fn effect_stream_policy_mirror_matches_dag_authority() {
-        // Mirror pin for the uninstalled fallback: the six corners the .dag witness
-        // `w_shell_trace_stream_policy_projects_the_four_corners` asserts at Normal verbosity,
-        // and the guard literal `extdeps.github.log_annotations.subject_text_line_guard`
-        // publishes. If the authority moves and this does not, both go red together.
+    fn effect_stream_disposition_says_what_the_dag_authority_says() {
+        // The six corners the `.dag` witness
+        // `w_shell_trace_stream_policy_projects_the_four_corners` asserts at this binary's
+        // verbosity, reached through `gunbc.output_policy::effect_stream_disposition` itself.
+        // This is what the deleted hand array used to pin; with the array gone the authority is
+        // the only spelling, and if it moves this goes red beside the `.dag` witness.
         assert_eq!(
-            EFFECT_STREAM_POLICY_FALLBACK,
-            [
-                StreamDisposition::SummarizeCounts,
-                StreamDisposition::SurfaceContent,
-                StreamDisposition::SurfaceContent,
-                StreamDisposition::SummarizeCounts,
-                // OutcomeIsData: neither pole is an anomaly — the exit is an answer.
-                StreamDisposition::SummarizeCounts,
-                StreamDisposition::SummarizeCounts,
-            ]
+            effect_stream_disposition(ExpectedOutcome::ExpectSuccess, 0),
+            StreamDisposition::SummarizeCounts
         );
-        assert_eq!(SUBJECT_LINE_GUARD_FALLBACK, "| ");
-        assert_eq!(neutralize_workflow_commands("a\nb"), "| a\n| b");
+        assert_eq!(
+            effect_stream_disposition(ExpectedOutcome::ExpectSuccess, 1),
+            StreamDisposition::SurfaceContent
+        );
+        assert_eq!(
+            effect_stream_disposition(ExpectedOutcome::ExpectFailure, 0),
+            StreamDisposition::SurfaceContent
+        );
+        assert_eq!(
+            effect_stream_disposition(ExpectedOutcome::ExpectFailure, 1),
+            StreamDisposition::SummarizeCounts
+        );
+        // OutcomeIsData: neither pole is an anomaly -- the exit is an answer.
+        assert_eq!(
+            effect_stream_disposition(ExpectedOutcome::OutcomeIsData, 0),
+            StreamDisposition::SummarizeCounts
+        );
+        assert_eq!(
+            effect_stream_disposition(ExpectedOutcome::OutcomeIsData, 1),
+            StreamDisposition::SummarizeCounts
+        );
+        // The subject-line guard is `extdeps.github.log_annotations`' literal, applied by its
+        // own function: the seeded stderr cannot mint a workflow command.
+        assert_eq!(
+            crate::extdeps_github_log_annotations::neutralize_workflow_commands("a\nb".to_string()),
+            "| a\n| b"
+        );
     }
 
     #[test]
