@@ -61,6 +61,7 @@ pub(crate) fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
 // host-side source parse), together with WITNESS_EXCLUSION_CLASSIFICATIONS above; the
 // scaffold classification is carried at the model authority in
 // `gunbc.roster_registry.roster_registry_visibility_note`.
+#[cfg(test)]
 pub(crate) fn witness_exclusion_rows_from_module_source(
     module_rel_path: &str,
     content: &str,
@@ -163,14 +164,6 @@ pub(crate) fn witness_exclusion_rows_from_module_source(
     panic!("exclusion frontier reader: no `data {data_name}` def in {module_rel_path}")
 }
 
-/// Project the discovery-exclusion patterns out of the typed frontier rows.
-pub(crate) fn witness_exclusion_substrings_from_source(content: &str) -> Vec<String> {
-    witness_exclusion_rows_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content)
-        .into_iter()
-        .map(|r| r.pattern)
-        .collect()
-}
-
 /// The witness layer roots, read live from the single .dag authority and memoized.
 ///
 /// VISIBILITY WIDENED `pub(crate)` -> `pub` by the cli-run cut, and the reason is a gunbc.design_argument::single_authority one
@@ -184,16 +177,6 @@ pub fn witness_layer_roots() -> Vec<String> {
     static ROOTS: OnceLock<Vec<String>> = OnceLock::new();
     ROOTS
         .get_or_init(|| witness_layer_roots_from_source(ci_layer_roots_authority_content()))
-        .clone()
-}
-
-/// Floor discovery path exclusions — single authority `gunbc.ci.ci_layer_roots.witness_exclusion_substrings`.
-pub fn witness_exclusion_substrings() -> Vec<String> {
-    static EXCLUDES: OnceLock<Vec<String>> = OnceLock::new();
-    EXCLUDES
-        .get_or_init(
-            || witness_exclusion_substrings_from_source(ci_layer_roots_authority_content()),
-        )
         .clone()
 }
 
