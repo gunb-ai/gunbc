@@ -16,8 +16,7 @@ import gunbc.fleet.org_actions_inspection_ci_step { gunbc_ci_org_actions_inspect
 import gunbc.runner.runner_qualification_ci_step { gunbc_ci_qualification_attempt_invoke }
 import product.fabric.flex_template_ci_step { gunbc_ci_flex_template_ensure_invoke }
 import gunbc.fabric.fabric_ci_step { gunbc_ci_fabric_writer_identity_observe_invoke }
-import gunbc.auth.auth_ci_step { gunbc_ci_branch_run_grant_apply_invoke, gunbc_ci_branch_run_grant_await_invoke, gunbc_ci_branch_run_grant_request_invoke, gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke, gunbc_ci_gcp_iam_bootstrap_delta_request_invoke, gunbc_ci_gcp_iam_converge_apply_invoke, gunbc_ci_gcp_iam_converge_request_invoke, gunbc_ci_srv15_bmc_secret_versions_read_invoke }
-import gunbc.live_deploy.live_deploy_ci_step { gunbc_ci_assert_dashboard_deploy_receipts_invoke, gunbc_ci_live_deploy_apply_srv1_invoke, gunbc_ci_live_deploy_transaction_invoke, gunbc_ci_live_deploy_retraction_invoke, gunbc_ci_microvm_controller_install_admission_invoke, gunbc_ci_microvm_controller_install_invoke, gunbc_ci_record_plan_serve_entry_verdict_invoke }
+import gunbc.auth.auth_ci_step { gunbc_ci_branch_run_grant_apply_invoke, gunbc_ci_branch_run_grant_await_invoke, gunbc_ci_branch_run_grant_request_invoke, gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke, gunbc_ci_gcp_iam_bootstrap_delta_request_invoke, gunbc_ci_gcp_iam_converge_apply_invoke, gunbc_ci_gcp_iam_converge_request_invoke, gunbc_ci_bmc_secret_versions_read_invoke }
 import gunbc.fleet.fleet_plan_apply_ci_step { gunbc_ci_admit_apply_run_pointer_invoke, gunbc_ci_admit_dashboard_deploy_inputs_invoke, gunbc_ci_admit_plan_run_pointer_invoke, gunbc_ci_fleet_converge_allocation_store_plan_invoke, gunbc_ci_fleet_converge_apply_invoke, gunbc_ci_fleet_converge_checkout_verify_invoke, gunbc_ci_fleet_converge_launch_environment_plan_invoke, gunbc_ci_fleet_converge_plan_artifact_hash_env_name, gunbc_ci_fleet_converge_plan_invoke, gunbc_ci_fleet_converge_plan_revision_invoke, gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke, gunbc_ci_workspace_allocation_plan_invoke }
 import gunbc.roadmap.roadmap_launch_deployment_ci_step { gunbc_ci_rlm_launch_deployment_receipt_invoke }
 import gunbc.spark.spark_ci_step { gunbc_ci_spark_bootstrap_invoke, gunbc_ci_spark_grant_install_invoke, gunbc_ci_spark_grants_observe_invoke, gunbc_ci_spark_native_serving_apply_invoke, gunbc_ci_spark_runtime_image_probe_invoke, gunbc_ci_spark_serving_apply_invoke, gunbc_ci_spark_wireless_link_converge_invoke }
@@ -108,7 +107,9 @@ import gunbc.auth.arrival_federation_pair {
   arrival_lane_wif_pool_id_for_dispatch,
   arrival_lane_provider_resource_for_dispatch,
   arrival_lane_service_account_for_dispatch,
+  bmc_secret_versions_read_pair,
 }
+import gunbc.auth.bmc_secret_versions_receipt { bmc_secret_versions_receipt_artifact_name, bmc_secret_versions_receipt_file_name, bmc_secret_versions_receipt_output }
 import gunbc.machine_intake.arrival_subject { arrival_converge_subject_options }
 import gunbc.review_sheet_federation {
   review_sheet_converge_environment, review_sheet_converge_provider_resource, review_sheet_converge_service_account,
@@ -6878,31 +6879,31 @@ fn fleet_converge_gcp_iam_request_step() -> Outcome<Step> {
 
 data fleet_converge_gcp_iam_observe_reauth_step_id: NonEmptyStr = "wif_auth_iam_observe" as NonEmptyStr
 
-data fleet_converge_srv15_versions_read_step_id: NonEmptyStr = "srv15_bmc_secret_versions_read" as NonEmptyStr
-data fleet_converge_srv15_versions_read_wif_step_id: NonEmptyStr = "wif_auth_srv15_read" as NonEmptyStr
-data fleet_converge_srv15_versions_receipt_artifact: NonEmptyStr = "srv15-bmc-secret-versions-receipt" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_read_step_id: NonEmptyStr = "bmc_secret_versions_read" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_read_wif_step_id: NonEmptyStr = "wif_auth_bmc_secret_versions_read" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_receipt_artifact: NonEmptyStr = bmc_secret_versions_receipt_artifact_name(unit: bmc_secret_versions_read_pair.unit)
 
-fn fleet_converge_srv15_read_wif_auth_step() -> Step {
+fn fleet_converge_bmc_secret_versions_read_wif_auth_step() -> Step {
   ci_wif_auth_step_with_condition(
-    name: "WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the srv15 versions read alone)",
-    id: fleet_converge_srv15_versions_read_wif_step_id as String,
+    name: join(["WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the ", bmc_secret_versions_read_pair.unit as String, " versions read alone)"], ""),
+    id: fleet_converge_bmc_secret_versions_read_wif_step_id as String,
     provider_resource: gcp_iam_observe_wif_provider_resource(),
     service_account: iam_observe_service_account as String,
     if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
   )
 }
 
-fn fleet_converge_srv15_bmc_secret_versions_read_step() -> Outcome<Step> {
+fn fleet_converge_bmc_secret_versions_read_step() -> Outcome<Step> {
   bind_outcome(
-    o: gunbc_ci_srv15_bmc_secret_versions_read_invoke(),
+    o: gunbc_ci_bmc_secret_versions_read_invoke(),
     f: fn(zesty_run) {
       outcome_accepted(value: RunStep {
-    name: Present { value: "srv15 arrival: read bmc-srv15-admin versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)" },
-    id: Present { value: fleet_converge_srv15_versions_read_step_id as String },
+    name: Present { value: join([bmc_secret_versions_read_pair.unit as String, " arrival: read ", bmc_secret_versions_read_pair.container_ref.secret as String, " versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)"], "") },
+    id: Present { value: fleet_converge_bmc_secret_versions_read_step_id as String },
     run: zesty_run,
     shell: none,
     env: Present { value: [
-      kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: "${{ steps.wif_auth_srv15_read.outputs.access_token }}")),
+      kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: join(["${{ steps.", fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token }}"], ""))),
     ] },
     working_directory: none,
     if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
@@ -6913,22 +6914,27 @@ fn fleet_converge_srv15_bmc_secret_versions_read_step() -> Outcome<Step> {
   )
 }
 
-fn fleet_converge_srv15_bmc_secret_versions_receipt_upload_step() -> Step {
+data fleet_converge_bmc_secret_versions_receipt_upload_if: String = join([
+  fleet_converge_gcp_iam_converge_step_if,
+  " && steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.", bmc_secret_versions_receipt_output, " == 'present'",
+], "")
+
+fn fleet_converge_bmc_secret_versions_receipt_upload_step() -> Step {
   UsesStep {
-    name: Present { value: "Publish the srv15 BMC secret-versions receipt (the artifact the accessor pin cites)" },
+    name: Present { value: join(["Publish the ", bmc_secret_versions_read_pair.unit as String, " BMC secret-versions receipt (the artifact the accessor pin cites)"], "") },
     id: none,
     uses: upload_artifact_action,
     with: Present {
       value: workflow_artifact_upload_with(
-        name: fleet_converge_srv15_versions_receipt_artifact,
-        path: "${{ runner.temp }}/srv15-bmc-secret-versions-receipt.json",
+        name: fleet_converge_bmc_secret_versions_receipt_artifact,
+        path: join(["${{ runner.temp }}/", bmc_secret_versions_receipt_file_name(unit: bmc_secret_versions_read_pair.unit)], ""),
         retention_days: Present { value: 90 },
         compression_level: Present { value: 0 },
         absence: AbsenceRefused,
       )
     },
     env: none,
-    if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
+    if_condition: Present { value: fleet_converge_bmc_secret_versions_receipt_upload_if },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_aux_step_timeout_minutes }
   }
@@ -7985,9 +7991,9 @@ fn fleet_converge_gcp_iam_bootstrap_request_job() -> Outcome<Job> {
           provider_resource: gcp_iam_observe_wif_provider_resource(),
           service_account: iam_observe_service_account as String,
         )),
-        outcome_accepted(value: fleet_converge_srv15_read_wif_auth_step()),
-        fleet_converge_srv15_bmc_secret_versions_read_step(),
-        outcome_accepted(value: fleet_converge_srv15_bmc_secret_versions_receipt_upload_step()),
+        outcome_accepted(value: fleet_converge_bmc_secret_versions_read_wif_auth_step()),
+        fleet_converge_bmc_secret_versions_read_step(),
+        outcome_accepted(value: fleet_converge_bmc_secret_versions_receipt_upload_step()),
         bind_outcome(o: gunbc_ci_gcp_iam_bootstrap_delta_request_invoke(), f: fn(zesty_run) { outcome_accepted(value: RunStep {
           name: Present { value: "GCP IAM bootstrap delta: classify the whole roster as iam-observe, file one request over exactly the missing cells, wait for the operator" },
           id: Present { value: "gcp_iam_bootstrap_request" },

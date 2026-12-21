@@ -24,7 +24,7 @@ import gunbc.compute.host_capacity {
   compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
   compute_seat_charge_scans, ChargeScansRead, ChargeScansUnreadable, SeatChargeScan, ScanOpen,
   host_capacity_pool_slots_for_home, ComputeBuildPool, host_capacity_build_seat,
-  compute_reserve, ComputeSeatTermRequest, TermUntil,
+  compute_reserve, ComputeSeatTermRequest, TermUntil, TermSeconds,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   compute_release_on, ComputeRelease, ComputeReleaseRefused,
   compute_capacity_checkpoint_on,
@@ -33,6 +33,7 @@ import gunbc.fabric.fabric_event_log { PoolCheckpointWrite, PoolCheckpointRefuse
 import gunbc.compute.restricted_compile_units { restricted_compile_transfer_seconds }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
 import extdeps.systemd { Result }
+import extdeps.linux.cgroup_v2 { decode_cgroup_events_populated, CgroupEventsDecoded, CgroupEventsUnparseable }
 import extdeps.systemd.systemctl { systemctl_show_user_property_argv }
 import extdeps.systemd.systemd_run {
   systemd_service_result_parse, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported, ServiceResultFormatNotGrounded,
@@ -176,6 +177,25 @@ fn restricted_request_attempt_term(accepted_at: EpochSecs, leg_ceiling: Int, com
       if leg_ceiling <= 0 || command_seconds <= 0 { none } else {
         Present { value: TermUntil { expires_at: accepted_at + leg_ceiling + restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds) } }
       }
+  }
+}
+
+type RestrictedRequestChildEnd
+  = ChildEndsAtLegDeadline { at: EpochSecs }
+  | ChildEndsAtSeatTerm { at: EpochSecs }
+
+fn restricted_request_attempt_child_end(leg_deadline: EpochSecs, term: ComputeSeatTermRequest, accepted_at: EpochSecs) -> RestrictedRequestChildEnd {
+  let term_at = match term {
+    TermUntil { expires_at } => expires_at
+    TermSeconds { seconds } => accepted_at + (seconds as Int)
+  }
+  if leg_deadline <= term_at { ChildEndsAtLegDeadline { at: leg_deadline } } else { ChildEndsAtSeatTerm { at: term_at } }
+}
+
+fn restricted_request_child_end_at(end: RestrictedRequestChildEnd) -> EpochSecs {
+  match end {
+    ChildEndsAtLegDeadline { at } => at
+    ChildEndsAtSeatTerm { at } => at
   }
 }
 
@@ -367,16 +387,62 @@ fn restricted_request_door_standing_of(attempt: RestrictedRequestAttemptHeld, ex
   }
 }
 
+type RestrictedRequestBuildSliceStanding
+  = BuildSliceEmpty
+  | BuildSliceRunning
+  | BuildSliceUnread { reason: String }
+
+fn restricted_request_build_slice_standing_of(read_success: Bool, content: String, error: String) -> RestrictedRequestBuildSliceStanding {
+  if !read_success {
+    BuildSliceUnread { reason: concat("the build slice's cgroup.events could not be read: ", error) }
+  } else {
+    match decode_cgroup_events_populated(body: content) {
+      CgroupEventsDecoded { populated } => if populated { BuildSliceRunning } else { BuildSliceEmpty }
+      CgroupEventsUnparseable { cause } => BuildSliceUnread { reason: concat("the build slice's cgroup.events did not decode: ", cause) }
+    }
+  }
+}
+
+type RestrictedRequestTransferStop {
+  exit_code: Int
+  stderr: String
+  after: RestrictedRequestTransferStanding
+  build: RestrictedRequestBuildSliceStanding
+}
+
+type RestrictedRequestSeatAfterStop
+  = SeatFreedAtOnce
+  | SeatKeptAfterStop { reason: String }
+
 type RestrictedRequestAttemptSettlement
   = SettledByChild { generation: Int }
   | SettleRelease
   | SettleKeepToTerm { reason: String }
   | SettleChildReachedItsBound { scope: NonEmptyStr }
+  | SettleChildStoppedAtLegDeadline { scope: NonEmptyStr, at: EpochSecs, seat: RestrictedRequestSeatAfterStop }
 
-fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding, door: fn(Bool) -> RestrictedRequestDoorStanding) -> RestrictedRequestAttemptSettlement {
+fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding, door: fn(Bool) -> RestrictedRequestDoorStanding, end: RestrictedRequestChildEnd?, stop_transfer: fn(Bool) -> RestrictedRequestTransferStop) -> RestrictedRequestAttemptSettlement {
   match door(true) {
-    DoorReachedItsBound { scope } => SettleChildReachedItsBound { scope: scope }
+    DoorReachedItsBound { scope } =>
+      match end {
+        Present { value: ChildEndsAtLegDeadline { at } } => SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: restricted_request_seat_after_stop(stop: stop_transfer(true)) }
+        _ => SettleChildReachedItsBound { scope: scope }
+      }
     _ => restricted_request_attempt_settlement_of_head(attempt: attempt, head: head, standing: standing)
+  }
+}
+
+fn restricted_request_seat_after_stop(stop: RestrictedRequestTransferStop) -> RestrictedRequestSeatAfterStop {
+  let asked = if stop.exit_code == 0 { "the attempt's transfer unit was stopped" } else { join(["the attempt's transfer unit was asked to stop (the stop exited ", to_string(value: stop.exit_code), ": ", trim(s: stop.stderr), ")"], "") }
+  match stop.after {
+    TransferUnitGone =>
+      match stop.build {
+        BuildSliceEmpty => SeatFreedAtOnce
+        BuildSliceRunning => SeatKeptAfterStop { reason: join([asked, " and is gone, but the build slice still runs a build unit, and only the request's answer names its own build unit, so this attempt's build may be the one still running"], "") }
+        BuildSliceUnread { reason } => SeatKeptAfterStop { reason: join([asked, " and is gone, but whether the build slice still runs a build is unread, so the build's end is not proven: ", reason], "") }
+      }
+    TransferUnitLive { listing } => SeatKeptAfterStop { reason: join([asked, " and is still listed, so its build may still run: ", listing], "") }
+    TransferUnitUnread { reason } => SeatKeptAfterStop { reason: join([asked, " and could not be listed afterwards, so the build's end is not proven: ", reason], "") }
   }
 }
 

@@ -557,7 +557,7 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
 pub enum RemoteDispatchOutcome {
     /// Remote served the request (or refused a malformed caller pattern): exit with `status`.
     Completed { status: i32 },
-    /// Remote is down or unavailable from this environment: fall back to local execution.
+    /// Remote did not serve the request from this environment: the caller refuses.
     Unavailable { reason: String },
 }
 
@@ -584,7 +584,7 @@ pub(crate) fn remote_identity_file_from_env(
 /// Attempt to run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving
 /// host in-process. When remote is unavailable (missing SSH identity key, unstageable binary
 /// slice, or no remote serving host reachable/available), returns `RemoteDispatchOutcome::Unavailable`
-/// so the caller falls back to local execution.
+/// and the caller refuses; nothing runs locally in its place.
 pub fn try_remote_dag_operation(operation: &str, target: &str) -> RemoteDispatchOutcome {
     let env = |name: &str| std::env::var(name).ok();
     let Some(identity_path) = remote_identity_file_from_env(&env) else {
