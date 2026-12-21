@@ -16,7 +16,7 @@ import gunbc.compute.restricted_compile_units { RestrictedCompileBundle }
 import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileCompilerObservation, restricted_compile_compiler_observation_of
 }
-import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, SourceClosureMember, SourceClosureRoster, sha256_digest_text }
 
 data w_exe_digest_hex: String = "6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6"
 
@@ -27,10 +27,18 @@ fn w_identity_hex(tag: String) -> String {
   sha256_digest_text(text: concat("subject-", tag)).hex as String
 }
 
+fn w_roster(tag: String) -> SourceClosureRoster {
+  SourceClosureRoster { members: [
+    SourceClosureMember { identity: concat("./src/a-", tag, ".dag"), content: Sha256Digest { hex: w_identity_hex(tag: concat("closure-a-", tag)) } },
+    SourceClosureMember { identity: concat("./src/b-", tag, ".dag"), content: Sha256Digest { hex: w_identity_hex(tag: concat("closure-b-", tag)) } },
+  ] }
+}
+
 fn w_observation(tag: String) -> RestrictedCompileCompilerObservation {
   restricted_compile_compiler_observation_of(
     subject_identity_text: w_identity_hex(tag: tag),
     toolchain_identity_text: concat("rustc-", tag),
+    roster: w_roster(tag: tag),
   )
 }
 

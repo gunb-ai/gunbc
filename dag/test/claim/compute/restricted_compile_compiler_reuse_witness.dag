@@ -43,7 +43,7 @@ import gunbc.compute.restricted_compile_compiler_identity {
   restricted_compile_serve_binary_install_of, restricted_compile_compiler_observation_of
 }
 import test.claim.compute.restricted_compile_reuse_fixture {
-  w_exe_digest_hex, w_part_path, w_identity_hex, w_observation,
+  w_exe_digest_hex, w_part_path, w_identity_hex, w_observation, w_roster,
   w_generation, w_request, w_address_text, w_addressed, w_bundle,
 }
 
@@ -176,13 +176,16 @@ test fn every_observed_input_moves_the_derived_address() -> Bool {
   let base_text = w_fold_address_text(tag: "a", observation: shape_a)
   let identity_text = w_fold_address_text(tag: "a", observation: w_observation(tag: "a1"))
   let toolchain_text = w_fold_address_text(tag: "a", observation: restricted_compile_compiler_observation_of(
-    subject_identity_text: w_identity_hex(tag: "a"), toolchain_identity_text: "rustc-other"))
+    subject_identity_text: w_identity_hex(tag: "a"), toolchain_identity_text: "rustc-other", roster: w_roster(tag: "a")))
+  let roster_text = w_fold_address_text(tag: "a", observation: restricted_compile_compiler_observation_of(
+    subject_identity_text: w_identity_hex(tag: "a"), toolchain_identity_text: "rustc-a", roster: w_roster(tag: "a1")))
   let bundle_text = w_fold_address_text(tag: "c", observation: shape_a)
-  let texts = [identity_text, toolchain_text, bundle_text]
+  let texts = [identity_text, toolchain_text, roster_text, bundle_text]
   base_text != "fold-refused"
     && all(texts, t => t != "fold-refused" && t != base_text)
-    && identity_text != toolchain_text && identity_text != bundle_text
-    && toolchain_text != bundle_text
+    && identity_text != toolchain_text && identity_text != roster_text && identity_text != bundle_text
+    && toolchain_text != roster_text && toolchain_text != bundle_text
+    && roster_text != bundle_text
 }
 
 test fn a_refused_observation_read_names_the_path_in_the_standing() -> Bool {

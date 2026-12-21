@@ -1,7 +1,7 @@
 module gunbc.compute.restricted_compile_compiler_identity
 
 import std.types { String, List }
-import std.optional { Present, Absent }
+import std.optional { Optional, Present, Absent }
 import std.content_hash { serialize_content_hash, sha256_hex_digest }
 import std.fabric_blob { FabricBlobReading, fabric_blob_reading_digest, fabric_blob_reading_path }
 import std.judgment_contract { ArtifactOutputId }
@@ -28,21 +28,32 @@ import gunbc.compute.work_provider_local {
 import extdeps.realization.materialization_store_local {
   LocalStoreUnprovisioned, LocalStoreProbeUnavailable, LocalStoreProbed, local_store_probe
 }
-import extdeps.exec.command { argv_words }
+import extdeps.exec.command { argv_words, ArgvCommand, env_prefixed_command_in }
+import extdeps.tools.findutils { find_regular_files_sha256_command }
+import gunbc.command_runner { run_shell_command_capture, LocalExec, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import gunbc.compute.restricted_compile_bundle_recipe {
+  restricted_compile_bundle_manifest_of, RestrictedCompileBundleManifestText, RestrictedCompileBundleManifestRefused,
+  rcb_line_is_plain, rcb_line_path
+}
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
 import extdeps.rust.target_triple { render_rust_target_triple }
 import std.algebra { trim }
 import v2.compiler.compile { required_compile_lens_roster, required_lens_roster_digest_text }
 import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
 import v2.compiler.self_host.generation {
-  PreMaterializationIdentity, SourceClosureAxisDigest, SourceClosureAxisRefused, SourceClosureRoster,
+  PreMaterializationIdentity, SourceClosureMember, SourceClosureAxisDigest, SourceClosureAxisRefused, SourceClosureRoster,
   sha256_digest_text, source_closure_axis_digest
 }
 
 type RestrictedCompileCompilerObservation sole_constructor {
   subject_identity_text: String
   toolchain_identity_text: String
+  source_roster: Optional<SourceClosureRoster>
 }
+
+type RestrictedCompileSourceRosterReading
+  = RosterPresent { roster: SourceClosureRoster }
+  | RosterAbsent { path: String, detail: String }
 
 type RestrictedCompileCompilerObservationRead
   = Read { observation: RestrictedCompileCompilerObservation }
@@ -84,7 +95,8 @@ fn restricted_compile_compiler_identity_of_output(
             Present { value: digest } => Read {
               observation: RestrictedCompileCompilerObservation {
                 subject_identity_text: digest.hex as String,
-                toolchain_identity_text: toolchain_text
+                toolchain_identity_text: toolchain_text,
+                source_roster: Absent
               }
             }
           }
@@ -93,7 +105,7 @@ fn restricted_compile_compiler_identity_of_output(
 }
 
 fn restricted_compile_compiler_standing_of_subject(serve_binary: String, subject_root: String, toolchain: String) -> RestrictedCompileCompilerStanding {
-  restricted_compile_standing_of_read(read: restricted_compile_compiler_identity_of_output(
+  match restricted_compile_standing_of_read(read: restricted_compile_compiler_identity_of_output(
     serve_binary: serve_binary,
     subject_root: subject_root,
     toolchain_text: toolchain,
@@ -102,7 +114,18 @@ fn restricted_compile_compiler_standing_of_subject(serve_binary: String, subject
       workdir: subject_root,
       args: ["compiler-identity", subject_root, toolchain]
     )
-  ))
+  )) {
+    CompilerUnobserved { path, detail } => CompilerUnobserved { path: path, detail: detail }
+    CompilerObserved { observation } =>
+      match restricted_compile_source_roster_of_subject(subject_root: subject_root) {
+        RosterAbsent { path, detail } => CompilerUnobserved { path: path, detail: detail }
+        RosterPresent { roster } => CompilerObserved { observation: RestrictedCompileCompilerObservation {
+          subject_identity_text: observation.subject_identity_text,
+          toolchain_identity_text: observation.toolchain_identity_text,
+          source_roster: Present { value: roster },
+        } }
+      }
+  }
 }
 
 fn restricted_compile_standing_of_read(read: RestrictedCompileCompilerObservationRead) -> RestrictedCompileCompilerStanding {
@@ -132,10 +155,13 @@ fn restricted_compile_compiler_generation(
   match render_rust_target_triple(triple: bundle.triple) {
     Absent => FoldRefused { reason: "the approved bundle's triple names no Rust target, so the compiler generation cannot be folded" }
     Present { value: target } =>
-      match source_closure_axis_digest(roster: SourceClosureRoster { members: [] }) {
-        SourceClosureAxisRefused { verdict: _ } =>
-          FoldRefused { reason: "the serve-binary source-closure roster was refused, so the compiler generation cannot be folded" }
-        SourceClosureAxisDigest { digest: source_closure } => Folded {
+      match observed.source_roster {
+        Absent => FoldRefused { reason: "the observation carries no observed source-closure roster, so the compiler generation cannot be folded" }
+        Present { value: roster } =>
+          match source_closure_axis_digest(roster: roster) {
+            SourceClosureAxisRefused { verdict: _ } =>
+              FoldRefused { reason: "the observed source-closure roster was refused, so the compiler generation cannot be folded" }
+            SourceClosureAxisDigest { digest: source_closure } => Folded {
           generation: PreMaterializationIdentity {
             producer_compiler: sha256_digest_text(text: observed.subject_identity_text),
             source_closure: source_closure,
@@ -148,6 +174,7 @@ fn restricted_compile_compiler_generation(
           }
         }
       }
+    }
   }
 }
 
@@ -272,10 +299,47 @@ fn restricted_compile_serve_binary_reuse(
   }
 }
 
-fn restricted_compile_compiler_observation_of(subject_identity_text: String, toolchain_identity_text: String) -> RestrictedCompileCompilerObservation {
+fn restricted_compile_compiler_observation_of(subject_identity_text: String, toolchain_identity_text: String, roster: SourceClosureRoster) -> RestrictedCompileCompilerObservation {
   RestrictedCompileCompilerObservation {
     subject_identity_text: subject_identity_text,
     toolchain_identity_text: toolchain_identity_text,
+    source_roster: Present { value: roster },
+  }
+}
+
+fn rci_source_roster_line_ok(line: String) -> Bool {
+  rcb_line_is_plain(line: line) && match sha256_hex_digest(hex: substring(s: line, start: 0, end: 64)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn rci_source_roster_member_of_line(line: String) -> SourceClosureMember {
+  SourceClosureMember {
+    identity: rcb_line_path(line: line),
+    content: Sha256Digest { hex: substring(s: line, start: 0, end: 64) },
+  }
+}
+
+fn restricted_compile_source_roster_of_subject(subject_root: String) -> RestrictedCompileSourceRosterReading {
+  match run_shell_command_capture(command: env_prefixed_command_in(directory: subject_root, bindings: [], command: find_regular_files_sha256_command(root: ".")), transport: LocalExec) {
+    ProcessRefused { exit_code: _, stderr } =>
+      RosterAbsent { path: subject_root, detail: concat("the subject tree could not be listed: ", stderr) }
+    ProcessOutputAbsent =>
+      RosterAbsent { path: subject_root, detail: "the subject tree holds no source files, so no source closure can be folded" }
+    ProcessOutputPresent { text } =>
+      match restricted_compile_bundle_manifest_of(listing: text) {
+        RestrictedCompileBundleManifestRefused { reason } =>
+          RosterAbsent { path: subject_root, detail: concat("the subject tree listing was refused: ", reason) }
+        RestrictedCompileBundleManifestText { text: manifest } => {
+          let lines = split(s: manifest, delimiter: "\n") |> filter(l => l != "")
+          if any(lines, l => !rci_source_roster_line_ok(line: l)) {
+            RosterAbsent { path: subject_root, detail: "a listed source file carries a digest that is not 64-digit lower hex" }
+          } else {
+            RosterPresent { roster: SourceClosureRoster { members: map(lines, l => rci_source_roster_member_of_line(line: l)) } }
+          }
+        }
+      }
   }
 }
 

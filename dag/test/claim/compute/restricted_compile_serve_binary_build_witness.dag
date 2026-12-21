@@ -45,7 +45,7 @@ import gunbc.compute.restricted_compile_compiler_identity {
 import std.materialization_provider {
   NativeCompilerArtifactRequest, RequestAddressed, RequestAddressRefused, addressed_request,
 }
-import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, SourceClosureMember, SourceClosureRoster, sha256_digest_text }
 
 fn w_generation() -> PreMaterializationIdentity {
   PreMaterializationIdentity {
@@ -62,7 +62,15 @@ fn w_observation() -> RestrictedCompileCompilerObservation {
   restricted_compile_compiler_observation_of(
     subject_identity_text: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     toolchain_identity_text: "rustc fixture",
+    roster: w_roster(),
   )
+}
+
+fn w_roster() -> SourceClosureRoster {
+  SourceClosureRoster { members: [
+    SourceClosureMember { identity: "./src/a.dag", content: Sha256Digest { hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } },
+    SourceClosureMember { identity: "./src/b.dag", content: Sha256Digest { hex: "6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6" } },
+  ] }
 }
 
 fn w_standing() -> RestrictedCompileCompilerStanding {

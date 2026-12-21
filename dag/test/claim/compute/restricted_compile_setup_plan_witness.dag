@@ -43,9 +43,10 @@ import std.materialization_provider {
 }
 import std.measure {byte_size, byte_size_count}
 import std.optional {Absent, Present}
+import std.content_hash { Sha256Digest }
 import std.types {Bool, Int, List, NonEmptyStr, String}
 import test.claim.compute.restricted_compile_units_fixture {line, w_bundle, w_command_seconds, w_times, w_units, w_units_for}
-import v2.compiler.self_host.generation {PreMaterializationIdentity, sha256_digest_text}
+import v2.compiler.self_host.generation {PreMaterializationIdentity, SourceClosureMember, SourceClosureRoster, sha256_digest_text}
 
 test fn setup_admits_an_intended_host_before_its_row() -> Bool {
   restricted_compile_host_admitted(host: "srv14")
@@ -204,10 +205,18 @@ type WAscendingScan {
 }
 
 
+fn w_compiler_roster() -> SourceClosureRoster {
+  SourceClosureRoster { members: [
+    SourceClosureMember { identity: "./src/a.dag", content: Sha256Digest { hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } },
+    SourceClosureMember { identity: "./src/b.dag", content: Sha256Digest { hex: "6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6" } },
+  ] }
+}
+
 fn w_compiler_standing() -> RestrictedCompileCompilerStanding {
   CompilerObserved { observation: restricted_compile_compiler_observation_of(
     subject_identity_text: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     toolchain_identity_text: "rustc fixture",
+    roster: w_compiler_roster(),
   ) }
 }
 
