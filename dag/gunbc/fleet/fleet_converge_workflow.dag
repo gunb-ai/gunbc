@@ -3169,7 +3169,7 @@ fn fleet_converge_gunbc_client_publish_receipt_upload_step() -> Step {
 }
 
 fn fleet_converge_gunbc_client_install_step() -> Outcome<Step> {
-  fleet_converge_workspace_instrument_step(name: "gunbc client install: fetch the pinned client by digest on the runner, write it to the subject over fleet SSH, re-check the sha256 there, install at the pinned path and ask it whether it carries the clippy row", id: "gunbc_client_install", run: gunbc_ci_gunbc_client_install_invoke(), if_condition: fleet_converge_gunbc_client_install_step_if, extra_env: [
+  fleet_converge_workspace_instrument_step(name: "gunbc client install: fetch the pinned client by digest on the runner, write it into a mktemp staging directory on the subject over fleet SSH, re-check the sha256 there, install at the pinned path and read back its bytes and its revision", id: "gunbc_client_install", run: gunbc_ci_gunbc_client_install_invoke(), if_condition: fleet_converge_gunbc_client_install_step_if, extra_env: [
     kv(key: fleet_converge_subject_host_env_name, value: yaml_string(s: "${{ github.event.inputs.subject_host }}")),
     fleet_converge_subject_rule_env_pair(mode: GunbcClientInstall),
   ])

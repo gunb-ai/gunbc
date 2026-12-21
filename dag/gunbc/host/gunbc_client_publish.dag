@@ -26,10 +26,9 @@ import gunbc.cloudflare.r2_origin { FabricWorkspace }
 import gunbc.fabric.fabric_blob_r2 { put_fabric_blob }
 import gunbc.cloudflare.r2_staged_transfer { WriteCredentialShredded, WriteCredentialResidueRemains }
 import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
-import extdeps.exec.command { argv_command }
-import gunbc.gunbc_cli_command { gunbc_program }
+import gunbc.gunbc_cli_command { gunbc_version_command }
 import gunbc.host.gunbc_client_install {
-  gunbc_client_archive_member, gunbc_client_fleet_target, gunbc_client_object_key, gunbc_client_version_flag, gunbc_client_revision_of_version,
+  gunbc_client_archive_member, gunbc_client_fleet_target, gunbc_client_object_key, gunbc_client_revision_of_version,
 }
 
 data gunbc_client_publish_receipt_path: String = "target/gunbc-client-publish-receipt.txt"
@@ -69,7 +68,7 @@ fn gunbc_client_runner_architecture() -> GunbcClientArchitectureReading {
 }
 
 fn gunbc_client_built_revision() -> String? {
-  match run_shell_command_observe_outcome(command: argv_command(program: gunbc_program(), arguments: [gunbc_client_version_flag as String]), transport: LocalExec {}) {
+  match run_shell_command_observe_outcome(command: gunbc_version_command(), transport: LocalExec {}) {
     ProcessNotSpawned { program: _, cause: _ } => Absent
     ProcessRan { observation: o } =>
       if o.exit_code != 0 { Absent } else {
