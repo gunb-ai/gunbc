@@ -2,6 +2,7 @@ module product.printed_chassis.board_mechanical_reference
 import std.types {Int,List,String,NonEmptyStr}
 import std.measure {Micrometer,micrometer_count}
 import product.printed_chassis.fit_observations {FittedGauge,AltraFitGaugeSetProposition}
+import std.claim_evidence {EvidenceProvenance}
 import extdeps.external_authority {ExternalAuthority,CitedFigureStanding,CitedToAuthority,TranscribedUncited,ObservedByReceipt,observed_receipt_ref}
 import extdeps.uri {uri_wire}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
@@ -41,7 +42,7 @@ type PublishedExtent {source:ExternalAuthority,width:Micrometer,depth:Micrometer
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
  envelope_width:Micrometer,envelope_depth:Micrometer,
- published:List<PublishedExtent>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,standing:CitedFigureStanding
+ published:List<PublishedExtent>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:EvidenceProvenance,standing:CitedFigureStanding
 }
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
@@ -158,6 +159,7 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  MeasuredLocationReference {reading:r}=>json_object(members:[
  json_kv(key:"kind",value:json_string(s:"measured-survey")),
  json_kv(key:"evidence",value:cited_figure_json(standing:r.standing)),
+ json_kv(key:"provenance",value:json_object(members:[json_kv(key:"entity",value:json_string(s:r.provenance.entity as String)),json_kv(key:"activity",value:json_string(s:r.provenance.activity as String)),json_kv(key:"agent",value:json_string(s:r.provenance.agent as String))])),
  json_kv(key:"datum",value:json_string(s:match r.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left corner of the measured outline's bounding box; X right from the left edge, depth rearward from the front edge."})),
  json_kv(key:"fastening",value:json_string(s:match r.fastening {FasteningUndetermined=>"undetermined: keyhole slot geometry and the stud or screw form are unmeasured"})),
  json_kv(key:"coverage",value:json_string(s:match r.coverage {KeyholePadsOnly=>"keyhole pads only; square pads, riser holes and threaded standoffs are not measured"})),
