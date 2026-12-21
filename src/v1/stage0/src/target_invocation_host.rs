@@ -1837,6 +1837,11 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     // answer) is the instrument's judgment and not the host's.
     const CASE_ROW: &str = "interpreted_serve_probe_case_row";
     const READY_ROUTE: &str = "interpreted_serve_probe_ready_route_for_entry";
+    // THE HERMETIC STAGING ROUTE (node://demand-serve-program-image, operator ruling 2026-12-21): the
+    // model owns what a probe arm may read -- the host asks these two folds and hands the answer to the
+    // door on every exchange.
+    const STAGE_FOLD: &str = "interpreted_serve_probe_stage_receipts";
+    const PROBE_ROOT_HEADER: &str = "interpreted_serve_probe_instance_root_header";
     const IDLE_WAIT: &str = "interpreted_serve_probe_idle_wait_ms";
     const SAMPLING_METHOD: &str = "interpreted_serve_probe_sampling_method";
     // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
@@ -1868,6 +1873,8 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             ARM_ATTRIBUTION,
             CASE_ROW,
             READY_ROUTE,
+            STAGE_FOLD,
+            PROBE_ROOT_HEADER,
             IDLE_WAIT,
             SAMPLING_METHOD,
         ],
@@ -2183,6 +2190,107 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         }
     };
     let door_note = staged_exe.display().to_string();
+    // HERMETIC ARMS (node://demand-serve-program-image, operator ruling 2026-12-21): a roadmap door's
+    // program answers the served-document routes ONLY from receipts this run staged, under its own
+    // stage directory, through the model's own served-observation write route -- never from an ambient
+    // host path (a test arm reading /opt/gunbc on srv1 was a production read, found 2026-12-21). The
+    // host creates the empty root; the MODEL writes every byte under it. The root is named to the arm
+    // in a request header on every exchange, and the model's staged handler refuses, BEFORE READING
+    // ANYTHING, an arm that carried no root or a root that is not there. A staging failure refuses the
+    // run loudly -- it never degrades into serving from state nobody staged.
+    let staged_instance_root = stage_dir.join("probe-instance");
+    let probe_headers: Vec<(String, String)> = if handler.ends_with("roadmap_serve_handle_staged") {
+        let refuse_stage_fold = |cause: String| InvocationOutcome {
+            termination: Termination::SubjectUnreached,
+            message: format!("{label_name}: the probe staging route failed: {cause}"),
+        };
+        let staged_header = match crate::v1_interpreter::evaluate_entry(
+            &ctx,
+            PROBE_ROOT_HEADER,
+            &[],
+        ) {
+            Ok(value) => match text(&value) {
+                Some(name) => name,
+                None => {
+                    let _ = std::fs::remove_dir_all(&stage_dir);
+                    return InvocationOutcome {
+                        termination: Termination::SubjectUnreached,
+                        message: format!(
+                            "{label_name}: the probe staged-instance-root header name is not a String"
+                        ),
+                    };
+                }
+            },
+            Err(cause) => {
+                let _ = std::fs::remove_dir_all(&stage_dir);
+                return refuse_stage_fold(format!("{cause}"));
+            }
+        };
+        if let Err(cause) = std::fs::create_dir_all(staged_instance_root.join("receipts")) {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            return InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!(
+                    "{label_name}: refused: could not create the staged instance root {}: {cause}",
+                    staged_instance_root.display()
+                ),
+            };
+        }
+        let observed_at = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            Ok(elapsed) => format!("{}", elapsed.as_millis()),
+            Err(cause) => {
+                let _ = std::fs::remove_dir_all(&stage_dir);
+                return InvocationOutcome {
+                    termination: Termination::Refused,
+                    message: format!(
+                        "{label_name}: refused: the probe clock could not be read to stage receipts: {cause}"
+                    ),
+                };
+            }
+        };
+        match crate::v1_interpreter::evaluate_entry(
+            &ctx,
+            STAGE_FOLD,
+            &[
+                (
+                    Some("instance_root".to_string()),
+                    crate::v1_interpreter::str_value(staged_instance_root.display().to_string()),
+                ),
+                (
+                    Some("observed_at".to_string()),
+                    crate::v1_interpreter::str_value(observed_at),
+                ),
+            ],
+        ) {
+            Ok(value) => match text(&value) {
+                Some(outcome) if outcome == "staged" => {
+                    vec![(staged_header, staged_instance_root.display().to_string())]
+                }
+                Some(reason) => {
+                    let _ = std::fs::remove_dir_all(&stage_dir);
+                    return InvocationOutcome {
+                        termination: Termination::SubjectUnreached,
+                        message: format!(
+                            "{label_name}: the probe could not stage its served-observation receipts: {reason}"
+                        ),
+                    };
+                }
+                None => {
+                    let _ = std::fs::remove_dir_all(&stage_dir);
+                    return InvocationOutcome {
+                        termination: Termination::SubjectUnreached,
+                        message: format!("{label_name}: the probe staging outcome is not a String"),
+                    };
+                }
+            },
+            Err(cause) => {
+                let _ = std::fs::remove_dir_all(&stage_dir);
+                return refuse_stage_fold(format!("{cause}"));
+            }
+        }
+    } else {
+        Vec::new()
+    };
     let templates = need!(a_string_list(
         need!(ask_entry(SUBJECT_TEMPLATES)),
         "the parameterised templates"
@@ -2202,6 +2310,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         admit_deadline_ms,
         &announce_prefix,
         &announce_suffix,
+        &probe_headers,
     ) {
         Ok(door) => door,
         Err(outcome) => {
@@ -2321,6 +2430,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         admit_deadline_ms,
         &announce_prefix,
         &announce_suffix,
+        &probe_headers,
     ) {
         Ok(door) => door,
         Err(outcome) => {
@@ -3321,7 +3431,11 @@ fn interpreted_serve_canned_answer(
     interpreted_serve_framed_response(raw.as_bytes(), "the canned arm's route")
 }
 
-fn interpreted_serve_http_exchange(port: u16, path: &str) -> Result<(i64, String, String), String> {
+fn interpreted_serve_http_exchange(
+    port: u16,
+    path: &str,
+    extra_headers: &[(String, String)],
+) -> Result<(i64, String, String), String> {
     use std::io::{Read, Write};
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
         .map_err(|cause| format!("connecting to the door for {path}: {cause}"))?;
@@ -3331,9 +3445,16 @@ fn interpreted_serve_http_exchange(port: u16, path: &str) -> Result<(i64, String
     // THE REQUEST, with the host the door's own dispatch reads and `Connection: close` so the response's
     // end is an EOF and not a timeout. The path is sent as the reader named it -- no percent-encoding, no
     // query, no rewriting -- because the parity asked is of THAT path.
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: gunbc-interpreted-serve-parity\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+    let mut request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: gunbc-interpreted-serve-parity\r\nAccept: */*\r\n"
     );
+    // THE STAGED-ROOT HEADER (node://demand-serve-program-image, operator ruling 2026-12-21): every
+    // exchange with a roadmap door carries the root this run staged, so the arm serves only from it;
+    // the model's staged handler refuses an arm that carries none. Empty elsewhere.
+    for (name, value) in extra_headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    request.push_str("Connection: close\r\n\r\n");
     stream
         .write_all(request.as_bytes())
         .map_err(|cause| format!("write: {cause}"))?;
@@ -3574,6 +3695,9 @@ struct InterpretedServeDoor {
     reread_statuses: Vec<i64>,
     reread_bodies: Vec<String>,
     reread_identities: Vec<String>,
+    /// THE HEADERS EVERY EXCHANGE WITH THIS DOOR CARRIES (the staged-instance root for a roadmap door;
+    /// empty for a door whose binding needs none). Set at start, read by `send` and `measure`.
+    probe_headers: Vec<(String, String)>,
     launched: std::time::Instant,
     measurements: Vec<String>,
 }
@@ -3597,7 +3721,7 @@ impl InterpretedServeDoor {
     /// two answers, and nothing may be compared after it.
     fn send(&mut self, paths: &[String], reread: bool) -> Result<(), InvocationOutcome> {
         for path in paths {
-            match interpreted_serve_http_exchange(self.port, path) {
+            match interpreted_serve_http_exchange(self.port, path, &self.probe_headers) {
                 Ok((status, body, identity)) => {
                     if reread {
                         self.reread_statuses.push(status);
@@ -3683,7 +3807,7 @@ impl InterpretedServeDoor {
                     )));
                 }
             }
-            match interpreted_serve_http_exchange(self.port, ready_route) {
+            match interpreted_serve_http_exchange(self.port, ready_route, &self.probe_headers) {
                 Ok((status, _, _)) => {
                     break (self.launched.elapsed().as_millis() as u64, status);
                 }
@@ -3778,6 +3902,7 @@ fn interpreted_serve_door_start(
     admit_deadline_ms: u64,
     announce_prefix: &str,
     announce_suffix: &str,
+    probe_headers: &[(String, String)],
 ) -> Result<InterpretedServeDoor, InvocationOutcome> {
     use std::io::Read;
     let refuse = |termination: Termination, cause: String| {
@@ -3917,6 +4042,7 @@ fn interpreted_serve_door_start(
         reread_statuses: Vec::new(),
         reread_bodies: Vec::new(),
         reread_identities: Vec::new(),
+        probe_headers: probe_headers.to_vec(),
         launched,
         measurements: Vec::new(),
     })
@@ -9640,6 +9766,7 @@ mod interpreted_serve_lifecycle_tests {
             10_000,
             prefix,
             suffix,
+            &[],
         ) {
             Ok(door) => door,
             Err(cause) => panic!("the control's door did not start: {}", cause.message),

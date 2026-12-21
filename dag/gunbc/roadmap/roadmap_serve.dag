@@ -2,7 +2,11 @@ module gunbc.roadmap.roadmap_serve
 
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of, issue_query_response_body }
-import gunbc.roadmap.roadmap_served_observation { IssueQueryRows, served_observation_body_digest }
+import gunbc.roadmap.roadmap_served_observation {
+  IssueQueryRows, served_observation_body_digest,
+  ServedObservationSnapshot, ServedObservationSurface, ServedObservationSource,
+  served_observation_write_for_instance,
+}
 import gunbc.roadmap.roadmap_view_preferences { issue_view_preferences_of, issue_view_preferences_json }
 import gunbc.roadmap.roadmap_view_preference_store { issue_view_store_key, issue_view_store_root, issue_view_store_read, issue_view_store_save, IssueViewAbsent, IssueViewFound, IssueViewUnread, IssueViewSaveOk, IssueViewSaveConflict, IssueViewSaveRefused }
 import gunbc.auth.request_authentication { ServeActionSaveOwnView }
@@ -248,6 +252,7 @@ import gunbc.roadmap.roadmap_belt_obligation {
 import gunbc.roadmap.dashboard_provider_readiness { dashboard_provider_readiness_json }
 import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_health_schema,
+  interpreted_serve_probe_dashboard_instance,
   dashboard_instance_dispatch_start_requires_operator_session,
   HostDashboardInstance,
   srv1_live_dashboard_instance,
@@ -1888,6 +1893,88 @@ fn roadmap_serve_handle_over(
         instance: instance, plan: plan, daily_body: daily_body, method_label: method, path: path, body: body,
         tailscale_identity: tailscale_identity, ingress: ingress, cookie_header: cookie_header, release_revision: release_revision,
       ))
+  }
+}
+
+
+data interpreted_serve_probe_instance_root_header: String = "x-gunbc-probe-instance-root"
+
+fn interpreted_serve_probe_staged_instance(instance_root: String) -> HostDashboardInstance {
+  interpreted_serve_probe_dashboard_instance(instance_root: instance_root)
+}
+
+fn interpreted_serve_probe_staged_surfaces() -> List<ServedObservationSurface> {
+  [
+    ServedObservationSurface { kind: DailyPage, status: 200, body: "gunbc interpreted-serve parity probe staged daily page\n" },
+    ServedObservationSurface { kind: AttemptsJson, status: 200, body: "gunbc interpreted-serve parity probe staged attempts json\n" },
+    ServedObservationSurface { kind: WorkflowJson, status: 200, body: "gunbc interpreted-serve parity probe staged workflow json\n" },
+    ServedObservationSurface { kind: IssueQueryRows, status: 200, body: "gunbc interpreted-serve parity probe staged issue query rows\n" },
+    ServedObservationSurface { kind: SessionsJson, status: 200, body: "gunbc interpreted-serve parity probe staged sessions json\n" },
+    ServedObservationSurface { kind: StandingsJson, status: 200, body: "gunbc interpreted-serve parity probe staged standings json\n" },
+    ServedObservationSurface { kind: ProjectionJson, status: 200, body: "gunbc interpreted-serve parity probe staged projection json\n" },
+    ServedObservationSurface { kind: ClaimBalanceJson, status: 200, body: "gunbc interpreted-serve parity probe staged claim balance json\n" },
+  ]
+}
+
+fn interpreted_serve_probe_stage_receipts(instance_root: String, observed_at: String) -> String {
+  let instance = interpreted_serve_probe_staged_instance(instance_root: instance_root)
+  let snapshot = ServedObservationSnapshot {
+    observed_at: observed_at,
+    source: ServedObservationSource {
+      source_head: "interpreted-serve-parity-probe",
+      release_identity: "interpreted-serve-parity-probe",
+      acceptance_log_head: "interpreted-serve-parity-probe",
+      acceptance_log_refusal: "interpreted-serve-parity-probe",
+      release_record_standing: "interpreted-serve-parity-probe",
+      release_record_source: "interpreted-serve-parity-probe",
+      release_record_artifact: "interpreted-serve-parity-probe",
+    },
+    surfaces: interpreted_serve_probe_staged_surfaces(),
+  }
+  match served_observation_write_for_instance(instance: instance, snapshot: snapshot) {
+    BeltPassRecorded => "staged"
+    BeltPassDeferred { reason: reason } => reason
+    BeltPassRefused { reason: reason } => reason
+    BeltPassFailed { reason: reason } => reason
+  }
+}
+
+fn roadmap_serve_handle_staged(
+  method: String,
+  path: String,
+  body: String,
+  tailscale_identity: String,
+  request_headers: List<ServeRequestHeader>,
+  release_revision: CommitSha,
+) -> ServeWireResponse {
+  match serve_request_header_reading(headers: request_headers, name: interpreted_serve_probe_instance_root_header) {
+    ServeRequestHeaderAbsent =>
+      serve_wire_response(r: serve_text_response(status: 503, content_type: text_plain_utf8, body: "interpreted-serve-parity: this arm carried no probe staged instance root header; it read nothing\n"))
+    ServeRequestHeaderRepeated { occurrences: _ } =>
+      serve_wire_response(r: serve_text_response(status: 503, content_type: text_plain_utf8, body: "interpreted-serve-parity: this arm carried the probe staged instance root header more than once; it read nothing\n"))
+    ServeRequestHeaderSingle { value: instance_root } => {
+      let listed = Filesystem.List(path: instance_root as FilePath)
+      if !listed.success {
+        serve_wire_response(r: serve_text_response(
+          status: 503, content_type: text_plain_utf8,
+          body: join(["interpreted-serve-parity: this arm's probe staged instance root ", instance_root, " is not there; it read nothing: ", listed.error, "\n"], ""),
+        ))
+      } else {
+        let instance = interpreted_serve_probe_staged_instance(instance_root: instance_root)
+        roadmap_serve_handle_over(
+          instance: instance,
+          plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
+          daily_body: DailyBodyRenderedUnderThisPlan,
+          method: method,
+          path: path,
+          body: body,
+          tailscale_identity: tailscale_identity,
+          ingress: IngressUnattested,
+          request_headers: request_headers,
+          release_revision: release_revision,
+        )
+      }
+    }
   }
 }
 
