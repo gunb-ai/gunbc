@@ -1467,7 +1467,7 @@ mod fixture_closure_union_tests {
     ///
     /// `__stderr_complete_limit` is planted in the specimen. The production
     /// Complete bind (`emit_shell_stderr_policy_binding` →
-    /// `v1_rt::read_host_budget_bytes()`) is not compiled here: a standalone
+    /// `crate::memory_governor::read_host_budget_bytes()`) is not compiled here: a standalone
     /// rustc specimen cannot link the crate, and this harness does not call that
     /// function. Deleting the bind's `read_host_budget_bytes` call does not turn
     /// these tests red. That host-budget route is uncovered (review 78366,

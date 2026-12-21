@@ -1515,57 +1515,53 @@ pub(crate) fn typed_module_content_key(
 
 /// An override takes precedence. An external executor gets the floor and an
 /// unreadable budget refuses. A declared-only or Darwin budget is degraded.
+/// Every one of those rules is `gunbc.typed_module_cache_capacity`'s, emitted into the seed as
+/// `crate::gunbc_typed_module_cache_capacity`: the cap, its basis, the refusal and the degraded
+/// verdict all come from that authority's functions. What is left here is the operator-facing
+/// rendering — the diagnostic sentences and the env var read.
 pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
-    use crate::gunbc_host_memory_policy as policy;
+    use crate::gunbc_typed_module_cache_capacity as cache;
 
     let requested = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES")
         .ok()
-        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
         .unwrap_or_default();
-    // Values above the signed DAG range are already above the entry ceiling.
-    let cap = policy::typed_cache_override(i64::try_from(requested).unwrap_or(i64::MAX));
-    if cap > 0 {
-        return Ok((
-            cap as usize,
-            "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".into(),
-            false,
-        ));
-    }
     let resolution = crate::memory_governor::read_host_budget_resolution();
-    let source_label = resolution.label();
-    use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
-    use crate::v1_rt::HostBudgetJoin;
-    let (budget_bytes, degraded) = match &resolution {
-        HostBudgetResolution::ExternallyBounded { .. } => {
+    let source_label = crate::memory_governor::host_budget_resolution_label(resolution.clone());
+    let cap = cache::typed_module_cache_entry_cap_with_override(requested, resolution.clone());
+    match cap.as_ref() {
+        cache::TypedModuleCacheCap::CapEntryRefused { reason } => Err(format!(
+            "HostBudgetUnreadable: no modeled host memory source answered ({reason}). \
+             The typed-module cache cap bounds the memory used to RESOLVE the corpus, so an \
+             unknown budget cannot be defaulted — the previous default was the ceiling, which \
+             OOM-killed this process rather than refusing, and the MemAvailable arm that \
+             replaced it substituted the MACHINE's memory for this slot's and was SIGKILLed \
+             at rc=137 instead. Configure the executor to expose a cgroup memory limit; \
+             GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling \
+             (dag/gunbc/host/host_budget_source.dag)."
+        )),
+        cache::TypedModuleCacheCap::CapEntriesExternallyBounded { entries, .. } => {
             eprintln!(
                 "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
             );
-            // External containment supplies no byte reading. Use the policy floor.
-            return Ok((policy::typed_cache_floor() as usize, source_label, false));
+            Ok((*entries as usize, source_label, false))
         }
-        HostBudgetResolution::Local(HostBudgetJoin::Unreadable { reason }) => {
-            return Err(format!(
-                "HostBudgetUnreadable: no modeled host memory source answered ({reason}). \
-                 The typed-module cache cap bounds the memory used to RESOLVE the corpus, so an \
-                 unknown budget cannot be defaulted — the previous default was the ceiling, which \
-                 OOM-killed this process rather than refusing, and the MemAvailable arm that \
-                 replaced it substituted the MACHINE's memory for this slot's and was SIGKILLed \
-                 at rc=137 instead. Configure the executor to expose a cgroup memory limit; \
-                 GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling \
-                 (dag/gunbc/host/host_budget_source.dag)."
-            ));
+        cache::TypedModuleCacheCap::CapEntries { entries, basis } => {
+            let label = if matches!(
+                basis,
+                cache::TypedModuleCacheCapBasis::CapBasisOperatorOverride
+            ) {
+                "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".to_string()
+            } else {
+                source_label.clone()
+            };
+            Ok((
+                *entries as usize,
+                label,
+                cache::typed_module_cache_cap_degraded(cap.clone(), resolution.clone()),
+            ))
         }
-        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
-            effective_bytes,
-            source,
-            ..
-        }) => (*effective_bytes, source.is_degraded()),
-        HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified {
-            requested_bytes, ..
-        }) => (*requested_bytes, true),
-    };
-    let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
-    Ok((cap as usize, source_label, degraded))
+    }
 }
 
 /// The typed-cache cap for `index`, sampled exactly ONCE for this index's

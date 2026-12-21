@@ -92,8 +92,15 @@ fn usage(message: &str) -> Status {
 
 fn begin() -> Result<(), ExitCode> {
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
-    eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
-    if crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {
+    eprintln!(
+        "{}",
+        crate::gunbc_host_memory_cgroup_binding::cgroup_bind_decision_note(bind.clone())
+    );
+    if crate::gunbc_host_memory_cgroup_binding::cgroup_bind_decision_refusal_diagnostic(
+        bind.clone(),
+    )
+    .is_some()
+    {
         return Err(ExitCode::FAILURE);
     }
 

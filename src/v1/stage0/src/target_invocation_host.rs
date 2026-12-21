@@ -5028,8 +5028,15 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     // root, and the climb is gunbc.guarantee_stall native_step_trip_awaits_fleet_job_cgroup_stall).
     // A refused bind stops the line: the run asked to be bounded and is not.
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
-    eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
-    if let Some(diagnostic) = crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind) {
+    eprintln!(
+        "{}",
+        crate::gunbc_host_memory_cgroup_binding::cgroup_bind_decision_note(bind.clone())
+    );
+    if let Some(diagnostic) =
+        crate::gunbc_host_memory_cgroup_binding::cgroup_bind_decision_refusal_diagnostic(
+            bind.clone(),
+        )
+    {
         return InvocationOutcome {
             termination: Termination::Refused,
             message: diagnostic,
@@ -5161,24 +5168,24 @@ fn memory_envelope_decision(
             cause: MemoryEnvelopeRefusalCause::GrainUnknown { raw: raw.clone() },
         },
         MemoryEnvelopeRequirement::NotRequested => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
+            Bind::BindApplicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
+            Bind::BindUnnecessaryLimitAlreadyBinds { .. } => {
                 bounded_or_absent(MemoryEnvelopeGrain::Existing)
             }
-            Bind::NotRequested => MemoryEnvelopeDecision::NotRequired,
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
+            Bind::BindNotRequested => MemoryEnvelopeDecision::NotRequired,
+            Bind::BindRefused { .. } => MemoryEnvelopeDecision::Refused {
                 cause: MemoryEnvelopeRefusalCause::Absent {
                     grain: MemoryEnvelopeGrain::Leaf,
                 },
             },
         },
         MemoryEnvelopeRequirement::SlotRequired => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
+            Bind::BindApplicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
+            Bind::BindUnnecessaryLimitAlreadyBinds { .. } => {
                 bounded_or_absent(MemoryEnvelopeGrain::Existing)
             }
-            Bind::NotRequested => bounded_or_absent(MemoryEnvelopeGrain::Slot),
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
+            Bind::BindNotRequested => bounded_or_absent(MemoryEnvelopeGrain::Slot),
+            Bind::BindRefused { .. } => MemoryEnvelopeDecision::Refused {
                 cause: MemoryEnvelopeRefusalCause::Absent {
                     grain: MemoryEnvelopeGrain::Leaf,
                 },
@@ -5230,7 +5237,7 @@ fn memory_envelope_requirement(
     // the first version used answers where counters may be read, never whether anything bounds them.
     let binding_dir = crate::memory_governor::binding_cap_cgroup_dir();
     let required_by = match (&requirement, bind) {
-        (MemoryEnvelopeRequirement::SlotRequired, Bind::NotRequested) => {
+        (MemoryEnvelopeRequirement::SlotRequired, Bind::BindNotRequested) => {
             format!("{MEMORY_ENVELOPE_REQUIRED_ENV}={MEMORY_ENVELOPE_SLOT_VALUE}")
         }
         (MemoryEnvelopeRequirement::SlotRequired, _) => format!(
@@ -5383,11 +5390,11 @@ mod memory_envelope_tests {
     };
 
     fn existing() -> Bind {
-        Bind::UnnecessaryLimitAlreadyBinds {
-            source: HostBudgetSource::CgroupMemoryMax {
+        Bind::BindUnnecessaryLimitAlreadyBinds {
+            source: Rc::new(HostBudgetSource::BudgetSourceCgroupMemoryMax {
                 cgroup_dir: "/sys/fs/cgroup/system.slice/actions-runner@srv4-15.service"
                     .to_string(),
-            },
+            }),
         }
     }
 
@@ -5413,7 +5420,7 @@ mod memory_envelope_tests {
     #[allow(non_snake_case)]
     fn RED_a_slot_requirement_with_no_numeric_max_refuses_as_absent() {
         let d = memory_envelope_decision(
-            &Bind::NotRequested,
+            &Bind::BindNotRequested,
             &MemoryEnvelopeRequirement::SlotRequired,
             false,
         );
@@ -5431,7 +5438,7 @@ mod memory_envelope_tests {
     fn a_slot_requirement_under_a_numeric_max_is_bounded_at_the_slot() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::NotRequested,
+                &Bind::BindNotRequested,
                 &MemoryEnvelopeRequirement::SlotRequired,
                 true
             ),
@@ -5446,7 +5453,7 @@ mod memory_envelope_tests {
         for binds in [true, false] {
             assert_eq!(
                 memory_envelope_decision(
-                    &Bind::NotRequested,
+                    &Bind::BindNotRequested,
                     &MemoryEnvelopeRequirement::NotRequested,
                     binds
                 ),
@@ -5459,7 +5466,7 @@ mod memory_envelope_tests {
     fn binds_are_bounded_at_their_own_grains() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
+                &Bind::BindApplicable { bound: 1 },
                 &MemoryEnvelopeRequirement::NotRequested,
                 true
             ),
@@ -5478,7 +5485,7 @@ mod memory_envelope_tests {
     #[test]
     #[allow(non_snake_case)]
     fn RED_a_refused_bind_and_an_unknown_value_refuse() {
-        let refused = Bind::Refused {
+        let refused = Bind::BindRefused {
             cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
         };
         assert!(matches!(
@@ -5491,7 +5498,7 @@ mod memory_envelope_tests {
         ));
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
+                &Bind::BindApplicable { bound: 1 },
                 &MemoryEnvelopeRequirement::Unreadable {
                     raw: "leaf".to_string()
                 },
@@ -5525,7 +5532,7 @@ mod memory_envelope_tests {
     fn RED_an_applied_or_existing_bind_over_no_numeric_max_refuses_at_its_grain() {
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
+                &Bind::BindApplicable { bound: 1 },
                 &MemoryEnvelopeRequirement::NotRequested,
                 false
             ),

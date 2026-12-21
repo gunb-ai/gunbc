@@ -2,7 +2,7 @@ module test.claim.host.memory_cgroup_binding_witness
 
 import std.measure { byte_size, byte_size_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_budget_source {
+import gunbc.host.host_budget_resolution {
   HostBudgetObservation,
   HostBudgetObserved,
   BudgetSourceCgroupMemoryHigh,
@@ -29,6 +29,7 @@ import gunbc.host.memory_cgroup_binding {
   cgroup_bind_decision_refuses,
   cgroup_bind_decision_writes,
   cgroup_bind_decision_refusal_text,
+  cgroup_bind_decision_refusal_diagnostic,
   cgroup_bind_decision_note,
 }
 
@@ -267,4 +268,55 @@ test fn RED_an_unreadable_current_usage_refuses() -> Bool {
   )
   cgroup_bind_decision_refuses(d: decision)
     && !cgroup_bind_decision_writes(d: decision)
+}
+
+test fn the_refusal_diagnostic_appears_only_where_the_line_stops() -> Bool {
+  let refused = cgroup_bind_decision(
+    request: Present { value: CgroupBindRequestUnreadable { raw: "twelve gigs" } },
+    existing: Absent,
+    machine_memory: Absent,
+    current_usage: Absent,
+    memory_controller_available: true,
+    cgroup_tree_writable: true
+  )
+  let bound = cgroup_bind_decision(
+    request: Present { value: ten_gib() },
+    existing: Absent,
+    machine_memory: Present { value: byte_size(count: 26448039936) },
+    current_usage: Present { value: byte_size(count: 1073741824) },
+    memory_controller_available: true,
+    cgroup_tree_writable: true
+  )
+  let already = cgroup_bind_decision(
+    request: Present { value: ten_gib() },
+    existing: Present { value: memory_max_bound_observation() },
+    machine_memory: Present { value: byte_size(count: 26448039936) },
+    current_usage: Present { value: byte_size(count: 1073741824) },
+    memory_controller_available: true,
+    cgroup_tree_writable: true
+  )
+  let silent = cgroup_bind_decision(
+    request: Absent,
+    existing: Absent,
+    machine_memory: Present { value: byte_size(count: 7838253056) },
+    current_usage: Present { value: byte_size(count: 1073741824) },
+    memory_controller_available: false,
+    cgroup_tree_writable: false
+  )
+  match cgroup_bind_decision_refusal_diagnostic(d: refused) {
+    Present { value: text } =>
+      string_contains(s: text, pattern: "MemoryCgroupBindRefused")
+        && string_contains(s: text, pattern: "twelve gigs")
+    Absent => false
+  }
+    && is_absent_diagnostic(d: bound)
+    && is_absent_diagnostic(d: already)
+    && is_absent_diagnostic(d: silent)
+}
+
+fn is_absent_diagnostic(d: CgroupBindDecision) -> Bool {
+  match cgroup_bind_decision_refusal_diagnostic(d: d) {
+    Present { value: _ } => false
+    Absent => true
+  }
 }

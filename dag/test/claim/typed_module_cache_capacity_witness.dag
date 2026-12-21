@@ -2,12 +2,14 @@ module test.claim.typed_module_cache_capacity_witness
 
 import std.types { String, Int, NonEmptyStr }
 import std.measure { byte_size }
-import gunbc.host.host_budget_source {
+import gunbc.host.host_budget_resolution {
   HostBudgetResolution,
   HostBudgetResolved,
   HostBudgetUnreadable,
   HostBudgetExternallyBounded,
   BudgetSourceCgroupMemoryMax,
+  BudgetSourceDarwinPhysicalMemory,
+  HostBudgetDeclaredUnverified,
   host_budget_resolved_observation,
 }
 import gunbc.typed_module_cache_capacity {
@@ -15,6 +17,9 @@ import gunbc.typed_module_cache_capacity {
   CapEntries,
   CapEntryRefused,
   CapEntriesExternallyBounded,
+  CapBasisDerivedFromBudget,
+  CapBasisOperatorOverride,
+  typed_module_cache_cap_degraded,
   typed_module_cache_entry_cap,
   typed_module_cache_entry_cap_with_override,
   typed_module_cache_entries_floor,
@@ -48,10 +53,56 @@ fn unreadable_budget() -> HostBudgetResolution {
 
 fn cap_entries_or(c: TypedModuleCacheCap, fallback: Int) -> Int {
   match c {
-    CapEntries { entries: n } => n
+    CapEntries { entries: n, basis: _ } => n
     CapEntryRefused { reason: _ } => fallback
     CapEntriesExternallyBounded { entries: _, run_id: _ } => fallback
   }
+}
+
+test fn the_derived_cap_names_the_budget_as_its_basis() -> Bool {
+  match typed_module_cache_entry_cap(r: ordinary_budget()) {
+    CapEntries { entries: _, basis: CapBasisDerivedFromBudget } => true
+    _ => false
+  }
+}
+
+test fn an_override_cap_names_the_operator_as_its_basis() -> Bool {
+  match typed_module_cache_entry_cap_with_override(override_entries: 400, r: ordinary_budget()) {
+    CapEntries { entries: n, basis: CapBasisOperatorOverride } => n == 400
+    _ => false
+  }
+}
+
+test fn a_machine_shared_reading_is_degraded_and_a_private_bound_is_not() -> Bool {
+  let darwin = host_budget_resolved_observation(
+    source: BudgetSourceDarwinPhysicalMemory,
+    bytes: byte_size(count: 17179869184)
+  )
+  typed_module_cache_cap_degraded(
+    c: typed_module_cache_entry_cap(r: darwin),
+    r: darwin
+  )
+    && !typed_module_cache_cap_degraded(
+      c: typed_module_cache_entry_cap(r: ordinary_budget()),
+      r: ordinary_budget()
+    )
+}
+
+test fn a_cap_from_an_unverified_declaration_is_degraded() -> Bool {
+  let declared = HostBudgetDeclaredUnverified {
+    requested_bytes: byte_size(count: 10737418240),
+    reason: "no observed private memory.high or memory.max to verify the request against"
+  }
+  typed_module_cache_cap_degraded(c: typed_module_cache_entry_cap(r: declared), r: declared)
+}
+
+test fn an_override_cap_is_never_degraded_and_external_containment_is_not() -> Bool {
+  let bounded = HostBudgetExternallyBounded { run_id: "bb77f2ae-888b-4f04-9bef-6dab045b1548" as NonEmptyStr }
+  !typed_module_cache_cap_degraded(
+    c: typed_module_cache_entry_cap_with_override(override_entries: 400, r: ordinary_budget()),
+    r: ordinary_budget()
+  )
+    && !typed_module_cache_cap_degraded(c: typed_module_cache_entry_cap(r: bounded), r: bounded)
 }
 
 test fn ordinary_budget_derives_the_quotient() -> Bool {
@@ -70,7 +121,7 @@ test fn a_huge_budget_clamps_down_to_the_ceiling() -> Bool {
 
 test fn unreadable_budget_refuses_rather_than_defaulting() -> Bool {
   match typed_module_cache_entry_cap(r: unreadable_budget()) {
-    CapEntries { entries: _ } => false
+    CapEntries { entries: _, basis: _ } => false
     CapEntryRefused { reason: _ } => true
     CapEntriesExternallyBounded { entries: _, run_id: _ } => false
   }
@@ -106,7 +157,7 @@ test fn a_zero_override_falls_through_to_the_derived_cap() -> Bool {
 
 test fn a_zero_override_on_an_unreadable_budget_still_refuses() -> Bool {
   match typed_module_cache_entry_cap_with_override(override_entries: 0, r: unreadable_budget()) {
-    CapEntries { entries: _ } => false
+    CapEntries { entries: _, basis: _ } => false
     CapEntryRefused { reason: _ } => true
     CapEntriesExternallyBounded { entries: _, run_id: _ } => false
   }
@@ -116,7 +167,7 @@ test fn an_externally_bounded_executor_does_not_reuse_derived_cap_entries() -> B
   match typed_module_cache_entry_cap(
     r: HostBudgetExternallyBounded { run_id: "bb77f2ae-888b-4f04-9bef-6dab045b1548" as NonEmptyStr }
   ) {
-    CapEntries { entries: _ } => false
+    CapEntries { entries: _, basis: _ } => false
     CapEntryRefused { reason: _ } => false
     CapEntriesExternallyBounded { entries: n, run_id: id } =>
       n == typed_module_cache_entries_floor

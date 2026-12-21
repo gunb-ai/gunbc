@@ -5,9 +5,10 @@ import gunbc.host.memory_policy {
   BindAtOrAboveMachine, BindUsageUnknown, BindAtOrBelowUsage, BindInRange,
 }
 import std.types { NonEmptyStr, String, Bool }
+import std.optional { Present, Absent }
 import std.measure { ByteSize, byte_size_count }
 import std.disposition { Disposition, Terminal }
-import gunbc.host.host_budget_source {
+import gunbc.host.host_budget_resolution {
   HostBudgetSource,
   HostBudgetObservation,
   HostBudgetObserved,
@@ -187,6 +188,16 @@ fn cgroup_bind_decision_refusal_text(d: CgroupBindDecision) -> String {
     BindApplicable { bound: _ } => ""
     BindRefused { cause: cause } =>
       concat("MemoryCgroupBindRefused: ", cgroup_bind_refusal_cause_text(c: cause) as String)
+  }
+}
+
+fn cgroup_bind_decision_refusal_diagnostic(d: CgroupBindDecision) -> String? {
+  match d {
+    BindNotRequested => Absent
+    BindUnnecessaryLimitAlreadyBinds { source: _ } => Absent
+    BindApplicable { bound: _ } => Absent
+    BindRefused { cause: cause } =>
+      Present { value: cgroup_bind_decision_refusal_text(d: d) }
   }
 }
 

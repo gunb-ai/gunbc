@@ -1,63 +1,57 @@
 module test.claim.host.host_budget_source_witness
 
-import std.types { String, List, NonEmptyStr }
-import std.measure { byte_size, byte_size_count }
+import std.types { String, List }
 import std.algebra { string_contains }
-import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
+import std.os.types {
+  KernelFamily,
+  Linux,
+  Darwin,
+  WindowsNt,
+  LinuxGuestOnWindows,
+}
 import extdeps.linux.cgroup_v2 { kernel_provides_cgroup_v2 }
 import extdeps.linux.procfs {
-  ProcfsPath,
-  ProcMeminfo,
-  ProcSelfStatus,
-  ProcSelfCgroup,
-  ProcSwaps,
   ProcfsAvailable,
   ProcfsAbsentOnKernel,
   kernel_provides_procfs,
   procfs_availability,
   procfs_availability_is_available,
-  procfs_path_provision, ProvidedByEveryLinuxKernel, ProvidedWhenConfigured, ProvisionNotYetQualified,
-  ProcfsConditionalOnKernelConfig, ProcfsProvisionUnqualified, ProcNetPnp, ProcNetUnix,
+  procfs_path_provision,
+  ProvidedByEveryLinuxKernel,
+  ProvidedWhenConfigured,
+  ProvisionNotYetQualified,
+  ProcfsConditionalOnKernelConfig,
+  ProcfsProvisionUnqualified,
+  ProcNetPnp,
+  ProcNetUnix,
   procfs_paths_read_by_this_repository,
   procfs_path_literal,
 }
-import gunbc.host.host_budget_source {
+import gunbc.host.host_budget_resolution {
   HostBudgetSource,
   BudgetSourceCgroupMemoryHigh,
   BudgetSourceCgroupMemoryMax,
   BudgetSourceCgroupV1HierarchicalMemoryLimit,
   BudgetSourceDarwinPhysicalMemory,
-  HostBudgetResolution,
   HostBudgetResolved,
-  HostBudgetObserved,
   HostBudgetDeclaredUnverified,
   HostBudgetUnreadable,
   HostBudgetExternallyBounded,
-  KernelBudgetSourcing,
+  host_budget_source_is_degraded,
+  host_budget_source_bounds_this_process,
+  host_budget_resolution_bytes,
+  host_budget_source_label,
+}
+import gunbc.host.host_budget_source {
   SourcedStatically,
   SourcedAtRuntimeOrRefused,
   UnmodeledPlatform,
-  host_budget_source_is_degraded,
   host_budget_source_reads_procfs,
-  host_budget_source_bounds_this_process,
   host_budget_source_admissible_on_kernel,
   host_budget_source_admissible_as_bound_on_kernel,
   kernel_budget_sourcing,
   kernel_budget_sourcing_static_source,
-  host_budget_resolution_bytes,
-  host_budget_join,
-  host_budget_resolution_label,
-  HostBudgetCgroupObserved,
-  HostBudgetV1Observed,
-  HostBudgetV1Unlimited,
-  HostBudgetV1Unparseable,
   host_budget_unreadable_on_kernel,
-  host_budget_source_label,
-  effective_planning_budget,
-  host_budget_with_external_executor,
-}
-import gunbc.compute.user_work_standing {
-  ExternallyBoundedExecutor, CgroupUnreadable
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -116,24 +110,6 @@ test fn every_procfs_path_renders_an_absolute_proc_path() -> Bool {
     procfs_paths_read_by_this_repository,
     p => starts_with(s: procfs_path_literal(p: p) as String, prefix: "/proc/")
   )
-}
-
-test fn degraded_is_exactly_the_non_observed_sources() -> Bool {
-  !host_budget_source_is_degraded(s: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup" })
-    && !host_budget_source_is_degraded(s: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup" })
-    && host_budget_source_is_degraded(s: BudgetSourceDarwinPhysicalMemory)
-}
-
-test fn memory_high_is_an_observed_throttle_not_an_enforced_cap() -> Bool {
-  !host_budget_source_bounds_this_process(
-      s: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup" }
-    )
-    && host_budget_source_bounds_this_process(
-      s: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup" }
-    )
-    && host_budget_source_bounds_this_process(
-      s: BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: "/sys/fs/cgroup/memory" }
-    )
 }
 
 test fn RED_a_non_bounding_source_is_inadmissible_where_a_private_limit_exists() -> Bool {
@@ -242,78 +218,6 @@ test fn RED_unreadable_budget_yields_no_number_at_all() -> Bool {
   )
 }
 
-test fn a_resolved_budget_does_yield_its_bytes() -> Bool {
-  match host_budget_resolution_bytes(
-    r: HostBudgetResolved {
-      effective_bytes: byte_size(17179869184),
-      requested_bytes: none,
-      observation: HostBudgetObserved {
-        source: BudgetSourceDarwinPhysicalMemory,
-        bytes: byte_size(17179869184)
-      }
-    }
-  ) {
-    Present { value: b } => byte_size_count(b: b) == 17179869184
-    Absent => false
-  }
-}
-
-test fn an_unverified_declaration_remains_a_planning_number_without_becoming_resolved() -> Bool {
-  match host_budget_resolution_bytes(
-    r: HostBudgetDeclaredUnverified {
-      requested_bytes: byte_size(5368709120),
-      reason: "an environment assertion constrains no allocation"
-    }
-  ) {
-    Present { value: b } => byte_size_count(b: b) == 5368709120
-    Absent => false
-  }
-}
-
-test fn RED_operator_request_cannot_widen_an_observed_limit() -> Bool {
-  match effective_planning_budget(
-    requested: Present { value: byte_size(10737418240) },
-    observation: Present { value: HostBudgetObserved {
-      source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-      bytes: byte_size(8589934592)
-    } }
-  ) {
-    HostBudgetResolved {
-      effective_bytes: b,
-      requested_bytes: Present { value: requested },
-      observation: HostBudgetObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: _ }, bytes: observed }
-    } => byte_size_count(b: b) == 8589934592
-      && byte_size_count(b: requested) == 10737418240
-      && byte_size_count(b: observed) == 8589934592
-    HostBudgetResolved { effective_bytes: _, requested_bytes: _, observation: _ } => false
-    HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => false
-    HostBudgetUnreadable { reason: _ } => false
-    HostBudgetExternallyBounded { run_id: _ } => false
-  }
-}
-
-test fn operator_request_may_narrow_an_observed_limit() -> Bool {
-  match effective_planning_budget(
-    requested: Present { value: byte_size(5368709120) },
-    observation: Present { value: HostBudgetObserved {
-      source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-      bytes: byte_size(8589934592)
-    } }
-  ) {
-    HostBudgetResolved {
-      effective_bytes: b,
-      requested_bytes: Present { value: requested },
-      observation: HostBudgetObserved { source: BudgetSourceCgroupMemoryMax { cgroup_dir: _ }, bytes: observed }
-    } => byte_size_count(b: b) == 5368709120
-      && byte_size_count(b: requested) == 5368709120
-      && byte_size_count(b: observed) == 8589934592
-    HostBudgetResolved { effective_bytes: _, requested_bytes: _, observation: _ } => false
-    HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => false
-    HostBudgetUnreadable { reason: _ } => false
-    HostBudgetExternallyBounded { run_id: _ } => false
-  }
-}
-
 test fn no_selected_source_label_claims_a_path_its_kernel_lacks() -> Bool {
   all(
     all_kernels,
@@ -349,195 +253,4 @@ test fn the_unreadable_reason_names_both_the_missing_bound_and_the_remedy() -> B
         HostBudgetExternallyBounded { run_id: _ } => false
       }
   )
-}
-
-test fn RED_externally_bounded_executor_carries_the_run_id_and_no_number() -> Bool {
-  match host_budget_resolution_bytes(
-    r: host_budget_with_external_executor(
-      resolution: HostBudgetUnreadable { reason: "no planning request or observed memory limit" },
-      standing: ExternallyBoundedExecutor { run_id: "bb77f2ae-888b-4f04-9bef-6dab045b1548" }
-    )
-  ) {
-    Present { value: _ } => false
-    Absent => true
-  }
-}
-
-test fn an_unreadable_budget_without_an_executor_run_id_stays_unreadable() -> Bool {
-  match host_budget_with_external_executor(
-    resolution: HostBudgetUnreadable { reason: "no planning request or observed memory limit" },
-    standing: CgroupUnreadable
-  ) {
-    HostBudgetUnreadable { reason: _ } => true
-    HostBudgetResolved { effective_bytes: _, requested_bytes: _, observation: _ } => false
-    HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => false
-    HostBudgetExternallyBounded { run_id: _ } => false
-  }
-}
-
-test fn an_observed_budget_is_not_replaced_by_an_executor_run_id() -> Bool {
-  match host_budget_with_external_executor(
-    resolution: HostBudgetResolved {
-      effective_bytes: byte_size(8589934592),
-      requested_bytes: none,
-      observation: HostBudgetObserved {
-        source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-        bytes: byte_size(8589934592)
-      }
-    },
-    standing: ExternallyBoundedExecutor { run_id: "bb77f2ae-888b-4f04-9bef-6dab045b1548" }
-  ) {
-    HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } =>
-      byte_size_count(b: b) == 8589934592
-    HostBudgetDeclaredUnverified { requested_bytes: _, reason: _ } => false
-    HostBudgetUnreadable { reason: _ } => false
-    HostBudgetExternallyBounded { run_id: _ } => false
-  }
-}
-
-test fn the_tightest_cgroup_reading_wins_across_high_max_and_v1() -> Bool {
-  let joined = host_budget_join(
-    requested: none,
-    cgroup_high: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/high" }, bytes: 8589934592 } },
-    cgroup_max: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/max" }, bytes: 6442450944 } },
-    cgroup_v1: Present { value: HostBudgetV1Observed { cgroup_dir: "/v1", bytes: 4294967296 } },
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == Present { value: byte_size(count: 4294967296) }
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "cgroup v1 memory.stat hierarchical_memory_limit (/v1)=4294967296 bytes")
-}
-
-test fn an_operator_request_never_widens_an_observed_limit() -> Bool {
-  let joined = host_budget_join(
-    requested: Present { value: 8589934592 },
-    cgroup_high: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/high" }, bytes: 4294967296 } },
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == Present { value: byte_size(count: 4294967296) }
-}
-
-test fn an_operator_request_narrows_an_observed_limit_and_names_both_numbers() -> Bool {
-  let joined = host_budget_join(
-    requested: Present { value: 2147483648 },
-    cgroup_high: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/high" }, bytes: 4294967296 } },
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == Present { value: byte_size(count: 2147483648) }
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "effective planning minimum 2147483648 bytes (env request 2147483648; observed cgroup memory.high (/high)=4294967296 bytes)")
-}
-
-test fn an_unreadable_v1_hierarchical_limit_refuses_rather_than_losing_the_tightest_bound() -> Bool {
-  let joined = host_budget_join(
-    requested: none,
-    cgroup_high: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/high" }, bytes: 8589934592 } },
-    cgroup_max: none,
-    cgroup_v1: Present { value: HostBudgetV1Unparseable { cgroup_dir: "/v1", body: "hierarchical_memory_limit abc" } },
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == none
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "unreadable: cgroup v1 memory hierarchy at /v1 holds this process")
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "a bound that may be the tightest cannot be replaced by another reading")
-}
-
-test fn an_unlimited_v1_reading_is_not_an_observation() -> Bool {
-  let joined = host_budget_join(
-    requested: none,
-    cgroup_high: none,
-    cgroup_max: none,
-    cgroup_v1: Present { value: HostBudgetV1Unlimited },
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == none
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "planning allowance is UNKNOWN")
-}
-
-test fn darwin_physical_memory_is_a_machine_fact_and_is_marked_degraded() -> Bool {
-  let joined = host_budget_join(
-    requested: none,
-    cgroup_high: none,
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: Present { value: 34359738368 },
-    target_os_label: "macos"
-  )
-  host_budget_resolution_bytes(r: joined) == Present { value: byte_size(count: 34359738368) }
-    && host_budget_resolution_label(r: joined) == "sysctl hw.memsize"
-    && host_budget_source_is_degraded(s: BudgetSourceDarwinPhysicalMemory)
-    && !host_budget_source_bounds_this_process(s: BudgetSourceDarwinPhysicalMemory)
-}
-
-test fn a_declared_request_without_any_observation_is_declared_unverified() -> Bool {
-  let joined = host_budget_join(
-    requested: Present { value: 1073741824 },
-    cgroup_high: none,
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == Present { value: byte_size(count: 1073741824) }
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "declared-unverified: env GUNBC_MEMORY_BUDGET_BYTES=1073741824; no observed private memory.high, memory.max or v1 hierarchical_memory_limit verifies the executor allowance")
-}
-
-test fn no_observation_and_no_request_refuses_the_unknown_allowance() -> Bool {
-  let joined = host_budget_join(
-    requested: none,
-    cgroup_high: none,
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: joined) == none
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "unreadable: no cgroup memory.high, memory.max or v1 hierarchical_memory_limit binds this process and GUNBC_MEMORY_BUDGET_BYTES cannot verify one (target_os=linux)")
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "rc=137 SIGKILL this arm exists to prevent")
-    && string_contains(s: host_budget_resolution_label(r: joined), pattern: "may only request a lower planning ceiling")
-}
-
-test fn the_externally_bounded_arm_carries_the_run_id_and_no_number() -> Bool {
-  let joined = host_budget_with_external_executor(
-    resolution: host_budget_join(
-      requested: none,
-      cgroup_high: none,
-      cgroup_max: none,
-      cgroup_v1: none,
-      darwin_physical_bytes: none,
-      target_os_label: "linux"
-    ),
-    standing: ExternallyBoundedExecutor { run_id: "bb-run-7" }
-  )
-  host_budget_resolution_bytes(r: joined) == none
-    && host_budget_resolution_label(r: joined) == "ExternallyBoundedExecutor:bb-run-7"
-}
-
-test fn cgroup_high_alone_is_a_planning_input_and_max_alone_is_a_bound() -> Bool {
-  let high_only = host_budget_join(
-    requested: none,
-    cgroup_high: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/high" }, bytes: 5368709120 } },
-    cgroup_max: none,
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  let max_only = host_budget_join(
-    requested: none,
-    cgroup_high: none,
-    cgroup_max: Present { value: HostBudgetCgroupObserved { source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/max" }, bytes: 5368709120 } },
-    cgroup_v1: none,
-    darwin_physical_bytes: none,
-    target_os_label: "linux"
-  )
-  host_budget_resolution_bytes(r: high_only) == Present { value: byte_size(count: 5368709120) }
-    && string_contains(s: host_budget_resolution_label(r: high_only), pattern: "cgroup memory.high (/high)")
-    && host_budget_resolution_bytes(r: max_only) == Present { value: byte_size(count: 5368709120) }
-    && string_contains(s: host_budget_resolution_label(r: max_only), pattern: "cgroup memory.max (/max)")
 }

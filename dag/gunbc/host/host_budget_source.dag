@@ -1,17 +1,9 @@
 module gunbc.host.host_budget_source
 
 import std.types { NonEmptyStr, String, Bool, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.nat { Nat, nat_to_decimal_string }
+import std.disposition { Disposition, Terminal }
 import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
 import extdeps.linux.cgroup_v2 { kernel_provides_cgroup_v2 }
-import std.disposition { Disposition, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.compute.user_work_standing {
-  UserWorkScopeStanding,
-  ExternallyBoundedExecutor,
-  user_work_scope_standing_wire,
-}
 import extdeps.linux.procfs {
   ProcfsPath,
   ProcSelfCgroup,
@@ -23,63 +15,21 @@ import extdeps.linux.procfs {
   procfs_path_literal,
   procfs_availability,
 }
+import gunbc.host.host_budget_resolution {
+  HostBudgetSource,
+  HostBudgetObservation,
+  HostBudgetResolution,
+  BudgetSourceCgroupMemoryHigh,
+  BudgetSourceCgroupMemoryMax,
+  BudgetSourceCgroupV1HierarchicalMemoryLimit,
+  BudgetSourceDarwinPhysicalMemory,
+  host_budget_source_bounds_this_process,
+  host_budget_source_is_degraded,
+  host_budget_source_label,
+}
 
 data host_budget_source_authority_disposition: Disposition = Terminal {
   reason: "Single authority for the inputs to the host memory PLANNING ceiling the v1 governor uses for scheduling. This is not an RSS cap. The observed values stay where measured (cgroup reads or sysctl); an operator environment value is separately a request that may narrow an observation but never replace or widen it. This module owns whether a source is observed, whether it is enforced, whether it is degraded, and how it renders."
-}
-
-type HostBudgetSource
-  = BudgetSourceCgroupMemoryHigh { cgroup_dir: NonEmptyStr }
-  | BudgetSourceCgroupMemoryMax { cgroup_dir: NonEmptyStr }
-  | BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: NonEmptyStr }
-  | BudgetSourceDarwinPhysicalMemory
-
-type HostBudgetObservation = HostBudgetObserved { source: HostBudgetSource, bytes: ByteSize }
-
-type HostBudgetResolution
-  = HostBudgetResolved {
-      effective_bytes: ByteSize,
-      requested_bytes: ByteSize?,
-      observation: HostBudgetObservation
-    }
-  | HostBudgetDeclaredUnverified { requested_bytes: ByteSize, reason: NonEmptyStr }
-  | HostBudgetUnreadable { reason: NonEmptyStr }
-  | HostBudgetExternallyBounded { run_id: NonEmptyStr }
-
-fn host_budget_resolution_bytes(r: HostBudgetResolution) -> ByteSize? {
-  match r {
-    HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } => Present { value: b }
-    HostBudgetDeclaredUnverified { requested_bytes: requested, reason: _ } => Present { value: requested }
-    HostBudgetUnreadable { reason: _ } => none
-    HostBudgetExternallyBounded { run_id: _ } => none
-  }
-}
-
-fn host_budget_with_external_executor(
-  resolution: HostBudgetResolution,
-  standing: UserWorkScopeStanding
-) -> HostBudgetResolution {
-  match resolution {
-    HostBudgetUnreadable { reason: r } =>
-      match standing {
-        ExternallyBoundedExecutor { run_id: id } =>
-          HostBudgetExternallyBounded { run_id: id }
-        _ => HostBudgetUnreadable { reason: r }
-      }
-    HostBudgetResolved { effective_bytes: e, requested_bytes: q, observation: o } =>
-      HostBudgetResolved { effective_bytes: e, requested_bytes: q, observation: o }
-    HostBudgetDeclaredUnverified { requested_bytes: b, reason: r } =>
-      HostBudgetDeclaredUnverified { requested_bytes: b, reason: r }
-    HostBudgetExternallyBounded { run_id: id } => HostBudgetExternallyBounded { run_id: id }
-  }
-}
-
-fn host_budget_resolved_observation(source: HostBudgetSource, bytes: ByteSize) -> HostBudgetResolution {
-  HostBudgetResolved {
-    effective_bytes: bytes,
-    requested_bytes: none,
-    observation: HostBudgetObserved { source: source, bytes: bytes }
-  }
 }
 
 fn host_budget_unreadable_on_kernel(kernel: KernelFamily) -> HostBudgetResolution {
@@ -91,56 +41,6 @@ fn host_budget_unreadable_on_kernel(kernel: KernelFamily) -> HostBudgetResolutio
         ": no cgroup memory.high or memory.max binds this process, so the planning allowance is UNKNOWN. Refuse the run rather than admitting against the widest cap the consumer could have chosen — an unbounded resolve on an unbounded host is the OOM-kill this arm exists to prevent, and it is not a state an environment integer can rescue. The executor must expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling."
       )
     ) as NonEmptyStr
-  }
-}
-
-fn host_budget_source_is_degraded(s: HostBudgetSource) -> Bool {
-  match s {
-    BudgetSourceCgroupMemoryHigh { cgroup_dir: _ } => false
-    BudgetSourceCgroupMemoryMax { cgroup_dir: _ } => false
-    BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: _ } => false
-    BudgetSourceDarwinPhysicalMemory => true
-  }
-}
-
-fn host_budget_source_bounds_this_process(s: HostBudgetSource) -> Bool {
-  match s {
-    BudgetSourceCgroupMemoryHigh { cgroup_dir: _ } => false
-    BudgetSourceCgroupMemoryMax { cgroup_dir: _ } => true
-    BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: _ } => true
-    BudgetSourceDarwinPhysicalMemory => false
-  }
-}
-
-fn effective_planning_budget(
-  requested: ByteSize?,
-  observation: HostBudgetObservation?
-) -> HostBudgetResolution {
-  match observation {
-    Present { value: observed } =>
-      match observed {
-        HostBudgetObserved { source: source, bytes: observed_bytes } =>
-          match requested {
-            Present { value: wanted } => HostBudgetResolved {
-              effective_bytes: if byte_size_count(b: wanted) < byte_size_count(b: observed_bytes) { wanted } else { observed_bytes },
-              requested_bytes: requested,
-              observation: HostBudgetObserved { source: source, bytes: observed_bytes }
-            }
-            Absent => HostBudgetResolved {
-              effective_bytes: observed_bytes,
-              requested_bytes: none,
-              observation: HostBudgetObserved { source: source, bytes: observed_bytes }
-            }
-          }
-      }
-    Absent =>
-      match requested {
-        Present { value: wanted } => HostBudgetDeclaredUnverified {
-          requested_bytes: wanted,
-          reason: "GUNBC_MEMORY_BUDGET_BYTES is a planning request, not an enforced process limit; no observed cgroup memory.high or memory.max verifies the executor allowance"
-        }
-        Absent => HostBudgetUnreadable { reason: "no planning request or observed memory limit" }
-      }
   }
 }
 
@@ -158,18 +58,6 @@ fn host_budget_source_reads_procfs(s: HostBudgetSource) -> Bool {
     BudgetSourceCgroupMemoryMax { cgroup_dir: _ } => true
     BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: _ } => true
     BudgetSourceDarwinPhysicalMemory => false
-  }
-}
-
-fn host_budget_source_label(s: HostBudgetSource) -> NonEmptyStr {
-  match s {
-    BudgetSourceCgroupMemoryHigh { cgroup_dir: d } =>
-      concat("cgroup memory.high (", concat(d as String, ")")) as NonEmptyStr
-    BudgetSourceCgroupMemoryMax { cgroup_dir: d } =>
-      concat("cgroup memory.max (", concat(d as String, ")")) as NonEmptyStr
-    BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: d } =>
-      concat("cgroup v1 memory.stat hierarchical_memory_limit (", concat(d as String, ")")) as NonEmptyStr
-    BudgetSourceDarwinPhysicalMemory => "sysctl hw.memsize"
   }
 }
 
@@ -200,183 +88,5 @@ fn kernel_budget_sourcing_static_source(g: KernelBudgetSourcing) -> HostBudgetSo
     SourcedStatically { source: s } => Present { value: s }
     SourcedAtRuntimeOrRefused => none
     UnmodeledPlatform => none
-  }
-}
-
-type HostBudgetCgroupReading = HostBudgetCgroupObserved { source: HostBudgetSource, bytes: Nat }
-
-type HostBudgetV1Reading
-  = HostBudgetV1Observed { cgroup_dir: NonEmptyStr, bytes: Nat }
-  | HostBudgetV1Unlimited
-  | HostBudgetV1Unparseable { cgroup_dir: NonEmptyStr, body: String }
-
-fn host_budget_v1_refusal(cgroup_v1: HostBudgetV1Reading?) -> NonEmptyStr? {
-  match cgroup_v1 {
-    Present { value: reading } =>
-      match reading {
-        HostBudgetV1Unparseable { cgroup_dir: dir, body: body } =>
-          Present {
-            value: concat(
-              concat(concat("cgroup v1 memory hierarchy at ", dir), " holds this process but its hierarchical_memory_limit is unreadable ("),
-              concat(body, "); a bound that may be the tightest cannot be replaced by another reading")
-            ) as NonEmptyStr
-          }
-        _ => none
-      }
-    Absent => none
-  }
-}
-
-fn host_budget_v1_as_reading(cgroup_v1: HostBudgetV1Reading?) -> HostBudgetCgroupReading? {
-  match cgroup_v1 {
-    Present { value: reading } =>
-      match reading {
-        HostBudgetV1Observed { cgroup_dir: dir, bytes: bytes } =>
-          Present {
-            value: HostBudgetCgroupObserved {
-              source: BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: dir },
-              bytes: bytes
-            }
-          }
-        _ => none
-      }
-    Absent => none
-  }
-}
-
-fn host_budget_tighter(
-  earlier: HostBudgetCgroupReading?,
-  later: HostBudgetCgroupReading?
-) -> HostBudgetCgroupReading? {
-  match earlier {
-    Present { value: current } =>
-      match later {
-        Present { value: candidate } =>
-          if current.bytes <= candidate.bytes { earlier } else { later }
-        Absent => earlier
-      }
-    Absent => later
-  }
-}
-
-fn host_budget_planned_against_observation(
-  observation: HostBudgetObservation,
-  requested: Nat?
-) -> HostBudgetResolution {
-  match requested {
-    Present { value: wanted } =>
-      effective_planning_budget(
-        requested: Present { value: byte_size(count: wanted) },
-        observation: Present { value: observation }
-      )
-    Absent =>
-      effective_planning_budget(requested: none, observation: Present { value: observation })
-  }
-}
-
-fn host_budget_declared_unverified(requested: Nat) -> HostBudgetResolution {
-  HostBudgetDeclaredUnverified {
-    requested_bytes: byte_size(count: requested),
-    reason: "no observed private memory.high, memory.max or v1 hierarchical_memory_limit verifies the executor allowance; the declaration is a planning request, not an enforced process limit"
-  }
-}
-
-fn host_budget_unknown_planning_allowance(target_os_label: NonEmptyStr) -> HostBudgetResolution {
-  HostBudgetUnreadable {
-    reason: concat(
-      concat("no cgroup memory.high, memory.max or v1 hierarchical_memory_limit binds this process and GUNBC_MEMORY_BUDGET_BYTES cannot verify one (target_os=", target_os_label),
-      "), so the planning allowance is UNKNOWN. Refusing rather than admitting against the widest signal available: a host-shared reading is a number about the MACHINE, not about this slot, and admitting against one is the rc=137 SIGKILL this arm exists to prevent (BuildBuddy receipt 2026-08-30). The executor must expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling."
-    ) as NonEmptyStr
-  }
-}
-
-fn host_budget_resolution_from_reading(
-  reading: HostBudgetCgroupReading,
-  requested: Nat?
-) -> HostBudgetResolution {
-  host_budget_planned_against_observation(
-    observation: HostBudgetObserved { source: reading.source, bytes: byte_size(count: reading.bytes) },
-    requested: requested
-  )
-}
-
-fn host_budget_join_after_v1(
-  requested: Nat?,
-  winner: HostBudgetCgroupReading?,
-  darwin_physical_bytes: Nat?,
-  target_os_label: NonEmptyStr
-) -> HostBudgetResolution {
-  match winner {
-    Present { value: reading } =>
-      host_budget_resolution_from_reading(reading: reading, requested: requested)
-    Absent =>
-      match darwin_physical_bytes {
-        Present { value: bytes } =>
-          host_budget_resolution_from_reading(
-            reading: HostBudgetCgroupObserved {
-              source: BudgetSourceDarwinPhysicalMemory,
-              bytes: bytes
-            },
-            requested: requested
-          )
-        Absent =>
-          match requested {
-            Present { value: wanted } => host_budget_declared_unverified(requested: wanted)
-            Absent => host_budget_unknown_planning_allowance(target_os_label: target_os_label)
-          }
-      }
-  }
-}
-
-fn host_budget_join(
-  requested: Nat?,
-  cgroup_high: HostBudgetCgroupReading?,
-  cgroup_max: HostBudgetCgroupReading?,
-  cgroup_v1: HostBudgetV1Reading?,
-  darwin_physical_bytes: Nat?,
-  target_os_label: NonEmptyStr
-) -> HostBudgetResolution {
-  match host_budget_v1_refusal(cgroup_v1: cgroup_v1) {
-    Present { value: why } => HostBudgetUnreadable { reason: why }
-    Absent =>
-      host_budget_join_after_v1(
-        requested: requested,
-        winner: host_budget_tighter(
-          earlier: host_budget_tighter(earlier: cgroup_high, later: cgroup_max),
-          later: host_budget_v1_as_reading(cgroup_v1: cgroup_v1)
-        ),
-        darwin_physical_bytes: darwin_physical_bytes,
-        target_os_label: target_os_label
-      )
-  }
-}
-
-fn host_budget_resolution_label(r: HostBudgetResolution) -> String {
-  match r {
-    HostBudgetResolved {
-      effective_bytes: effective,
-      requested_bytes: requested,
-      observation: observed
-    } =>
-      match requested {
-        Present { value: wanted } => concat(
-          concat(concat("effective planning minimum ", nat_to_decimal_string(value: byte_size_count(b: effective))), " bytes (env request "),
-          concat(
-            concat(nat_to_decimal_string(value: byte_size_count(b: wanted)), "; observed "),
-            concat(
-              concat(host_budget_source_label(s: observed.source) as String, "="),
-              concat(nat_to_decimal_string(value: byte_size_count(b: observed.bytes)), " bytes)")
-            )
-          )
-        )
-        Absent => host_budget_source_label(s: observed.source) as String
-      }
-    HostBudgetUnreadable { reason: why } => concat("unreadable: ", why as String)
-    HostBudgetDeclaredUnverified { requested_bytes: bytes, reason: why } => concat(
-      concat(concat("declared-unverified: env GUNBC_MEMORY_BUDGET_BYTES=", nat_to_decimal_string(value: byte_size_count(b: bytes))), "; "),
-      why as String
-    )
-    HostBudgetExternallyBounded { run_id: id } =>
-      user_work_scope_standing_wire(s: ExternallyBoundedExecutor { run_id: id })
   }
 }

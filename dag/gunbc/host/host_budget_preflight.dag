@@ -9,7 +9,15 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.linux.proc_self_cgroup { proc_self_cgroup_unified_hierarchy_paths }
 import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
 import extdeps.linux.cgroup_v2_memory { CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable, parse_cgroup_memory_limit }
-import gunbc.host.host_budget_source { HostBudgetSource, BudgetSourceCgroupMemoryMax, BudgetSourceCgroupMemoryHigh, HostBudgetObservation, HostBudgetObserved, host_budget_source_label, host_budget_source_bounds_this_process }
+import gunbc.host.host_budget_resolution {
+  HostBudgetSource,
+  BudgetSourceCgroupMemoryMax,
+  BudgetSourceCgroupMemoryHigh,
+  HostBudgetObservation,
+  HostBudgetObserved,
+  host_budget_source_label,
+  host_budget_source_bounds_this_process,
+}
 import gunbc.actions_run_binding { actions_variable_trimmed }
 
 data proc_self_cgroup_path: String = "/proc/self/cgroup"
@@ -90,7 +98,7 @@ fn host_budget_preflight_refusal(verdict: HostBudgetPreflightVerdict) -> String 
     PreflightMembershipAbsent { detail: detail } =>
       join(["host budget preflight refused: ", detail, " could not be read, so this process cannot name the cgroup that is supposed to bound it; the fold's own gate refuses the same way (HostBudgetUnreadable) -- this step just says it before the fold is paid for (dag/gunbc/host/host_budget_source.dag)"], "")
     PreflightNoBoundingBudget { probes: probes } =>
-      join(["host budget preflight refused: no file probed declares a limit that BOUNDS this process (memory.max or its v1 analogue; memory.high alone is a throttle, not a bound -- gunbc.host.host_budget_source host_budget_source_bounds_this_process). Probes: ", join(probes, " | "), ". This is DESIGN's the_live_runner_unit_memory_shape_drifts_from_the_declared_slot: the runner unit's memory shape, not the deploy, is what needs the fix (operator-dispatched converge)."], "")
+      join(["host budget preflight refused: no file probed declares a limit that BOUNDS this process (memory.max or its v1 analogue; memory.high alone is a throttle, not a bound -- gunbc.host.host_budget_resolution host_budget_source_bounds_this_process). Probes: ", join(probes, " | "), ". This is DESIGN's the_live_runner_unit_memory_shape_drifts_from_the_declared_slot: the runner unit's memory shape, not the deploy, is what needs the fix (operator-dispatched converge)."], "")
   }
 }
 

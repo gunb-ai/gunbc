@@ -158,6 +158,17 @@ pub mod gunbc_cli_dispatch_surface;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_compute_user_work_standing;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_crate_partition;
 #[allow(
     unused_imports,
@@ -180,6 +191,28 @@ pub mod gunbc_emitted_crate_workspace;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_host_host_budget_resolution;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_host_memory_cgroup_binding;
 pub mod gunbc_host_memory_policy;
 #[allow(
     unused_imports,
@@ -313,6 +346,17 @@ pub mod gunbc_stage0_stage0_partition_package_graph;
     clippy::all
 )]
 pub mod gunbc_test_operands;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_typed_module_cache_capacity;
 #[allow(
     unused_imports,
     unused_variables,

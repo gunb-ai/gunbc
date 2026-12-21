@@ -708,6 +708,18 @@ fn user_manager_reachable() -> bool {
         .unwrap_or(false)
 }
 
+/// Which arm the standing fold chose, when that arm is the externally-bounded executor: the
+/// run id of the executor that already holds the memory bound. This reads a decision the standing
+/// fold (`namespaced_root_standing`) makes; it makes none of its own, and the budget module's own
+/// fold (`gunbc.host.host_budget_source::host_budget_with_external_executor`) is what turns it
+/// into a resolution.
+pub(crate) fn externally_bounded_executor_run_id(standing: &UserWorkScopeStanding) -> Option<&str> {
+    match standing {
+        UserWorkScopeStanding::ExternallyBoundedExecutor { run_id } => Some(run_id),
+        _ => None,
+    }
+}
+
 pub(crate) fn buildbuddy_run_id_from_env() -> Option<String> {
     std::env::var(BUILDBUDDY_RUN_ID_ENV)
         .ok()
