@@ -11,6 +11,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_census_pair,
   rows_all,
   single_module_fixture,
+  tree_file_fixture_module,
 }
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -85,3 +86,30 @@ test data the_alias_edge_and_let_bound_lists_admit_a_blank_without_any_cast: Com
     ),
   ])
 
+
+data seam_probe_control: String = "module probe_refinement_seam_control\nimport std.types { String, Int, List, NonEmptyStr, PathSegment }\nfn blanks() -> List<String> { [\"a\", \"b\"] }\nfn take_nonempty_list(xs: List<NonEmptyStr>) -> Int { count(xs) }\nfn blank_reaches_a_nonempty_list() -> Int { take_nonempty_list(xs: blanks()) }\ntype Seg = PathSegment\ndata blank_through_an_alias: Seg = \"ok\" as Seg\nfn take_nonempty(s: NonEmptyStr) -> Int { 1 }\nfn any_string_reaches_a_nonempty_parameter(raw: String) -> Int { take_nonempty(s: raw) }\nfn any_string_becomes_a_nonempty_return(raw: String) -> NonEmptyStr { raw as NonEmptyStr }\n"
+
+test data every_non_literal_seam_and_the_alias_mediated_literal_still_admit_a_blank: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/refinement_seam_admission_probe.dag")),
+      source_b: seam_probe_control,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
+    )
+
+data path_segment_probe_control: String = "module probe_path_segment_control\nimport std.types { String, PathSegment, GlobSegment }\ndata navigates_out_of_its_parent: PathSegment = \"ok\" as PathSegment\ndata introduces_a_level: PathSegment = \"ok\" as PathSegment\ndata introduces_a_level_backslash: PathSegment = \"ok\" as PathSegment\ndata terminates_a_line_oriented_record: PathSegment = \"ok\" as PathSegment\ndata terminates_at_the_syscall_boundary: PathSegment = \"ok\" as PathSegment\ndata a_glob_segment_navigates_too: GlobSegment = \"ok\" as GlobSegment\nfn any_string_becomes_a_segment(raw: String) -> PathSegment { raw as PathSegment }\n"
+
+test data no_path_segment_safety_character_is_refused_at_any_seam: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/path_segment_predicate_admission_probe.dag")),
+      source_b: path_segment_probe_control,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
+    )
+
+data forgery_probe_control: String = "module probe_forgery_control\nimport std.types { String }\nimport gunbc.merge_admission_subject { WalkAttemptId }\nimport gunbc.fleet.fleet_known_hosts_anchor { FleetSshAttemptIdentity }\ndata forged_attempt_id_escapes_its_directory: WalkAttemptId = \"ok\" as WalkAttemptId\ndata forged_ssh_identity_introduces_a_level: FleetSshAttemptIdentity = \"ok\" as FleetSshAttemptIdentity\nfn any_string_becomes_an_attempt_id(raw: String) -> WalkAttemptId { raw as WalkAttemptId }\n"
+
+test data a_branded_path_segment_can_be_forged_from_any_module: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/branded_path_segment_forgery_probe.dag")),
+      source_b: forgery_probe_control,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
+    )
