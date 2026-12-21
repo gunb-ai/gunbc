@@ -324,6 +324,7 @@ import v1.compiler.languages {
   sharing_type_is_wrapped_for_target
 }
 import v1.compiler.emit_core_support {
+import gunbc.cli_refusal_framing { cli_refusal_prefix }
   EmitResult, TestProjection,
   escape_json_string, module_to_filename, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent,
   to_snake, to_screaming_snake, is_upper,
@@ -17914,7 +17915,7 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
   concat(
     "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
-    "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ", verb, "\");\n",
+    concat(concat("        eprintln!(\"", cli_refusal_prefix), "generated candidate has no retained CLI host body for "), verb, "\");\n",
     "        std::process::exit(2);\n",
     "    }\n")
 }
@@ -17930,7 +17931,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            (None, true) => None,\n",
     "        };\n",
     "        if subject.is_none() {\n",
-    "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
+    concat(concat("            eprintln!(\"", cli_refusal_prefix), "emitted compiler requires --source-root\");\n"),
     "            std::process::exit(2);\n",
     "        }\n",
     "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
@@ -18307,9 +18308,9 @@ fn emit_generated_dispatch_match_arm(sub: CliSubcommandRow, crate_name: String, 
       " => ", executor_name, ".", method, "(", call_args, "),")
     Absent => match sub.realization {
       CliRefusesUnwired { successor } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },")
+        "        (Commands::", sub.variant, concat(concat(" { .. }, _) => { eprintln!(\"", cli_refusal_prefix), successor), " is not wired\"); std::process::exit(2); },")
       CliKnownOperationNoRealization { operation } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },")
+        "        (Commands::", sub.variant, concat(concat(" { .. }, _) => { eprintln!(\"", cli_refusal_prefix), "known operation, no realization: "), operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },")
       CliInvokesBootstrapDagOperation { binding } => emit_bootstrap_dag_operation_match_arm(sub: sub, binding: binding, crate_name: crate_name)
       CliRetainedHostKernel => ""
       CliDelegatesToHostFn { symbol: _ } => ""

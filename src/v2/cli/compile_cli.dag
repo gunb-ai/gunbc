@@ -65,6 +65,10 @@ import std.optional { Absent, Optional, Present, optional_absent, optional_prese
 import v2.std.provenance { SpanIndex }
 import v2.std.text { String }
 import std.types { List }
+import gunbc.cli_refusal_framing {
+  cli_detail_usage_boundary, cli_door_declared_usage, cli_door_refusal_detail,
+  cli_emit_refusal_head, cli_fatal_at_marker
+}
 
 data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
 
@@ -168,7 +172,7 @@ fn cli_roots_verb_takes_parse_population_options(kind: CliRootsVerb) -> Bool {
 fn cli_roots_verb_option_refused(kind: CliRootsVerb, arg: String) -> CliParseState {
   CliParseFailed {
     reason: ^cli_unknown_option,
-    detail: concat(concat("unknown option ", arg), concat(" -- ", cli_roots_verb_usage(kind: kind)))
+    detail: concat(concat("unknown option ", arg), concat(cli_detail_usage_boundary, cli_roots_verb_usage(kind: kind)))
   }
 }
 
@@ -269,8 +273,6 @@ data cli_verb_emit: String = "emit"
 
 data cli_verb_if_arm_reader_differential: String = "if-arm-reader-differential"
 
-data cli_usage: String = "usage: <binary> emit --entry <module.path> --source-root <dir> [--source-root <dir>]... [--target <target>]"
-
 fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
   match state {
     CliParseFailed { reason: reason, detail: detail } =>
@@ -292,7 +294,7 @@ fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
           Absent =>
             CliParseFailed {
               reason: ^cli_unknown_verb,
-              detail: concat(concat("unknown verb ", arg), concat(" -- ", cli_usage))
+              detail: concat(concat("unknown verb ", arg), concat(cli_detail_usage_boundary, cli_door_declared_usage))
             }
         }
       }
@@ -361,7 +363,7 @@ fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
               } else {
                 CliParseFailed {
                   reason: ^cli_unknown_option,
-                  detail: concat(concat("unknown option ", arg), concat(" -- ", cli_roots_verb_usage(kind: kind)))
+                  detail: concat(concat("unknown option ", arg), concat(cli_detail_usage_boundary, cli_roots_verb_usage(kind: kind)))
                 }
               }
             }
@@ -497,7 +499,7 @@ fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
           } else {
             CliParseFailed {
               reason: ^cli_unknown_option,
-              detail: concat(concat("unknown option ", arg), concat(" -- ", cli_usage))
+              detail: concat(concat("unknown option ", arg), concat(cli_detail_usage_boundary, cli_door_declared_usage))
             }
           }
         }
@@ -520,7 +522,7 @@ fn cli_parse_finish(state: CliParseState) -> CliPlan {
     CliParseFailed { reason: reason, detail: detail } =>
       CliPlanRefused { reason: reason, detail: detail }
     CliParseSeekVerb =>
-      CliPlanRefused { reason: ^cli_no_verb, detail: concat("no verb given -- ", cli_usage) }
+      CliPlanRefused { reason: ^cli_no_verb, detail: concat(concat("no verb given", cli_detail_usage_boundary), cli_door_declared_usage) }
     CliParseSeekRootValue { entry: _, roots: _, target: _ } =>
       CliPlanRefused {
         reason: ^cli_source_root_missing_value,
@@ -583,13 +585,13 @@ fn cli_parse_finish(state: CliParseState) -> CliPlan {
       if length(xs: roots) == 0 {
         CliPlanRefused {
           reason: ^cli_no_source_root,
-          detail: concat("emit needs at least one source root -- ", cli_usage)
+          detail: concat(concat("emit needs at least one source root", cli_detail_usage_boundary), cli_door_declared_usage)
         }
       } else {
         if entry == "" {
           CliPlanRefused {
             reason: ^cli_no_entry,
-            detail: concat("emit needs the module to resolve as its subject -- ", cli_usage)
+            detail: concat(concat(cli_door_refusal_detail, cli_detail_usage_boundary), cli_door_declared_usage)
           }
         } else {
           CliPlanParsed {
@@ -711,11 +713,11 @@ fn cli_if_arm_reader_differential_outcome(census: IardCensus) -> CliRunOutcome {
 fn v2_cli_refusal_detail(d: NonEmptyDiagnostics, spans: SpanIndex) -> String {
   let site = closure_refusal_site(d: d, spans: spans)
   let chain = concat(
-    "the closure did not emit; diagnostic chain: ",
+    cli_emit_refusal_head,
     lens_verdict_diagnostics_located_chain_text_in_spans(d: d, index: spans)
   )
   let fatal = concat(
-    " | FATAL AT ",
+    cli_fatal_at_marker,
     lens_verdict_diagnostic_locus_text_in_spans(d: site.fatal, index: spans)
   )
   match site.unbound {

@@ -1,0 +1,165 @@
+module test.claim.cli_refusal_framing_witness
+
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.process.gnu_bash_exit { exit_code_misuse }
+import extdeps.process.posix_exit { exit_code_general_error }
+import extdeps.tools.rustfmt { rustfmt_max_width }
+import gunbc.cli_refusal_framing {
+  cli_detail_usage_boundary, cli_door_declared_usage, cli_door_refusal_detail,
+  cli_emit_refusal_head, cli_fatal_at_marker, cli_refusal_prefix
+}
+import gunbc.cli_refusal_framing_emit {
+  cli_refusal_framing_generated_rust, expected_cli_refusal_framing_generated_rs
+}
+import gunbc.output_policy { ExpectSuccess }
+import std.algebra { string_contains }
+import std.integer { int_to_decimal_string }
+import std.types { Bool, List, String }
+
+fn frame_words() -> List<String> {
+  [
+    cli_refusal_prefix,
+    cli_detail_usage_boundary,
+    cli_door_declared_usage,
+    cli_emit_refusal_head,
+    cli_fatal_at_marker,
+    cli_door_refusal_detail,
+  ]
+}
+
+fn renamed_word() -> String {
+  "renamed_frame_word"
+}
+
+fn declaration(name: String, value: String) -> String {
+  concat(concat(concat("pub(crate) const ", name), ": &str = \""), concat(value, "\";"))
+}
+
+fn int_declaration(name: String, value: Int) -> String {
+  concat(concat(concat("pub(crate) const ", name), ": i32 = "), concat(int_to_decimal_string(value: value), ";"))
+}
+
+fn expected_rust() -> String {
+  expected_cli_refusal_framing_generated_rs()
+}
+
+fn rendering_everything_as(word: String) -> String {
+  cli_refusal_framing_generated_rust(
+    prefix: word,
+    boundary: word,
+    declared_usage: word,
+    emit_head: word,
+    fatal_at: word,
+    door_detail: word,
+    refusal_exit: exit_code_general_error,
+    usage_refusal_exit: exit_code_misuse)
+}
+
+fn str_projection(name: String, value: String) -> Bool {
+  string_contains(s: expected_rust(), pattern: declaration(name: name, value: value))
+}
+
+fn wrapped_declaration(name: String, value: String) -> String {
+  concat(concat(concat(concat("pub(crate) const ", name), ": &str =\n    \""), value), "\";\n")
+}
+
+fn renders_in_the_form_the_width_demands(rendering: String, name: String, value: String) -> Bool {
+  if string_length(s: declaration(name: name, value: value)) > rustfmt_max_width {
+    string_contains(s: rendering, pattern: wrapped_declaration(name: name, value: value))
+  } else {
+    string_contains(s: rendering, pattern: declaration(name: name, value: value))
+  }
+}
+
+test fn every_projected_constant_is_the_frame_authoritys_own_word() -> Bool {
+  str_projection(name: "CLI_REFUSAL_PREFIX", value: cli_refusal_prefix)
+    && str_projection(name: "CLI_DETAIL_USAGE_BOUNDARY", value: cli_detail_usage_boundary)
+    && str_projection(name: "CLI_DOOR_DECLARED_USAGE", value: cli_door_declared_usage)
+    && str_projection(name: "CLI_EMIT_REFUSAL_HEAD", value: cli_emit_refusal_head)
+    && str_projection(name: "CLI_FATAL_AT_MARKER", value: cli_fatal_at_marker)
+    && str_projection(name: "CLI_DOOR_REFUSAL_DETAIL", value: cli_door_refusal_detail)
+}
+
+test fn the_exit_codes_are_the_process_authoritys_own_rows() -> Bool {
+  string_contains(s: expected_rust(), pattern: int_declaration(name: "CLI_DOOR_REFUSAL_EXIT", value: exit_code_general_error))
+    && string_contains(
+      s: expected_rust(),
+      pattern: int_declaration(name: "CLI_DOOR_USAGE_REFUSAL_EXIT", value: exit_code_misuse))
+}
+
+test fn the_renamed_rendering_carries_every_new_word() -> Bool {
+  let rendered = rendering_everything_as(word: renamed_word())
+  frame_words() |> all(word =>
+    string_contains(s: rendered, pattern: declaration(name: "CLI_REFUSAL_PREFIX", value: word))
+  )
+}
+
+test fn no_frame_word_survives_a_renamed_rendering() -> Bool {
+  let rendered = rendering_everything_as(word: renamed_word())
+  frame_words() |> all(word => !string_contains(s: rendered, pattern: word))
+}
+
+test fn a_renamed_frame_word_changes_the_expected_bytes() -> Bool {
+  rendering_everything_as(word: renamed_word()) != expected_rust()
+}
+
+test fn every_projected_constant_renders_within_the_rustfmt_width() -> Bool {
+  let rendering = expected_rust()
+  renders_in_the_form_the_width_demands(rendering: rendering, name: "CLI_REFUSAL_PREFIX", value: cli_refusal_prefix)
+    && renders_in_the_form_the_width_demands(
+      rendering: rendering, name: "CLI_DETAIL_USAGE_BOUNDARY", value: cli_detail_usage_boundary)
+    && renders_in_the_form_the_width_demands(
+      rendering: rendering, name: "CLI_DOOR_DECLARED_USAGE", value: cli_door_declared_usage)
+    && renders_in_the_form_the_width_demands(
+      rendering: rendering, name: "CLI_EMIT_REFUSAL_HEAD", value: cli_emit_refusal_head)
+    && renders_in_the_form_the_width_demands(rendering: rendering, name: "CLI_FATAL_AT_MARKER", value: cli_fatal_at_marker)
+    && renders_in_the_form_the_width_demands(
+      rendering: rendering, name: "CLI_DOOR_REFUSAL_DETAIL", value: cli_door_refusal_detail)
+}
+
+fn file_source(path: String) -> String {
+  let read = Filesystem.Read(path: path, expect: ExpectSuccess)
+  if read.success { read.content } else { "" }
+}
+
+fn quoted(word: String) -> String {
+  concat(concat("\"", word), "\"")
+}
+
+fn lane_runner_source() -> String {
+  file_source(path: "src/v1/stage0/src/cli_run/native_lane_runner.rs")
+}
+
+fn compile_cli_source() -> String {
+  file_source(path: "src/v2/cli/compile_cli.dag")
+}
+
+fn emit_rust_source() -> String {
+  file_source(path: "src/v1/05_emit_rust.dag")
+}
+
+test fn the_seed_has_no_hand_spelling_of_a_frame_word() -> Bool {
+  let lane = lane_runner_source()
+  string_contains(s: lane, pattern: "cli_refusal_framing_generated::")
+    && frame_words() |> all(word => !string_contains(s: lane, pattern: quoted(word: word)))
+    && !string_contains(s: lane, pattern: "const CLI_DOOR_REFUSAL_EXIT")
+    && !string_contains(s: lane, pattern: "const CLI_DOOR_USAGE_REFUSAL_EXIT")
+}
+
+test fn the_door_renders_its_refusals_from_the_frame_rows() -> Bool {
+  let door = compile_cli_source()
+  string_contains(s: door, pattern: "cli_door_declared_usage")
+    && string_contains(s: door, pattern: "cli_emit_refusal_head")
+    && string_contains(s: door, pattern: "cli_fatal_at_marker")
+    && !string_contains(s: door, pattern: quoted(word: cli_door_declared_usage))
+    && !string_contains(s: door, pattern: quoted(word: cli_emit_refusal_head))
+    && !string_contains(s: door, pattern: quoted(word: cli_fatal_at_marker))
+}
+
+test fn the_emitted_main_arms_print_the_declared_prefix() -> Bool {
+  let main = emit_rust_source()
+  string_contains(s: main, pattern: "concat(concat(\"        eprintln!(\\\"", cli_refusal_prefix)")
+    && !string_contains(s: main, pattern: "REFUSED: known operation, no realization: ")
+    && !string_contains(s: main, pattern: "REFUSED: generated candidate has no retained CLI host body")
+    && !string_contains(s: main, pattern: "REFUSED: emitted compiler requires --source-root")
+}

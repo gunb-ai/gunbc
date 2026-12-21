@@ -199,44 +199,13 @@ const CLI_DOOR_EMIT_BODY_REFUSAL: &str = "translate_arrow_body_not_a_type_expres
 /// halves -- the fatal is `translate_rejected_grounding_not_derived`, and it is NOT the advisory.
 const CLI_DOOR_EMIT_LIMITATION: &str = "translate_rejected_grounding_not_derived";
 
-/// THE EXACT STATUS A CLI REFUSAL TAKES, AND ANY-NONZERO IS NOT IT.
-///
-/// `v2.cli.compile_cli` `v2_cli_exit` maps every `CliRunRefused` through `std.process`
-/// `exit_failure`, which is `ExitFailure { code: exit_code_general_error }` -- and
-/// `extdeps.process.posix_exit` declares that as `1`. So a refusal this harness pins takes exactly
-/// 1. Accepting any non-zero admitted `101` (a Rust panic's status) beside plausible stderr, which
-/// is a crash wearing a refusal's clothes. The emit arm compares against this; the no-entry
-/// control is a parse refusal and compares against `CLI_DOOR_USAGE_REFUSAL_EXIT`.
-const CLI_DOOR_REFUSAL_EXIT: i32 = 1;
-
-/// THE STATUS A PARSE REFUSAL TAKES, WHICH IS NOT THE EMIT REFUSAL'S. `v2_cli_exit` maps a
-/// `CliUsageRefused` -- a command line that was not usable, decided before any walk -- to
-/// `extdeps.process.gnu_bash_exit` `exit_code_misuse`, which is `2`, the same split
-/// `v2.compiler.source_root_eval` `native_driver_plan_exit` makes. The no-entry control is such a refusal.
-const CLI_DOOR_USAGE_REFUSAL_EXIT: i32 = 2;
-
-/// THE THREE MARKERS OF THE CLI'S REFUSAL RECORD, named so each is required rather than sought.
-/// The rendered main prints `REFUSED: <reason>`; for an emit refusal that reason is
-/// `v2.cli.compile_cli`'s `the closure did not emit; diagnostic chain: <links> | FATAL AT <locus>`.
-const CLI_REFUSAL_PREFIX: &str = "REFUSED: ";
-
-/// THE NO-ENTRY DETAIL'S OTHER TWO PARTS. `v2.cli.compile_cli` `cli_parse_finish` renders
-/// `concat("emit needs the module to resolve as its subject -- ", cli_usage)`, so the record is the
-/// detail, a ` -- ` boundary, and the module's DECLARED usage line -- not the detail alone.
-const CLI_DETAIL_USAGE_BOUNDARY: &str = " -- ";
-const CLI_DOOR_DECLARED_USAGE: &str =
-    "usage: <binary> emit --entry <module.path> --source-root <dir> [--source-root <dir>]... [--target <target>]";
-const CLI_EMIT_REFUSAL_HEAD: &str = "the closure did not emit; diagnostic chain: ";
-const CLI_FATAL_AT_MARKER: &str = " | FATAL AT ";
-
-/// The refusal control's expected cause, quoted from `v2.cli.compile_cli` `cli_parse_finish`'s
-/// `cli_no_entry` arm. It is the DETAIL and not the reason symbol because the rendered main prints
-/// the `ProcessExit` reason string and nothing else, so the detail is the only part of the refusal
-/// that crosses the process boundary — the gap `compile_cli`'s own annotation records having been
-/// measured on a built binary. Matching the sentence therefore establishes that the arm the door
-/// took is the one this control asked for; matching only "REFUSED" would be satisfied by every
-/// other refusal the door has.
-const CLI_DOOR_REFUSAL_DETAIL: &str = "emit needs the module to resolve as its subject";
+// THE CLI'S PRINTED REFUSAL FRAME: the same rows `v2.cli.compile_cli` renders and the emitted
+// main prints, projected by `gunbc.cli_refusal_framing_emit` from `gunbc.cli_refusal_framing`.
+use crate::cli_refusal_framing_generated::{
+    CLI_DETAIL_USAGE_BOUNDARY, CLI_DOOR_DECLARED_USAGE, CLI_DOOR_REFUSAL_DETAIL,
+    CLI_DOOR_REFUSAL_EXIT, CLI_DOOR_USAGE_REFUSAL_EXIT, CLI_EMIT_REFUSAL_HEAD, CLI_FATAL_AT_MARKER,
+    CLI_REFUSAL_PREFIX,
+};
 
 /// What one spawn of the built CLI observed. Returned rather than adjudicated so the step that
 /// knows which control it was running decides what the observation means — the same split
@@ -2853,7 +2822,7 @@ struct CliRefusalRendering {
 /// the delimiter is ABSENT -- it returns the input -- so a truncated or malformed refusal would have
 /// decoded as if it were complete. Each marker is located explicitly and a missing one is `None`.
 fn cli_refusal_determining_reason(stderr: &str) -> Option<CliRefusalRendering> {
-    // THE PREFIX MUST FRAME THE LINE, NOT MERELY OCCUR IN THE STREAM. `contains("REFUSED: ")` is a
+    // THE PREFIX MUST FRAME THE LINE, NOT MERELY OCCUR IN THE STREAM. `contains` on the prefix alone is a
     // presence test: a stray `REFUSED:` anywhere -- in a relayed child log, in a quoted sentence --
     // followed by an unframed chain satisfied it. The refusal is ONE LINE that STARTS with the
     // prefix, so the line is located and stripped.
@@ -5897,13 +5866,14 @@ mod tests {
             "{\"file_refusal\":{\"path\":\"a.dag\",",
             "\"chain\":{\"head\":{\"reason\":\"f\",\"at\":{\"_variant\":\"FileRefusalAtWholeFile\"}},\"tail\":[]}}}\n",
             "{\"_terminal\":\"complete\",\"mode\":\"adjudicate\",\"rows\":3,\"universe\":3,",
-            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"REFUSED: population_omissions_present\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}\n"
+            "\"file_refusals\":1,\"advised_files\":0,\"admitted\":false,\"summary\":\"",
+            CLI_REFUSAL_PREFIX, "population_omissions_present\",\"frontier\":\"held\",\"member_termination\":\"held\",\"termination\":\"subject_unreached\"}\n"
         );
         let parsed = parse_native_run_output(stdout).expect("the marker parses");
         assert!(!parsed.terminal.admitted);
         assert_eq!(
             parsed.terminal.summary,
-            "REFUSED: population_omissions_present"
+            concat!(CLI_REFUSAL_PREFIX, "population_omissions_present")
         );
         assert_eq!(parsed.file_refusals.len(), 1);
         assert_eq!(parsed.file_refusals[0].fatal_reason, "f");
@@ -6381,7 +6351,7 @@ mod cli_emit_probe_tests {
         ));
     }
 
-    /// REFUSED: a STRAY prefix. `contains("REFUSED: ")` is a presence test, not framing: a relayed
+    /// REFUSED: a STRAY prefix. `contains` on the prefix alone is a presence test, not framing: a relayed
     /// line mentioning it, followed by an unframed chain, satisfied the old check.
     #[test]
     fn a_stray_refused_prefix_with_an_unframed_chain_fails() {
