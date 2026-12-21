@@ -49,13 +49,11 @@
 //!   moved it.
 //! - CLOSURE: the facts the resolve CONSULTED, read off the seed's one read-set receipt
 //!   (`demand_acquire::read_set_record`): every file it read with its content digest, every path it
-//!   probed with the state it found, every directory it enumerated with its listing digest, every
-//!   admitted path with the directory identity containment answered under. A file the
+//!   probed with the state it found, every directory it enumerated with its listing digest. A file the
 //!   resolve never read is not in the key, so editing it still hits; one byte of a file it did read
 //!   misses. The closure axis is the digest of that manifest.
 //! - SCOPE: what argv makes of the run -- the format version, the workspace root, the source roots in
-//!   order, each by the directory it is and the spelling it was given, the entry and the requested
-//!   functions in order.
+//!   order, the entry and the requested functions in order.
 //!
 //! The closure axis is known only after a resolve, so a lookup reads the MANIFESTS stored under the
 //! run's scope, re-observes each recorded fact against the filesystem, and takes the first manifest

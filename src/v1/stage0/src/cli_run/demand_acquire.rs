@@ -38,7 +38,7 @@ use std::rc::Rc;
 // consumes is recorded: a file it read, a path it probed and found absent (or could not admit), and a
 // directory it enumerated. A change to any recorded path -- or under any recorded directory -- can change
 // what this process acquires; a change to no recorded path cannot. When `GUNBC_READ_SET_OUT` names a file,
-// each new fact is appended to it as one `<kind> <workspace-relative path>` line (kinds: file, probe, dir, contain);
+// each new fact is appended to it as one `<kind> <workspace-relative path>` line (kinds: file, probe, dir);
 // unset, nothing is recorded or written. Appending as facts arrive (rather than at exit) keeps the receipt
 // complete on every exit route, including process::exit and a refusal.
 thread_local! {
@@ -1370,13 +1370,11 @@ pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::
     }
 }
 
-/// Anchor a path at the given directory, then resolve it when it resolves.
 pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
     let anchored = workspace_anchored(anchored_at, path);
     std::fs::canonicalize(&anchored).unwrap_or(anchored)
 }
 
-/// The one canonical form a source root is compared under, anchored at this run's workspace root.
 fn source_root_identity(root: &str) -> std::path::PathBuf {
     canonical_under_workspace(&workspace_root(), Path::new(root))
 }
@@ -1549,7 +1547,6 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
-/// Containment: the resolved directory of a located path lies under a selected root's identity.
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
