@@ -17,17 +17,9 @@ fn remote_rows() -> List<CliSubcommandRow> {
   gunbc_cli_subcommands() |> filter(sub => sub.verb == "remote")
 }
 
-test fn the_remote_verb_invokes_the_remote_build_client() -> Bool {
-  let rows = remote_rows()
-  (rows |> count) == 1
-    && (rows |> all(sub => match sub.realization {
-      CliInvokesBootstrapDagOperation { binding: b } => b.operation == GunbcRemoteBuildOperation {}
-      CliInvokesBoundTargetProducer => false
-      CliDelegatesToHostFn { symbol: _ } => false
-      CliRetainedHostKernel => false
-      CliRefusesUnwired { successor: _ } => false
-      CliKnownOperationNoRealization { operation: _ } => false
-    }))
+test fn the_remote_verb_is_integrated_rather_than_a_standalone_subcommand() -> Bool {
+  (remote_rows() |> count) == 0
+    && gunbc_remote_build_operation_binding().operation == GunbcRemoteBuildOperation {}
 }
 
 test fn the_remote_operation_is_the_client_entry_as_a_whole_declaration() -> Bool {
@@ -36,17 +28,6 @@ test fn the_remote_operation_is_the_client_entry_as_a_whole_declaration() -> Boo
     && d.module_path == "gunbc.compute.remote_build_client"
     && d.decl_name == "remote_build_operator_cli_entry"
     && d.field == WholeDeclaration
-}
-
-test fn the_remote_binding_and_row_name_the_same_fields() -> Bool {
-  let b = gunbc_remote_build_operation_binding()
-  let bound = concat(b.public_operands |> map(o => o.operand_field), b.public_options |> map(o => o.option_field))
-  remote_rows() |> all(sub => {
-    let fields = modeled_subcommand_bound_fields(sub: sub)
-    (bound |> all(f => fields |> any(g => g == f)))
-      && (fields |> all(f => bound |> any(g => g == f)))
-      && (fields |> count) == 6
-  })
 }
 
 test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
@@ -71,7 +52,7 @@ fn bootstrap_origin_of(verb: String) -> List<CliBootstrapSourceOrigin> {
 }
 
 test fn the_remote_client_runs_from_the_running_binarys_sources_while_build_runs_from_the_callers() -> Bool {
-  bootstrap_origin_of(verb: "remote") == [RunningBinarySources {}]
+  gunbc_remote_build_operation_binding().source_origin == RunningBinarySources {}
     && bootstrap_origin_of(verb: "build") == [CallerWorktreeSources {}]
 }
 
@@ -79,20 +60,13 @@ fn operand_doc(verb: String, field: String) -> String {
   join(gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.operands) |> filter(o => o.field == field) |> flat_map(o => o.doc), " ")
 }
 
-test fn the_remote_target_help_teaches_the_claim_label_forms() -> Bool {
-  let remote = operand_doc(verb: "remote", field: "target")
+test fn the_test_target_help_teaches_the_claim_label_forms() -> Bool {
   let local = operand_doc(verb: "test", field: "operands")
   let forms = cli_claim_label_forms()
   count(forms) == 4
-    && all(forms, f => string_contains(s: remote, pattern: join(["`", f.example, "`: ", f.meaning], "")) && string_contains(s: local, pattern: join(["`", f.example, "`: ", f.meaning], "")))
-    && string_contains(s: remote, pattern: "`//test/claim/<module>:all`")
-    && string_contains(s: remote, pattern: "`//test/claim/<module>:<test_fn>`")
-    && string_contains(s: remote, pattern: "`//test/claim/<dir>/...`")
-    && string_contains(s: remote, pattern: "`//dag/test/claim:<file>` is refused")
-}
-
-test fn the_remote_help_says_a_full_roster_is_waited_out_within_the_bound() -> Bool {
-  let doc = join(remote_rows() |> flat_map(sub => sub.doc), " ")
-  !string_contains(s: doc, pattern: "refuses rather than queues")
-    && string_contains(s: doc, pattern: "asked again after its own retry allowance while the wait fits --wait-bound")
+    && all(forms, f => string_contains(s: local, pattern: join(["`", f.example, "`: ", f.meaning], "")))
+    && string_contains(s: local, pattern: "`//test/claim/<module>:all`")
+    && string_contains(s: local, pattern: "`//test/claim/<module>:<test_fn>`")
+    && string_contains(s: local, pattern: "`//test/claim/<dir>/...`")
+    && string_contains(s: local, pattern: "`//dag/test/claim:<file>` is refused")
 }

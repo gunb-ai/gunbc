@@ -3,6 +3,8 @@
 
 use self::NativeEmitterBodyKind::*;
 use self::NativeEmitterDefinitionDecision::*;
+use self::NativeEmitterLiteralBoundary::*;
+use self::NativeEmitterRouteOutput::*;
 use self::RustHostLiteralAnswer::*;
 use self::RustHostLiteralArgument::*;
 use self::RustHostSeamBridgeDecision::*;
@@ -1565,13 +1567,230 @@ pub fn native_emitter_literal_for_arm(
     )
 }
 
+pub fn native_emitter_literal_rows_for_primitive_in(
+    all_rows: Rc<Vec<Rc<NativeEmitterLiteral>>>,
+    primitive: Rc<PrimitiveIdentity>,
+) -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for literal in all_rows.iter().cloned() {
+            if crate::std_host_seam_realization::host_seam_primitive_eq(
+                literal.primitive.clone(),
+                primitive.clone(),
+            ) {
+                __result.push(literal);
+            }
+        }
+        __result
+    })
+}
+
+pub fn native_emitter_literal_rows_for_primitive(
+    primitive: Rc<PrimitiveIdentity>,
+) -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
+    native_emitter_literal_rows_for_primitive_in(native_emitter_literals(), primitive)
+}
+
+pub fn native_emitter_literal_rows_claiming_arm_in(
+    all_rows: Rc<Vec<Rc<NativeEmitterLiteral>>>,
+    arm_identity: String,
+) -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for literal in all_rows.iter().cloned() {
+            if (literal.arm_identity.clone() == arm_identity.clone()) {
+                __result.push(literal);
+            }
+        }
+        __result
+    })
+}
+
+pub fn native_emitter_literal_rows_claiming_arm(
+    arm_identity: String,
+) -> Rc<Vec<Rc<NativeEmitterLiteral>>> {
+    native_emitter_literal_rows_claiming_arm_in(native_emitter_literals(), arm_identity)
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NativeEmitterLiteralBoundary {
+    LiteralRowsSelected {
+        literal: Rc<NativeEmitterLiteral>,
+    },
+    LiteralRowsForeign {
+        declaration: Rc<DeclarationRef>,
+        primitive: Rc<PrimitiveIdentity>,
+    },
+    LiteralRowsDuplicated {
+        declaration: Rc<DeclarationRef>,
+        primitive: Rc<PrimitiveIdentity>,
+        row_count: i64,
+    },
+    LiteralArmClaimedByTwoRows {
+        declaration: Rc<DeclarationRef>,
+        primitive: Rc<PrimitiveIdentity>,
+        arm_identity: NonEmptyStr,
+        claim_count: i64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NativeEmitterRouteOutput {
+    RouteRendersLiteral { definition: String },
+    RouteRefusesLiteralBackedBody { refusal: String },
+    RouteAuthorsBody,
+}
+
+pub fn native_emitter_route_output(
+    declaration: Rc<DeclarationRef>,
+    decision: Rc<NativeEmitterDefinitionDecision>,
+) -> Rc<NativeEmitterRouteOutput> {
+    match (*decision.clone()).clone() {
+    crate::extdeps_languages_rust_emit::NativeEmitterDefinitionDecision::DefinitionRendered { definition: rendered, .. } => Rc::new(NativeEmitterRouteOutput::RouteRendersLiteral {
+    definition: rendered.clone(),
+}),
+    crate::extdeps_languages_rust_emit::NativeEmitterDefinitionDecision::NoEmitterLiteral { declaration: _, .. } => Rc::new(NativeEmitterRouteOutput::RouteAuthorsBody),
+    crate::extdeps_languages_rust_emit::NativeEmitterDefinitionDecision::InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind, .. } => Rc::new(NativeEmitterRouteOutput::RouteRefusesLiteralBackedBody {
+    refusal: rust_host_seam_call_refusal(refused.module_path.clone(), native_emitter_definition_refusal_message(refused.clone(), refused_primitive.clone(), refused_kind.clone())),
+}),
+    crate::extdeps_languages_rust_emit::NativeEmitterDefinitionDecision::InadmissibleLiteralRows { declaration: refused, primitive: refused_primitive, refusal: rows_refusal, .. } => Rc::new(NativeEmitterRouteOutput::RouteRefusesLiteralBackedBody {
+    refusal: rust_host_seam_call_refusal(refused.module_path.clone(), rows_refusal.clone()),
+}),
+}
+}
+
+pub fn native_emitter_route_literal_text(output: Rc<NativeEmitterRouteOutput>) -> String {
+    match (*output.clone()).clone() {
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteRendersLiteral { definition: rendered, .. } => rendered.clone(),
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteAuthorsBody => "".to_string(),
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteRefusesLiteralBackedBody { refusal: _, .. } => "".to_string(),
+}
+}
+
+pub fn native_emitter_route_refusal(output: Rc<NativeEmitterRouteOutput>) -> String {
+    match (*output.clone()).clone() {
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteRendersLiteral { definition: _, .. } => "".to_string(),
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteAuthorsBody => "".to_string(),
+    crate::extdeps_languages_rust_emit::NativeEmitterRouteOutput::RouteRefusesLiteralBackedBody { refusal: refused, .. } => refused.clone(),
+}
+}
+
+pub fn native_emitter_literal_rows_refusal_message(
+    declaration: Rc<DeclarationRef>,
+    primitive: Rc<PrimitiveIdentity>,
+    observation: String,
+) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("literal-backed host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' is rostered with the emitter literal for primitive '".to_string(), crate::std_primitive_projection::primitive_identity_runtime_name(primitive))), v1_rt::concat(v1_rt::concat("', but ".to_string(), observation.clone()), v1_rt::concat(v1_rt::concat(". One primitive names one literal row, one arm identity is claimed by one row, and the row dispatch selects ".to_string(), "must be the row the emitter renders, so the emitter refuses to author its definition. This is a refusal, ".to_string()), "not a realization.".to_string())))
+}
+
+pub fn native_emitter_literal_boundary_with_rows(
+    declaration: Rc<DeclarationRef>,
+    primitive: Rc<PrimitiveIdentity>,
+    literal_rows: Rc<Vec<Rc<NativeEmitterLiteral>>>,
+) -> Rc<NativeEmitterLiteralBoundary> {
+    {
+        let named_rows =
+            native_emitter_literal_rows_for_primitive_in(literal_rows.clone(), primitive.clone());
+        if ((named_rows.clone().len() as i64) == 0) {
+            Rc::new(NativeEmitterLiteralBoundary::LiteralRowsForeign {
+                declaration: declaration.clone(),
+                primitive: primitive.clone(),
+            })
+        } else {
+            if ((named_rows.clone().len() as i64) > 1) {
+                Rc::new(NativeEmitterLiteralBoundary::LiteralRowsDuplicated {
+                    declaration: declaration.clone(),
+                    primitive: primitive.clone(),
+                    row_count: (named_rows.clone().len() as i64),
+                })
+            } else {
+                match named_rows.clone().first().cloned() {
+                    std::option::Option::None => {
+                        Rc::new(NativeEmitterLiteralBoundary::LiteralRowsForeign {
+                            declaration: declaration.clone(),
+                            primitive: primitive.clone(),
+                        })
+                    }
+                    Some(authored_row) => {
+                        if ((native_emitter_literal_rows_claiming_arm_in(
+                            literal_rows.clone(),
+                            authored_row.arm_identity.clone(),
+                        )
+                        .len() as i64)
+                            > 1)
+                        {
+                            Rc::new(NativeEmitterLiteralBoundary::LiteralArmClaimedByTwoRows {
+                                declaration: declaration.clone(),
+                                primitive: primitive.clone(),
+                                arm_identity: authored_row.arm_identity.clone(),
+                                claim_count: (native_emitter_literal_rows_claiming_arm_in(
+                                    literal_rows.clone(),
+                                    authored_row.arm_identity.clone(),
+                                )
+                                .len() as i64),
+                            })
+                        } else {
+                            Rc::new(NativeEmitterLiteralBoundary::LiteralRowsSelected {
+                                literal: authored_row.clone(),
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn native_emitter_literal_boundary(
+    declaration: Rc<DeclarationRef>,
+    primitive: Rc<PrimitiveIdentity>,
+) -> Rc<NativeEmitterLiteralBoundary> {
+    native_emitter_literal_boundary_with_rows(declaration, primitive, native_emitter_literals())
+}
+
+pub fn native_emitter_literal_selection_with_rows(
+    declaration: Rc<DeclarationRef>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
+    literal_rows: Rc<Vec<Rc<NativeEmitterLiteral>>>,
+) -> Rc<NativeEmitterLiteralBoundary> {
+    match (*rust_host_seam_bridge_decision(declaration.clone(), projection_rows)).clone() {
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized { bridge: realized, .. } => native_emitter_literal_boundary_with_rows(declaration.clone(), realized.primitive.clone(), literal_rows),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: unrostered, .. } => Rc::new(NativeEmitterLiteralBoundary::LiteralRowsForeign {
+    declaration: unrostered.clone(),
+    primitive: crate::std_primitive_projection::primitive_identity_slug("none".to_string()),
+}),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: ambiguous, .. } => Rc::new(NativeEmitterLiteralBoundary::LiteralRowsForeign {
+    declaration: ambiguous.clone(),
+    primitive: crate::std_primitive_projection::primitive_identity_slug("ambiguous".to_string()),
+}),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: unbridged, primitive: absent_primitive, .. } => Rc::new(NativeEmitterLiteralBoundary::LiteralRowsForeign {
+    declaration: unbridged.clone(),
+    primitive: absent_primitive.clone(),
+}),
+}
+}
+
+pub fn native_emitter_literal_selection(
+    declaration: Rc<DeclarationRef>,
+) -> Rc<NativeEmitterLiteralBoundary> {
+    native_emitter_literal_selection_with_rows(
+        declaration,
+        crate::std_primitive_projection::primitive_projection_roster(),
+        native_emitter_literals(),
+    )
+}
+
 pub fn native_emitter_literal_for_declaration(
     declaration: Rc<DeclarationRef>,
 ) -> Option<Rc<NativeEmitterLiteral>> {
-    match rust_seam_bridge_for_declaration(declaration) {
-        Some(seam) => native_emitter_literal_by_primitive(seam.primitive.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
+    match (*native_emitter_literal_selection(declaration)).clone() {
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsSelected { literal: literal, .. } => Some(literal.clone()),
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsForeign { .. } => std::option::Option::None,
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsDuplicated { .. } => std::option::Option::None,
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralArmClaimedByTwoRows { .. } => std::option::Option::None,
+}
 }
 
 pub fn native_emitter_definition_for_declaration(
@@ -1600,6 +1819,11 @@ pub enum NativeEmitterDefinitionDecision {
         primitive: Rc<PrimitiveIdentity>,
         kind: NativeEmitterBodyKind,
     },
+    InadmissibleLiteralRows {
+        declaration: Rc<DeclarationRef>,
+        primitive: Rc<PrimitiveIdentity>,
+        refusal: String,
+    },
 }
 
 pub fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
@@ -1616,31 +1840,50 @@ pub fn native_emitter_body_kind_name(kind: NativeEmitterBodyKind) -> String {
     }
 }
 
+pub fn native_emitter_definition_decision_with_rows(
+    declaration: Rc<DeclarationRef>,
+    kind: NativeEmitterBodyKind,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
+    literal_rows: Rc<Vec<Rc<NativeEmitterLiteral>>>,
+) -> Rc<NativeEmitterDefinitionDecision> {
+    match (*native_emitter_literal_selection_with_rows(declaration.clone(), projection_rows, literal_rows)).clone() {
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsSelected { literal: literal, .. } => if native_emitter_definition_body_allowed(kind.clone()) {
+        Rc::new(NativeEmitterDefinitionDecision::DefinitionRendered {
+    definition: render_native_emitter_definition(declaration.decl_name.clone(), literal.clone()),
+})
+    } else {
+        Rc::new(NativeEmitterDefinitionDecision::InadmissibleBodyKind {
+    declaration: declaration.clone(),
+    primitive: literal.primitive.clone(),
+    kind: kind.clone(),
+})
+    },
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsForeign { declaration: unrostered, .. } => Rc::new(NativeEmitterDefinitionDecision::NoEmitterLiteral {
+    declaration: unrostered.clone(),
+}),
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralRowsDuplicated { declaration: refused, primitive: refused_primitive, .. } => Rc::new(NativeEmitterDefinitionDecision::InadmissibleLiteralRows {
+    declaration: refused.clone(),
+    primitive: refused_primitive.clone(),
+    refusal: native_emitter_literal_rows_refusal_message(refused.clone(), refused_primitive.clone(), "more than one row in native_emitter_literals names that primitive".to_string()),
+}),
+    crate::extdeps_languages_rust_emit::NativeEmitterLiteralBoundary::LiteralArmClaimedByTwoRows { declaration: refused, primitive: refused_primitive, arm_identity: claimed_arm, .. } => Rc::new(NativeEmitterDefinitionDecision::InadmissibleLiteralRows {
+    declaration: refused.clone(),
+    primitive: refused_primitive.clone(),
+    refusal: native_emitter_literal_rows_refusal_message(refused.clone(), refused_primitive.clone(), v1_rt::concat("its arm identity ".to_string(), v1_rt::concat(claimed_arm.clone(), " is claimed by another row too".to_string()))),
+}),
+}
+}
+
 pub fn native_emitter_definition_decision(
     declaration: Rc<DeclarationRef>,
     kind: NativeEmitterBodyKind,
 ) -> Rc<NativeEmitterDefinitionDecision> {
-    match native_emitter_literal_for_declaration(declaration.clone()) {
-        std::option::Option::None => Rc::new(NativeEmitterDefinitionDecision::NoEmitterLiteral {
-            declaration: declaration.clone(),
-        }),
-        Some(literal) => {
-            if native_emitter_definition_body_allowed(kind.clone()) {
-                Rc::new(NativeEmitterDefinitionDecision::DefinitionRendered {
-                    definition: render_native_emitter_definition(
-                        declaration.decl_name.clone(),
-                        literal.clone(),
-                    ),
-                })
-            } else {
-                Rc::new(NativeEmitterDefinitionDecision::InadmissibleBodyKind {
-                    declaration: declaration.clone(),
-                    primitive: literal.primitive.clone(),
-                    kind: kind.clone(),
-                })
-            }
-        }
-    }
+    native_emitter_definition_decision_with_rows(
+        declaration,
+        kind,
+        crate::std_primitive_projection::primitive_projection_roster(),
+        native_emitter_literals(),
+    )
 }
 
 pub fn native_emitter_definition_refusal_message(

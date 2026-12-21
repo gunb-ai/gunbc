@@ -4,7 +4,7 @@ import std.types { Bool, List, NonEmptyStr, String }
 import product.placement_supply { PhysicalAssetIdentity }
 import extdeps.network.ipv4 {
   Ipv4InterfaceAddress, ipv4_address, ipv4_network_of, render_ipv4_address, render_ipv4_cidr, render_ipv4_prefix,
-  ipv4_interface_addresses_overlap,
+  ipv4_interface_addresses_overlap, ipv4_address_eq,
 }
 import gunbc.fleet.fleet_asset_identity { router_01 }
 
@@ -23,6 +23,12 @@ fn site_router_lan_interface_address(site: SiteRouterSite) -> NonEmptyStr {
 
 fn site_router_lan_host(site: SiteRouterSite) -> NonEmptyStr {
   render_ipv4_address(addr: site.lan.address)
+}
+
+fn site_router_lan_admits_host_address(site: SiteRouterSite, held: Ipv4InterfaceAddress) -> Bool {
+  held.prefix == site.lan.prefix
+    && (render_ipv4_prefix(p: ipv4_network_of(a: held)) as String) == (site_router_lan_prefix(site: site) as String)
+    && !ipv4_address_eq(a: held.address, b: site.lan.address)
 }
 
 fn site_router_lan_rest_base(site: SiteRouterSite) -> String {

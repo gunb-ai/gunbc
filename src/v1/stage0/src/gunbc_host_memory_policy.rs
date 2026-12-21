@@ -112,3 +112,38 @@ pub fn compile_budget_sufficient<A: Clone>(
 pub fn foreign_demand_projection(has_rows: bool, contains_repository: bool) -> bool {
     (has_rows.clone() && !contains_repository.clone())
 }
+
+pub fn typed_cache_bytes_per_entry() -> i64 {
+    3145728
+}
+
+pub fn typed_cache_floor() -> i64 {
+    100
+}
+
+pub fn typed_cache_ceiling() -> i64 {
+    4000
+}
+
+pub fn typed_cache_override(entries: i64) -> i64 {
+    if (entries.clone() <= 0) {
+        0
+    } else {
+        if (entries.clone() > typed_cache_ceiling()) {
+            typed_cache_ceiling()
+        } else {
+            entries.clone()
+        }
+    }
+}
+
+pub fn typed_cache_from_bytes(budget_bytes: i64) -> i64 {
+    {
+        let entries = v1_rt::int_div(budget_bytes.clone(), typed_cache_bytes_per_entry());
+        if (entries.clone() < typed_cache_floor()) {
+            typed_cache_floor()
+        } else {
+            typed_cache_override(entries.clone())
+        }
+    }
+}
