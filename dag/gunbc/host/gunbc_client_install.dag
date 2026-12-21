@@ -1,6 +1,6 @@
 module gunbc.host.gunbc_client_install
 
-import std.types { Bool, NonEmptyStr, String }
+import std.types { NonEmptyStr, String }
 import std.optional { Present }
 import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
 import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
@@ -25,18 +25,4 @@ data gunbc_client_pin: GunbcClientPin = GunbcClientPinUnpublished { target: gunb
 
 fn gunbc_client_object_key(address: FabricBlobAddress) -> NonEmptyStr {
   concat(gunbc_client_object_prefix as String, fabric_blob_object_name(address: address) as String) as NonEmptyStr
-}
-
-fn gunbc_client_pin_target(pin: GunbcClientPin) -> TargetTriple {
-  match pin {
-    GunbcClientPinUnpublished { target: t } => t
-    GunbcClientPinPublished { target: t, archive: _ } => t
-  }
-}
-
-fn gunbc_client_pin_is_published(pin: GunbcClientPin) -> Bool {
-  match pin {
-    GunbcClientPinUnpublished { target: _ } => false
-    GunbcClientPinPublished { target: _, archive: _ } => true
-  }
 }

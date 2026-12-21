@@ -1,0 +1,77 @@
+module test.claim.host.gunbc_client_install_witness
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.content_hash { Sha256Digest }
+import std.fabric_blob { FabricBlobAddress }
+import extdeps.toolchain.types { Aarch64 }
+import gunbc.host.gunbc_client_install {
+  GunbcClientPinUnpublished, GunbcClientPinPublished, gunbc_client_pin, gunbc_client_fleet_target,
+  gunbc_client_install_path, gunbc_client_object_key,
+}
+import gunbc.host.gunbc_client_install_run {
+  GunbcClientInstallRefused, GunbcClientInstalled,
+  gunbc_client_install_for, gunbc_client_install_params, gunbc_client_carries_probe_argv, gunbc_client_install_subject_admitted,
+}
+import gunbc.host.gunbc_client_publish { gunbc_client_architecture_of, GunbcClientArchitectureMatches, GunbcClientArchitectureRefused }
+import gunbc.host.host_converge { gunbc_pinned_binary_provenance_policy, FabricClientPull }
+
+data w_hex: String = "4d6b4b5ce8e4f667ffc77a7362817e713ded23946ea996529429202e9c46261b"
+
+fn w_address() -> FabricBlobAddress {
+  FabricBlobAddress { key: Sha256Digest { hex: w_hex } }
+}
+
+test fn the_client_is_installed_at_one_derived_path_and_keyed_by_its_digest() -> Bool {
+  (gunbc_client_install_path as String) == "/opt/gunbc/bin/gunbc"
+    && (gunbc_client_object_key(address: w_address()) as String) == concat("client/sha256/", w_hex)
+}
+
+test fn the_host_converge_provenance_reads_the_one_client_pin() -> Bool {
+  gunbc_pinned_binary_provenance_policy().steady == FabricClientPull { pin: gunbc_client_pin }
+}
+
+test fn the_install_mode_admits_srv1_and_srv2_only() -> Bool {
+  gunbc_client_install_subject_admitted(raw: "srv1") != Absent
+    && gunbc_client_install_subject_admitted(raw: "srv2") != Absent
+    && gunbc_client_install_subject_admitted(raw: "srv3") == Absent
+    && gunbc_client_install_subject_admitted(raw: "butch") == Absent
+}
+
+test fn an_unadmitted_subject_refuses_before_any_effect() -> Bool {
+  match gunbc_client_install_for(raw: "butch", pin: GunbcClientPinPublished { target: gunbc_client_fleet_target, archive: w_address() }).outcome {
+    GunbcClientInstallRefused { stage: s, cause: c } => s == "subject" && string_contains(s: c, pattern: "admits srv1, srv2 only; got butch")
+    GunbcClientInstalled { digest_hex: _ } => false
+  }
+}
+
+test fn an_unpublished_pin_refuses_rather_than_installing_anything() -> Bool {
+  match gunbc_client_install_for(raw: "srv2", pin: GunbcClientPinUnpublished { target: gunbc_client_fleet_target }).outcome {
+    GunbcClientInstallRefused { stage: s, cause: c } => s == "pin" && string_contains(s: c, pattern: "gunbc_client_pin is unpublished")
+    GunbcClientInstalled { digest_hex: _ } => false
+  }
+}
+
+test fn the_install_plan_stages_privately_and_verifies_the_pinned_digest() -> Bool {
+  let p = gunbc_client_install_params(address: w_address())
+  (p.download_path as String) == concat(concat("/tmp/gunbc-client-", w_hex), ".tar")
+    && p.extract_root == concat("/tmp/gunbc-client-", w_hex)
+    && p.archive_member == "gunbc"
+    && p.dest_path == gunbc_client_install_path
+    && (p.digest.hex as String) == w_hex
+    && p.elevated
+}
+
+test fn the_install_readback_asks_the_installed_client_for_the_clippy_row() -> Bool {
+  gunbc_client_carries_probe_argv() == ["/opt/gunbc/bin/gunbc", "remote", "carries", "clippy"]
+}
+
+test fn publishing_refuses_a_runner_that_is_not_the_pinned_architecture() -> Bool {
+  gunbc_client_architecture_of(spelling: "aarch64", wanted: Aarch64) == GunbcClientArchitectureMatches
+    && match gunbc_client_architecture_of(spelling: "x86_64", wanted: Aarch64) {
+      GunbcClientArchitectureRefused { why: w } => string_contains(s: w, pattern: "x86_64")
+      GunbcClientArchitectureMatches => false
+    }
+    && gunbc_client_architecture_of(spelling: "x86_64", wanted: gunbc_client_fleet_target.arch) != GunbcClientArchitectureMatches
+}
