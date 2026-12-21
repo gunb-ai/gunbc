@@ -101,6 +101,7 @@ import std.types { String, NonEmptyStr, Bool, Int, List }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture,
   row_count, rows_all, row_classes_eq, row_classes_at_least,
+  row_primary_blocking_class,
   selector_all_rows, selector_all_blocking, severity_blocking, severity_either,
   cmp_eq, cmp_at_least, measure_occurrences,
 }
@@ -520,20 +521,32 @@ data sole_ctor_admitted_caller_source: String = "module probe_sealed_admitted_ca
 data sole_ctor_mint_fn_hole_source: String = "module probe_uri_sole_ctor_mint_hole\nimport extdeps.uri.percent_encoding {\n  uri_validated_scalar_construction,\n  UriValidatedScalarConstructed,\n  UriValidatedScalarSurrogateRefused,\n  UriValidatedScalarOutOfRangeRefused,\n}\nfn bypass_via_mint() -> String {\n  match uri_validated_scalar_construction(cp: 55296) {\n    UriValidatedScalarConstructed(_) => \"constructed\"\n    UriValidatedScalarSurrogateRefused { cp: _ } => \"surrogate\"\n    UriValidatedScalarOutOfRangeRefused { cp: _ } => \"range\"\n  }\n}\n"
 
 test data bare_none_scalar_red_refuses_blocking_field_admission: CompileFixtureRow =
-  row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: bare_none_scalar_red_source)),
-    classes: ["BareNoneNotAdmittedByFieldType"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: bare_none_scalar_red_source)),
+        expected_class: "BareNoneNotAdmittedByFieldType" as NonEmptyStr,
+      ),
+    row_classes_eq(
+        fixture: single_module_fixture(inline_fixture_module(content: bare_none_scalar_red_source)),
+        classes: ["BareNoneNotAdmittedByFieldType"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data bare_none_collection_red_refuses_blocking_field_admission: CompileFixtureRow =
-  row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: bare_none_collection_red_source)),
-    classes: ["BareNoneNotAdmittedByFieldType"],
-    severity: severity_blocking(),
-    k: 2,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: bare_none_collection_red_source)),
+        expected_class: "BareNoneNotAdmittedByFieldType" as NonEmptyStr,
+      ),
+    row_classes_eq(
+        fixture: single_module_fixture(inline_fixture_module(content: bare_none_collection_red_source)),
+        classes: ["BareNoneNotAdmittedByFieldType"],
+        severity: severity_blocking(),
+        k: 2,
+      ),
+  ])
 
 test data bare_none_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -554,6 +567,10 @@ test data bare_none_generic_parameter_field_is_outside_the_wall_boundary: Compil
 
 test data bare_none_red_does_not_satisfy_green_expectation: CompileFixtureRow =
   rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: bare_none_scalar_red_source)),
+        expected_class: "BareNoneNotAdmittedByFieldType" as NonEmptyStr,
+      ),
     row_classes_at_least(
         fixture: single_module_fixture(inline_fixture_module(content: bare_none_scalar_red_source)),
         classes: ["BareNoneNotAdmittedByFieldType"],
@@ -570,28 +587,38 @@ test data bare_none_red_does_not_satisfy_green_expectation: CompileFixtureRow =
   ])
 
 test data call_mislabel_red_refuses_blocking_call_argument_name_unknown: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
-    classes: ["CallArgumentNameUnknown"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
+        expected_class: "CallArgumentNameUnknown" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
+        classes: ["CallArgumentNameUnknown"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data call_surplus_red_refuses_blocking_call_positional_surplus: CompileFixtureRow =
-  row_classes_at_least(
+  row_primary_blocking_class(
     fixture: single_module_fixture(inline_fixture_module(content: call_surplus_source)),
-    classes: ["CallPositionalSurplus"],
-    severity: severity_blocking(),
-    k: 1,
+    expected_class: "CallPositionalSurplus" as NonEmptyStr,
   )
 
 test data call_deficit_red_refuses_blocking_call_positional_deficit: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: call_deficit_source)),
-    classes: ["CallPositionalDeficit"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_deficit_source)),
+        expected_class: "CallPositionalDeficit" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: call_deficit_source)),
+        classes: ["CallPositionalDeficit"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data call_shape_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -630,12 +657,18 @@ test data formal_selection_named_then_positional_mixed_call_compile_clean: Compi
   )
 
 test data call_duplicate_red_refuses_blocking_call_argument_duplicate: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: call_duplicate_red_source)),
-    classes: ["CallArgumentDuplicate"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_duplicate_red_source)),
+        expected_class: "CallArgumentDuplicate" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: call_duplicate_red_source)),
+        classes: ["CallArgumentDuplicate"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data call_duplicate_mixed_positional_named_red_refuses_blocking_call_argument_duplicate: CompileFixtureRow =
   row_classes_at_least(
@@ -680,6 +713,10 @@ test data the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate: Compi
 
 test data call_duplicate_red_does_not_satisfy_mislabel_or_surplus_expectation: CompileFixtureRow =
   rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_duplicate_red_source)),
+        expected_class: "CallArgumentDuplicate" as NonEmptyStr,
+      ),
     row_classes_at_least(
         fixture: single_module_fixture(inline_fixture_module(content: call_duplicate_red_source)),
         classes: ["CallArgumentDuplicate"],
@@ -701,12 +738,18 @@ test data call_duplicate_red_does_not_satisfy_mislabel_or_surplus_expectation: C
   ])
 
 test data method_missing_red_refuses_blocking_method_not_found: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: method_missing_source)),
-    classes: ["MethodNotFound"],
-    severity: severity_blocking(),
-    k: 3,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: method_missing_source)),
+        expected_class: "MethodNotFound" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: method_missing_source)),
+        classes: ["MethodNotFound"],
+        severity: severity_blocking(),
+        k: 3,
+      ),
+  ])
 
 test data method_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -718,12 +761,18 @@ test data method_green_control_has_zero_diagnostics: CompileFixtureRow =
   )
 
 test data conformance_scalar_red_refuses_blocking_type_mismatch: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: conformance_scalar_red_source)),
-    classes: ["TypeMismatch"],
-    severity: severity_blocking(),
-    k: 2,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: conformance_scalar_red_source)),
+        expected_class: "TypeMismatch" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: conformance_scalar_red_source)),
+        classes: ["TypeMismatch"],
+        severity: severity_blocking(),
+        k: 2,
+      ),
+  ])
 
 test data conformance_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -735,12 +784,18 @@ test data conformance_green_control_has_zero_diagnostics: CompileFixtureRow =
   )
 
 test data sole_constructor_forged_literal_red_refuses: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_forged_source)),
-    classes: ["SoleConstructorViolation"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_forged_source)),
+        expected_class: "SoleConstructorViolation" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_forged_source)),
+        classes: ["SoleConstructorViolation"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data sole_constructor_sanctioned_mint_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -752,20 +807,32 @@ test data sole_constructor_sanctioned_mint_green_control_has_zero_diagnostics: C
   )
 
 test data sole_constructor_cross_module_cast_red_refuses: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_cast_source)),
-    classes: ["SoleConstructorViolation"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_cast_source)),
+        expected_class: "SoleConstructorViolation" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_cast_source)),
+        classes: ["SoleConstructorViolation"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data sole_constructor_unadmitted_caller_red_refuses: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_unadmitted_caller_source)),
-    classes: ["ConstructorCallAdmissionRefused"],
-    severity: severity_blocking(),
-    k: 1,
-  )
+  rows_all([
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_unadmitted_caller_source)),
+        expected_class: "ConstructorCallAdmissionRefused" as NonEmptyStr,
+      ),
+    row_classes_at_least(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_unadmitted_caller_source)),
+        classes: ["ConstructorCallAdmissionRefused"],
+        severity: severity_blocking(),
+        k: 1,
+      ),
+  ])
 
 test data sole_constructor_admitted_caller_green_control_has_zero_diagnostics: CompileFixtureRow =
   row_count(
@@ -795,6 +862,10 @@ test data sole_constructor_mint_fn_hole_still_compile_clean: CompileFixtureRow =
 
 test data sole_constructor_forged_red_does_not_satisfy_green_expectation: CompileFixtureRow =
   rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_forged_source)),
+        expected_class: "SoleConstructorViolation" as NonEmptyStr,
+      ),
     row_classes_at_least(
         fixture: single_module_fixture(inline_fixture_module(content: sole_ctor_forged_source)),
         classes: ["SoleConstructorViolation"],
@@ -812,6 +883,10 @@ test data sole_constructor_forged_red_does_not_satisfy_green_expectation: Compil
 
 test data mislabel_red_does_not_satisfy_surplus_expectation: CompileFixtureRow =
   rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
+        expected_class: "CallArgumentNameUnknown" as NonEmptyStr,
+      ),
     row_classes_at_least(
         fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
         classes: ["CallArgumentNameUnknown"],
@@ -828,6 +903,10 @@ test data mislabel_red_does_not_satisfy_surplus_expectation: CompileFixtureRow =
 
 test data surplus_red_does_not_satisfy_mislabel_expectation: CompileFixtureRow =
   rows_all(rows: [
+    row_primary_blocking_class(
+        fixture: single_module_fixture(inline_fixture_module(content: call_surplus_source)),
+        expected_class: "CallPositionalSurplus" as NonEmptyStr,
+      ),
     row_classes_at_least(
         fixture: single_module_fixture(inline_fixture_module(content: call_surplus_source)),
         classes: ["CallPositionalSurplus"],
@@ -861,11 +940,9 @@ test data green_control_fails_blocking_refusal_expectation: CompileFixtureRow =
 
 test data observation_fold_routes_blocking_refusal: CompileFixtureRow =
   rows_all(rows: [
-    row_classes_at_least(
+    row_primary_blocking_class(
         fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),
-        classes: ["CallArgumentNameUnknown"],
-        severity: severity_blocking(),
-        k: 1,
+        expected_class: "CallArgumentNameUnknown" as NonEmptyStr,
       ),
     row_count(
         fixture: single_module_fixture(inline_fixture_module(content: call_mislabel_source)),

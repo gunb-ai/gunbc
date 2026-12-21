@@ -9,7 +9,7 @@ import gunbc.guarantee_rung {
 import gunbc.rung_drop {
   RungDrop, TypedDeclaration, Enumerated, NotYetCounted, NoInstrumentObservesTheZero, DerivedBy, DeletedWithoutReplacement, Standing,
   rung_drop_is_readable, every_unreadable_standing_drop_is_not_yet_counted,
-  population_from_list, rung_drop_declaration_message, rung_drop_off_ladder_judgment, authored_prose_rung_drops, every_legacy_arm_is_claimed_exactly_once,
+  population_from_list, rung_drop_declaration_message, rung_drop_reason_label, rung_drop_off_ladder_judgment, authored_prose_rung_drops, every_legacy_arm_is_claimed_exactly_once,
   OffLadder, OnLadderAt, NotJudgeableFromProse,
 }
 import extdeps.bazel.label { Label, TargetName }
@@ -25,7 +25,7 @@ import gunbc.rung_drop.emitted_bytes_witness_required_lane { emitted_bytes_witne
 import gunbc.rung_drop.required_gate_bankruptcy { required_gate_bankruptcy }
 import gunbc.rung_drop.text_boundary_identity_wall { text_boundary_identity_wall }
 import gunbc.rung_drop.compile_dag_diagnostic_census_seed_route_retirement {
-  removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
+  compile_dag_diagnostic_census_seed_route_retirement, removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
 }
 
 data control_rung_drop: RungDrop = RungDrop {
@@ -333,4 +333,32 @@ test fn census_route_receipt_join_obligations_bind_eight_rostered_claims() -> Bo
   count(obligations) == 8 && count(floor_rows) == 3 && count(corpus_rows) == 5
     && every_obligation_binds_a_rostered_claim && every_capability_names_the_join && claims_unique
     && join_exact
+}
+
+test fn census_route_receipt_join_obligations_bind_current_sibling_modules() -> Bool {
+  let obligations = receipt_join_capability_obligations
+  let floor_bound = filter(obligations, o =>
+    (o.owner as String) == "test.claim.guarantee_floor_class_probe_witness"
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap"))
+  let corpus_bound = filter(obligations, o =>
+    (o.owner as String) == "test.claim.guarantee_probe_corpus_witness"
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap"))
+  let every_obligation_names_exactly_one_current_module = all(obligations, o =>
+    (string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap")
+      && !string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap"))
+      || (!string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_floor_class_probe_witness_receipt_join_gap")
+      && string_contains(s: o.capability, pattern: "current module: test.claim.guarantee_probe_corpus_witness_receipt_join_gap")))
+  count(obligations) == 8 && count(floor_bound) == 3 && count(corpus_bound) == 5
+    && every_obligation_names_exactly_one_current_module
+}
+
+test fn census_route_registry_expectation_grain_is_declared() -> Bool {
+  let label = rung_drop_reason_label(r: compile_dag_diagnostic_census_seed_route_retirement.standing.reason)
+  contains_text(haystack: label, needle: "REGISTRY-ROW-EXPECTATION PREMISE")
+    && contains_text(haystack: label, needle: "active_probe_row")
+    && contains_text(haystack: label, needle: "probe_row_expectation_holds")
+    && contains_text(haystack: label, needle: "silent_hole_holds")
+    && contains_text(haystack: label, needle: "row_primary_blocking_class")
+    && contains_text(haystack: label, needle: "registered probe expectation")
+    && contains_text(haystack: label, needle: "40 claim identities")
 }

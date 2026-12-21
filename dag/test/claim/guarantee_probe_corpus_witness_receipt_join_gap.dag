@@ -103,51 +103,23 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Present, Absent }
 
 
+import test.claim.guarantee_floor_class_probe_witness_receipt_join_gap {
+  census_of,
+  measured_v1_compile_harness_source,
+  witness_harness_revision,
+}
+import test.claim.guarantee_probe_corpus_witness {
+  call_mislabel_source,
+  call_shape_green_source,
+  method_missing_source,
+}
+
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
 
-fn measured_harness_source_material(paths: List<String>) -> NonEmptyStr {
-  fold_list(
-    xs: paths,
-    empty: "guarantee-probe-harness-source" as NonEmptyStr,
-    cons: fn(acc, path) {
-      let read = filesystem_read(path: path)
-      concat(
-        concat(concat(acc as String, "\n=== "), path as String),
-        concat(" ===\n", read.content as String),
-      ) as NonEmptyStr
-    },
-  )
-}
 
-fn measured_v1_compile_harness_source() -> NonEmptyStr {
-  measured_harness_source_material(paths: v1_compile_harness_source_paths())
-}
 
-fn witness_harness_revision(probe: GuaranteeProbeId) -> MeasurementRevision {
-  let harness_source = measured_v1_compile_harness_source()
-  match active_probe_row(probe: probe) {
-    Present { value: row } =>
-      v1_compile_harness_revision(
-        probe: probe,
-        expectation: row.expectation,
-        harness_source: harness_source,
-      )
-    Absent =>
-      v1_compile_harness_revision(
-        probe: probe,
-        expectation: ExpectBlockingRefusal { diagnostic_class: "witness-harness-row-absent" as NonEmptyStr },
-        harness_source: harness_source,
-      )
-  }
-}
 
-data call_mislabel_source: String = "module probe_call_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
-data call_shape_green_source: String = "module probe_call_green\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn ignore_ctx(_ctx: Int, b: Int) -> Int { b }\nfn named() -> Int { sub(a: 10, b: 3) }\nfn positional() -> Int { sub(10, 3) }\nfn underscore_idiom() -> Int { ignore_ctx(ctx: 1, b: 2) }\n"
-data method_missing_source: String = "module probe_method_red\nfn f(xs: List<Int>) -> List<Int> { xs |> filter_map(x => x) }\nfn g(xs: List<Int>) -> Bool { xs |> starts_with(\"x\") }\nfn h(xs: List<Int>) -> String { xs |> to_upper() }\n"
 
 test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
   match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
