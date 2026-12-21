@@ -202,6 +202,7 @@ pub mod gunbc_host_host_budget_resolution;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_host_memory_cgroup_binding;
 #[allow(
     unused_imports,
     unused_variables,
@@ -212,7 +213,6 @@ pub mod gunbc_host_host_budget_resolution;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod gunbc_host_memory_cgroup_binding;
 pub mod gunbc_host_memory_policy;
 #[allow(
     unused_imports,
@@ -345,6 +345,17 @@ pub mod gunbc_stage0_stage0_partition_package_graph;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_test_admission;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_test_operands;
 #[allow(
     unused_imports,
@@ -368,6 +379,17 @@ pub mod gunbc_typed_module_cache_capacity;
     clippy::all
 )]
 pub mod std_compiler_entry;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod std_execution_mode;
 #[allow(
     unused_imports,
     unused_variables,
