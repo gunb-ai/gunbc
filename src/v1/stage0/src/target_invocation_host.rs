@@ -564,7 +564,7 @@ fn subject_unreached(message: String) -> InvocationOutcome {
 
 /// THE SELF-HOST PRODUCER: the generation this repository can perform, asked as one question.
 ///
-/// It calls the SAME producer `--v2-native-route` calls, so the two cannot disagree about whether
+/// It calls the SAME producer `run_required_v2_native` calls, so the two cannot disagree about whether
 /// the seed can build v2 -- only one of them decides it. That route then spends roughly nine
 /// further minutes executing the marked `v2` declarations through the emitted binary, which is a
 /// different claim (what the emitted compiler ANSWERS), and bundling it here would price the
@@ -663,8 +663,8 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
 /// and reaches no part of `v2.compiler.compile`.
 ///
 /// WHAT IT ADDS THAT ITS SIBLING DOES NOT: the built artifact's ENTRYPOINT IS EXECUTED. The
-/// self-host step's binary is the SourceRootEvalDriver, whose entrypoint the operator-invoked
-/// `--required-v2-native` route already spawns in both its modes; this one's was spawned by
+/// self-host step's binary is the SourceRootEvalDriver, whose entrypoint the native test route
+/// (`run_native_test_route` -> `run_required_v2_native`) already spawns in both its modes; this one's was spawned by
 /// nothing until `walk_cli_door` ran it, so the instrument admitted a door that compiled and was
 /// never opened.
 fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {

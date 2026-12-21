@@ -1,11 +1,9 @@
 //! The v2-native ROUTE's host harness (route authority: `v2.workflow.v2_native_route`).
 //!
-//! HOW IT IS REACHED, both ways, named where each lives: as the stage0 operation
-//! `v2-native-route` (`cli_run/stage0_command.rs` `native_route`), which passes no pattern and so
-//! adjudicates the whole planned universe; and as `gunbc test <operand>` for an operand inside that
-//! universe (`target_invocation_host.rs` `run_native_test_route`), which carries the operand's own
-//! pattern. `claim_executor` has no `--v2-native-route` flag and never spawned this harness, so an
-//! earlier sentence naming that as the route's entry was false and is corrected rather than softened.
+//! HOW IT IS REACHED. Every entry is a target-producer dispatch in `target_invocation_host.rs`:
+//! `SelfHost`, `SelfHostFrontier`, `V2NativeCli`, `V2NativeCliEmit`, and `gunbc test <operand>`
+//! for an operand inside the native universe (`run_native_test_route`), which carries the
+//! operand's own pattern; the others pass no pattern and adjudicate the whole planned universe.
 //!
 //! IT IS NOT A REQUIRED LANE, and the prefixes below say so. The required-v2-native CI job was
 //! deleted by the 2026-09-11 operator ruling (#11003) because its wall did not fit the acceptance
@@ -2394,8 +2392,9 @@ pub struct SelfHostHeld {
 /// WALK THROUGH THE TEST DRIVER'S DOOR, BOTH WAYS.
 ///
 /// WHAT THIS CLOSES, AND WHY IT IS NOT THE SAME GAP THE CLI HAD. The eval driver's entrypoint IS
-/// spawned somewhere — by `run_required_v2_native`, which the operator invokes with
-/// `--required-v2-native` — but nothing spawned it from `//gunbc/instruments:self-host`, so that
+/// spawned somewhere — by `run_required_v2_native`, which `gunbc test` reaches through
+/// `run_native_test_route` for an operand inside the native universe — but nothing spawned it from
+/// `//gunbc/instruments:self-host`, so that
 /// instrument's green said "the closure emitted and cargo accepted it" about an executable it never
 /// started. An artifact admitted without being run is the specification-without-execution shape
 /// gunbc.design_argument::fail_closed names, and it is that shape whether or not a DIFFERENT route happens to run the
