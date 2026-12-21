@@ -1,18 +1,21 @@
 module gunbc.planning.piece.native_seven_names_homed
 
-import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, seed_tests, owed_tests, creates, NewModule, new_module }
 import gunbc.planning.piece.closure_is_import_free_control { closure_is_import_free_control, closure_is_import_free_module }
+
+data native_seven_closure_names_homed_module: NewModule = new_module(path: "test.claim.native_seven_closure_names_homed")
 
 data native_seven_names_homed: Piece = Piece {
   id: pid(s: "native-seven-names-homed"),
   identity: minted(s: "rn_9PXMHJ474EV2TEQ6MKEG198ZDJ"),
   owner: NamespaceOwner,
   name: "Every name the native seven closure uses has one declared home",
-  produces: [],
+  produces: [creates(module_path: native_seven_closure_names_homed_module)],
   delivers: [],
   needs: [closure_is_import_free_control.id],
   checks: [
     seed_tests(module_path: "test.claim.roster_import_sweep_native_control_witness", anchor: "the_entry_is_the_instrument_module_itself"),
     owed_tests(module_path: closure_is_import_free_module),
+    owed_tests(module_path: native_seven_closure_names_homed_module),
   ],
 }
