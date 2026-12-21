@@ -70,13 +70,19 @@ type Status = Result<ExitCode, ExitCode>;
 pub fn finish(result: Status) -> ! {
     let code = result.unwrap_or_else(|code| code);
     crate::cli_run::release_process_caches_at_exit();
-    std::process::exit(if code == ExitCode::SUCCESS {
+    let status = if code == ExitCode::SUCCESS {
         0
     } else if code == ExitCode::from(2) {
         2
     } else {
         1
-    })
+    };
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    unsafe { libc::_exit(status) }
 }
 
 fn usage(message: &str) -> Status {
@@ -85,9 +91,6 @@ fn usage(message: &str) -> Status {
 }
 
 fn begin() -> Result<(), ExitCode> {
-    if std::env::var_os("GUNBC_RECOMPUTE_TRACE").is_none() {
-        std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-    }
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {
@@ -128,6 +131,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         && !matches!(
             op,
             "verify-build-artifacts"
+                | "verify-compiler"
                 | "prepare-programs"
                 | "emit-generated"
                 | "normalize-rust"
@@ -177,6 +181,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             });
         }
         "verify-build-artifacts" => return verify_build_artifacts(paths),
+        "verify-compiler" => return verify_compiler(paths, &request.source_roots),
         // Preserve the source-root spelling and order of the subsequent run.
         "prepare-programs" => return prepare_programs(&request.source_roots, paths),
         // THE SEED'S EMISSION ENTRY AND NORMALIZER for the .dag fixed-point check
@@ -223,13 +228,45 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     usage(&format!("unknown stage0 operation {op}"))
 }
 
+/// Check an already authenticated executable against both inputs of the compiler
+/// identity. The deployment authority checks its digest before invoking it and
+/// separately binds the admitted source revision in the release receipt.
+fn verify_compiler(paths: &[String], roots: &[String]) -> Status {
+    use super::build_slice_identity::{build_slice_identity, observe_rustc};
+    use crate::closure_identity::{carried_compiler_identity, compiler_identity_from_sources};
+    use std::path::Path;
+
+    let [checkout, rustc] = paths else {
+        return usage("verify-compiler requires CHECKOUT RUSTC");
+    };
+    let checkout = Path::new(checkout);
+    if !roots.is_empty() || !checkout.is_absolute() || !Path::new(rustc).is_absolute() {
+        return usage("verify-compiler takes only absolute CHECKOUT and RUSTC paths");
+    }
+    let refused = |cause: String| {
+        eprintln!("verify-compiler: {cause}");
+        ExitCode::FAILURE
+    };
+    let slice = build_slice_identity(checkout).map_err(refused)?;
+    let toolchain = observe_rustc(rustc, Some(checkout)).map_err(refused)?;
+    let expected = compiler_identity_from_sources(&slice, &toolchain);
+    if expected != carried_compiler_identity() {
+        return Err(refused(format!(
+            "checkout and toolchain require {expected}, carried {}",
+            carried_compiler_identity()
+        )));
+    }
+    println!("{expected}");
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Prepare single-function runs in one acquisition session. No entry is evaluated,
 /// including functions which would start a listener or perform a host operation.
 /// The ordinary run path tolerates a failed store write. Preparation must instead
 /// read back every program *after* all writes, including any budget evictions.
 fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
     use super::resolved_program_store::{lookup, Lookup};
-    use super::{EntrySession, LoadEntryRefusal, ProgramEntry};
+    use super::{EntrySession, LoadEntryRefusal, LoadRoute, ProgramEntry};
     if roots.is_empty()
         || paths.is_empty()
         || !paths.len().is_multiple_of(2)
@@ -260,9 +297,26 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         return usage("prepare-programs requires a provisioned store beside this executable");
     };
     let session = EntrySession::per_entry(roots);
+    let check_function = |pair: &[String], graph: &_, source_indices| {
+        let ctx = super::make_eval_context(
+            graph,
+            source_indices,
+            super::execution_mode_for(None, false, true),
+        );
+        if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
+            eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
+            return Err(ExitCode::FAILURE);
+        }
+        Ok(())
+    };
+    // A hit is already a verified readback. Only a subsequent resolve can write
+    // and evict it. Retain keys, never multiple live graphs, and recheck the
+    // entire prefix through the last possible write (including failed commits).
+    let mut keys = Vec::with_capacity(paths.len() / 2);
+    let mut recheck = 0;
     for pair in paths.chunks_exact(2) {
         eprintln!("prepare-programs: loading {} {}", pair[0], pair[1]);
-        super::load_program(
+        let loaded = super::load_program(
             &session,
             ProgramEntry::Path(&pair[0]),
             &pair[1..],
@@ -270,23 +324,26 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
             &workspace,
         )
         .map_err(refused)?;
+        match loaded.route {
+            LoadRoute::Stored { key, .. } => {
+                check_function(pair, &loaded.graph, loaded.source_indices)?;
+                keys.push(key);
+            }
+            LoadRoute::Resolved { .. } => {
+                keys.push(String::new());
+                recheck = keys.len();
+            }
+        }
     }
-    for pair in paths.chunks_exact(2) {
+    eprintln!("prepare-programs: readbacks after writes={recheck}");
+    for (pair, slot) in paths.chunks_exact(2).zip(&mut keys).take(recheck) {
         let scope = session
             .program_scope(&root, &workspace, &pair[0], &pair[1..])
             .map_err(refused)?;
         match lookup(&root, &workspace, &scope) {
             Lookup::Hit { record, key, .. } => {
-                let ctx = super::make_eval_context(
-                    &record.graph,
-                    record.source_indices,
-                    super::execution_mode_for(None, false, true),
-                );
-                if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
-                    eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
-                    return Err(ExitCode::FAILURE);
-                }
-                eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
+                check_function(pair, &record.graph, record.source_indices)?;
+                *slot = key;
             }
             Lookup::Miss => {
                 return usage(&format!(
@@ -301,6 +358,9 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
                 return Err(refused(LoadEntryRefusal::WrongAccount(mismatch)))
             }
         }
+    }
+    for (pair, key) in paths.chunks_exact(2).zip(keys) {
+        eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
     }
     Ok(ExitCode::SUCCESS)
 }

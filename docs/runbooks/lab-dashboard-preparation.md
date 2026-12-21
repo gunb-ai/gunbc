@@ -1,75 +1,60 @@
-# Prepare the lab dashboard before a restart
+# Move the srv1 lab dashboard
 
-The lab runs the dashboard and the standings refresh through the interpreter. Its release gate exercises the dashboard once. Preparation then resolves the actual unit entry points without starting a listener or running a belt step. The two native emission checks belong in compiler verification. The dashboard gate makes no claim about native emission.
+Run `~/scratch/operator-cutover/lab-move-lgull.sh FULL_MAIN_SHA` as the lab operator on srv1. Supply the complete admitted commit ID. The [deployment roster](../../dag/gunbc/live_deploy/desired.dag) selects the operator-admitted pair for this instance. The local authority is `refs/gunbc/srv1-lab-admitted` in the lab checkout. The delivery timer for GitHub releases stays off.
 
-[The command plan](../../dag/gunbc/live_deploy/dashboard_release_programs.dag) is shared by [the in-place installation](../../dag/gunbc/roadmap/roadmap_dashboard_instance_apply.dag) and [release-pair publication](../../dag/gunbc/live_deploy/release_pair_activation_exec.dag). The [deployment roster](../../dag/gunbc/live_deploy/desired.dag) selects the route. This change leaves that selection alone.
+The host adapter stages files, acquires the deployment lease, checks active services, drains triggers and manages systemd. The [lab deployment command](../../dag/gunbc/live_deploy/lab_release_pair.dag) renders the two launchers, validates the predecessor and candidate, publishes the selector and checks the running release. It also provides a recovery operation. The [shared release-pair implementation](../../dag/gunbc/live_deploy/release_pair_activation_exec.dag) checks the staged link and receipt immediately before publication.
 
-## Replace the probes and compile loop
+## Prepare without interrupting the running lab
 
-For an operator-driven move, replace the four missing-function probes, the bundle return-value check and the two compile checks with the gate below. Use a candidate containing the gate and the new seed. A script with a hardcoded entry list ignores `CHECK_ENTRIES`. Running the old loops as well would retain their cost.
+The adapter fetches main, checks ancestry, and prepares a detached copy of the commit while the old service runs. The move directory is `~/scratch/operator-cutover/move-<first 11 characters of the SHA>`. Follow `move.log` there. Use the same revision if a move defers with exit 75.
 
-The gate can run in the candidate checkout before the idle check. Preparation must use the **actual directory and root spellings the unit will use**. A successful rehearsal in another worktree does not prewarm the installed unit. Keep the deployment lease and writer protections around changes to a shared checkout.
+1. Verify the installed binary digest against the receipt, the admitted revision and, for an existing pair, the selected release. Run `"$CANDIDATE" stage0 verify-compiler "$GATE_SOURCE" "$RUSTC"` with absolute paths and the candidate checkout's Rust toolchain. The linked sources and the complete `rustc --version --verbose` stamp must match. On incompatible compiler inputs, build the candidate with locked dependencies. Verify the resulting executable again.
+2. Run the dashboard gate once. It checks entry points, handlers, routes, the belt pass bound and nonempty planning outputs. A nonzero exit stops the move. Native emission remains a compiler verification task.
+3. Prepare the four invocations below using the same candidate executable bytes and source. Use `--source-root dag --source-root src/v2` in that order. Preparation loads the program without executing the entry. The fixed paths are private mounts during preparation. The running service continues to see its own files.
+4. Require successful preparation and a `prepare-programs: ready` line for every entry. Confirm all keys after all writers finish. A verified hit needs one read. A write can evict an earlier entry, so preparation rechecks the affected prefix. A corrupt record, missing function or failed readback stops the move.
 
-Run as the service owner. Supply the absolute path to the verified staged binary beside the installed binary as `CANDIDATE` and the clean checkout of the candidate revision as `GATE_SOURCE`. The [lab directory plan](../../dag/gunbc/roadmap/roadmap_dashboard_instance.dag) provisions `resolved-programs` (0711) beside the binary and `resolved-programs/service` (0700) inside it, both owned by the service. A separate account invoking the shared binary can run without using that private store. The release-pair path creates a private store beside its dedicated executable.
+The instance root is `/opt/gunbc-lab/codex-provider-feedback-v0`. Each directory below is relative to it. The release binary is `releases/<sha>/gunbc` with a private `resolved-programs` store. The fixed binary is `bin/gunbc` with its service store in `bin/resolved-programs/service`.
+
+| Working directory | Entry under `dag/gunbc/` | Function |
+| --- | --- | --- |
+| `releases/<sha>/source` | `roadmap/roadmap_ingress.dag` | `roadmap_ingress` |
+| `releases/<sha>/source` | `live_deploy/lab_release_pair.dag` | `lab_release_pair_cli` |
+| `source` | `live_deploy/release_pair_deliver_cli.dag` | `release_pair_launch_admit_cli` |
+| `source` | `roadmap/roadmap_belt_tick_cli.dag` | `belt_observe_once_cli` |
+
+### Run the gate independently
+
+Set `GATE_SOURCE` to the clean candidate checkout and `CANDIDATE` to the absolute path to its verified binary. This check alone cannot publish a revision.
 
 ```bash
 set -euo pipefail
 : "${CANDIDATE:?verified staged binary}" "${GATE_SOURCE:?candidate checkout}"
-systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=1800 \
+systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=3600 \
   /usr/bin/env -C "$GATE_SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
   run --source-root dag --source-root src/v2 \
   --entry dag/gunbc/live_deploy/dashboard_release_gate.dag --function dashboard_release_gate_cli
 ```
 
-The gate checks declared entry paths, ingress handlers, the belt pass bound and the route table. It requires a successful planning projection and nonempty daily, dispatch, JavaScript and health responses. A nonzero exit stops the move. No error text counts as success.
+## Switch while verified workers continue
 
-## Defer a busy move
+An active worker continues executing during a dashboard restart. The [system unit drain](../../dag/gunbc/roadmap/attempt_system_unit_launch.dag) pins new and resumed harness workers to its root-owned snapshot under `/opt/gunbc/attempt-system-unit-helpers/srv1-lab-codex-feedback-v0/<revision>`. The worker's executable, working directory, `GUNBC_WORKSPACE_ROOT`, entry, source roots and command arguments must agree with that snapshot. Its task uses its own worktree and event log. Retain the helper while a worker or drain can still reference it.
 
-For the hand-operated srv1 lab move, replace the outer unbounded polling loop with the following one-shot check. Run it before touching the checkout and again before switching. Exit 75 means to defer and retry later. Keep the inner trigger drain, writer exclusion and checks under the deployment lease. An idle observation alone cannot prevent another worker from starting.
+The adapter checks the systemd invocation and process identity twice around inspection. Unknown workers, transitions, reviewers, non-worker attempts, unobservable units and active writers defer the switch. During migration, any exception for a legacy worker is per move and bound to its existing invocation, executable, worktree and event history. Never exempt all attempt units by name.
 
-```bash
-set -euo pipefail
-busy_units=$(timeout 30 /usr/bin/systemctl list-units --type=service \
-  --state=active,activating,reloading,deactivating --plain --no-legend --no-pager --full \
-  'gunbc-attempt-*.service' 'gunbc-srv1-lab-codex-feedback-v0-*.service' 'gunbc-lab-*.service') || {
-  echo 'Cannot observe lab activity, deferring the move' >&2
-  exit 75
-}
-if [[ -n "$busy_units" ]]; then
-  printf 'Lab move deferred while these units are busy\n%s\n' "$busy_units" >&2
-  exit 75
-fi
-```
+Wait for ongoing maintenance before the switch. Under the lab deployment lease, pause the previously active event paths and timers, recheck activity and save rollback material. Leave the lock file in place. The deployment command verifies the inherited lock and the deployment identity. This adapter keeps the belt checkout, fixed launcher binary, versioned drain helper and local admission ref coherent with the selected release.
 
-The modeled fixed route also defers on busy or unobservable units. The release-pair route can gate and prepare the candidate in its own directory while the old revision serves. It checks for blockers before publication and restart, excluding only the delivery unit itself from the matching services.
+## Publish and recover
 
-## Prepare the installed invocations
+The `plan` and `agent_plan` actions render systemd drop-ins for the dashboard and agent door. They keep the existing service accounts and limits. Each launch admits the selected pair before executing the selected binary in its own checkout. The first `bootstrap` action verifies and preserves the old fixed release. The fixed receipt path `bin/.gunbc-tree-receipt` then links through `serving/current/.gunbc-pair-receipt`. Each incoming release carries its own receipt.
 
-For the fixed route, run this step after the admitted checkout is in position and before renaming the staged binary. Use the same candidate bytes as the gate. Set `SOURCE` to the absolute unit working directory. When gating in the installed checkout, `GATE_SOURCE` and `SOURCE` are the same directory.
+The `publish` action requires the expected predecessor, matching fixed binary, clean checkout and admitted ref, an intact candidate and a fast-forward. It records the predecessor in the incoming release's `.gunbc-rollback`. The selector rename publishes the service executable, source and receipt together. Never overwrite a selected receipt with incoming bytes.
 
-```bash
-set -euo pipefail
-: "${CANDIDATE:?verified staged binary}" "${SOURCE:?unit working directory}"
-systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=3600 \
-  /usr/bin/env -C "$SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
-  stage0 prepare-programs --source-root dag --source-root src/v2 \
-  dag/gunbc/roadmap/roadmap_ingress.dag roadmap_ingress \
-  dag/gunbc/roadmap/roadmap_belt_tick_cli.dag belt_observe_once_cli
-```
+For a failed switch **before acceptance**, the srv1 operator adapter restores the previous service configuration, helper binding, fixed binary, program store, checkout and admitted ref under the same lease. If the selector moved, it calls `rollback` for that recorded predecessor and verifies the old service before resuming triggers. A failed first migration also restores the original fixed receipt. If recovery fails, inspect `rollback-<timestamp>/active`, the saved units and the selector before resuming any triggers. A conflicting receipt, foreign link or changed ref requires investigation.
 
-The fixed-binary route prepares both programs. The selected release pair prepares ingress in its own release directory. The standings unit still runs from the fixed checkout. Warming it in a release directory would produce a different key.
+## Verify service and publication separately
 
-## Recover an interrupted release-pair move
-
-The launcher and belt read `bin/.gunbc-tree-receipt` beside the fixed binary. In pair mode this path links through `serving/current/.gunbc-pair-receipt`. On the first upgrade from a plain receipt, delivery verifies the selected executable and preserves the exact receipt bytes in that release before installing the link. Each incoming release gets its own verified receipt member. Renaming `serving/current.next` to `serving/current` publishes the executable, source and receipt together.
-
-If a move stops before that rename, the old selection stays startable. On a first install with no previous selection the link can remain dangling until the selector is published. Retry the same admitted move under the deployment lease. Matching staged links and receipt bytes can be reused. A foreign link, conflicting receipt or digest mismatch requires investigation. Never copy the incoming receipt over the selected release's receipt.
-
-## Verify the switch
-
-1. Require successful exits and a `prepare-programs: ready` line for each requested entry. Preparation reopens every program after all writes and any budget eviction. A missing store, a missed readback, a missing function or an unreadable program stops preparation.
-2. Retain the deployment lease, idle check, revision and digest checks, previous binary and receipt handling. If the lab stays busy, defer the switch and repeat preparation on retry. Never force a restart through active work.
-3. Verify that the launched program reports `[resolved-program] reuse key=` with the prepared key, `resolve 0 modules, typing 0 functions` and a `stored_program_load` phase. A changed compiler, input, entry, function, workspace or source root can require a fresh resolve. Treat a corrupt or inaccessible service store as a failure.
-4. Check the running revision, health, roadmap and dispatch responses. Confirm a successful standings refresh for the new release. Preparation saves resolution time. The refresh still has to compute and publish its data.
-
-These commands only evaluate the gate and prepare programs. They leave admission, switching, service control and dashboard acceptance to the existing deployment process.
+- Require `verify` to match the selected release and running process within one systemd invocation. Check the executable path, digest, working directory and health revision. Require a populated page and a nonempty, accepted dispatch response. The `accepted` file records service acceptance.
+- Restore the prior trigger set. When the standings timer was active, request an immediate refresh. A later refresh failure leaves the accepted service in place. Check `confirmation.log` and the service journal.
+- Match the launcher's, ingress's and standings entry's recorded keys to preparation. Look for `resolve 0 modules, typing 0 functions` and `stored_program_load`. Changes to inputs, compiler, workspace, roots, entry or function can require a fresh resolve.
+- Check a successful refresh after startup. In `/standings.json`, match `source_head` to the health revision and `release_identity` to `surface_bundle_identity`. Require a new observation and nonempty standings. HTTP 409 means a snapshot can already be stale. Inspect `X-Gunbc-Snapshot-Verdict-Cause` and wait for a current publication. Only HTTP 200 in `standings-published` confirms freshness.
+- The observer reads one closed event snapshot and shares its plan, session slots and attempt observations. It can reuse a verified work-item projection when its release, event log, standings, calendar day and scheduling inputs still match. A missing receipt or mismatched input triggers recomputation. Live worker observations and timestamped outputs are refreshed on every run.
