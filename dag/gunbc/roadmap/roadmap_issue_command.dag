@@ -4,7 +4,8 @@ import std.types { String, NonEmptyStr }
 import std.algebra { trim }
 import extdeps.entropy { Urandom }
 import std.encoding { base64_decode, Standard }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, AcceptanceRevocationDisposition, roadmap_acceptance_line_of_receipt, ClaimGrain }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { RoadmapAcceptanceReceipt, AcceptanceRevocationDisposition, roadmap_acceptance_line_of_receipt, ClaimGrain }
 import gunbc.roadmap.roadmap_event_log {
   EventPrincipal, RoadmapEventId, RoadmapEvent, Claimed, CommentCreated, Retired,
   AcceptanceRecordedEvent, AcceptanceRevokedEvent, roadmap_event_id_for, roadmap_event_schema,
@@ -15,7 +16,7 @@ import gunbc.roadmap.roadmap_event_log {
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, RoadmapEventAppend, CarrierClosed, roadmap_event_append }
 
 type IssueCommandSubject {
-  node: RoadmapNodeId
+  identity: MintedIdentity
   author: EventPrincipal
   operation: NonEmptyStr
   expected: RoadmapEventId?
@@ -52,21 +53,17 @@ fn issue_operation_nonce() -> String? {
 
 fn issue_command_event(command: IssueCommand, recorded_at: String) -> RoadmapEvent {
   match command {
-    AssignIssue { subject, assignee, return_to, grain } => RoadmapEvent { node: subject.node, author: subject.author,
+    AssignIssue { subject, assignee, return_to, grain } => RoadmapEvent { identity: subject.identity, author: subject.author,
       parent: subject.expected, kind: Claimed { assignee: assignee, return_to: return_to , grain: grain }, recorded_at: recorded_at }
-    CreateComment { subject, body } => RoadmapEvent { node: subject.node, author: subject.author,
+    CreateComment { subject, body } => RoadmapEvent { identity: subject.identity, author: subject.author,
       parent: subject.expected, kind: CommentCreated { comment: subject.operation, body: body, visibility: "public", parent_comment: none }, recorded_at: recorded_at }
-    RetireNode { subject, reason } => RoadmapEvent { node: subject.node, author: subject.author,
+    RetireNode { subject, reason } => RoadmapEvent { identity: subject.identity, author: subject.author,
       parent: subject.expected, kind: Retired { reason: reason }, recorded_at: recorded_at }
-    AcceptNode { subject, receipt, evidence } => RoadmapEvent { node: subject.node, author: subject.author,
+    AcceptNode { subject, receipt, evidence } => RoadmapEvent { identity: subject.identity, author: subject.author,
       parent: subject.expected, kind: AcceptanceRecordedEvent { receipt: receipt, evidence: evidence }, recorded_at: recorded_at }
-    RevokeAcceptance { subject, receipt, disposition, revoked_by, revoked_on, reason } => RoadmapEvent { node: subject.node, author: subject.author,
+    RevokeAcceptance { subject, receipt, disposition, revoked_by, revoked_on, reason } => RoadmapEvent { identity: subject.identity, author: subject.author,
       parent: subject.expected, kind: AcceptanceRevokedEvent { receipt: receipt, disposition: disposition, revoked_by: revoked_by, revoked_on: revoked_on, reason: reason }, recorded_at: recorded_at }
   }
-}
-
-fn issue_command_receipt_node(receipt: RoadmapAcceptanceReceipt) -> String {
-  receipt.node as String
 }
 
 fn issue_command_acceptance_evidence_law(receipt: RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence) -> String? {
@@ -105,12 +102,12 @@ fn issue_command_apply(layout: RoadmapEventCarrierLayout, command: IssueCommand,
 fn issue_command_receipt_disagreement(command: IssueCommand, event: RoadmapEvent) -> String? {
   match command {
     AcceptNode { subject, receipt, evidence } =>
-      if (subject.node as String) != issue_command_receipt_node(receipt: receipt) {
-        Present { value: join(["the acceptance receipt names node '", issue_command_receipt_node(receipt: receipt), "' but the command's subject is node '", subject.node as String, "'"], "") }
+      if subject.identity != receipt.identity {
+        Present { value: join(["the acceptance receipt names identity '", receipt.identity as String, "' but the command's subject is identity '", subject.identity as String, "'"], "") }
       } else { issue_command_acceptance_evidence_law(receipt: receipt, evidence: evidence) }
     RevokeAcceptance { subject, receipt, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
-      if (subject.node as String) != issue_command_receipt_node(receipt: receipt) {
-        Present { value: join(["the revocation receipt names node '", issue_command_receipt_node(receipt: receipt), "' but the command's subject is node '", subject.node as String, "'"], "") }
+      if subject.identity != receipt.identity {
+        Present { value: join(["the revocation receipt names identity '", receipt.identity as String, "' but the command's subject is identity '", subject.identity as String, "'"], "") }
       } else { none }
     AssignIssue { subject: _, assignee: _, return_to: _, grain: _ } => none
     CreateComment { subject: _, body: _ } => none

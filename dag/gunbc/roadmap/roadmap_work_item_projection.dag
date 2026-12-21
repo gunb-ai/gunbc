@@ -6,6 +6,8 @@ import gunbc.roadmap.roadmap_observation_index {
 import std.types { String, Int, Bool, List }
 import std.optional { Optional, Present, Absent }
 import std.decl_ref { declaration_ref_display_key }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapNodeStanding, RoadmapStandings, LeafInFlightEntry, LeafInFlightRead, InFlightLeaves, InFlightRefused, RoadmapEventEnvelope, RoadmapEventKind,
@@ -55,8 +57,8 @@ fn projection_item_claims_in(
 ) -> ProjectionItemClaims {
   ProjectionItemClaims {
     item: item as String,
-    entries: map(
-      silent_claim_standings_of_item_in(pieces: pieces, envs: envs, item: item, read_on: read_on),
+    entries: flat_map(projection_identities_of(pieces: pieces, node: item), identity => map(
+      silent_claim_standings_of_item_in(pieces: pieces, envs: envs, identity: identity, read_on: read_on),
       s => ProjectionClaimStanding {
         claim: claim_standing_id(standing: s) as String,
         standing_key: claim_standing_key(standing: s),
@@ -65,12 +67,30 @@ fn projection_item_claims_in(
         replan_criterion: replan_criterion_key(criterion: meets_replan_criterion(
           source: silent_claim_escalation_of_standing(standing: s))),
         cause: projection_claim_cause(standing: s),
-        cause_item: projection_claim_cause_item(standing: s),
-        cause_leaf: projection_claim_cause_leaf(standing: s),
+        cause_item: projection_claim_cause_item(item: item as String, standing: s),
+        cause_leaf: projection_claim_cause_leaf(item: item as String, identity: identity, standing: s),
         cause_rows: projection_claim_cause_rows(standing: s),
         cause_ids: projection_claim_cause_ids(standing: s),
-      }),
+      })),
   }
+}
+
+fn projection_identity_of(pieces: List<WorkDecomposition>, node: RoadmapNodeId) -> MintedIdentity? {
+  match decompositions_in(pieces: pieces, node: node).first() {
+    Present { value: d } => Present { value: d.identity }
+    Absent => plan_roadmap_node_identity(node: node)
+  }
+}
+
+fn projection_identities_of(pieces: List<WorkDecomposition>, node: RoadmapNodeId) -> List<MintedIdentity> {
+  match projection_identity_of(pieces: pieces, node: node) {
+    Present { value: identity } => [identity]
+    Absent => [] as List<MintedIdentity>
+  }
+}
+
+fn projection_leaf_item_label(item: String, identity: MintedIdentity, leaf: LeafPath) -> String {
+  if leaf.identity == identity { item } else { leaf.identity as String }
 }
 
 fn claim_history_reason_ids(reason: ClaimHistoryUnestablishedReason) -> List<String> {
@@ -95,15 +115,15 @@ fn projection_claim_cause(standing: ClaimStanding) -> Optional<String> {
   }
 }
 
-fn projection_claim_cause_item(standing: ClaimStanding) -> Optional<String> {
+fn projection_claim_cause_item(item: String, standing: ClaimStanding) -> Optional<String> {
   match standing {
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
     ClaimNotOpen { claim: _, settlement: _ } => Absent
     ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: item, rows: _ } => Present { value: item as String }
+      UndeclaredNoItemPlan { identity: _, rows: _ } => Present { value: item }
       UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
-      UndeclaredItemPricesNoDays { item: item } => Present { value: item as String }
+      UndeclaredItemPricesNoDays { identity: _ } => Present { value: item }
     }
     ClaimStandingUnestablished { claim: _, reason: _ } => Absent
     ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
@@ -111,15 +131,15 @@ fn projection_claim_cause_item(standing: ClaimStanding) -> Optional<String> {
   }
 }
 
-fn projection_claim_cause_leaf(standing: ClaimStanding) -> Optional<String> {
+fn projection_claim_cause_leaf(item: String, identity: MintedIdentity, standing: ClaimStanding) -> Optional<String> {
   match standing {
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
     ClaimNotOpen { claim: _, settlement: _ } => Absent
     ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: _ } => Absent
-      UndeclaredClaimedLeafPricesNoDays { leaf: leaf } => Present { value: projection_leaf_path_text(p: leaf) }
-      UndeclaredItemPricesNoDays { item: _ } => Absent
+      UndeclaredNoItemPlan { identity: _, rows: _ } => Absent
+      UndeclaredClaimedLeafPricesNoDays { leaf: leaf } => Present { value: projection_leaf_path_text(item: projection_leaf_item_label(item: item, identity: identity, leaf: leaf), p: leaf) }
+      UndeclaredItemPricesNoDays { identity: _ } => Absent
     }
     ClaimStandingUnestablished { claim: _, reason: _ } => Absent
     ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
@@ -133,9 +153,9 @@ fn projection_claim_cause_rows(standing: ClaimStanding) -> Optional<Int> {
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
     ClaimNotOpen { claim: _, settlement: _ } => Absent
     ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: rows } => Present { value: rows }
+      UndeclaredNoItemPlan { identity: _, rows: rows } => Present { value: rows }
       UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
-      UndeclaredItemPricesNoDays { item: _ } => Absent
+      UndeclaredItemPricesNoDays { identity: _ } => Absent
     }
     ClaimStandingUnestablished { claim: _, reason: _ } => Absent
     ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
@@ -156,9 +176,9 @@ fn projection_claim_cause_ids(standing: ClaimStanding) -> List<String> {
       ClaimHistoryUnestablished { reason: reason } => claim_history_reason_ids(reason: reason)
     }
     ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
-      UndeclaredNoItemPlan { item: _, rows: _ } => [] as List<String>
+      UndeclaredNoItemPlan { identity: _, rows: _ } => [] as List<String>
       UndeclaredClaimedLeafPricesNoDays { leaf: _ } => [] as List<String>
-      UndeclaredItemPricesNoDays { item: _ } => [] as List<String>
+      UndeclaredItemPricesNoDays { identity: _ } => [] as List<String>
     }
     ClaimStandingUnestablished { claim: _, reason: reason } => claim_history_reason_ids(reason: reason)
     ClaimClockUnreadable { claim: _, recorded_at: _ } => [] as List<String>
@@ -219,34 +239,34 @@ type ProjectionRefusal
   | RowScheduleRefused { node: String, cause: String }
   | InFlightUnordered { node: String, cause: String }
 
-fn projection_leaf_path_text(p: LeafPath) -> String {
+fn projection_leaf_path_text(item: String, p: LeafPath) -> String {
   join([
-    p.item as String, "#",
+    item, "#",
     to_string(nat_to_int(n: p.stage)), "#",
     to_string(nat_to_int(n: p.piece)), "#",
     to_string(nat_to_int(n: p.member)),
   ], "")
 }
 
-fn projection_leaf_from_dated(d: DatedLeaf, critical_path: List<LeafPath>) -> ProjectionLeaf {
-  let path = projection_leaf_path_text(p: d.path)
+fn projection_leaf_from_dated(item: String, d: DatedLeaf, critical_path: List<LeafPath>) -> ProjectionLeaf {
+  let path = projection_leaf_path_text(item: item, p: d.path)
   ProjectionLeaf {
     path: path,
     start_day: date_text(date: d.start_date),
     finish_day: date_text(date: d.finish_date),
-    on_critical_path: count(filter(critical_path, p => projection_leaf_path_text(p: p) == path)) > 0,
+    on_critical_path: count(filter(critical_path, p => p.identity == d.path.identity && projection_leaf_path_text(item: item, p: p) == path)) > 0,
   }
 }
 
-fn projection_leaves_for_item(dated: List<DatedLeaf>, critical_path: List<LeafPath>, item: String) -> List<ProjectionLeaf> {
-  map(filter(dated, d => (d.path.item as String) == item), d => projection_leaf_from_dated(d: d, critical_path: critical_path))
+fn projection_leaves_for_item(dated: List<DatedLeaf>, critical_path: List<LeafPath>, item: String, identity: MintedIdentity) -> List<ProjectionLeaf> {
+  map(filter(dated, d => d.path.identity == identity), d => projection_leaf_from_dated(item: item, d: d, critical_path: critical_path))
 }
 
-fn projection_in_flight_entries(entries: List<LeafInFlightEntry>, item: String) -> List<ProjectionInFlight> {
+fn projection_in_flight_entries(entries: List<LeafInFlightEntry>, item: String, identity: MintedIdentity) -> List<ProjectionInFlight> {
   map(
-    filter(entries, e => (e.leaf.item as String) == item),
+    filter(entries, e => e.leaf.identity == identity),
     e => ProjectionInFlight {
-      path: projection_leaf_path_text(p: e.leaf),
+      path: projection_leaf_path_text(item: item, p: e.leaf),
       assignee: event_principal_label(p: e.assignee),
       return_to: event_principal_label(p: e.return_to),
     })
@@ -272,23 +292,23 @@ fn projection_kind_is_carried(kind: RoadmapEventKind) -> Bool {
   }
 }
 
-fn projection_events_of(envs: List<RoadmapEventEnvelope>, item: String) -> List<ProjectionEvent> {
+fn projection_events_of(envs: List<RoadmapEventEnvelope>, identity: MintedIdentity) -> List<ProjectionEvent> {
   map(
-    filter(envs, e => (e.event.node as String) == item && projection_kind_is_carried(kind: e.event.kind)),
+    filter(envs, e => e.event.identity == identity && projection_kind_is_carried(kind: e.event.kind)),
     e => ProjectionEvent {
       kind: roadmap_event_kind_word(k: e.event.kind),
       recorded_at: e.event.recorded_at,
     })
 }
 
-fn projection_latest_event_of(envs: List<RoadmapEventEnvelope>, item: String) -> Optional<String> {
-  fold(filter(envs, e => (e.event.node as String) == item), init: Absent,
+fn projection_latest_event_of(envs: List<RoadmapEventEnvelope>, identity: MintedIdentity) -> Optional<String> {
+  fold(filter(envs, e => e.event.identity == identity), init: Absent,
     f: fn(_acc, e) { Present { value: roadmap_event_kind_word(k: e.event.kind) } })
 }
 
-fn projection_acceptance_evidence_of(envs: List<RoadmapEventEnvelope>, item: String) -> Optional<String> {
+fn projection_acceptance_evidence_of(envs: List<RoadmapEventEnvelope>, identity: MintedIdentity) -> Optional<String> {
   fold(
-    filter(envs, e => (e.event.node as String) == item),
+    filter(envs, e => e.event.identity == identity),
     init: Absent,
     f: fn(acc, e) {
       match e.event.kind {
@@ -317,6 +337,7 @@ type ProjectionRowResult
 
 fn projection_build_row(
   node: String,
+  identity: MintedIdentity,
   bindings: List<PlanPosition>,
   standings: RoadmapStandings,
   leaves: List<ProjectionLeaf>,
@@ -327,7 +348,7 @@ fn projection_build_row(
   match filter(bindings, b => (b.node as String) == node).first() {
     Absent => ProjectionRowRefused { refusal: UnboundNode { node: node } }
     Present { value: b } =>
-      match standing_for_node(standings: standings, node_id: node) {
+      match standing_for_node(standings: standings, identity: identity) {
         Absent => ProjectionRowRefused { refusal: StandingUnobserved { node: node } }
         Present { value: s } => ProjectionRowBuilt { row: ProjectionRow {
           node: node,
@@ -336,9 +357,9 @@ fn projection_build_row(
           item_state: roadmap_node_standing_key(s: s),
           leaves: leaves,
           in_flight: in_flight,
-          latest_event: projection_latest_event_of(envs: envs, item: node),
-          acceptance_evidence: projection_acceptance_evidence_of(envs: envs, item: node),
-          events: projection_events_of(envs: envs, item: node),
+          latest_event: projection_latest_event_of(envs: envs, identity: identity),
+          acceptance_evidence: projection_acceptance_evidence_of(envs: envs, identity: identity),
+          events: projection_events_of(envs: envs, identity: identity),
         }, day_priors: day_priors }
       }
   }
@@ -366,8 +387,8 @@ fn projection_in_flight_refusal_cause(cause: LeafInFlightRefusal) -> String {
   match cause {
     InFlightClaimGrainUnreadable { line: _, field } => join(["claim grain unreadable at ", field], "")
     InFlightLineUnreadable { line: _, reason } => join(["unreadable log line: ", reason], "")
-    InFlightEventOfAnotherItem { line: _, event_node, asked: _ } => join(["event of another item: ", event_node as String], "")
-    InFlightLeafOfAnotherItem { line: _, leaf_item, asked: _ } => join(["claimed leaf of another item: ", leaf_item as String], "")
+    InFlightEventOfAnotherItem { line: _, event_identity, asked: _ } => join(["event of another item: ", event_identity as String], "")
+    InFlightLeafOfAnotherItem { line: _, leaf_identity, asked: _ } => join(["claimed leaf of another item: ", leaf_identity as String], "")
     InFlightHistoryUnordered {} => "history is not a single causal chain"
   }
 }
@@ -528,11 +549,30 @@ fn roadmap_projection_row_read_in(
   bindings: List<PlanPosition> = plan_positions,
 ) -> ProjectionRowResult {
   let node_id = node as String
-  let item_envs = filter(envs, e => (e.event.node as String) == node_id)
-  match roadmap_leaf_in_flight_from_envs(node: node, envs: item_envs) {
+  match projection_identity_of(pieces: pieces, node: node) {
+    Absent => ProjectionRowRefused { refusal: UnboundNode { node: node_id } }
+    Present { value: identity } => roadmap_projection_row_read_of(
+      pieces: pieces, node: node, identity: identity, read_date: read_date, workers: workers, findings_count: findings_count, standings: standings, envs: envs, bindings: bindings)
+  }
+}
+
+fn roadmap_projection_row_read_of(
+  pieces: List<WorkDecomposition>,
+  node: RoadmapNodeId,
+  identity: MintedIdentity,
+  read_date: Iso8601CivilDate,
+  workers: BeltCapacity,
+  findings_count: Nat,
+  standings: RoadmapStandings,
+  envs: List<RoadmapEventEnvelope>,
+  bindings: List<PlanPosition>,
+) -> ProjectionRowResult {
+  let node_id = node as String
+  let item_envs = filter(envs, e => e.event.identity == identity)
+  match roadmap_leaf_in_flight_from_envs(identity: identity, envs: item_envs) {
     InFlightRefused { cause } => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: projection_in_flight_refusal_cause(cause: cause) } }
     InFlightLeaves { leaves: entries, closed: _, pathless_claims: _, absorbed_claims: _ } =>
-      let in_flight = projection_in_flight_entries(entries: entries, item: node_id)
+      let in_flight = projection_in_flight_entries(entries: entries, item: node_id, identity: identity)
       match roadmap_event_causal_chain(envs: item_envs) {
         Absent => ProjectionRowRefused { refusal: InFlightUnordered { node: node_id, cause: "not a single causal chain" } }
         Present { value: ordered } =>
@@ -542,7 +582,7 @@ fn roadmap_projection_row_read_in(
             Unpriced { families: _ } => true
           }).first() {
             Absent => projection_build_row(
-              node: node_id, bindings: bindings, standings: standings,
+              node: node_id, identity: identity, bindings: bindings, standings: standings,
               leaves: [] as List<ProjectionLeaf>, in_flight: in_flight,
               envs: ordered, day_priors: [] as List<Int>)
             Present { value: d } => match schedule_from_now(
@@ -550,15 +590,16 @@ fn roadmap_projection_row_read_in(
               e: expand_decomposition(d: d, findings_count: findings_count),
               workers: workers,
               read_on: read_date,
-              logs: [ ItemLog { node: node, lines: map(item_envs, e => roadmap_event_wire_text(env: e)) } ],
+              logs: [ ItemLog { identity: identity, lines: map(item_envs, e => roadmap_event_wire_text(env: e)) } ],
             ) {
               FromNowRefused { cause } => ProjectionRowRefused { refusal: projection_from_now_refusal(node: node_id, cause: cause) }
               FromNowScheduled { answer: a } => projection_build_row(
-                node: node_id, bindings: bindings, standings: standings,
+                node: node_id, identity: identity, bindings: bindings, standings: standings,
                 leaves: projection_leaves_for_item(
                   dated: map(a.schedule.leaves, l => date_leaf(read_date: read_date, leaf: l)),
                   critical_path: a.schedule.critical_path,
                   item: node_id,
+                  identity: identity,
                 ),
                 in_flight: in_flight,
                 envs: ordered,
@@ -592,16 +633,23 @@ fn roadmap_projection_document_for_read_in(
 ) -> JsonValue {
   let read_on = date_text(date: read_on_date)
   let pieces_by_node = index_node_rows(rows: pieces, node: p => p.node as String)
-  let events_by_node = index_node_rows(rows: envs, node: e => e.event.node as String)
+  let events_by_identity = index_node_rows(rows: envs, node: e => e.event.identity as String)
   let positions_by_node = index_node_rows(rows: plan_positions, node: p => p.node as String)
-  let standings_by_node = index_standings(standings: standings)
-  let results = map(nodes, n => roadmap_projection_row_read_in(
-    node: n, read_date: read_on_date, workers: workers, findings_count: findings_count,
-    pieces: indexed_node_rows(index: pieces_by_node, node_id: n as String),
-    envs: indexed_node_rows(index: events_by_node, node_id: n as String),
-    bindings: indexed_node_rows(index: positions_by_node, node_id: n as String),
-    standings: indexed_standings_for_node(index: standings_by_node, node_id: n as String),
-  ))
+  let standings_by_identity = index_standings(standings: standings)
+  let results = map(nodes, n => {
+    let node_pieces = indexed_node_rows(index: pieces_by_node, node_id: n as String)
+    let identities = projection_identities_of(pieces: node_pieces, node: n)
+    roadmap_projection_row_read_in(
+      node: n, read_date: read_on_date, workers: workers, findings_count: findings_count,
+      pieces: node_pieces,
+      envs: flat_map(identities, id => indexed_node_rows(index: events_by_identity, node_id: id as String)),
+      bindings: indexed_node_rows(index: positions_by_node, node_id: n as String),
+      standings: match identities.first() {
+        Present { value: id } => indexed_standings_for_node(index: standings_by_identity, identity: id)
+        Absent => standings
+      },
+    )
+  })
   let rows = flat_map(results, r => match r {
     ProjectionRowBuilt { row: row, day_priors: _ } => [row]
     ProjectionRowRefused { refusal: _ } => [] as List<ProjectionRow>
@@ -614,11 +662,14 @@ fn roadmap_projection_document_for_read_in(
     ProjectionRowBuilt { row: _, day_priors: p } => p
     ProjectionRowRefused { refusal: _ } => [] as List<Int>
   })
-  let claims = map(nodes, n => projection_item_claims_in(
-    pieces: indexed_node_rows(index: pieces_by_node, node_id: n as String),
-    envs: indexed_node_rows(index: events_by_node, node_id: n as String),
-    item: n, read_on: read_on_date,
-  ))
+  let claims = map(nodes, n => {
+    let node_pieces = indexed_node_rows(index: pieces_by_node, node_id: n as String)
+    projection_item_claims_in(
+      pieces: node_pieces,
+      envs: flat_map(projection_identities_of(pieces: node_pieces, node: n), id => indexed_node_rows(index: events_by_identity, node_id: id as String)),
+      item: n, read_on: read_on_date,
+    )
+  })
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,
