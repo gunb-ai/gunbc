@@ -6,6 +6,7 @@
 //! Retention: `v2.compiler.self_host.seed_retention_frontier` `retained_support_dir_member`
 //! (`src/cli_run/user_work_scope.rs`); trigger: Test/Run wrap is emitted, this file deletes.
 
+use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -247,9 +248,14 @@ fn cgroup_v2_rel_path(text: &str) -> Option<String> {
 }
 
 fn read_cgroup_memory_file(rel: &str, name: &str) -> Option<MemoryBound> {
-    let path = format!("/sys/fs/cgroup{rel}/{name}");
-    let raw = std::fs::read_to_string(&path).ok()?;
-    parse_memory_bound(&raw)
+    match crate::memory_governor::cgroup_file_read(
+        &Path::new(&format!("/sys/fs/cgroup{rel}")),
+        name,
+    ) {
+        CgroupFileRead::CgroupFileBody { body } => parse_memory_bound(&body),
+        CgroupFileRead::CgroupFileAbsent => None,
+        CgroupFileRead::CgroupFileIOFailed { kind: _, cause: _ } => None,
+    }
 }
 
 fn read_caller_envelope() -> Option<CallerEnvelope> {
@@ -549,19 +555,29 @@ fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path
     let mut current = path.trim().trim_end_matches('/').to_string();
     while !current.is_empty() {
         let dir = format!("{}{current}", sysfs_root.display());
-        if let Ok(max) = std::fs::read_to_string(format!("{dir}/memory.max")) {
-            any_read = true;
-            match max.trim().parse::<u64>() {
-                Ok(0) => zero_limit = true,
-                Ok(_) => binding_limit = true,
-                Err(_) => {}
+        let dir_path = std::path::Path::new(&dir);
+        match crate::memory_governor::cgroup_file_read(dir_path, "memory.max") {
+            CgroupFileRead::CgroupFileBody { body } => {
+                any_read = true;
+                match parse_memory_bound(&body) {
+                    Some(MemoryBound::Capped(0)) => zero_limit = true,
+                    Some(MemoryBound::Capped(_)) => binding_limit = true,
+                    Some(MemoryBound::Unbounded) => {}
+                    None => {}
+                }
             }
+            CgroupFileRead::CgroupFileAbsent => {}
+            CgroupFileRead::CgroupFileIOFailed { kind: _, cause: _ } => {}
         }
-        if let Ok(swap) = std::fs::read_to_string(format!("{dir}/memory.swap.max")) {
-            any_read = true;
-            if swap.trim().parse::<u64>() == Ok(0) {
-                swap_forbidden = true;
+        match crate::memory_governor::cgroup_file_read(dir_path, "memory.swap.max") {
+            CgroupFileRead::CgroupFileBody { body } => {
+                any_read = true;
+                if matches!(parse_memory_bound(&body), Some(MemoryBound::Capped(0))) {
+                    swap_forbidden = true;
+                }
             }
+            CgroupFileRead::CgroupFileAbsent => {}
+            CgroupFileRead::CgroupFileIOFailed { kind: _, cause: _ } => {}
         }
         match current.rfind('/') {
             Some(i) => current.truncate(i),
