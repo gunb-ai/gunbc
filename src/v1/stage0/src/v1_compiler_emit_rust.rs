@@ -2972,7 +2972,7 @@ if peel.clone() {
                                                 render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), arg_width_position.clone())
                                             } else {
                                                 {
-                                                    let identity_spelling = rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), arg_width_position.clone());
+                                                    let identity_spelling: std::option::Option<String> = std::option::Option::None;
 match identity_spelling.clone() {
     Some(identity) => identity.clone(),
     std::option::Option::None => match rust_render_checkpoint_scalar_bare(typed_arg.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
