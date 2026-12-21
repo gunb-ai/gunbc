@@ -2403,7 +2403,9 @@ mod tests {
                 )
                     });
             assert!(
-                census.contains_key(crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module),
+                census.contains_key(
+                    crate::cli_run::derived_row_roster::GUNBC_RUNG_DROP.roster_module
+                ),
                 "{roots:?}: the roster contributed through either spelling is the same module"
             );
         }
