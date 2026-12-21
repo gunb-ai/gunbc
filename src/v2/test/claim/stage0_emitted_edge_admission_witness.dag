@@ -44,7 +44,7 @@ fn committed_tree_packages() -> Stage0EmittedTreePackages {
 test fn an_edge_out_of_the_foundation_into_a_higher_crate_is_refused() -> Bool {
   match stage0_emitted_edge_admission(
     edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
-    host_shell_modules: [],
+    emitted_population: [],
     packages: committed_tree_packages()
   ) {
     Stage0EmittedEdgesRefused { crossings: crossings } =>
@@ -61,7 +61,7 @@ test fn an_edge_out_of_the_foundation_into_a_higher_crate_is_refused() -> Bool {
 test fn an_edge_from_a_partition_crate_into_the_host_shell_is_refused() -> Bool {
   match stage0_emitted_edge_admission(
     edges: [semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "cli_run")],
-    host_shell_modules: ["cli_run"],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
     Stage0EmittedEdgesRefused { crossings: crossings } =>
@@ -78,7 +78,7 @@ test fn edges_down_the_layering_are_admitted() -> Bool {
       semantic_source_reference_edge(from: "cli_run", to_module: "v1_compiler_infer"),
       semantic_source_reference_edge(from: "cli_run", to_module: "v1_rt")
     ],
-    host_shell_modules: ["cli_run"],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
     Stage0EmittedEdgesAdmitted { edge_count: n } => n == 3
@@ -89,7 +89,7 @@ test fn edges_down_the_layering_are_admitted() -> Bool {
 test fn the_emitter_prelude_rows_for_a_partition_module_are_admitted() -> Bool {
   match stage0_emitted_edge_admission(
     edges: rust_prelude_emitted_edges(module: "v1_compiler_infer"),
-    host_shell_modules: [],
+    emitted_population: [],
     packages: committed_tree_packages()
   ) {
     Stage0EmittedEdgesAdmitted { edge_count: _ } => true
@@ -100,7 +100,7 @@ test fn the_emitter_prelude_rows_for_a_partition_module_are_admitted() -> Bool {
 test fn a_module_outside_the_seed_is_not_covered_rather_than_admitted() -> Bool {
   match stage0_emitted_edge_admission(
     edges: [semantic_source_reference_edge(from: "fixture_closure_module", to_module: "std_types")],
-    host_shell_modules: ["cli_run"],
+    emitted_population: ["cli_run"],
     packages: committed_tree_packages()
   ) {
     Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
@@ -114,7 +114,7 @@ test fn the_refusal_names_modules_packages_and_provenance() -> Bool {
   match stage0_emitted_edge_admission_refusal(
     outcome: stage0_emitted_edge_admission(
       edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "v1_compiler_infer")],
-      host_shell_modules: [],
+      emitted_population: [],
       packages: committed_tree_packages()
     )
   ) {
@@ -144,11 +144,11 @@ fn rows_with_a_module_added(rows: List<GeneratedPartitionCrateRow>, package_name
 test fn a_module_added_to_the_supplied_partition_is_admitted_where_the_predecessor_rows_do_not_cover_it() -> Bool {
   let edge = semantic_source_reference_edge(from: "v1_compiler_infer", to_module: "fixture_added_std_core_module")
   let added = rows_with_a_module_added(rows: generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
-  let admitted_against_the_change = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: tree_packages(rows: added)) {
+  let admitted_against_the_change = match stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: tree_packages(rows: added)) {
     Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
     _ => false
   }
-  let not_covered_against_the_predecessor = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: committed_tree_packages()) {
+  let not_covered_against_the_predecessor = match stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: committed_tree_packages()) {
     Stage0EmittedEdgesNotCovered { uncovered: uncovered } => uncovered |> all(u => u.module == "fixture_added_std_core_module")
     _ => false
   }
@@ -159,7 +159,7 @@ test fn the_supplied_partition_still_refuses_crossings_and_uncovered_modules() -
   let added = rows_with_a_module_added(rows: generated_partition_crate_rows, package_name: "v1-stage0-std-core", module: "fixture_added_std_core_module")
   let crossing_refused = match stage0_emitted_edge_admission(
     edges: [semantic_source_reference_edge(from: "v1_rt", to_module: "fixture_added_std_core_module")],
-    host_shell_modules: [],
+    emitted_population: [],
     packages: tree_packages(rows: added)
   ) {
     Stage0EmittedEdgesRefused { crossings: crossings } =>
@@ -168,7 +168,7 @@ test fn the_supplied_partition_still_refuses_crossings_and_uncovered_modules() -
   }
   let uncovered_refused = match stage0_emitted_edge_admission(
     edges: [semantic_source_reference_edge(from: "fixture_added_std_core_module", to_module: "fixture_module_no_row_lists")],
-    host_shell_modules: [],
+    emitted_population: [],
     packages: tree_packages(rows: added)
   ) {
     Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
@@ -221,11 +221,11 @@ test fn the_package_graph_authority_is_the_authored_partition_not_its_snapshot()
     module: module
   ))
   let edge = semantic_source_reference_edge(from: "std_content_hash", to_module: module)
-  let admitted_against_the_authority = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: declared_plus_authored) {
+  let admitted_against_the_authority = match stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: declared_plus_authored) {
     Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
     _ => false
   }
-  let refused_against_the_snapshot = match stage0_emitted_edge_admission(edges: [edge], host_shell_modules: [], packages: committed_tree_packages()) {
+  let refused_against_the_snapshot = match stage0_emitted_edge_admission(edges: [edge], emitted_population: [], packages: committed_tree_packages()) {
     Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
       (count(uncovered) == 1) && (uncovered |> all(u => u.module == module))
     _ => false

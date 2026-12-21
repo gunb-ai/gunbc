@@ -14,8 +14,10 @@ pub use crate::extdeps_linux_cgroup_v2_memory::{
     CgroupSwapSnapshotReading,
 };
 pub use crate::gunbc_host_memory_policy::{
-    compile_budget_sufficient, foreign_demand_projection, memory_bind_check, stall_is_page_thrash,
-    stall_window_open,
+    binding_cause_text, binding_note, binding_refusal_text, compile_budget_sufficient,
+    decide_binding, decide_compile, envelope_for_binding, foreign_demand_projection,
+    memory_bind_check, memory_envelope_grain_label, memory_envelope_requirement_from_text,
+    memory_envelope_violated, stall_is_page_thrash, stall_window_open,
 };
 use crate::gunbc_test_admission::TestBatchRoute::*;
 use crate::gunbc_test_admission::TestExecutionModeAdmission::*;
