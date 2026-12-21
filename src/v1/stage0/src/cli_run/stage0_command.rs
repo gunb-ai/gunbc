@@ -544,28 +544,28 @@ mod tests {
         };
 
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&ClaimOutcome::Fail, true),
-            CiWitnessVerdict::KnownRed,
+            crate::cli_run::ci_witness_verdict_from_outcome(&ClaimOutcome::Fail, true),
+            CiWitnessVerdict::WitnessKnownRed,
             "positive control: an enrolled SEMANTIC failure is the one thing enrollment holds"
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, true),
-            CiWitnessVerdict::BudgetRefused,
+            crate::cli_run::ci_witness_verdict_from_outcome(&interrupted, true),
+            CiWitnessVerdict::WitnessBudgetRefused,
             "an interruption is a lower bound on cost, not a verdict enrollment can hold"
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&missing_tool, true),
-            CiWitnessVerdict::HostToolUnresolved,
+            crate::cli_run::ci_witness_verdict_from_outcome(&missing_tool, true),
+            CiWitnessVerdict::WitnessHostToolUnresolved,
             "an unresolved host tool is an infra gap, not owned semantic debt"
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, false),
-            CiWitnessVerdict::from_outcome(&interrupted, true),
+            crate::cli_run::ci_witness_verdict_from_outcome(&interrupted, false),
+            crate::cli_run::ci_witness_verdict_from_outcome(&interrupted, true),
             "enrollment must not change the token for an undecided claim, either direction"
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&ClaimOutcome::Pass, true),
-            CiWitnessVerdict::Passed,
+            crate::cli_run::ci_witness_verdict_from_outcome(&ClaimOutcome::Pass, true),
+            CiWitnessVerdict::WitnessPassed,
             "an enrolled row that passes still prints PASSED; the roster staleness is the \
              ledger's to report, not a token the console invents"
         );

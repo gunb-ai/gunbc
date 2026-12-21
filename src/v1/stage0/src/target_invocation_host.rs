@@ -4029,7 +4029,10 @@ fn claim_route_fold(
             match &m.outcome {
                 M::Evaluated(o) => {
                     let cause = match o {
-                        O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
+                        O::RuntimeError { cause, .. } => Some(
+                            crate::cli_run::ci_witness_runtime_cause_token(cause.clone())
+                                .to_string(),
+                        ),
                         // The runner's own refusal of a fixture row: its token is the closed arm
                         // name, so `cause=` is a key and `detail=` carries the located text.
                         O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
@@ -6022,8 +6025,8 @@ mod claim_route_result_contract_tests {
     use super::*;
     use crate::v1_interpreter::RaisePath;
     use cli_run::{
-        ClaimMemberOutcome as M, ClaimOutcome as O, ClaimRouteMember, EntryResolveRefusal as R,
-        PanicPayloadKind as K, WitnessRuntimeCause,
+        CiWitnessRuntimeCause, ClaimMemberOutcome as M, ClaimOutcome as O, ClaimRouteMember,
+        EntryResolveRefusal as R, PanicPayloadKind as K,
     };
 
     /// An EVALUATED member as the route would hand it to the fold. The receipts are irrelevant to
@@ -6052,7 +6055,7 @@ mod claim_route_result_contract_tests {
 
     fn runtime_error() -> O {
         O::RuntimeError {
-            cause: WitnessRuntimeCause::DivisionByZero,
+            cause: CiWitnessRuntimeCause::WitnessCauseDivisionByZero,
             message: "division by zero".into(),
             raised_in: RaisePath {
                 frames: Vec::new(),
