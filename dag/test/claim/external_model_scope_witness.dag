@@ -179,7 +179,7 @@ fn strings_contain(xs: std.types.List<String>, s: String) -> Bool {
 }
 
 fn read_manifest_rows() -> std.types.List<String> {
-  let r = filesystem_read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path)
   gunbc.extdeps_scope_frontier.parse_frontier_manifest(content: r.content)
 }
 
@@ -188,7 +188,7 @@ test fn manifest_rows_nonempty_floor() -> Bool {
 }
 
 fn roster_path_resolves(path: String) -> Bool {
-  let r = filesystem_read(path: path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   r.content != ""
 }
 
@@ -392,7 +392,7 @@ test fn red_carrier_content_check_refuses_undeclared() -> Bool {
 
 test fn carriers_declare_scope_on_disk() -> Bool {
   (gunbc.extdeps_scope_frontier.scope_carrier_paths |> count) > 0
-    && all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => gunbc.extdeps_scope_frontier.carrier_content_declares_scope(content: filesystem_read(path: p).content))
+    && all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => gunbc.extdeps_scope_frontier.carrier_content_declares_scope(content: extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).content))
 }
 
 test fn red_manifest_freeze_refuses_post_freeze_row() -> Bool {
