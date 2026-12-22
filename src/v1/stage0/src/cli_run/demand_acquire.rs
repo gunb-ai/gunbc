@@ -4126,6 +4126,39 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&base);
     }
+
+    /// The recorder writes what the admission compared: the containment observation of a read is the
+    /// located directory identity that decision used, so no second resolve can drift into the record.
+    #[test]
+    fn the_recorded_containment_observation_is_the_one_the_admission_compared() {
+        let corpus = fixture_dir();
+        let module = format!("test.pfidentity_{}.entry", std::process::id());
+        fs::write(
+            corpus.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn which() -> Int {{ 1 }}\n"),
+        )
+        .expect("a source inside the root");
+        let custom = corpus.to_string_lossy().into_owned();
+        let candidate = corpus.join(format!("{module}.dag"));
+        let compared = super::located_directory_identity(&candidate)
+            .to_string_lossy()
+            .into_owned();
+        let (admitted, reads) =
+            super::with_read_facts(|| super::under_source_roots(&[custom], &candidate));
+        assert!(admitted, "the source sits inside the only root");
+        let rel = reads
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with(&format!("{module}.dag")))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        assert_eq!(
+            reads.observed("contain", &rel),
+            Some(compared.as_str()),
+            "the observation the recorder writes is the identity the admission compared, not a \
+             second resolve of the same path"
+        );
+    }
 }
 
 #[cfg(test)]
