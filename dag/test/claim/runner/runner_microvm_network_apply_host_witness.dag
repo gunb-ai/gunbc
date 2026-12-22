@@ -1,5 +1,6 @@
 module test.claim.runner.runner_microvm_network_apply_host_witness
 
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
 import gunbc.fleet.fleet_host_identity { operator_host_021171 }
 import std.types { Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -14,7 +15,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn a_named_host_applied_on_its_own_hostname_is_not_refused_as_a_misdispatch() -> Bool {
   match microvm_network_local_admission(
-    host: "srv14",
+    host: (operator_host_3598aa as String),
     observed_host: "butch",
     effective_uid: "1000",
     expected_revision: "abc",
@@ -27,20 +28,20 @@ test fn a_named_host_applied_on_its_own_hostname_is_not_refused_as_a_misdispatch
 
 test fn an_agreed_host_is_admitted_under_its_resolved_identity() -> Bool {
   match microvm_network_local_admission(
-    host: "srv14",
+    host: (operator_host_3598aa as String),
     observed_host: "butch",
     effective_uid: "0",
     expected_revision: "abc",
     checked_out_revision: "abc"
   ) {
-    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == "srv14"
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("srv14") && !c.contains("butch")
+    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == (operator_host_3598aa as String)
+    MicrovmNetworkApplyRefused { cause: c } => c.contains((operator_host_3598aa as String)) && !c.contains("butch")
   }
 }
 
 test fn a_local_apply_on_another_hosts_name_refuses_naming_both() -> Bool {
   match microvm_network_local_admission(
-    host: "srv14",
+    host: (operator_host_3598aa as String),
     observed_host: "bobo",
     effective_uid: "0",
     expected_revision: "abc",
@@ -48,7 +49,7 @@ test fn a_local_apply_on_another_hosts_name_refuses_naming_both() -> Bool {
   ) {
     MicrovmNetworkApplyAdmitted { subject: _ } => false
     MicrovmNetworkApplyRefused { cause: c } =>
-      c.contains("must name this host") && c.contains("srv14") && c.contains(operator_host_021171 as String)
+      c.contains("must name this host") && c.contains((operator_host_3598aa as String)) && c.contains(operator_host_021171 as String)
       && c.contains("NOTHING has been fetched, installed or written")
   }
 }
@@ -68,8 +69,8 @@ test fn an_unresolvable_kernel_answer_refuses_rather_than_binding_anyway() -> Bo
 
 test fn the_dispatch_word_resolves_before_any_host_is_bound() -> Bool {
   match microvm_network_apply_admission(host: "butch", expected_revision: "abc", checked_out_revision: "abc") {
-    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == "srv14"
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("srv14") && !c.contains("butch")
+    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == (operator_host_3598aa as String)
+    MicrovmNetworkApplyRefused { cause: c } => c.contains((operator_host_3598aa as String)) && !c.contains("butch")
   }
 }
 
