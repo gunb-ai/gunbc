@@ -18,7 +18,18 @@ type SpanAssignmentStanding = SpanStatedByOperator | SpanPairOrderInferredFromPh
 type ReadingResolutionStanding = | ResolutionAssumedFromStatedUnit
 type MeasuredMountKind = | KeyholePadRoundEnd
 type MountLocatorStanding = | ConeLocatorProposedByOperator
-type BoardCaptureStanding = | CaptureAgainstLiftUnestablished
+type BoardCaptureStanding = CaptureAgainstLiftUnestablished | RimOverlapsSlotLockedTravelUnmeasured
+fn capture_standing(fit:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit) -> BoardCaptureStanding {
+ match fit {
+  product.printed_chassis.keyhole_stud_fit.StudCapturesBoard {entry_clearance:_,neck_side_play:_,rim_overlap_per_side:_,axial_play:_,underside_clearance:_,travel_to_slot_end:_}=>RimOverlapsSlotLockedTravelUnmeasured
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry {rim:_,entry:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot {neck:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot {rim:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim {board:_,gap:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside {seat:_,protrusion:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel {length:_,entry:_,neck:_}=>CaptureAgainstLiftUnestablished
+ }
+}
 type LockScrewPlacement = PlacedFromTwoEdgeOffsets | PlacedFromEdgeOffsetAndCornerDiagonal
 type LockReadingContact = ReadToCentreStatedByOperator | ReadToCentreAssumed
 type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,contact:LockReadingContact,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
@@ -27,7 +38,7 @@ type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrew
 type UndersideReliefCoverage = | BackplatesTallestPerOperator
 type MeasuredLockScrew {silkscreen:std.types.NonEmptyStr,thread_diameter_low_nm:Int,thread_diameter_high_nm:Int,position:LockScrewPosition}
 type MeasuredMountFastening = | KeyholeLocatorsWithLockScrews {
- locator:MountLocatorStanding,capture:BoardCaptureStanding,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
+ locator:MountLocatorStanding,capture:BoardCaptureStanding,original_stud:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit,original_stud_frame:product.electrical.photograph.Photograph,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
  underside_protrusion_low_nm:Int,underside_protrusion_high_nm:Int,underside_coverage:UndersideReliefCoverage,
  locks:std.types.List<MeasuredLockScrew>,
  evidence:std.types.List<std.claim_evidence.RecordedFactId>

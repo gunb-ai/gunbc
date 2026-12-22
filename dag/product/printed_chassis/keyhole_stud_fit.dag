@@ -1,0 +1,73 @@
+module product.printed_chassis.keyhole_stud_fit
+
+
+type NmInterval { low_nm: Int, high_nm: Int }
+
+type KeyholeStud {
+  base_diameter: NmInterval
+  seat_height: NmInterval
+  neck_diameter: NmInterval
+  gap_under_rim: NmInterval
+  rim_diameter: NmInterval
+  tip_diameter: NmInterval
+  overall_height: NmInterval
+}
+
+type BoardKeyhole {
+  entry_diameter: NmInterval
+  slot_width: NmInterval
+  overall_length: NmInterval
+}
+
+type KeyholeStudFit
+  = StudCapturesBoard {
+      entry_clearance: NmInterval
+      neck_side_play: NmInterval
+      rim_overlap_per_side: NmInterval
+      axial_play: NmInterval
+      underside_clearance: NmInterval
+      travel_to_slot_end: NmInterval
+    }
+  | RimDoesNotPassEntry { rim: NmInterval, entry: NmInterval }
+  | NeckDoesNotPassSlot { neck: NmInterval, slot: NmInterval }
+  | RimDoesNotOverlapSlot { rim: NmInterval, slot: NmInterval }
+  | BoardDoesNotFitUnderRim { board: NmInterval, gap: NmInterval }
+  | SeatDoesNotClearUnderside { seat: NmInterval, protrusion: NmInterval }
+  | KeyholeTooShortForTravel { length: NmInterval, entry: NmInterval, neck: NmInterval }
+
+fn minus(a: NmInterval, b: NmInterval) -> NmInterval {
+  NmInterval { low_nm: a.low_nm - b.high_nm, high_nm: a.high_nm - b.low_nm }
+}
+
+fn half(a: NmInterval) -> NmInterval { NmInterval { low_nm: a.low_nm / 2, high_nm: (a.high_nm + 1) / 2 } }
+
+fn keyhole_stud_fit(stud: KeyholeStud, hole: BoardKeyhole, board_thickness: NmInterval, underside_protrusion: NmInterval) -> KeyholeStudFit {
+  let entry_clearance = minus(a: hole.entry_diameter, b: stud.rim_diameter)
+  let neck_play = minus(a: hole.slot_width, b: stud.neck_diameter)
+  let overlap = half(a: minus(a: stud.rim_diameter, b: hole.slot_width))
+  let axial = minus(a: stud.gap_under_rim, b: board_thickness)
+  let underside = minus(a: stud.seat_height, b: underside_protrusion)
+  let travel = minus(a: minus(a: hole.overall_length, b: half(a: hole.entry_diameter)), b: half(a: stud.neck_diameter))
+  if entry_clearance.low_nm <= 0 {
+    RimDoesNotPassEntry { rim: stud.rim_diameter, entry: hole.entry_diameter }
+  } else if neck_play.low_nm <= 0 {
+    NeckDoesNotPassSlot { neck: stud.neck_diameter, slot: hole.slot_width }
+  } else if overlap.low_nm <= 0 {
+    RimDoesNotOverlapSlot { rim: stud.rim_diameter, slot: hole.slot_width }
+  } else if axial.low_nm <= 0 {
+    BoardDoesNotFitUnderRim { board: board_thickness, gap: stud.gap_under_rim }
+  } else if underside.low_nm <= 0 {
+    SeatDoesNotClearUnderside { seat: stud.seat_height, protrusion: underside_protrusion }
+  } else if travel.low_nm <= 0 {
+    KeyholeTooShortForTravel { length: hole.overall_length, entry: hole.entry_diameter, neck: stud.neck_diameter }
+  } else {
+    StudCapturesBoard {
+      entry_clearance: entry_clearance,
+      neck_side_play: neck_play,
+      rim_overlap_per_side: overlap,
+      axial_play: axial,
+      underside_clearance: underside,
+      travel_to_slot_end: travel,
+    }
+  }
+}
