@@ -555,7 +555,6 @@ fn summary_declares_grounded_coproduct_native_alias(summary: TypeSummary) -> Boo
   declaration_is_grounded_coproduct_native_alias(module_path: module_path, decl_name: summary.name)
 }
 
-
 fn rust_declaration_realizes_as_native_alias(module_path: String, decl_name: String) -> Bool {
   match rust_lookup_exact_binding(source: Present { value: decl_ref(module_path: module_path, decl_name: decl_name) }) {
     ResolvedExactBinding { binding: _ } => true
@@ -741,8 +740,6 @@ fn rust_scalar_checkpoint_spelling(decision: TypeRealizationDecision, grounding:
 }
 
 data rust_checkpoint_scalar_phantom_params_note: String = "Construction wall for E0109 (type arguments are not allowed on builtin type i64). A checkpoint scalar (lookup_checkpoint / rust_seed_host_numeric_alias — Int, Nat, i64, etc.) has arity 0 in Rust; DAG phantom params from GroupCompletion<Nat> or Compose<Int, MachineWidth<>> must not surface as i64<T>. Root fix: refuse phantom arg emission at the type-node renderer when the leaf is a checkpoint scalar and children > 0 — not a post-hoc string strip on the rendered output (gunbc.design_argument::fail_closed: widening instead of refusing)."
-
-
 
 fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv) -> String? {
   if n.children |> count == 0 { none }
@@ -1174,21 +1171,25 @@ fn rust_type_arg_identity_spelling(n: Node, generic_param_names: List<String>, s
   } else {
     match lookup_unit_variant_phantom_type(env: env, variant_name: name) {
       UnitVariantPhantomPresent { variant: _ } => Present { value: name }
-      UnitVariantPhantomAbsent =>
-        if is_width_nat_type_literal(n: n) && !width_position {
-          Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
-        } else if is_width_nat_type_literal(n: n) {
-          match expr_literal_int_optional(expr: n) {
-            Present { value: v } =>
-              match static_width_index_declaring_module(env: env) {
-                Present { value: declaring } => Present { value: concat("crate::", module_to_filename(name: declaring), "::", static_width_index_arm_name(), "<", to_string(v), ">") }
-                Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
-              }
-            Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+      UnitVariantPhantomAbsent => {
+        let width_nat_literal = is_width_nat_type_literal(n: n)
+        if width_nat_literal {
+          if !width_position {
+            Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+          } else {
+            match expr_literal_int_optional(expr: n) {
+              Present { value: v } =>
+                match static_width_index_declaring_module(env: env) {
+                  Present { value: declaring } => Present { value: concat("crate::", module_to_filename(name: declaring), "::", static_width_index_arm_name(), "<", to_string(v), ">") }
+                  Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+                }
+              Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+            }
           }
         } else if is_machine_width_phantom_token(name: name) {
           Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
         } else { none }
+      }
       UnitVariantPhantomEvidenceUnavailable =>
         Present { value: emit_rust_compile_error_expr(message: concat("unit-variant marker identity evidence unavailable for ", name, " at ", render_span_location(span: n.span, source_indices: source_indices))) }
     }
@@ -1263,19 +1264,23 @@ fn render_rust_phantom_opaque_applied_decl_arg(n: Node, generic_param_names: Lis
 fn render_rust_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
   if rust_type_node_is_arrow(n: n) {
     render_rust_arrow_type_in_scope(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
-  } else if rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position) != none {
-    rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position).value
-  } else if type_node_has_unbound_type_variable(n: n, generic_param_names: generic_param_names, source_indices: source_indices) {
-    "_"
   } else {
-    match n.inferred {
-      Present { value: TypeVariable { id: tv } } =>
-        if type_var_in_fn_generic_scope(id: tv, generic_param_names: generic_param_names) { rust_carrier_optional_wrap(n: n, rendered: to_pascal(name: tv)) } else { "_" }
-      _ =>
-        match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
-          Present { value: scalar } => scalar
-          Absent => render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+    let identity_spelling = rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position)
+    match identity_spelling {
+      Present { value: identity } => identity
+      Absent => if type_node_has_unbound_type_variable(n: n, generic_param_names: generic_param_names, source_indices: source_indices) {
+        "_"
+      } else {
+        match n.inferred {
+          Present { value: TypeVariable { id: tv } } =>
+            if type_var_in_fn_generic_scope(id: tv, generic_param_names: generic_param_names) { rust_carrier_optional_wrap(n: n, rendered: to_pascal(name: tv)) } else { "_" }
+          _ =>
+            match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
+              Present { value: scalar } => scalar
+              Absent => render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+            }
         }
+      }
     }
   }
 }
@@ -1347,8 +1352,6 @@ fn render_rust_shared_type_if_needed(type_name: String, rendered: String, shared
   } else { rendered }
 }
 
-
-
 fn rust_shared_wrap_for_reference(n: Node, leaf: String, inner: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> String {
   let leaf_key = qualified_last_segment(name: leaf)
   if v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: leaf_key, shared_types: shared_types, source_indices: source_indices, env: env, family: family) && !rust_type_is_rc_wrapped(type_name: inner) {
@@ -1357,7 +1360,6 @@ fn rust_shared_wrap_for_reference(n: Node, leaf: String, inner: String, shared_t
     inner
   }
 }
-
 
 fn rust_carrier_is_at_shared_layer(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv, family: String) -> Bool {
   let leaf = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
@@ -1426,14 +1428,17 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     let peel = is_parametric_opaque_type_by_name(env: env, type_name: name)
     let arg_list = n.children |> map(arg =>
       let typed_arg = render_rust_decl_type_container_arg(arg: arg, source_indices: source_indices, env: env)
+      let arg_width_position = applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)
       if peel {
-        render_rust_phantom_opaque_applied_decl_arg(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env))
-      } else if rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)) != none {
-        rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)).value
+        render_rust_phantom_opaque_applied_decl_arg(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, width_position: arg_width_position)
       } else {
-        match rust_render_checkpoint_scalar_bare(n: typed_arg, source_indices: source_indices, shared_types: shared_types, env: env) {
-          Present { value: scalar } => scalar
-          Absent => render_rust_decl_type(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+        let identity_spelling = rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: arg_width_position)
+        match identity_spelling {
+          Present { value: identity } => identity
+          Absent => match rust_render_checkpoint_scalar_bare(n: typed_arg, source_indices: source_indices, shared_types: shared_types, env: env) {
+            Present { value: scalar } => scalar
+            Absent => render_rust_decl_type(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+          }
         }
       }
     )
@@ -1568,7 +1573,6 @@ fn alias_rhs_container_arg(arg: Node, source_indices: Map<String, NewlineIndex>)
     _ => arg
   }
 }
-
 
 fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let authored = authored_name_at(source_indices: source_indices, node: n)
@@ -3107,7 +3111,6 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys, disagreeing_leaves: disagreeing_leaves }
 }
 
-
 type OwnershipProofEntry {
   name: String
   proof: OwnershipProof
@@ -3148,13 +3151,53 @@ fn build_ownership_results(modules: List<TypedModule>) -> OwnershipBuildResult {
   )
 }
 
-fn group_unlisted_type_names(diags: List<ErrorNode>) -> Map<String, List<String>> {
-  let seed: Map<String, List<String>> = empty_map()
+type ReferenceDerivedNameOccurrence {
+  name: String
+  span: SourceSpan
+}
+
+fn reference_derived_name_occurrence(name: String, span: SourceSpan) -> ReferenceDerivedNameOccurrence {
+  ReferenceDerivedNameOccurrence { name: name, span: span }
+}
+
+fn reference_derived_span_is_narrower(candidate: SourceSpan, current: SourceSpan) -> Bool {
+  candidate.file == current.file && (candidate.end - candidate.start) < (current.end - current.start)
+}
+
+fn reference_derived_span_spells_name(source_indices: Map<String, NewlineIndex>, name: String, span: SourceSpan) -> Bool {
+  if span.end <= span.start { false } else {
+    match map_get(source_indices, span.file) {
+      Present { value: index } => v1.std.core.source_text_at(index: index, span: span) == name
+      Absent => false
+    }
+  }
+}
+
+fn reference_derived_occurrence_index(entries: List<ReferenceDerivedNameOccurrence>, source_indices: Map<String, NewlineIndex>) -> Map<String, SourceSpan> {
+  fold(entries, init: empty_map(), f: (acc, e) =>
+    if !reference_derived_span_spells_name(source_indices: source_indices, name: e.name, span: e.span) {
+      acc
+    } else {
+      match map_get(acc, e.name) {
+        Present { value: current } =>
+          if reference_derived_span_is_narrower(candidate: e.span, current: current) {
+            map_insert(acc, e.name, e.span)
+          } else {
+            acc
+          }
+        Absent => map_insert(acc, e.name, e.span)
+      }
+    }
+  )
+}
+
+fn group_unlisted_type_names(diags: List<ErrorNode>) -> Map<String, List<ReferenceDerivedNameOccurrence>> {
+  let seed: Map<String, List<ReferenceDerivedNameOccurrence>> = empty_map()
   diags |> fold(init: seed, f: (acc, en) =>
     match en.diagnostic {
-      UnlistedImportUse { name: nm, span: _ } =>
+      UnlistedImportUse { name: nm, span: sp } =>
         let existing = match map_get(acc, en.module_name) { Present { value: v } => v  Absent => [] }
-        map_insert(acc, en.module_name, concat(existing, [nm]))
+        map_insert(acc, en.module_name, concat(existing, [reference_derived_name_occurrence(name: nm, span: sp)]))
       _ => acc
     })
 }
@@ -3195,7 +3238,7 @@ type EmitRustContext {
   test_projections: List<TestProjection>
   export_sets: Map<String, Map<String, Bool>>
   module_index: ModuleIndex
-  unlisted_type_names_by_module: Map<String, List<String>>
+  unlisted_type_names_by_module: Map<String, List<ReferenceDerivedNameOccurrence>>
   closure_source_indices: Map<String, NewlineIndex>
 }
 
@@ -3617,13 +3660,13 @@ fn module_reference_candidate_names(typed_module: TypedModule, ctx: EmitRustCont
   let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
   let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
   let realized_surface_names = unique_strings(items: items |> flat_map(item => collect_item_realized_surface_names(item: item, shared_types: emit_info.shared_types, source_indices: source_indices, emit_info: emit_info)))
-  let unlisted_type_names = match map_get(ctx.unlisted_type_names_by_module, this_module_name) {
+  let unlisted_type_name_entries = match map_get(ctx.unlisted_type_names_by_module, this_module_name) {
     Present { value: v } => v
     Absent => []
   }
   let origin_candidates = repair_input_origin_candidates(
     emitting_module: this_module_name,
-    unlisted_type_names: unlisted_type_names,
+    unlisted_type_names: unlisted_type_name_entries |> map(e => e.name),
     value_reference_names: value_names,
     item_emit_surface_names: type_surface_names,
     field_import_surface_names: field_surface_names,
@@ -4024,8 +4067,8 @@ fn collect_pattern_ref_names(pattern: MatchPattern, type_summaries: TypeSummaryI
   }
 }
 
-fn collect_value_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
-  let self_name = match n.expr_data {
+fn collect_value_ref_occurrences(n: Node, source_indices: Map<String, NewlineIndex>, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<ReferenceDerivedNameOccurrence> {
+  let self_names = match n.expr_data {
     ExprVar { binding_kind: bk } =>
       match bk {
         Present { value: FunctionValueBinding } =>
@@ -4040,39 +4083,46 @@ fn collect_value_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, t
       record_lit_ref_names(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
     _ => []
   }
+  let self_occurrences = self_names |> map(nm => reference_derived_name_occurrence(name: nm, span: n.span))
   let list_fields = concat(
     concat(
-      n.children |> flat_map(c => collect_value_ref_names(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
-      n.params |> flat_map(c => collect_value_ref_names(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
+      n.children |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
+      n.params |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
     ),
     concat(
-      n.uses |> flat_map(c => collect_value_ref_names(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
-      n.properties |> flat_map(c => collect_value_ref_names(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
+      n.uses |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)),
+      n.properties |> flat_map(c => collect_value_ref_occurrences(n: c, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum))
     )
   )
   let opt_fields = concat(
-    match n.body { Present { value: b } => collect_value_ref_names(n: b, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
+    match n.body { Present { value: b } => collect_value_ref_occurrences(n: b, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
     concat(
-      match n.transport { Present { value: t } => collect_value_ref_names(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
-      match n.type_annotation { Present { value: t } => collect_value_ref_names(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] }
+      match n.transport { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] },
+      match n.type_annotation { Present { value: t } => collect_value_ref_occurrences(n: t, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)  Absent => [] }
     )
   )
-  let pattern_names = match n.match_pattern {
-    Present { value: p } => collect_pattern_ref_names(pattern: p, type_summaries: type_summaries)
+  let pattern_occurrences = match n.match_pattern {
+    Present { value: p } => collect_pattern_ref_names(pattern: p, type_summaries: type_summaries) |> map(nm => reference_derived_name_occurrence(name: nm, span: n.span))
     Absent => []
   }
-  concat(self_name, concat(pattern_names, concat(list_fields, opt_fields)))
+  concat(self_occurrences, concat(pattern_occurrences, concat(list_fields, opt_fields)))
+}
+
+fn collect_value_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
+  collect_value_ref_occurrences(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum) |> map(e => e.name)
 }
 
 type ItemTypeSurface {
   names: List<String>
   occurrences: List<TypeSurfaceOccurrence>
+  signature_occurrences: List<TypeSurfaceOccurrence>
 }
 
 type ItemTypeSurfaceRow {
   item: Node
   names: List<String>
   occurrences: List<TypeSurfaceOccurrence>
+  signature_occurrences: List<TypeSurfaceOccurrence>
 }
 
 fn collect_item_type_surface(item: Node, source_indices: Map<String, NewlineIndex>) -> ItemTypeSurface {
@@ -4099,7 +4149,7 @@ fn collect_item_type_surface(item: Node, source_indices: Map<String, NewlineInde
     )
   )
   let shared_occurrences = concat(from_ann, concat(param_walks |> flat_map(w => w), concat(from_inferred, use_walks |> flat_map(w => w))))
-  { names: names, occurrences: shared_occurrences }
+  { names: names, occurrences: shared_occurrences, signature_occurrences: concat(from_ann, param_walks |> flat_map(w => w)) }
 }
 
 fn collect_item_type_surface_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
@@ -4434,14 +4484,24 @@ fn reference_derived_row_diagnostics(rows: List<ReferenceDerivedCandidateRow>, r
       CandidateVariantDelegatedToParent { parent_enum: _ } => []
       CandidateVariantParentUnresolved => []
       CandidateRegistryAbsent => []
-      CandidateLeafAmbiguous => [make_error_node(
-        diagnostic: AmbiguousReference {
-          name: r.name,
-          candidates: canonical_string_set(items: ambiguous_leaf_owner_candidates(leaf: r.name, registry: registry)),
-          span: module_span
-        },
-        module_name: r.module_name
-      )]
+      CandidateLeafAmbiguous =>
+        match r.occurrence {
+          Present { value: at } => [make_error_node(
+            diagnostic: AmbiguousReference {
+              name: r.name,
+              candidates: canonical_string_set(items: ambiguous_leaf_owner_candidates(leaf: r.name, registry: registry)),
+              span: at
+            },
+            module_name: r.module_name
+          )]
+          Absent => [make_error_node(
+            diagnostic: InternalError {
+              message: concat("reference-derived ambiguity refusal for '", concat(r.name, concat("' in module ", concat(r.module_name, " carries no authored occurrence: the reference-derived walk proposed a name it cannot site. A ReferenceDerivedCandidateRow of gunbc.namespace_cut.reference_derived_candidate reaching the diagnostic with no occurrence is a defect in the walk, not an ambiguity in the program: it is refused as an internal compiler error, and is not reported to the author as an ambiguity they could have written.")))),
+              span: module_span
+            },
+            module_name: r.module_name
+          )]
+        }
     }
   )
 }
@@ -4573,21 +4633,42 @@ fn canonical_string_set(items: List<String>) -> List<String> {
   sorted_map_keys(presence)
 }
 
-fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
+fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<ReferenceDerivedNameOccurrence>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
-    let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
+    let value_occurrences = items |> flat_map(item => collect_value_ref_occurrences(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum))
+    let value_names = unique_strings(items: value_occurrences |> map(e => e.name))
     let item_emit_surface_names = item_type_surface_rows |> flat_map(row => collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info))
+    let item_emit_surface_occurrences = item_type_surface_rows |> flat_map(row =>
+      collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info)
+        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
+    )
     let type_surface_names = unique_strings(items: item_emit_surface_names)
     let type_position_set = type_surface_names |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
-    let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
-    let realized_surface_names = unique_strings(items: items |> flat_map(item => collect_item_realized_surface_names(item: item, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)))
+    let field_surface_occurrences = item_type_surface_rows |> flat_map(row =>
+      collect_items_field_import_surface_names(surface_names: collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info), emit_info: emit_info)
+        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
+    )
+    let field_surface_names = field_surface_occurrences |> map(e => e.name)
+    let variant_payload_occurrences = item_type_surface_rows |> flat_map(row =>
+      expand_variant_payload_struct_imports(names: unique_strings(items: collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info)), type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
+        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
+    )
+    let variant_payload_structs = variant_payload_occurrences |> map(e => e.name)
+    let realized_occurrences = items |> flat_map(item =>
+      collect_item_realized_surface_names(item: item, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
+        |> map(nm => reference_derived_name_occurrence(name: nm, span: item.span))
+    )
+    let realized_surface_names = unique_strings(items: realized_occurrences |> map(e => e.name))
+    let token_precise_occurrences = concat(unlisted_type_names, value_occurrences)
+    let item_surface_occurrences = concat(item_emit_surface_occurrences, concat(field_surface_occurrences, concat(variant_payload_occurrences, realized_occurrences)))
+    let signature_position_occurrences = signature_surface_occurrences(rows: item_type_surface_rows)
+    let occurrence_index = reference_derived_occurrence_index(entries: concat(token_precise_occurrences, concat(item_surface_occurrences, signature_position_occurrences)), source_indices: source_indices)
     let emitted_source_tokens = rust_identifier_tokens(s: rust_qualified_segments_marked(s: rust_code_outside_string_literals(s: emitted_source)))
     let emitted_source_token_set = emitted_source_tokens
       |> fold(init: empty_map(), f: (acc, t) => map_insert(acc, t, true))
     let origin_candidates = repair_input_origin_candidates(
       emitting_module: this_module_name,
-      unlisted_type_names: unlisted_type_names,
+      unlisted_type_names: unlisted_type_names |> map(e => e.name),
       value_reference_names: value_names,
       item_emit_surface_names: type_surface_names,
       field_import_surface_names: field_surface_names,
@@ -4611,7 +4692,8 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         [ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name))
+          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name)),
+          occurrence: map_get(occurrence_index, name)
         }]
       }
     )
@@ -4651,10 +4733,13 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
     let lines = typed_lines |> map(l => l.text)
     let qualified_rows = qualified_type_reference_rows(emit_info: emit_info, names: qualified_item_emit_surface_compatibility_names(candidates: origin_candidates) |> filter(nm => emit_map_has(m: emitted_source_token_set, key: qualified_last_segment(name: nm))), this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let rebound_rows = match map_get(module_index.by_name, this_module_name) {
-      Present { value: tm } =>
-        unique_strings(items: items |> flat_map(item => signature_leaves_bound_to_another_declaration(item: item, env: tm.type_env)))
+      Present { value: tm } => {
+        let rebound_occurrences = items |> flat_map(item => signature_leaves_bound_to_another_declaration_occurrences(item: item, env: tm.type_env))
+        let rebound_index = reference_derived_occurrence_index(entries: rebound_occurrences, source_indices: source_indices)
+        unique_strings(items: rebound_occurrences |> map(e => e.name))
           |> filter(leaf => emit_map_has(m: emitted_source_token_set, key: leaf))
-          |> map(leaf => ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: CandidateLeafAmbiguous })
+          |> map(leaf => ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: CandidateLeafAmbiguous, occurrence: map_get(rebound_index, leaf) })
+      }
       Absent => []
     }
     let this_module_filename = rust_module_emit_filename(module_name: this_module_name)
@@ -4695,12 +4780,30 @@ fn bare_type_reference_bound_to_another_declaration(n: Node, env: TypeEnv) -> Bo
   }
 }
 
-fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> List<String> {
+fn signature_surface_occurrences(rows: List<ItemTypeSurfaceRow>) -> List<ReferenceDerivedNameOccurrence> {
+  rows |> flat_map(row =>
+    row.signature_occurrences |> flat_map(o =>
+      match o.span {
+        Present { value: sp } =>
+          if o.name == "" || string_contains(s: o.name, pattern: ".") || sp.file != row.item.span.file || sp.end <= sp.start { [] } else { [reference_derived_name_occurrence(name: o.name, span: sp)] }
+        Absent => []
+      }
+    )
+  )
+}
+
+fn signature_leaves_bound_to_another_declaration_occurrences(item: Node, env: TypeEnv) -> List<ReferenceDerivedNameOccurrence> {
   if item.module_item_kind != ModuleItemFunction { [] } else {
     concat(function_value_params(params: item.params) |> map(p => param_node_type_expr(n: p)), [resolved_type(n: item)])
       |> flat_map(t => signature_type_reference_nodes(n: t, source_indices: env.source_indices))
       |> filter(n => bare_type_reference_bound_to_another_declaration(n: n, env: env))
-      |> map(n => authored_name_at(source_indices: env.source_indices, node: n))
+      |> filter(n => n.span.file == item.span.file)
+      |> flat_map(n =>
+        let spelling = authored_name_at(source_indices: env.source_indices, node: n)
+        match n.ident_span {
+          Present { value: at } => [reference_derived_name_occurrence(name: spelling, span: at)]
+          Absent => [reference_derived_name_occurrence(name: spelling, span: n.span)]
+        })
   }
 }
 
@@ -4760,7 +4863,7 @@ fn qualified_type_reference_rows(names: List<String>, this_module_name: String, 
         []
       } else {
         match lookup_item_by_leaf(leaf: leaf, registry: registry, refs: emit_info.value_refs) {
-          ItemNotFound => [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateRegistryAbsent }]
+          ItemNotFound => [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateRegistryAbsent, occurrence: none }]
           ItemLeafAmbiguous { leaf: _ } =>
             match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: qualifier, decl_name: leaf }) {
               Present { value: info } =>
@@ -4779,9 +4882,9 @@ fn qualified_type_reference_row_for_info(name: String, leaf: String, qualifier: 
   if !(registry_row_is_type_declared_in(info: info, module_name: qualifier)) {
     []
   } else if provider_proven_exports_symbol(name: leaf, provider_module: qualifier, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-    [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateSurvived { provider_module: qualifier } }]
+    [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateSurvived { provider_module: qualifier }, occurrence: none }]
   } else {
-    [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateExportProofFailed { provider_module: qualifier } }]
+    [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateExportProofFailed { provider_module: qualifier }, occurrence: none }]
   }
 }
 
@@ -4812,7 +4915,7 @@ fn emit_module_full_with_dispositions(typed_module: TypedModule, ctx: EmitRustCo
   )
 }
 
-fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: v1.compiler.infer_emit_info.SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
+fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: v1.compiler.infer_emit_info.SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<ReferenceDerivedNameOccurrence>) -> ModuleEmission {
   let m = typed_module.module
   let scope = module_emit_scope(typed_module: typed_module)
   let emit_info = emit_info_with_fn_type_context(emit_info: emit_info, generic_param_names: emit_info.fn_generic_param_names, env: scope.type_env)
@@ -4840,7 +4943,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let this_module_name = authored_name(env: scope.type_env, node: m)
   let item_type_surface_rows = typed_module.items |> map(item =>
     let surface = collect_item_type_surface(item: item, source_indices: scope.type_env.source_indices)
-    ItemTypeSurfaceRow { item: item, names: surface.names, occurrences: surface.occurrences })
+    ItemTypeSurfaceRow { item: item, names: surface.names, occurrences: surface.occurrences, signature_occurrences: surface.signature_occurrences })
   let applied_type_argument_names = unique_strings(items: item_type_surface_rows
     |> flat_map(row =>
       let from_decl_children = if is_type_def_item(item: row.item) {
@@ -5902,7 +6005,6 @@ fn import_name_rendering(n: String, renderings: Map<String, ImportNameRendering>
     Absent => classify_import_name_rendering(n: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
   }
 }
-
 
 fn imported_name_is_resource_declaration(name: String, import_module: String, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
   match typed_module_by_name(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
@@ -10261,7 +10363,6 @@ fn rust_optional_variant_spelling(name: String) -> String {
   if is_some_like_variant_name(name: name) { "Some" } else { "std::option::Option::None" }
 }
 
-
 fn is_optional_variant_name(name: String) -> Bool {
   name == "Present" || name == "Absent" || name == "Some" || name == "None"
 }
@@ -13988,7 +14089,6 @@ fn rc_group_members(entries: List<RcGroupedArmEntry>, variant: String) -> List<R
   entries |> filter(e => e.plan.variant == variant)
 }
 
-
 fn emit_rc_grouped_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, match_result_type: Node) -> String {
   let inner_arms = if members |> any(e => e.plan.deeper_rc) {
     emit_rc_deeper_inner_arm_strs(members: members, field: plan.ref_field, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type)
@@ -14589,7 +14689,6 @@ fn effectful_self_recursion_diagnostics(tm: TypedModule, registry: Map<String, I
     }
   )
 }
-
 
 fn anonymous_record_struct_candidates(field_names: List<String>, field_type_hints: Map<String, String>, type_summaries: TypeSummaryIndex) -> List<TypeSummary> {
   let candidates = struct_candidates_by_field_names(field_names: field_names, type_summaries: type_summaries)
@@ -21763,7 +21862,6 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "\n")
   }
 }
-
 
 fn emit_entry_point_absent_main_rs(crate_name: String) -> TextFile {
   TextFile {
