@@ -48,8 +48,8 @@ use crate::v1_std_core::StringPart::*;
 use crate::v1_std_core::TokenShape::*;
 use crate::v1_std_core::UnaryOpKind::*;
 pub use crate::v1_std_core::{
-    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
-    InferredNode, InternTable, MatchPattern, ModuleTokens, NewlineIndex, Node,
+    arg_value, module_node, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
+    ExprErrorKind, InferredNode, InternTable, MatchPattern, ModuleTokens, NewlineIndex, Node,
     ParsedModuleItemKind, StringPart, Token, TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;

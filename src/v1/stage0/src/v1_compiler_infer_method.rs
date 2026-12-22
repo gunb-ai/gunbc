@@ -37,7 +37,9 @@ pub struct BuiltinSignature {
     pub returns: Rc<crate::v1_std_core::Node>,
 }
 
-pub fn algebra_param_templates(method: String) -> Rc<Vec<Rc<AlgebraTypeTemplate>>> {
+pub fn algebra_param_templates(
+    method: String,
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
     match Rc::new({
         let mut __result = Vec::new();
         for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
@@ -71,7 +73,7 @@ pub fn algebra_param_templates(method: String) -> Rc<Vec<Rc<AlgebraTypeTemplate>
 pub fn algebra_param_templates_in(
     profile: AlgebraProfile,
     method: String,
-) -> Rc<Vec<Rc<AlgebraTypeTemplate>>> {
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
     match Rc::new({
         let mut __result = Vec::new();
         for t in crate::std_algebra::algebra_templates_for_profile(profile)
@@ -94,7 +96,7 @@ pub fn algebra_param_templates_in(
 
 pub fn pair_declared_names(
     names: Rc<Vec<String>>,
-    templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
+    templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
 ) -> Rc<Vec<Rc<BuiltinParam>>> {
     Rc::new({
         let mut __result = Vec::new();

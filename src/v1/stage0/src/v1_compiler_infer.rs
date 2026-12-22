@@ -110,16 +110,15 @@ pub use crate::v1_compiler_infer_lookup::{
 pub use crate::v1_compiler_infer_patterns::PatternSubject;
 use crate::v1_compiler_infer_patterns::PatternSubject::*;
 pub use crate::v1_compiler_infer_resolve::NodeResolveResult;
-use crate::v1_compiler_infer_service::EffectIncompleteness::*;
-pub use crate::v1_compiler_infer_service::{EffectIncompleteness, OpEntry};
+pub use crate::v1_compiler_infer_service::OpEntry;
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::*;
 use crate::v1_compiler_infer_sigs::FuncSigLookup::*;
 use crate::v1_compiler_infer_sigs::ResolvedFormals::*;
 pub use crate::v1_compiler_infer_sigs::{
     CallTargetOutcome, FuncSigLookup, ResolvedFormals, ResolvedFuncEnv, ResolvedFuncSig,
 };
-pub use crate::v1_compiler_infer_types::TextJudgment;
 use crate::v1_compiler_infer_types::TextJudgment::*;
+pub use crate::v1_compiler_infer_types::{resolved_type, TextJudgment};
 pub use crate::v1_compiler_resolve::{ModuleGraph, ResolvedImport, ResolvedModule};
 use crate::v1_compiler_type_head_exposure::TypeHeadExposure::*;
 use crate::v1_compiler_type_head_exposure::TypeHeadView::*;
@@ -143,11 +142,12 @@ use crate::v1_std_core::ServiceConfigField::*;
 use crate::v1_std_core::UnaryOpKind::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclRefCoords,
-    DeclarationMarker, DeclaredCallableIdentity, DeclaredFuncSig, ErrorNode, ExprData,
-    ExprErrorKind, FieldAccessSpine, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode,
-    InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
-    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, UnaryOpKind, VarBindingKind,
+    arm_pattern, method_receiver, module_imports, module_node, CallSemantics, CallTargetIdentity,
+    CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
+    DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle,
+    FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics,
+    NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal,
+    ServiceConfigField, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -26018,7 +26018,9 @@ pub fn classify_call_arg_provenance(
     }
 }
 
-pub fn merge_argument_relations(rels: Rc<Vec<Rc<SubValueRelation>>>) -> Rc<SubValueRelation> {
+pub fn merge_argument_relations(
+    rels: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>,
+) -> Rc<SubValueRelation> {
     match rels.clone().first().cloned() {
         std::option::Option::None => Rc::new(SubValueRelation::SubValueUnknown),
         Some(first_rel) => Rc::new(v1_rt::list_skip(&rels.clone(), 1))
@@ -26484,7 +26486,7 @@ pub fn read_arg_provenance(
 pub fn build_call_evidence(
     call_node: Rc<Node>,
     ctx: Rc<DescentContext>,
-) -> Rc<Vec<Rc<SubValueRelation>>> {
+) -> Rc<Vec<Rc<crate::std_induction::SubValueRelation>>> {
     {
         let arg_map = Rc::new(
             call_node
@@ -45743,7 +45745,7 @@ pub fn realization_profile_diagnostic(
 }
 
 pub fn effect_incompleteness_diagnostics(
-    causes: Rc<Vec<Rc<EffectIncompleteness>>>,
+    causes: Rc<Vec<Rc<crate::v1_compiler_infer_service::EffectIncompleteness>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();

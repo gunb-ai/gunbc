@@ -39,8 +39,6 @@ pub use crate::std_coercion::{
 };
 pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 use crate::std_occurrence_identity::OccurrenceTransportRefusal::*;
 pub use crate::std_occurrence_identity::{
@@ -3190,7 +3188,9 @@ pub fn expr_call_func_at(
     authored_name_at(source_indices, texpr)
 }
 
-pub fn expr_call_descent_evidence(texpr: Rc<Node>) -> Option<Rc<Vec<Rc<SubValueRelation>>>> {
+pub fn expr_call_descent_evidence(
+    texpr: Rc<Node>,
+) -> Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>> {
     match (*texpr.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprCall {
             descent_evidence: de,

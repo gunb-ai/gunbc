@@ -6829,7 +6829,7 @@ let descending_param = match self_evidence.clone().first().cloned() {
 let self_edge = if self_has_calls.clone() {
             if self_all_structural.clone() {
                 {
-                    let derived = self_evidence.iter().cloned().fold(DescentEvidence::Strict, |worst: DescentEvidence, call_ev: Rc<Vec<Rc<SubValueRelation>>>| {
+                    let derived = self_evidence.iter().cloned().fold(DescentEvidence::Strict, |worst: DescentEvidence, call_ev: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>| {
                         let call_best = call_ev.iter().cloned().fold(DescentEvidence::DescentUnknown, |best: DescentEvidence, rel: Rc<SubValueRelation>| {
                             let ev = crate::std_induction::sub_value_to_evidence(rel.clone());
 match ev.clone() {
@@ -9707,7 +9707,7 @@ pub fn collect_call_evidence(
     body: Rc<Node>,
     target_set: Rc<HashMap<String, bool>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>> {
+) -> Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*body.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprCall {
@@ -9737,7 +9737,7 @@ pub fn collect_call_evidence(
             }
             _ => body.children.clone().iter().cloned().fold(
                 Rc::new(vec![]),
-                |acc: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>,
+                |acc: Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>>,
                  child: Rc<crate::v1_std_core::Node>| {
                     v1_rt::concat(
                         acc,
@@ -9753,7 +9753,7 @@ pub fn collect_self_call_evidence(
     body: Rc<Node>,
     fn_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>> {
+) -> Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>> {
     collect_call_evidence(
         body,
         v1_rt::rc_map_insert(v1_rt::rc_empty_map::<String, bool>(), fn_name.clone(), true),
@@ -9765,7 +9765,7 @@ pub fn collect_callee_evidence(
     body: Rc<Node>,
     callee_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>> {
+) -> Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>> {
     collect_call_evidence(
         body,
         v1_rt::rc_map_insert(
@@ -9777,10 +9777,12 @@ pub fn collect_callee_evidence(
     )
 }
 
-pub fn derive_edge_evidence(all_calls: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>) -> DescentEvidence {
+pub fn derive_edge_evidence(
+    all_calls: Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>>,
+) -> DescentEvidence {
     all_calls.iter().cloned().fold(
         DescentEvidence::Strict,
-        |worst: DescentEvidence, call_ev: Rc<Vec<Rc<SubValueRelation>>>| {
+        |worst: DescentEvidence, call_ev: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>| {
             let call_best = call_ev.iter().cloned().fold(
                 DescentEvidence::DescentUnknown,
                 |best: DescentEvidence, rel: Rc<SubValueRelation>| {
@@ -9805,32 +9807,36 @@ pub fn derive_edge_evidence(all_calls: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>) -
 }
 
 pub fn merge_param_evidence(
-    all_calls: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>,
+    all_calls: Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>>,
     param_index: i64,
 ) -> DescentEvidence {
     all_calls.iter().cloned().fold(
         DescentEvidence::Strict,
-        |acc: DescentEvidence, call_evidence: Rc<Vec<Rc<SubValueRelation>>>| match call_evidence
-            .clone()
-            .get((param_index.clone()) as usize)
-            .cloned()
-        {
-            Some(rel) => crate::std_termination::descent_evidence_lattice_meet(
-                acc.clone(),
-                crate::std_induction::sub_value_to_evidence(rel.clone()),
-            ),
-            std::option::Option::None => acc.clone(),
+        |acc: DescentEvidence,
+         call_evidence: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>| {
+            match call_evidence
+                .clone()
+                .get((param_index.clone()) as usize)
+                .cloned()
+            {
+                Some(rel) => crate::std_termination::descent_evidence_lattice_meet(
+                    acc.clone(),
+                    crate::std_induction::sub_value_to_evidence(rel.clone()),
+                ),
+                std::option::Option::None => acc.clone(),
+            }
         },
     )
 }
 
 pub fn extract_shrink_factor(
-    all_calls: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>,
+    all_calls: Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>>,
     param_index: i64,
 ) -> Option<Rc<ShrinkFactor>> {
     all_calls.iter().cloned().fold(
         Some(Rc::new(ShrinkFactor::UnitShrink)),
-        |acc: Option<Rc<ShrinkFactor>>, call_evidence: Rc<Vec<Rc<SubValueRelation>>>| match acc
+        |acc: Option<Rc<ShrinkFactor>>,
+         call_evidence: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>| match acc
             .clone()
         {
             std::option::Option::None => std::option::Option::None,
@@ -10000,13 +10006,14 @@ pub fn max_path_descending(
 }
 
 pub fn distinct_descended_fields(
-    all_calls: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>,
+    all_calls: Rc<Vec<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>>,
     param_index: i64,
 ) -> i64 {
     {
         let field_set = all_calls.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, call_evidence: Rc<Vec<Rc<SubValueRelation>>>| {
+            |acc: Rc<HashMap<String, bool>>,
+             call_evidence: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>| {
                 match call_evidence
                     .clone()
                     .get((param_index.clone()) as usize)

@@ -11,8 +11,6 @@ use crate::std_algebra::Ordering::*;
 use crate::std_error_primitives::DivError::*;
 use crate::std_error_primitives::Result::*;
 pub use crate::std_error_primitives::{DivError, Result};
-pub use crate::std_machine_constraints::WidthResolution;
-use crate::std_machine_constraints::WidthResolution::*;
 pub use crate::std_nat::DecimalDigit;
 use crate::std_nat::DecimalDigit::*;
 use crate::v1_rt;
@@ -218,12 +216,12 @@ pub enum IntegerOverflowSemantics<E> {
 
 pub type IntPlatform = crate::std_machine_constraints::Compose<
     i64,
-    crate::std_machine_constraints::MachineWidth<WidthResolution>,
+    crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::PointerWidth>,
 >;
 
 pub type UIntPlatform = crate::std_machine_constraints::Compose<
     UInt,
-    crate::std_machine_constraints::MachineWidth<WidthResolution>,
+    crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::PointerWidth>,
 >;
 
 pub type NonNegativeInt = i64;

@@ -300,7 +300,7 @@ pub fn emit_simple_expr(
 }
 
 pub fn emit_simple_string_interp(
-    parts: Rc<Vec<Rc<StringPart>>>,
+    parts: Rc<Vec<Rc<crate::v1_std_core::StringPart>>>,
     target: RenderTarget,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
@@ -3203,7 +3203,7 @@ pub fn native_effect_resolution(
 pub fn native_effect_class_matches(
     class: Rc<NativeEffectClass>,
     declaration: Rc<DeclarationRef>,
-    transports: Rc<Vec<TransportKind>>,
+    transports: Rc<Vec<crate::v1_std_core::TransportKind>>,
 ) -> bool {
     match (*class.clone()).clone() {
         crate::std_compiler_entry::NativeEffectClass::NativeEffectDeclaration {
@@ -3229,7 +3229,7 @@ pub fn native_effect_class_matches(
 pub fn native_effect_outside_denominator(
     denominator: Rc<NativeEffectDenominator>,
     declaration: Rc<DeclarationRef>,
-    transports: Rc<Vec<TransportKind>>,
+    transports: Rc<Vec<crate::v1_std_core::TransportKind>>,
 ) -> bool {
     match (*denominator.scope.clone()).clone() {
         crate::std_compiler_entry::NativeEffectScope::NativeAdmitAllExcept {
@@ -3284,9 +3284,9 @@ pub fn bound_operation_transport_kind(bound: Rc<BoundOperation>) -> Option<Trans
 }
 
 pub fn native_transport_kinds_insert(
-    kinds: Rc<Vec<TransportKind>>,
+    kinds: Rc<Vec<crate::v1_std_core::TransportKind>>,
     kind: TransportKind,
-) -> Rc<Vec<TransportKind>> {
+) -> Rc<Vec<crate::v1_std_core::TransportKind>> {
     if {
         let mut __found = false;
         for k in kinds.iter().cloned() {
@@ -3368,7 +3368,7 @@ pub fn admit_native_service_effect(
             let bounds = native_service_bound_operations(site.item.clone(), source_indices);
             let transports = bounds.iter().cloned().fold(
                 Rc::new(vec![]),
-                |acc: Rc<Vec<TransportKind>>, b: Rc<BoundOperationAt>| {
+                |acc: Rc<Vec<crate::v1_std_core::TransportKind>>, b: Rc<BoundOperationAt>| {
                     match bound_operation_transport_kind(b.bound.clone()) {
                         Some(k) => native_transport_kinds_insert(acc.clone(), k.clone()),
                         std::option::Option::None => acc.clone(),
@@ -6756,7 +6756,7 @@ pub fn emit_expr_field_access_shared(
     }
 }
 
-pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<StringPart>>> {
+pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<crate::v1_std_core::StringPart>>> {
     Rc::new({
         let mut __result = Vec::new();
         for child in expr.children.clone().iter().cloned() {
@@ -8086,7 +8086,7 @@ pub fn emit_typed_first_arg_shared(
 }
 
 pub fn emit_typed_string_interp_unified(
-    parts: Rc<Vec<Rc<StringPart>>>,
+    parts: Rc<Vec<Rc<crate::v1_std_core::StringPart>>>,
     target: RenderTarget,
     recurse: impl Fn(Rc<Node>) -> String + Clone,
 ) -> String {

@@ -1480,14 +1480,14 @@ pub fn constructor_fields(
     }
 }
 
-pub fn pattern_row_head(row: Rc<Vec<Rc<MatchPattern>>>) -> Rc<MatchPattern> {
+pub fn pattern_row_head(row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>) -> Rc<MatchPattern> {
     match row.clone().first().cloned() {
         Some(p) => p.clone(),
         std::option::Option::None => Rc::new(MatchPattern::Wildcard),
     }
 }
 
-pub fn pattern_row_is_irrefutable(row: Rc<Vec<Rc<MatchPattern>>>) -> bool {
+pub fn pattern_row_is_irrefutable(row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>) -> bool {
     crate::v1_std_core::match_pattern_is_irrefutable(pattern_row_head(row))
 }
 
@@ -1538,11 +1538,11 @@ pub fn field_binding_pattern_for(
 }
 
 pub fn specialize_pattern_row(
-    row: Rc<Vec<Rc<MatchPattern>>>,
+    row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>,
     ctor: String,
     fields: Rc<Vec<Rc<ConstructorField>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>> {
+) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     {
         let head = pattern_row_head(row.clone());
         let rest = Rc::new(v1_rt::list_skip(&row.clone(), 1));
@@ -1650,7 +1650,7 @@ pub fn render_constructor_witness(
 }
 
 pub fn constructor_appears_at_row_head(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
     ctor: String,
 ) -> bool {
     {
@@ -1666,8 +1666,8 @@ pub fn constructor_appears_at_row_head(
 }
 
 pub fn default_pattern_rows(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
-) -> Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>> {
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
+) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     Rc::new({
         let mut __result = Vec::new();
         for r in Rc::new({
@@ -1689,7 +1689,7 @@ pub fn default_pattern_rows(
 }
 
 pub fn exhaustiveness_witnesses(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
     columns: Rc<Vec<Rc<Node>>>,
     env: Rc<TypeEnv>,
     module_name: String,
