@@ -434,7 +434,7 @@ pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBind
             }),
             Rc::new(CliBootstrapOptionBinding {
                 parameter: "host".to_string(),
-                option_field: "host".to_string(),
+                option_field: cli_remote_build_host_option_field(),
             }),
             Rc::new(CliBootstrapOptionBinding {
                 parameter: "isolation".to_string(),
@@ -451,6 +451,20 @@ pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBind
         }),
         execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
     })
+}
+
+pub fn cli_remote_build_host_option_field() -> String {
+    "host".to_string()
+}
+
+pub fn cli_remote_build_host_pin_doc() -> Rc<Vec<String>> {
+    Rc::new(vec![
+        "Pin a //test/claim request to one remote-build host. The remote client reads".to_string(),
+        "the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(),
+        "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(),
+        "other name refuses with the roster. Without it the client walks the roster.".to_string(),
+        "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string(),
+    ])
 }
 
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
@@ -939,6 +953,15 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
     doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run remotely by default and refuse when remote does not serve them;".to_string(), "nothing runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: cli_remote_build_host_option_field(),
+    long: "host".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne {},
+    doc: cli_remote_build_host_pin_doc(),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),

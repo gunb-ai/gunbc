@@ -1,18 +1,14 @@
 module test.claim.unapplied_callable_at_codomain_witness
 
-import std.types { Int, String }
-import gunbc.compile_census_probe { census_delta_verdict, total_blocking_census, census_exit, CensusVerdict, CensusDisagreed }
-import std.process { ProcessExit, ExitFailure }
-
-fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: baseline_source), holds: holds)
-}
-
-fn cell_exit(cell: String, verdict: CensusVerdict) -> ProcessExit {
-  match verdict {
-    CensusDisagreed { reason: reason } => ExitFailure { code: 1, reason: concat(concat(cell, ": "), reason) }
-    _ => census_exit(verdict)
-  }
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  census_relation_total_blocking_delta,
+  delta_cmp_at_least,
+  delta_cmp_at_most,
+  inline_fixture_module,
+  row_census_pair,
+  single_module_fixture
 }
 
 fn probe_source(name: String, body: String) -> String {
@@ -127,210 +123,314 @@ data red_record_field_lambda_source: String = probe_source(name: "red_record_fie
 
 data red_unary_return_source: String = probe_source(name: "red_unary_return", body: "fn g(o: ProbeOps) -> ProbeAnswer {\n  o.ask_with\n}\n")
 
-test fn a_nominal_list_generic_argument_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_generic_argument_param", verdict: blocking_delta(hostile: ok_generic_argument_param_source, holds: fn(n) { n <= 0 }))
-}
+test data a_nominal_list_generic_argument_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_generic_argument_param_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_block_lambda_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_block_lambda_return", verdict: blocking_delta(hostile: arrow_block_lambda_return_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_block_lambda_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_block_lambda_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_generic_argument_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_generic_argument_arrow", verdict: blocking_delta(hostile: ok_generic_argument_arrow_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_generic_argument_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_generic_argument_arrow_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_data_initializer_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_data_initializer", verdict: blocking_delta(hostile: arrow_data_initializer_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_data_initializer_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_data_initializer_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_fn_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_fn_return", verdict: blocking_delta(hostile: arrow_fn_return_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_fn_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_fn_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_if_branch_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_if_branch", verdict: blocking_delta(hostile: arrow_if_branch_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_if_branch_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_if_branch_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_if_lambda_branches_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_if_lambda_branches", verdict: blocking_delta(hostile: arrow_if_lambda_branches_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_if_lambda_branches_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_if_lambda_branches_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_lambda_list_element_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_lambda_list_element", verdict: blocking_delta(hostile: arrow_lambda_list_element_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_lambda_list_element_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_lambda_list_element_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_lambda_record_field_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_lambda_record_field", verdict: blocking_delta(hostile: arrow_lambda_record_field_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_lambda_record_field_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_lambda_record_field_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_lambda_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_lambda_return", verdict: blocking_delta(hostile: arrow_lambda_return_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_lambda_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_lambda_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_let_annotation_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_let_annotation", verdict: blocking_delta(hostile: arrow_let_annotation_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_let_annotation_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_let_annotation_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_let_if_lambda_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_let_if_lambda", verdict: blocking_delta(hostile: arrow_let_if_lambda_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_let_if_lambda_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_let_if_lambda_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_list_element_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_list_element", verdict: blocking_delta(hostile: arrow_list_element_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_list_element_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_list_element_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_match_lambda_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_match_lambda_return", verdict: blocking_delta(hostile: arrow_match_lambda_return_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_match_lambda_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_match_lambda_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_method_arg_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_method_arg", verdict: blocking_delta(hostile: arrow_method_arg_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_method_arg_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_method_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_arrow_at_an_arrow_record_field_is_admitted() -> ProcessExit {
-  cell_exit(cell: "arrow_record_field", verdict: blocking_delta(hostile: arrow_record_field_source, holds: fn(n) { n <= 0 }))
-}
+test data an_arrow_at_an_arrow_record_field_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(arrow_record_field_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_condition_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_condition", verdict: blocking_delta(hostile: ok_condition_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_condition_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_condition_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_data_initializer_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_data_initializer", verdict: blocking_delta(hostile: ok_data_initializer_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_data_initializer_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_data_initializer_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_early_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_early_return", verdict: blocking_delta(hostile: ok_early_return_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_early_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_early_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_fn_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_fn_return", verdict: blocking_delta(hostile: ok_fn_return_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_fn_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_fn_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_generic_instantiation_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_generic_instantiation", verdict: blocking_delta(hostile: ok_generic_instantiation_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_generic_instantiation_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_generic_instantiation_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_if_branch_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_if_branch", verdict: blocking_delta(hostile: ok_if_branch_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_if_branch_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_if_branch_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_let_annotation_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_let_annotation", verdict: blocking_delta(hostile: ok_let_annotation_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_let_annotation_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_let_annotation_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_list_element_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_list_element", verdict: blocking_delta(hostile: ok_list_element_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_list_element_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_list_element_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_match_arm_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_match_arm", verdict: blocking_delta(hostile: ok_match_arm_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_match_arm_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_match_arm_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_method_arg_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_method_arg", verdict: blocking_delta(hostile: ok_method_arg_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_method_arg_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_method_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_optional_direct_call_arg_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_optional_direct_call_arg", verdict: blocking_delta(hostile: ok_optional_direct_call_arg_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_optional_direct_call_arg_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_optional_direct_call_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_param_return_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_param_return", verdict: blocking_delta(hostile: ok_param_return_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_param_return_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_param_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn the_applied_callable_record_field_is_admitted() -> ProcessExit {
-  cell_exit(cell: "ok_record_field", verdict: blocking_delta(hostile: ok_record_field_source, holds: fn(n) { n <= 0 }))
-}
+test data the_applied_callable_record_field_is_admitted: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(ok_record_field_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 
-test fn an_unapplied_callable_condition_refuses() -> ProcessExit {
-  cell_exit(cell: "red_condition", verdict: blocking_delta(hostile: red_condition_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_condition_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_condition_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_data_initializer_refuses() -> ProcessExit {
-  cell_exit(cell: "red_data_initializer", verdict: blocking_delta(hostile: red_data_initializer_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_data_initializer_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_data_initializer_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_direct_call_arg_refuses() -> ProcessExit {
-  cell_exit(cell: "red_direct_call_arg", verdict: blocking_delta(hostile: red_direct_call_arg_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_direct_call_arg_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_direct_call_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_early_return_refuses() -> ProcessExit {
-  cell_exit(cell: "red_early_return", verdict: blocking_delta(hostile: red_early_return_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_early_return_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_early_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_fn_return_refuses() -> ProcessExit {
-  cell_exit(cell: "red_fn_return", verdict: blocking_delta(hostile: red_fn_return_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_fn_return_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_fn_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_generic_argument_codomain_refuses() -> ProcessExit {
-  cell_exit(cell: "red_generic_argument_codomain", verdict: blocking_delta(hostile: red_generic_argument_codomain_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_generic_argument_codomain_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_generic_argument_codomain_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_generic_argument_domain_refuses() -> ProcessExit {
-  cell_exit(cell: "red_generic_argument_domain", verdict: blocking_delta(hostile: red_generic_argument_domain_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_generic_argument_domain_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_generic_argument_domain_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_generic_instantiation_refuses() -> ProcessExit {
-  cell_exit(cell: "red_generic_instantiation", verdict: blocking_delta(hostile: red_generic_instantiation_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_generic_instantiation_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_generic_instantiation_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_if_branch_refuses() -> ProcessExit {
-  cell_exit(cell: "red_if_branch", verdict: blocking_delta(hostile: red_if_branch_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_if_branch_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_if_branch_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_let_annotation_refuses() -> ProcessExit {
-  cell_exit(cell: "red_let_annotation", verdict: blocking_delta(hostile: red_let_annotation_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_let_annotation_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_let_annotation_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_list_element_refuses() -> ProcessExit {
-  cell_exit(cell: "red_list_element", verdict: blocking_delta(hostile: red_list_element_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_list_element_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_list_element_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_list_element_lambda_refuses() -> ProcessExit {
-  cell_exit(cell: "red_list_element_lambda", verdict: blocking_delta(hostile: red_list_element_lambda_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_list_element_lambda_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_list_element_lambda_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_match_arm_refuses() -> ProcessExit {
-  cell_exit(cell: "red_match_arm", verdict: blocking_delta(hostile: red_match_arm_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_match_arm_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_match_arm_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_match_arm_later_refuses() -> ProcessExit {
-  cell_exit(cell: "red_match_arm_later", verdict: blocking_delta(hostile: red_match_arm_later_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_match_arm_later_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_match_arm_later_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_method_arg_refuses() -> ProcessExit {
-  cell_exit(cell: "red_method_arg", verdict: blocking_delta(hostile: red_method_arg_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_method_arg_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_method_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_method_arg_arity_refuses() -> ProcessExit {
-  cell_exit(cell: "red_method_arg_arity", verdict: blocking_delta(hostile: red_method_arg_arity_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_method_arg_arity_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_method_arg_arity_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_optional_direct_call_arg_refuses() -> ProcessExit {
-  cell_exit(cell: "red_optional_direct_call_arg", verdict: blocking_delta(hostile: red_optional_direct_call_arg_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_optional_direct_call_arg_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_optional_direct_call_arg_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_optional_return_refuses() -> ProcessExit {
-  cell_exit(cell: "red_optional_return", verdict: blocking_delta(hostile: red_optional_return_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_optional_return_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_optional_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_param_return_refuses() -> ProcessExit {
-  cell_exit(cell: "red_param_return", verdict: blocking_delta(hostile: red_param_return_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_param_return_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_param_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_record_field_refuses() -> ProcessExit {
-  cell_exit(cell: "red_record_field", verdict: blocking_delta(hostile: red_record_field_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_record_field_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_record_field_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_record_field_arity_refuses() -> ProcessExit {
-  cell_exit(cell: "red_record_field_arity", verdict: blocking_delta(hostile: red_record_field_arity_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_record_field_arity_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_record_field_arity_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_record_field_lambda_refuses() -> ProcessExit {
-  cell_exit(cell: "red_record_field_lambda", verdict: blocking_delta(hostile: red_record_field_lambda_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_record_field_lambda_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_record_field_lambda_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
 
-test fn an_unapplied_callable_unary_return_refuses() -> ProcessExit {
-  cell_exit(cell: "red_unary_return", verdict: blocking_delta(hostile: red_unary_return_source, holds: fn(n) { n >= 1 }))
-}
+test data an_unapplied_callable_unary_return_refuses: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(red_unary_return_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
