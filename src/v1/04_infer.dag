@@ -3321,7 +3321,11 @@ fn map_key_retention_key_carrying_formal_identity(identity: String) -> Bool {
 
 fn map_key_retention_write_call_plan(node: Node) -> List<ResolvedCallFormal> {
   match node.expr_data {
-    ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } }, descent_evidence: _ } => plan
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } } => plan
+        _ => []
+      }
     _ => []
   }
 }
