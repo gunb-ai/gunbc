@@ -3,7 +3,7 @@ module test.claim.fleet.altrad8ud_thermal_receipts_witness
 import std.types { Bool, Int, List, NonEmptyStr }
 import std.measure { celsius, watt }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
 import gunbc.bmc.altrad8ud_fan_program { butch_fan_host }
 import gunbc.bmc.altrad8ud_rail_power { DimmTemperature, RailPowerObserved, RailPowerRefused }
 import gunbc.fleet.altrad8ud_thermal_receipts {
@@ -28,7 +28,7 @@ fn butch_run(dimms: List<DimmTemperature>) -> AltraThermalRun {
     load: UnchosenLoadBaseline { load: "fixture" },
     observations: [
       RailPowerObserved {
-        host: operator_host_srv14,
+        host: operator_host_3598aa,
         observed_at: "2026-12-08T00:00:00Z",
         core_vrd: watt(count: 20),
         soc_vrd: watt(count: 7),
@@ -52,7 +52,7 @@ test fn a_refused_or_missing_board_is_not_covered() -> Bool {
     report_path: "fixture",
     report_sha256: "fixture",
     load: UnchosenLoadBaseline { load: "fixture" },
-    observations: [RailPowerRefused { host: operator_host_srv14, sensor_path: "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_A1", reason: "fixture" }],
+    observations: [RailPowerRefused { host: operator_host_3598aa, sensor_path: "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_A1", reason: "fixture" }],
   }
   !run_covers_hosts(run: refused, hosts: [butch_fan_host])
     && !run_covers_the_altrad8ud_fleet(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]))

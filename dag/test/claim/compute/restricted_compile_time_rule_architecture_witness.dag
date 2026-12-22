@@ -6,7 +6,7 @@ import std.measure { clock_tick_count, second_count }
 import std.algebra { string_contains }
 import product.host_identity { HostIdentity }
 import extdeps.toolchain.types { Aarch64, X86_64 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_021171, operator_host_e2d4b7, operator_host_33d28b, operator_host_c7692b }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_021171, operator_host_e2d4b7, operator_host_33d28b, operator_host_c7692b }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_restricted_compile_intended_hosts }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import gunbc.compute.restricted_compile_time_rule {
@@ -40,12 +40,12 @@ data w_x86_unmeasured_row: RestrictedCompileArchitectureWorkRow = RestrictedComp
 
 data w_x86_unmeasured_table: List<RestrictedCompileArchitectureWorkRow> = [w_aarch64_row, w_x86_unmeasured_row]
 
-data w_aarch64_cutover: List<HostIdentity> = [operator_host_srv14, operator_host_srv4, operator_host_srv3]
+data w_aarch64_cutover: List<HostIdentity> = [operator_host_3598aa, operator_host_srv4, operator_host_srv3]
 
 data w_unclassified_host: HostIdentity = "witness-host-the-executor-class-does-not-classify"
 
 test fn each_host_stands_on_its_own_architectures_work() -> Bool {
-  let aarch64 = all([operator_host_srv14, operator_host_srv4, operator_host_srv3], h => match restricted_compile_host_work(host: h) {
+  let aarch64 = all([operator_host_3598aa, operator_host_srv4, operator_host_srv3], h => match restricted_compile_host_work(host: h) {
     RestrictedCompileHostMeasured { host: _, architecture, build, setup } => architecture == Aarch64 && build.cycles == restricted_compile_build_work.cycles && setup.cycles == restricted_compile_setup_work.cycles
     _ => false
   })
@@ -80,7 +80,7 @@ test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
 }
 
 test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bool {
-  let last = match restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [operator_host_srv14, operator_host_srv4, operator_host_e2d4b7]) {
+  let last = match restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [operator_host_3598aa, operator_host_srv4, operator_host_e2d4b7]) {
     RestrictedCompileSecondsUnmeasured { host, architecture, read_obligation: _ } => host as String == operator_host_e2d4b7 as String && architecture == X86_64
     _ => false
   }
@@ -162,7 +162,7 @@ test fn a_window_hosts_client_ceiling_covers_three_window_commands_after_setup()
     RestrictedCompileTimesDerived { times } => times.command_seconds == 2000 && second_count(s: times.leg_ceiling) == 1203 + 3 * 2000
     _ => false
   }
-  let real = all([operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_021171, operator_host_e2d4b7, operator_host_c7692b], h => match restricted_compile_times_for_host(host: h) {
+  let real = all([operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_021171, operator_host_e2d4b7, operator_host_c7692b], h => match restricted_compile_times_for_host(host: h) {
     RestrictedCompileTimesDerived { times } =>
       (times.command_seconds as Int) == restricted_compile_measuring_window_command_seconds
         && (second_count(s: times.leg_ceiling) as Int) >= 3 * restricted_compile_measuring_window_command_seconds
