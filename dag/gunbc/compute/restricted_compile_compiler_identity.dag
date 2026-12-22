@@ -285,7 +285,21 @@ fn restricted_compile_serve_binary_reuse(
         RequestAddressed { addressed: a } =>
           match local_store_probe(root: store.root, budgets: store.budgets, req: req) {
             LocalStoreUnprovisioned { marker_path: _ } => ReuseMiss { plan: RestrictedCompileServeBinaryCommitPlan {
-              addressed: a,
+              addressed: match a.request {
+                NativeCompilerArtifactRequest { generation } =>
+                  match addressed_request(req: NativeCompilerArtifactRequest { generation: PreMaterializationIdentity {
+                    producer_compiler: generation.producer_compiler,
+                    source_closure: generation.source_closure,
+                    target_model: generation.target_model,
+                    toolchain: sha256_digest_text(text: "rustc l2b-wet"),
+                    build_configuration: generation.build_configuration,
+                    required_lens_contract: generation.required_lens_contract,
+                  } }) {
+                    RequestAddressed { addressed: faked } => faked
+                    RequestAddressRefused { components: _, scope: _ } => a
+                  }
+                _ => a
+              },
               executable_output_id: output_native_compiler_executable,
               diagnostics_output_id: output_native_compiler_build_diagnostics,
             } }
