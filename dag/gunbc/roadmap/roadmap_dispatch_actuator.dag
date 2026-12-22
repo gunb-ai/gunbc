@@ -3018,23 +3018,38 @@ fn dispatch_attempt_branch_of(line: String, key: String, attempt_key: String) ->
   }
 }
 
-fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptBranchRead {
+type DispatchBranchParts
+  = DispatchBranchKeyed { key: String, attempt_key: String }
+  | NotDispatchBranchParts
+
+fn dispatch_branch_parts(line: String) -> DispatchBranchParts {
   if starts_with(s: line, prefix: dispatch_branch_prefix) {
     let rest = substring(s: line, start: string_length(s: dispatch_branch_prefix), end: string_length(s: line))
     if rest == "" {
-      NotADispatchAttemptBranch
+      NotDispatchBranchParts
     } else {
       let segs = split(s: rest, delimiter: "-a")
       let last = segs |> fold(init: "", f: (acc, x) => x)
       if count(segs) >= 2 && string_length(s: last) == 16 {
         let key = substring(s: rest, start: 0, end: string_length(s: rest) - 18)
-        if key == "" { NotADispatchAttemptBranch } else { dispatch_attempt_branch_of(line: line, key: key, attempt_key: last) }
+        if key == "" { NotDispatchBranchParts } else { DispatchBranchKeyed { key: key, attempt_key: last } }
       } else {
-        dispatch_attempt_branch_of(line: line, key: rest, attempt_key: "")
+        DispatchBranchKeyed { key: rest, attempt_key: "" }
       }
     }
   } else {
-    NotADispatchAttemptBranch
+    NotDispatchBranchParts
+  }
+}
+
+fn dispatch_branch_name_for_key(key: String, attempt_key: String) -> String {
+  if attempt_key == "" { join([dispatch_branch_prefix, key], "") } else { join([dispatch_branch_prefix, key, "-a", attempt_key], "") }
+}
+
+fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptBranchRead {
+  match dispatch_branch_parts(line: line) {
+    NotDispatchBranchParts => NotADispatchAttemptBranch
+    DispatchBranchKeyed { key, attempt_key } => dispatch_attempt_branch_of(line: line, key: key, attempt_key: attempt_key)
   }
 }
 
