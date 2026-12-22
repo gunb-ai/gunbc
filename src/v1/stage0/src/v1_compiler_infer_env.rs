@@ -1357,7 +1357,11 @@ pub fn lookup_binding_by_name(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeB
 }
 
 pub fn bare_free_call_requires_listed_import(name: String) -> bool {
-    (name.clone() == "trim".to_string())
+    (((((name.clone() == "trim".to_string())
+        || (name.clone() == "dependency_resolution_facts_accounted".to_string()))
+        || (name.clone() == "shell_transport_operation_rows".to_string()))
+        || (name.clone() == "contiguous_loop_elementwise_kernel".to_string()))
+        || (name.clone() == "contiguous_loop_elementwise_float_kernel".to_string()))
 }
 
 pub fn import_visible_name(env: Rc<TypeEnv>, name: String) -> bool {

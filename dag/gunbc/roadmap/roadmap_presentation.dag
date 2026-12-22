@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_presentation
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_nesting { RoadmapMembership, roadmap_memberships }
 import gunbc.roadmap.roadmap_issue_status {
   IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked,
@@ -23,7 +24,7 @@ import gunbc.roadmap.roadmap_model {
   roadmap_primary_parent,
   RoadmapParent, TopLevel, UnderParent,
   WorkItemDispatch, NotDispatchable, Dispatchable,
-  node_sizing_derivation,
+  node_sizing_derivation, roadmap_node_minted_identity,
 }
 import gunbc.roadmap.roadmap_sizing {
   NodeSizingDerivation, SizingDerived, SizingNotDerivable,
@@ -284,6 +285,7 @@ type DisclosureView
 
 type WorkRowView {
   node_id: String
+  identity: MintedIdentity
   headline: String
   summary: String?
   lifecycle: WorkLifecycle
@@ -902,14 +904,18 @@ fn work_row_view_in(
   let scheduling = work_scheduling_in(rn: rn, graph: graph, merged: merged)
   let retired_blockers = match scheduling {
     SchedulingNotReady { missing } => filter(flat_map(missing, g => readiness_gap_blockers(g: g)), b =>
-      match standing_for_node(standings: standings, node_id: b) {
-        Present { value } => match value { NodeRetired { by: _, reason: _ } => true _ => false }
+      match map_get(graph.lineage, b) {
         Absent => false
+        Present { value: blocker } => match standing_for_node(standings: standings, identity: roadmap_node_minted_identity(rn: blocker)) {
+          Present { value } => match value { NodeRetired { by: _, reason: _ } => true _ => false }
+          Absent => false
+        }
       })
     _ => [] as List<String>
   }
   WorkRowView {
     node_id: rn.node as String,
+    identity: roadmap_node_minted_identity(rn: rn),
     headline: row_headline(line: rn.line),
     summary: row_summary(line: rn.line),
     lifecycle: lifecycle,
@@ -1829,6 +1835,7 @@ fn family_member_for(members: List<WorkFamilyMemberFact>, node_id: String) -> Wo
 fn family_subject_row(row: WorkRowView, subject: String) -> WorkRowView {
   WorkRowView {
     node_id: row.node_id,
+    identity: row.identity,
     headline: subject,
     summary: row.summary,
     lifecycle: row.lifecycle,

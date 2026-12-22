@@ -14,7 +14,7 @@ import extdeps.filesystem.filesystem_io {
 import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture_instance }
 import gunbc.fabric.fabric_event_log {
   event_log_append, EventAppended, EventAppendStale, EventAppendRefused,
-  event_log_read_partition, PartitionReadOk, PartitionReadRefused,
+  event_log_read_partition, PartitionReadOk, PartitionReadRefused, event_log_read_pool_partition,
   HeadLoss, HeadLostToWriter, HeadMovedByNoWriter, head_loss_of,
   SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
   SeatAttemptState, seat_attempt_start, seat_attempt_next, seat_attempt_end, seat_attempt_on, fabric_seat_acquire,
@@ -149,7 +149,7 @@ fn acquirer_pending(w: LockstepAcquirer) -> Bool {
 
 fn lockstep_acquire_round(store: FabricStorageBinding, writers: List<LockstepAcquirer>, round: Nat) -> List<LockstepAcquirer> {
   if all(writers, w => !acquirer_pending(w: w)) { writers } else {
-    let read = event_log_read_partition(store: store, partition: witness_partition(), budget: 64)
+    let read = event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
     map(writers, w =>
       if !acquirer_pending(w: w) { w } else {
         LockstepAcquirer {
@@ -259,7 +259,7 @@ fn releaser_pending(w: LockstepReleaser) -> Bool {
 
 fn lockstep_release_round(store: FabricStorageBinding, writers: List<LockstepReleaser>, round: Nat) -> List<LockstepReleaser> {
   if all(writers, w => !releaser_pending(w: w)) { writers } else {
-    let read = event_log_read_partition(store: store, partition: witness_partition(), budget: 64)
+    let read = event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
     map(writers, w =>
       if !releaser_pending(w: w) { w } else {
         LockstepReleaser {

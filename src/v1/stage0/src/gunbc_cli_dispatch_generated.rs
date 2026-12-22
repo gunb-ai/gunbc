@@ -179,12 +179,22 @@ pub enum Commands {
         #[arg(long)]
         eval_step_standing: bool,
         /// Run here instead of on a remote-build serving host. Without it, //test/claim
-        /// targets run remotely by default and fall back to local execution when remote
-        /// is down or unavailable. Also local: --wet, --record, a run under
+        /// targets and declared-operation labels (//gunbc/instruments:clippy) run
+        /// remotely by default and refuse when remote does not serve them; nothing
+        /// runs here in their place. Also local: --wet, --record, a run under
         /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
-        /// or GUNBC_TEST_ROUTE=local.
+        /// or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no
+        /// local-provider entry admits a declared row yet.
         #[arg(long)]
         local: bool,
+        /// Pin a remote request -- a //test/claim pattern, or a declared-operation label
+        /// such as //gunbc/instruments:clippy -- to one remote-build host. The remote
+        /// client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
+        /// host is pinned, an admitted measuring host is pinned as measuring, and any
+        /// other name refuses with the roster. Without it the client walks the roster.
+        /// Refused with --local, --wet, --record or --fixture-store, which run here.
+        #[arg(long)]
+        host: Option<String>,
     },
 }
 
@@ -224,6 +234,7 @@ pub trait CliDispatchHost {
         source_roots: Vec<String>,
         eval_step_standing: bool,
         local: bool,
+        host: Option<String>,
     ) -> !;
 }
 
@@ -335,6 +346,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 source_roots,
                 eval_step_standing,
                 local,
+                host,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -346,6 +358,7 @@ pub fn dispatch<H: CliDispatchHost>(
             source_roots,
             eval_step_standing,
             local,
+            host,
         ),
     }
 }

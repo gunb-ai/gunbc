@@ -7,10 +7,12 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
 import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, LeafPath, AtPath }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath }
 import gunbc.roadmap.roadmap_identity {
   RoadmapIdentityRecord, ActiveIdentity, TombstonedIdentity,
   RoadmapIdentityIndex, roadmap_identity_index_of, resolve_slug_in,
+  roadmap_tombstoned_identities, record_slug,
   IdentityResolved, IdentityUnknown, IdentityAmbiguous,
 }
 import gunbc.roadmap.roadmap_event_log {
@@ -30,6 +32,14 @@ import gunbc.roadmap.roadmap_store_identity_key {
   stored_event_id, stored_event_text, stored_record_path, stored_record_key, records_of_identity,
   migrate_history_to_identity_keys,
 }
+import gunbc.roadmap.roadmap_store_identity_cutover {
+  CutoverPlan, CutoverPlanned, CutoverRefused, cutover_plan_of, cutover_plan_report,
+  DispatchBranchPlan, DispatchBranchesPlanned, DispatchBranchesRefused, DispatchBranchMove,
+  DispatchBranchDisposition, DispatchBranchRekeyed, DispatchBranchArchivedUnminted,
+  DispatchBranchRefusal, DispatchBranchNameAmbiguous, DispatchBranchUnaddressable, DispatchBranchTargetTaken,
+  dispatch_branch_plan_of,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptBranches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, dispatch_attempt_branches }
 
 data alpha_name: String = "alpha-piece"
 data alpha_renamed: String = "alpha-piece-after-its-rename"
@@ -42,9 +52,9 @@ data stray_name: String = "stray-piece"
 
 fn registry_naming_alpha(name: String) -> List<RoadmapIdentityRecord> {
   [
-    ActiveIdentity { identity: alpha_identity as RoadmapNodeIdentity, slug: name as RoadmapNodeId },
-    ActiveIdentity { identity: beta_identity as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
-    TombstonedIdentity { identity: gone_identity as RoadmapNodeIdentity, former_slug: gone_name as RoadmapNodeId, superseded_by: none },
+    ActiveIdentity { identity: alpha_identity as MintedIdentity, slug: name as RoadmapNodeId },
+    ActiveIdentity { identity: beta_identity as MintedIdentity, slug: beta_name as RoadmapNodeId },
+    TombstonedIdentity { identity: gone_identity as MintedIdentity, former_slug: gone_name as RoadmapNodeId, superseded_by: none },
   ]
 }
 
@@ -366,7 +376,7 @@ test fn an_unknown_name_refuses_rather_than_being_dropped() -> Bool {
 
 test fn an_ambiguous_name_refuses() -> Bool {
   let twice = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
+    ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as MintedIdentity, slug: beta_name as RoadmapNodeId },
   ]))
   refuses_only_with(m: migrate_history_to_identity_keys(index: twice, records: named_history), word: "name-ambiguous")
 }
@@ -431,7 +441,7 @@ test fn a_record_filed_under_another_name_refuses() -> Bool {
 test fn an_operation_receipt_without_its_event_refuses() -> Bool {
   let orphan = record_of(root: roadmap_operations_dir_segment, directory: stray_name, stem: "orphan", event: stray_event)
   let extended = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as RoadmapNodeIdentity, slug: stray_name as RoadmapNodeId },
+    ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as MintedIdentity, slug: stray_name as RoadmapNodeId },
   ]))
   refuses_only_with(m: migrate_history_to_identity_keys(index: extended, records: concat(named_history, [orphan])), word: "operation-without-event")
 }
@@ -441,15 +451,15 @@ fn fabric() -> EventPrincipal {
 }
 
 data produced_claim: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+  identity: alpha_identity as MintedIdentity,
   author: fabric(),
   parent: none,
-  kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { item: alpha_name as RoadmapNodeId, stage: 0, piece: 0, member: 0 } } },
+  kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { identity: alpha_identity as MintedIdentity, stage: 0, piece: 0, member: 0 } } },
   recorded_at: "2026-12-01T00:00:01Z",
 })
 
 data produced_result: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+  identity: alpha_identity as MintedIdentity,
   author: fabric(),
   parent: Present { value: produced_claim.id },
   kind: ResultReturned { attempt: "attempt-one" as NonEmptyStr, claim: produced_claim.id, outcome: ResultHandedBack { reason: "needs a decision" as NonEmptyStr } },
@@ -457,33 +467,214 @@ data produced_result: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEv
 })
 
 fn produced_record(env: RoadmapEventEnvelope) -> StoredRecord {
-  StoredRecord { path: roadmap_event_file_relative(node: env.event.node, id: env.id), text: roadmap_event_wire_text(env: env) }
+  StoredRecord { path: roadmap_event_file_relative(identity: env.event.identity, id: env.id), text: roadmap_event_wire_text(env: env) }
 }
 
 test fn the_real_encoder_emits_what_the_migration_reads() -> Bool {
   let produced = [produced_record(env: produced_result), produced_record(env: produced_claim)]
-  let moved = migrate_history_to_identity_keys(index: index, records: produced)
-  let claim_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim_id = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_id
-    Absent => ""
-  }
-  let result_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_result.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim = event_in(text: text_at(records: records_in(m: moved), path: claim_path))
-  let result = event_in(text: text_at(records: records_in(m: moved), path: result_path))
-  key_is_name(read: stored_record_key(index: index, text: roadmap_event_wire_text(env: produced_claim)), expected: alpha_name)
-    && count(records_in(m: moved)) == 2
-    && claim_id != ""
-    && claim_path == stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: claim_id)
+  let admitted = migrate_history_to_identity_keys(index: index, records: produced)
+  let claim_path = stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: produced_claim.id as String)
+  let result_path = stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: produced_result.id as String)
+  let claim = event_in(text: text_at(records: records_in(m: admitted), path: claim_path))
+  let result = event_in(text: text_at(records: records_in(m: admitted), path: result_path))
+  key_is_held(read: stored_record_key(index: index, text: roadmap_event_wire_text(env: produced_claim)), expected: alpha_identity)
+    && count(causes_in(m: admitted)) == 0
+    && count(records_in(m: admitted)) == 2
+    && count(moves_in(m: admitted)) == 0
+    && history_text(records: records_in(m: admitted)) == history_text(records: produced)
+    && count(records_of_identity(records: records_in(m: admitted), root: roadmap_events_dir_segment, identity: alpha_identity)) == 2
     && text_is(v: claim, key: "identity", expected: alpha_identity)
+    && text_is_missing(v: claim, key: "node")
     && text_is(v: nested(event: claim, key: "leaf"), key: "identity", expected: alpha_identity)
-    && text_is(v: result, key: "claim", expected: claim_id)
-    && text_is(v: result, key: "parent", expected: claim_id)
+    && text_is_missing(v: nested(event: claim, key: "leaf"), key: "item")
+    && text_is(v: result, key: "claim", expected: produced_claim.id as String)
+    && text_is(v: result, key: "parent", expected: produced_claim.id as String)
     && text_is(v: result, key: "attempt", expected: "attempt-one")
+}
+
+test fn the_real_encoder_output_under_an_unminted_identity_refuses() -> Bool {
+  let unminted = roadmap_event_envelope(e: RoadmapEvent {
+    identity: stray_name as MintedIdentity,
+    author: fabric(),
+    parent: none,
+    kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { identity: stray_name as MintedIdentity, stage: 0, piece: 0, member: 0 } } },
+    recorded_at: "2026-12-01T00:00:01Z",
+  })
+  refuses_only_with(m: migrate_history_to_identity_keys(index: index, records: [produced_record(env: unminted)]), word: "identity-unknown")
+}
+
+data names_history_carried_before_their_identity: List<String> = [
+  "shell-typed-invocation",
+  "roadmap-round-strip-pulse-follows-the-worker",
+  "roadmap-continuation-turn-label",
+  "fleet-state-frontier-closing-contract",
+  "debt-fs-absence-roster-restate-closing-contract",
+  "debt-seed-growth-orphan-justifications-closing-contract",
+]
+
+data retired_identity_index: RoadmapIdentityIndex = roadmap_identity_index_of(registry: roadmap_tombstoned_identities())
+data index_before_they_were_minted: RoadmapIdentityIndex = roadmap_identity_index_of(registry: filter(roadmap_tombstoned_identities(), r => !any(names_history_carried_before_their_identity, n => n == record_slug(r: r))))
+
+fn claim_history_naming(names: List<String>) -> List<StoredRecord> {
+  map(names, n => event_record(directory: n, event: named_event(name: n, parent: "", kind: "claimed", at: "2026-09-30T00:00:00Z", rest: [])))
+}
+
+test fn every_name_history_carried_resolves_to_one_minted_identity() -> Bool {
+  let minted = fold(names_history_carried_before_their_identity, init: [], f: (acc, n) => match resolve_slug_in(index: retired_identity_index, slug: n) {
+    IdentityResolved { identity } => if any(acc, seen => seen == (identity as String)) { acc } else { concat(acc, [identity as String]) }
+    IdentityUnknown { slug: _ } => acc
+    IdentityAmbiguous { slug: _, matches: _ } => acc
+  })
+  count(minted) == count(names_history_carried_before_their_identity)
+    && all(minted, i => starts_with(s: i, prefix: "rn_") && string_length(s: i) == 29)
+}
+
+test fn a_history_naming_them_migrates_under_their_rows() -> Bool {
+  let history = claim_history_naming(names: names_history_carried_before_their_identity)
+  let moved = migrate_history_to_identity_keys(index: retired_identity_index, records: history)
+  count(history) == 6
+    && count(records_in(m: moved)) == 6
+    && count(causes_in(m: moved)) == 0
+    && all(records_in(m: moved), r => match stored_record_key(index: retired_identity_index, text: r.text) {
+      StoreKeyHeld { identity: _ } => true
+      StoreKeyIsAName { name: _ } => false
+      StoreKeyUnknownIdentity { identity: _ } => false
+      StoreKeyUnreadable { detail: _ } => false
+    })
+}
+
+test fn without_their_rows_the_same_history_refuses_each_name() -> Bool {
+  let refused = migrate_history_to_identity_keys(index: index_before_they_were_minted, records: claim_history_naming(names: names_history_carried_before_their_identity))
+  refuses_only_with(m: refused, word: "name-unknown") && count(causes_in(m: refused)) == 6
+}
+
+test fn the_cutover_plan_counts_what_it_rekeys() -> Bool {
+  let plan = cutover_plan_of(index: index, records: named_history)
+  let counted = match plan {
+    CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 3 && count(records) == 8 && count(moves) == 8
+    CutoverRefused { causes: _ } => false
+  }
+  counted && cutover_plan_report(plan: plan) == "verdict=planned\nevents=5\nreceipts=3\nrenamed_keys=3\nrewritten_records=8\nrefusals=0\n"
+}
+
+test fn the_cutover_plan_of_a_rekeyed_store_rekeys_nothing() -> Bool {
+  match cutover_plan_of(index: index, records: identity_history) {
+    CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 0 && count(records) == 8 && count(moves) == 0
+    CutoverRefused { causes: _ } => false
+  }
+}
+
+test fn a_refused_cutover_plan_reports_each_cause_and_no_counts() -> Bool {
+  let plan = cutover_plan_of(index: index, records: concat(named_history, [stray_record]))
+  cutover_plan_report(plan: plan) == join(["verdict=refused\nrefusals=1\nrefusal=name-unknown path=", stray_record.path, " name=", stray_name, "\n"], "")
+}
+
+fn branch_listing(lines: List<String>) -> String {
+  join(map(lines, l => join([l, "\n"], "")), "")
+}
+
+fn branch_moves_in(plan: DispatchBranchPlan) -> List<DispatchBranchMove> {
+  match plan {
+    DispatchBranchesPlanned { kept: _, moves } => moves
+    DispatchBranchesRefused { causes: _ } => []
+  }
+}
+
+fn branch_kept_in(plan: DispatchBranchPlan) -> Int {
+  match plan {
+    DispatchBranchesPlanned { kept, moves: _ } => kept
+    DispatchBranchesRefused { causes: _ } => 0 - 1
+  }
+}
+
+fn branch_moved_to(moves: List<DispatchBranchMove>, from: String, to: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    DispatchBranchRekeyed => true
+    DispatchBranchArchivedUnminted { name: _ } => false
+  })
+}
+
+fn branch_archived_to(moves: List<DispatchBranchMove>, from: String, to: String, name: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    DispatchBranchRekeyed => false
+    DispatchBranchArchivedUnminted { name: n } => n == name
+  })
+}
+
+fn branch_cause_word(cause: DispatchBranchRefusal) -> String {
+  match cause {
+    DispatchBranchNameAmbiguous { branch: _, name: _, matches: _ } => "name-ambiguous"
+    DispatchBranchUnaddressable { branch: _, key: _ } => "unaddressable"
+    DispatchBranchTargetTaken { branch: _, target: _ } => "target-taken"
+  }
+}
+
+fn branch_plan_refuses_only_with(plan: DispatchBranchPlan, word: String, branch: String) -> Bool {
+  match plan {
+    DispatchBranchesPlanned { kept: _, moves: _ } => false
+    DispatchBranchesRefused { causes } => count(causes) == 1 && all(causes, c => branch_cause_word(cause: c) == word && match c {
+      DispatchBranchNameAmbiguous { branch: b, name: _, matches: _ } => b == branch
+      DispatchBranchUnaddressable { branch: b, key: _ } => b == branch
+      DispatchBranchTargetTaken { branch: b, target: _ } => b == branch
+    })
+  }
+}
+
+data alpha_branch: String = "dispatch/alpha-piece-a0123456789abcdef"
+data beta_contract_branch: String = "dispatch/beta-piece-closing-contract-afeedfacefeedface"
+data gone_branch: String = "dispatch/gone-piece-a1111111111111111"
+data beta_minted_branch: String = "dispatch/rn_FIXTUREBETA00000000000002-a2222222222222222"
+
+test fn name_keyed_dispatch_branches_move_to_identity_keys_that_the_attempt_reader_admits() -> Bool {
+  let plan = dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let moves = branch_moves_in(plan: plan)
+  let alpha_to = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  let beta_to = join(["dispatch/", beta_identity, "-closing-contract-afeedfacefeedface"], "")
+  let gone_to = join(["dispatch/", gone_identity, "-a1111111111111111"], "")
+  let before = dispatch_attempt_branches(git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let after = dispatch_attempt_branches(git_output: branch_listing(lines: concat(map(moves, m => m.to), [beta_minted_branch])))
+  let before_refused = match before {
+    DispatchAttemptBranchesRefused { detail: _, refused } => refused == 3
+    DispatchAttemptBranchesRead { attempts: _ } => false
+  }
+  let after_reads_every_attempt = match after {
+    DispatchAttemptBranchesRead { attempts } =>
+      count(attempts) == 4
+        && any(attempts, a => (a.node_id as String) == alpha_identity && a.attempt_key == "0123456789abcdef")
+        && any(attempts, a => (a.node_id as String) == concat(beta_identity, "-closing-contract") && a.attempt_key == "feedfacefeedface")
+        && any(attempts, a => (a.node_id as String) == gone_identity && a.attempt_key == "1111111111111111")
+    DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+  }
+  count(moves) == 3 && branch_kept_in(plan: plan) == 1
+    && branch_moved_to(moves: moves, from: alpha_branch, to: alpha_to)
+    && branch_moved_to(moves: moves, from: beta_contract_branch, to: beta_to)
+    && branch_moved_to(moves: moves, from: gone_branch, to: gone_to)
+    && before_refused && after_reads_every_attempt
+}
+
+test fn a_dispatch_branch_naming_no_minted_item_is_archived_out_of_the_attempt_namespace() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let stray_contract = "dispatch/stray-piece-closing-contract-a4444444444444444"
+  let plan = dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, stray, stray_contract]))
+  let moves = branch_moves_in(plan: plan)
+  let after = dispatch_attempt_branches(git_output: branch_listing(lines: map(moves, m => m.to)))
+  count(moves) == 3
+    && branch_moved_to(moves: moves, from: alpha_branch, to: join(["dispatch/", alpha_identity, "-a0123456789abcdef"], ""))
+    && branch_archived_to(moves: moves, from: stray, to: "dispatch-abandoned/stray-piece-a3333333333333333", name: stray_name)
+    && branch_archived_to(moves: moves, from: stray_contract, to: "dispatch-abandoned/stray-piece-closing-contract-a4444444444444444", name: "stray-piece-closing-contract")
+    && match after {
+      DispatchAttemptBranchesRead { attempts } => count(attempts) == 1
+      DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+    }
+}
+
+test fn an_archive_target_that_already_exists_refuses() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let occupied = "dispatch-abandoned/stray-piece-a3333333333333333"
+  branch_plan_refuses_only_with(plan: dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [stray, occupied])), word: "target-taken", branch: stray)
+}
+
+test fn a_dispatch_branch_whose_identity_target_exists_refuses() -> Bool {
+  let taken = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  branch_plan_refuses_only_with(plan: dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, taken])), word: "target-taken", branch: alpha_branch)
 }

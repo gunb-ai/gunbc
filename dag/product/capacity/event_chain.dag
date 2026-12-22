@@ -64,24 +64,41 @@ type ChainWalk<P>
   | ChainIncomplete { missing: EventId, newest_first_so_far: List<ChainEnvelope<P>> }
   | ChainBudgetExhausted { at: EventId }
 
-fn chain_walk_from<P>(index: Map<String, ChainEnvelope<P>>, current: HeadExpectation, newest_first: List<ChainEnvelope<P>>, steps: Nat, budget: Nat) -> ChainWalk<P> {
+fn chain_walk_from<P>(index: Map<String, ChainEnvelope<P>>, current: HeadExpectation, base: EventId?, newest_first: List<ChainEnvelope<P>>, steps: Nat, budget: Nat) -> ChainWalk<P> {
   match current {
-    HeadAbsent => ChainWalked { oldest_first: reverse(newest_first) }
+    HeadAbsent =>
+      match base {
+        Absent => ChainWalked { oldest_first: reverse(newest_first) }
+        Present { value: b } => ChainIncomplete { missing: b, newest_first_so_far: newest_first }
+      }
     HeadAt { id: h } =>
-      if steps >= budget {
+      if chain_walk_reached_base(at: h, base: base) {
+        ChainWalked { oldest_first: reverse(newest_first) }
+      } else if steps >= budget {
         ChainBudgetExhausted { at: h }
       } else {
         match map_lookup(m: index, key: h as String) {
           Absent => ChainIncomplete { missing: h, newest_first_so_far: newest_first }
           Present { value: env } =>
-            chain_walk_from(index: index, current: event_parent_expectation(e: env.event), newest_first: list_push(xs: newest_first, item: env), steps: steps + 1, budget: budget)
+            chain_walk_from(index: index, current: event_parent_expectation(e: env.event), base: base, newest_first: list_push(xs: newest_first, item: env), steps: steps + 1, budget: budget)
         }
       }
   }
 }
 
+fn chain_walk_reached_base(at: EventId, base: EventId?) -> Bool {
+  match base {
+    Absent => false
+    Present { value: b } => (b as String) == (at as String)
+  }
+}
+
 fn chain_from_head<P>(envs: List<ChainEnvelope<P>>, head: HeadExpectation, budget: Nat) -> ChainWalk<P> {
-  chain_walk_from(index: chain_envelope_index(envs: envs), current: head, newest_first: [], steps: 0, budget: budget)
+  chain_from_head_over_base(envs: envs, head: head, base: none, budget: budget)
+}
+
+fn chain_from_head_over_base<P>(envs: List<ChainEnvelope<P>>, head: HeadExpectation, base: EventId?, budget: Nat) -> ChainWalk<P> {
+  chain_walk_from(index: chain_envelope_index(envs: envs), current: head, base: base, newest_first: [], steps: 0, budget: budget)
 }
 
 fn chain_generation<P>(walk: ChainWalk<P>) -> Nat? {

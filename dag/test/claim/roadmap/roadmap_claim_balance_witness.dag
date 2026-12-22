@@ -5,7 +5,8 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
 import std.content_hash { content_hash_atom, Fnv1a64Structural }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, Pathless }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.roadmap.roadmap_model { RoadmapAcceptanceReceipt, Pathless }
 import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, HandbackDelivered }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
@@ -58,24 +59,24 @@ fn cb_alice() -> EventPrincipal { cb_principal(subject: "sub-alice") }
 
 fn cb_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
 
-fn cb_ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: node, author: cb_fabric(), parent: parent, kind: kind, recorded_at: at })
+fn cb_ev(identity: MintedIdentity, kind: RoadmapEventKind, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { identity: identity, author: cb_fabric(), parent: parent, kind: kind, recorded_at: at })
 }
 
-fn cb_claim(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(node: node, kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless }, parent: parent, at: at)
+fn cb_claim(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless }, parent: parent, at: at)
 }
 
-fn cb_result(node: RoadmapNodeId, claim_id: RoadmapEventId, attempt: String, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(node: node, kind: ResultReturned {
+fn cb_result(identity: MintedIdentity, claim_id: RoadmapEventId, attempt: String, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: ResultReturned {
     attempt: attempt as NonEmptyStr, claim: claim_id,
     outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17990" as NonEmptyStr, head: "a1b2c3d4" as NonEmptyStr } },
     parent: parent, at: at)
 }
 
-fn cb_receipt(node: RoadmapNodeId) -> RoadmapAcceptanceReceipt {
+fn cb_receipt(identity: MintedIdentity) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node,
+    identity: identity,
     criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
     red_control: RedControlExecuted {
       witness_module: "test.claim.roadmap.roadmap_claim_balance_witness" as NonEmptyStr,
@@ -89,21 +90,21 @@ fn cb_receipt(node: RoadmapNodeId) -> RoadmapAcceptanceReceipt {
   }
 }
 
-fn cb_acceptance(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(node: node, kind: AcceptanceRecordedEvent { receipt: cb_receipt(node: node), evidence: NoPullRequest }, parent: parent, at: at)
+fn cb_acceptance(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: AcceptanceRecordedEvent { receipt: cb_receipt(identity: identity), evidence: NoPullRequest }, parent: parent, at: at)
 }
 
-fn cb_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
+fn cb_identity(name: String) -> MintedIdentity { name as MintedIdentity }
 
-fn claim_run(node: RoadmapNodeId, wanted: Int) -> List<RoadmapEventEnvelope> {
-  claim_run_from(node: node, built: [], parent: none, left: wanted)
+fn claim_run(identity: MintedIdentity, wanted: Int) -> List<RoadmapEventEnvelope> {
+  claim_run_from(identity: identity, built: [], parent: none, left: wanted)
 }
 
-fn claim_run_from(node: RoadmapNodeId, built: List<RoadmapEventEnvelope>, parent: RoadmapEventId?, left: Int) -> List<RoadmapEventEnvelope> {
+fn claim_run_from(identity: MintedIdentity, built: List<RoadmapEventEnvelope>, parent: RoadmapEventId?, left: Int) -> List<RoadmapEventEnvelope> {
   if left <= 0 { built }
   else {
-    let c = cb_claim(node: node, parent: parent, at: "2026-12-10T09:00:00Z")
-    claim_run_from(node: node, built: concat(built, [c]), parent: Present { value: c.id }, left: left - 1)
+    let c = cb_claim(identity: identity, parent: parent, at: "2026-12-10T09:00:00Z")
+    claim_run_from(identity: identity, built: concat(built, [c]), parent: Present { value: c.id }, left: left - 1)
   }
 }
 
@@ -112,27 +113,27 @@ fn last_env(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? { envs.sk
 fn row_at(b: ClaimNodeBalance, i: Int) -> ClaimLedgerRow? { b.rows.skip(n: i).take(n: 1).last() }
 
 fn closed_by_result_log() -> List<RoadmapEventEnvelope> {
-  let n = cb_node("balance-closed-by-result")
-  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_result(node: n, claim_id: c.id, attempt: "attempt-001", parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RESULT")
+  let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_result(identity: n, claim_id: c.id, attempt: "attempt-001", parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
 fn closed_by_release_log() -> List<RoadmapEventEnvelope> {
-  let n = cb_node("balance-closed-by-release")
-  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_ev(node: n, kind: Released, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RELEASE")
+  let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_ev(identity: n, kind: Released, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
 fn closed_by_retirement_log() -> List<RoadmapEventEnvelope> {
-  let n = cb_node("balance-closed-by-retirement")
-  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_ev(node: n, kind: Retired { reason: "no longer wanted" as NonEmptyStr }, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RETIREMENT")
+  let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_ev(identity: n, kind: Retired { reason: "no longer wanted" as NonEmptyStr }, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
 fn closed_by_acceptance_log() -> List<RoadmapEventEnvelope> {
-  let n = cb_node("balance-closed-by-acceptance")
-  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_acceptance(node: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_ACCEPTANCE")
+  let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_acceptance(identity: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
 fn closed_log() -> List<RoadmapEventEnvelope> {
@@ -233,8 +234,8 @@ test fn an_acceptance_is_reported_as_closing_by_that_event() -> Bool {
 }
 
 test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim() -> Bool {
-  let n = cb_node("balance-reclaim-node")
-  match claim_balance_projection(envelopes: claim_run(node: n, wanted: 2)) {
+  let n = cb_identity("rn_FIXTURE_BALANCE_RECLAIM_NODE")
+  match claim_balance_projection(envelopes: claim_run(identity: n, wanted: 2)) {
     ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
     ClaimBalanceObserved { totals, nodes } => match nodes.take(n: 1).first() {
       Absent => claim("the node is missing", false)
@@ -265,16 +266,16 @@ test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_clai
   }
 }
 
-fn forked_log(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
-  let first = cb_claim(node: node, parent: none, at: "2026-12-10T09:00:00Z")
-  let branch_a = cb_ev(node: node, kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
-  let branch_b = cb_ev(node: node, kind: Progress { note: "b" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+fn forked_log(identity: MintedIdentity) -> List<RoadmapEventEnvelope> {
+  let first = cb_claim(identity: identity, parent: none, at: "2026-12-10T09:00:00Z")
+  let branch_a = cb_ev(identity: identity, kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+  let branch_b = cb_ev(identity: identity, kind: Progress { note: "b" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
   [first, branch_a, branch_b]
 }
 
 test fn a_forked_history_is_reported_unestablished_with_the_standing_cause() -> Bool {
-  let n = cb_node("balance-forked-node")
-  match claim_balance_projection(envelopes: forked_log(node: n)) {
+  let n = cb_identity("rn_FIXTURE_BALANCE_FORKED_NODE")
+  match claim_balance_projection(envelopes: forked_log(identity: n)) {
     ClaimBalanceUnobserved { reason } => claim("a fork refuses per node, not the whole view: " + reason, false)
     ClaimBalanceObserved { totals, nodes } =>
       claim("the claim is not counted open", totals.open_claims == 0)
@@ -305,8 +306,8 @@ test fn a_forked_history_is_reported_unestablished_with_the_standing_cause() -> 
 }
 
 test fn a_reclaim_over_an_open_latest_claim_is_refused_naming_that_claim() -> Bool {
-  let n = cb_node("balance-append-refused")
-  let log = claim_run(node: n, wanted: 2)
+  let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_REFUSED")
+  let log = claim_run(identity: n, wanted: 2)
   match last_env(envs: log) {
     Absent => claim("the fixture built no claims", false)
     Present { value: newest } => match claim_reclaim_append_admission(envs: log) {
@@ -336,12 +337,12 @@ fn is_admitted(envs: List<RoadmapEventEnvelope>) -> Bool {
 }
 
 test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_closed() -> Bool {
-  let n = cb_node("balance-tailscale-shape")
-  let run = claim_run(node: n, wanted: 11)
+  let n = cb_identity("rn_FIXTURE_BALANCE_TAILSCALE_SHAPE")
+  let run = claim_run(identity: n, wanted: 11)
   match last_env(envs: run) {
     Absent => claim("the fixture built no claims", false)
     Present { value: newest } => {
-      let log = concat(run, [cb_acceptance(node: n, parent: Present { value: newest.id }, at: "2026-12-11T09:00:00Z")])
+      let log = concat(run, [cb_acceptance(identity: n, parent: Present { value: newest.id }, at: "2026-12-11T09:00:00Z")])
       claim("the next claim is ADMITTED although ten older claims are open", is_admitted(envs: log))
         && match claim_balance_projection(envelopes: log) {
             ClaimBalanceUnobserved { reason } => claim("the projection refused: " + reason, false)
@@ -359,8 +360,8 @@ test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_cl
 }
 
 test fn an_unestablished_history_refuses_the_append_with_its_cause() -> Bool {
-  let n = cb_node("balance-append-forked")
-  let log = forked_log(node: n)
+  let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_FORKED")
+  let log = forked_log(identity: n)
   match claim_reclaim_append_admission(envs: log) {
     ReClaimAdmitted => claim("a forked history ADMITTED a re-claim", false)
     ReClaimRefusedOverOpen { latest: _ } => claim("a fork was refused as an open claim rather than unestablished", false)
@@ -377,9 +378,9 @@ test fn an_unestablished_history_refuses_the_append_with_its_cause() -> Bool {
 }
 
 test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() -> Bool {
-  let n = cb_node("balance-append-incomplete")
-  let first = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  let orphan = cb_ev(node: n, kind: Progress { note: "orphan" as NonEmptyStr }, parent: Present { value: "ffffffffffffffff" as RoadmapEventId }, at: "2026-12-10T10:00:00Z")
+  let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_INCOMPLETE")
+  let first = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  let orphan = cb_ev(identity: n, kind: Progress { note: "orphan" as NonEmptyStr }, parent: Present { value: "ffffffffffffffff" as RoadmapEventId }, at: "2026-12-10T10:00:00Z")
   match claim_reclaim_append_admission(envs: [first, orphan]) {
     ReClaimAdmitted => claim("an ancestor-incomplete history ADMITTED a re-claim", false)
     ReClaimRefusedOverOpen { latest: _ } => claim("an incomplete history was refused as an open claim", false)
@@ -398,21 +399,21 @@ test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() ->
 }
 
 test fn a_refused_log_read_refuses_the_view_never_shows_zero() -> Bool {
-  let refused: RoadmapAllEventsRead = AllEventsReadRefused { step: "node balance-read-node decode", reason: "the event file is not valid roadmap-event/v3" }
+  let refused: RoadmapAllEventsRead = AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_READ_NODE decode", reason: "the event file is not valid roadmap-event/v3" }
   match claim_balance_projection_of_read(read: refused) {
     ClaimBalanceObserved { totals, nodes } =>
       claim("a refused read was published as a ledger: " + to_string(totals.open_claims) + " open claims over " + to_string(count(nodes)) + " nodes", false)
     ClaimBalanceUnobserved { reason } =>
-      claim("the refusal names the step that failed", string_contains(s: reason, pattern: "node balance-read-node decode"))
+      claim("the refusal names the step that failed", string_contains(s: reason, pattern: "item rn_FIXTURE_BALANCE_READ_NODE decode"))
         && claim("the refusal names the reason the read gave", string_contains(s: reason, pattern: "not valid roadmap-event/v3"))
   }
 }
 
 test fn one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger() -> Bool {
-  match claim_balance_projection_of_read(read: AllEventsReadRefused { step: "node balance-partial-node read", reason: "the node's directory could not be read" }) {
+  match claim_balance_projection_of_read(read: AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_PARTIAL_NODE read", reason: "the node's directory could not be read" }) {
     ClaimBalanceObserved { totals: _, nodes: _ } => claim("a partial read was published as the ledger", false)
     ClaimBalanceUnobserved { reason } =>
-      claim("the view refuses and names the node it could not read", string_contains(s: reason, pattern: "balance-partial-node"))
+      claim("the view refuses and names the node it could not read", string_contains(s: reason, pattern: "rn_FIXTURE_BALANCE_PARTIAL_NODE"))
         && claim("a log that really is empty is a separate, observed fact", match claim_balance_projection(envelopes: []) {
              ClaimBalanceObserved { totals, nodes } => totals.claims == 0 && count(nodes) == 0 && claim_balance_balances(t: totals)
              ClaimBalanceUnobserved { reason: _ } => false })
@@ -524,23 +525,23 @@ test fn the_served_balance_refuses_rather_than_publishing_zeroes() -> Bool {
 }
 
 test fn an_unobserved_log_head_refuses_the_surface_rather_than_naming_a_head_it_did_not_read() -> Bool {
-  let n = cb_node("balance-no-head-node")
+  let n = cb_identity("rn_FIXTURE_BALANCE_NO_HEAD_NODE")
   with_identity(body: fn(identity) {
     refuses_the_view(surface: served_observation_claim_balance_surface(
       observed_at: "2026-12-13T09:00:00Z", identity: identity,
-      account: cb_account(events: AllEventsRead { envelopes: claim_run(node: n, wanted: 1) }, log_head: "")))
+      account: cb_account(events: AllEventsRead { envelopes: claim_run(identity: n, wanted: 1) }, log_head: "")))
   })
 }
 
 
-fn served_balance_owed_node() -> RoadmapNodeId { cb_node("balance-served-owed") }
+fn served_balance_owed_node() -> MintedIdentity { cb_identity("rn_FIXTURE_BALANCE_SERVED_OWED") }
 
 fn served_balance_log() -> List<RoadmapEventEnvelope> {
-  concat(claim_run(node: served_balance_owed_node(), wanted: 3), closed_by_acceptance_log())
+  concat(claim_run(identity: served_balance_owed_node(), wanted: 3), closed_by_acceptance_log())
 }
 
 fn served_balance_newest_claim() -> String {
-  match last_env(envs: claim_run(node: served_balance_owed_node(), wanted: 3)) {
+  match last_env(envs: claim_run(identity: served_balance_owed_node(), wanted: 3)) {
     Absent => "no fixture claim"
     Present { value: e } => e.id as String
   }
@@ -591,8 +592,8 @@ fn served_balance_identity_row(identity: ServedReleaseIdentity) -> Bool {
 fn served_balance_refusal_row(identity: ServedReleaseIdentity) -> Bool {
   let surface = served_balance_surface(identity: identity)
   surface.status == 200
-    && string_contains(s: surface.body, pattern: "\"node\": \"balance-served-owed\"")
-    && string_contains(s: surface.body, pattern: "\"node\": \"balance-closed-by-acceptance\"")
+    && string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_SERVED_OWED\"")
+    && string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_CLOSED_BY_ACCEPTANCE\"")
     && string_contains(s: surface.body, pattern: served_balance_newest_claim())
     && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"refused_over_open\"")
     && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"admitted\"")
@@ -648,9 +649,9 @@ test fn the_balance_document_is_a_served_route_beside_the_standings() -> Bool {
 
 data missing_parent_id: String = "ffffffffffffffff"
 
-fn missing_parent_suffix(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
-  let c1 = cb_claim(node: node, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
-  let c2 = cb_claim(node: node, parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+fn missing_parent_suffix(identity: MintedIdentity) -> List<RoadmapEventEnvelope> {
+  let c1 = cb_claim(identity: identity, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let c2 = cb_claim(identity: identity, parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   [c1, c2]
 }
 
@@ -676,15 +677,15 @@ fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> B
 }
 
 test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_superseder() -> Bool {
-  let n = cb_node("balance-missing-parent-suffix")
-  match claim_balance_projection(envelopes: missing_parent_suffix(node: n)) {
+  let n = cb_identity("rn_FIXTURE_BALANCE_MISSING_PARENT_SUFFIX")
+  match claim_balance_projection(envelopes: missing_parent_suffix(identity: n)) {
     ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
     ClaimBalanceObserved { totals, nodes } =>
       match nodes.take(n: 1).first() {
         Absent => claim("the node vanished from the projection", false)
         Present { value: b } =>
           claim("one node is balanced", count(nodes) == 1)
-            && claim("and it is the node asked about", (b.node as String) == (n as String))
+            && claim("and it is the node asked about", b.identity == n)
             && claim("both claims keep their rows", count(b.rows) == 2)
             && claim("each row keeps the law's own typed cause", all(b.rows, r => missing_parent_row_is_refused_by_the_missing_parent(row: r)))
             && claim("THE TIP IS NOT ADVERTISED on a history the law will not read",
@@ -717,8 +718,8 @@ test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_super
 }
 
 test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
-  let n = cb_node("balance-missing-parent-single")
-  let orphan = cb_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let n = cb_identity("rn_FIXTURE_BALANCE_MISSING_PARENT_SINGLE")
+  let orphan = cb_claim(identity: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
   match claim_balance_projection(envelopes: [orphan]) {
     ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
     ClaimBalanceObserved { totals, nodes } =>
@@ -744,8 +745,8 @@ test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
 }
 
 test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> Bool {
-  let n = cb_node("balance-fork-refusal-total")
-  match claim_balance_projection(envelopes: forked_log(node: n)) {
+  let n = cb_identity("rn_FIXTURE_BALANCE_FORK_REFUSAL_TOTAL")
+  match claim_balance_projection(envelopes: forked_log(identity: n)) {
     ClaimBalanceUnobserved { reason } => claim("a fork refuses that node, not the whole view: " + reason, false)
     ClaimBalanceObserved { totals, nodes: _ } =>
       claim("the forked node is refused a new claim, and the total says so",
@@ -761,7 +762,7 @@ fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
     observed_at: "2026-12-10T09:00:00Z",
     identity: identity,
     account: cb_account(
-      events: AllEventsRead { envelopes: missing_parent_suffix(node: cb_node("balance-served-missing-parent")) },
+      events: AllEventsRead { envelopes: missing_parent_suffix(identity: cb_identity("rn_FIXTURE_BALANCE_SERVED_MISSING_PARENT")) },
       log_head: "2222222222222222222222222222222222222222"))
   let totals = member_of(parent: body_root(body: surface.body), key: "totals")
   surface.status == 200
@@ -778,30 +779,30 @@ test fn the_served_document_reports_no_tip_and_the_missing_ancestor_cause() -> B
   with_identity(body: fn(identity) { missing_parent_served_row(identity: identity) })
 }
 
-fn parent_admission_claim(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEvent {
+fn parent_admission_claim(identity: MintedIdentity, parent: RoadmapEventId?) -> RoadmapEvent {
   RoadmapEvent {
-    node: node, author: cb_fabric(), parent: parent,
+    identity: identity, author: cb_fabric(), parent: parent,
     kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless },
     recorded_at: "2026-12-10T11:00:00Z",
   }
 }
 
 test fn the_parent_admission_holds_the_claimed_door_for_every_stale_shape() -> Bool {
-  let n = cb_node("balance-parent-admission")
-  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
-  let a = cb_acceptance(node: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")
+  let n = cb_identity("rn_FIXTURE_BALANCE_PARENT_ADMISSION")
+  let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
+  let a = cb_acceptance(identity: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")
   let log = [c, a]
-  let foreign = cb_claim(node: cb_node("balance-parent-admission-foreign"), parent: none, at: "2026-12-10T09:00:00Z")
+  let foreign = cb_claim(identity: cb_identity("rn_FIXTURE_BALANCE_PARENT_ADMISSION_FOREIGN"), parent: none, at: "2026-12-10T09:00:00Z")
   claim("a Claimed parented at the committed tip is admitted",
-    roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: log))
+    roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: a.id }), envelopes: log))
     && claim("the FIRST claim of an empty history is admitted",
-      roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: []))
+      roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: []))
     && claim("a Claimed parented one event BEHIND the tip is refused: that event is a second child of the claim the acceptance closed",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: c.id }), envelopes: log))
+      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: c.id }), envelopes: log))
     && claim("a Claimed with NO parent over a non-empty log is refused: it opens a second root",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: log))
+      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: log))
     && claim("a Claimed parented at an event the log does not hold is refused",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }), envelopes: log))
+      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: missing_parent_id as RoadmapEventId }), envelopes: log))
     && claim("a Claimed over a directory holding another node's envelope is refused, foreign record and all",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: concat(log, [foreign])))
+      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: a.id }), envelopes: concat(log, [foreign])))
 }

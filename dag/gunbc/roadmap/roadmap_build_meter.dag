@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_build_meter
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Bool, Int, List, String, NonEmptyStr }
 import std.content_hash { content_hash_atom, content_hash_tagged, serialize_content_hash }
 import extdeps.units.iso8601_calendar { iso8601_utc_text }
@@ -40,6 +41,7 @@ import gunbc.site.element.build_meter {
   build_meter_kind_key, build_meter_evidence_key, build_meter_pose_key, failure_kind_key,
 }
 
+
 type FailureEvent {
   key: WorkflowFactKey
   kind: FailureKind
@@ -67,7 +69,7 @@ fn failure_kind_of_segment(segment: WorkflowSegment) -> FailureKind? {
   }
 }
 
-fn failure_event_key(node_id: String, attempt_key: String, stage: WorkflowSegmentKind) -> WorkflowFactKey {
+fn failure_event_key(node_id: MintedIdentity, attempt_key: String, stage: WorkflowSegmentKind) -> WorkflowFactKey {
   WorkflowFactKey {
     workflow_id: workflow_attempt_id(node_id: node_id, attempt_key: attempt_key),
     obligation_id: workflow_segment_kind_key(kind: stage),
@@ -118,7 +120,7 @@ fn handoff_block_detail(handoff: CandidateHandoffState) -> String? {
 }
 
 fn attempt_failure_events_of(
-  node_id: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   segments: List<WorkflowSegment>,
   provider: ProviderExecutionState,
@@ -158,7 +160,7 @@ fn attempt_failure_events(progress: WorkflowAttemptProgress) -> List<FailureEven
   attempt_failure_events_of(node_id: progress.node_id, attempt_key: progress.attempt_key, segments: progress.segments, provider: progress.provider, handoff: progress.handoff)
 }
 
-fn failure_digest_of(node_id: String, events: List<FailureEvent>) -> FailureDigest? {
+fn failure_digest_of(item: String, events: List<FailureEvent>) -> FailureDigest? {
   match events.first() {
     Absent => none
     Present { value: primary } => Present { value: FailureDigest {
@@ -166,7 +168,7 @@ fn failure_digest_of(node_id: String, events: List<FailureEvent>) -> FailureDige
       primary_event: primary.key,
       event_count: count(events),
       stage: primary.stage,
-      target: FailureStageGroup { stage: primary.stage, anchor: issue_work_event_path(node_id: node_id, workflow_id: primary.key.workflow_id, obligation_id: primary.key.obligation_id) },
+      target: FailureStageGroup { stage: primary.stage, anchor: issue_work_event_path(node_id: item, workflow_id: primary.key.workflow_id, obligation_id: primary.key.obligation_id) },
     } }
   }
 }
@@ -312,7 +314,8 @@ fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegme
 }
 
 fn build_meter_view_of(
-  node_id: String,
+  item: String,
+  node_id: MintedIdentity,
   attempt_key: String,
   segments: List<WorkflowSegment>,
   rounds: HarnessRoundLedger,
@@ -321,7 +324,7 @@ fn build_meter_view_of(
   stale: Bool,
   typed: List<BuildMeterRoundOperations> = [],
 ) -> BuildMeterView {
-  let failure = failure_digest_of(node_id: node_id, events: attempt_failure_events_of(node_id: node_id, attempt_key: attempt_key, segments: segments, provider: provider, handoff: handoff))
+  let failure = failure_digest_of(item: item, events: attempt_failure_events_of(node_id: node_id, attempt_key: attempt_key, segments: segments, provider: provider, handoff: handoff))
   let stage = build_meter_current_segment(segments: segments)
   BuildMeterView {
     attempt_key: attempt_key,
@@ -333,12 +336,13 @@ fn build_meter_view_of(
     stale: stale,
     failure: failure,
     handoff: handoff,
-    destination: match failure { Present { value: d } => failure_target_anchor(target: d.target)  Absent => issue_work_path(node_id: node_id) },
+    destination: match failure { Present { value: d } => failure_target_anchor(target: d.target)  Absent => issue_work_path(node_id: item) },
   }
 }
 
-fn build_meter_view(progress: WorkflowAttemptProgress, stale: Bool) -> BuildMeterView {
+fn build_meter_view(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> BuildMeterView {
   build_meter_view_of(
+    item: item,
     node_id: progress.node_id,
     attempt_key: progress.attempt_key,
     segments: progress.segments,
@@ -446,23 +450,23 @@ fn compact_work_summary_of_view(subject: String, view: BuildMeterView) -> Compac
   CompactWorkSummary { subject: subject, view: view, revision: compact_work_revision(subject: subject, view: view) }
 }
 
-fn compact_work_summary_of(progress: WorkflowAttemptProgress, stale: Bool) -> CompactWorkSummary {
-  compact_work_summary_of_view(subject: progress.node_id, view: build_meter_view(progress: progress, stale: stale))
+fn compact_work_summary_of(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> CompactWorkSummary {
+  compact_work_summary_of_view(subject: progress.node_id as String, view: build_meter_view(item: item, progress: progress, stale: stale))
 }
 
-fn compact_work_summary(holder: EventPrincipal?, attempts: List<WorkflowAttemptProgress>, stale: Bool) -> CompactWorkSummary? {
+fn compact_work_summary(item: String, holder: EventPrincipal?, attempts: List<WorkflowAttemptProgress>, stale: Bool) -> CompactWorkSummary? {
   match holder {
     Absent => none
     Present { value: p } =>
       if !event_principal_is_fabric(p: p) { none } else {
         match attempts.first() {
           Absent => none
-          Present { value: latest } => Present { value: compact_work_summary_of(progress: latest, stale: stale) }
+          Present { value: latest } => Present { value: compact_work_summary_of(item: item, progress: latest, stale: stale) }
         }
       }
   }
 }
 
-fn attempt_view_revision(progress: WorkflowAttemptProgress, stale: Bool) -> String {
-  compact_work_summary_of(progress: progress, stale: stale).revision
+fn attempt_view_revision(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> String {
+  compact_work_summary_of(item: item, progress: progress, stale: stale).revision
 }

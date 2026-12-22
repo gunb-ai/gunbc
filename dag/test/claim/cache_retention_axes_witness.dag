@@ -1,11 +1,8 @@
 module test.claim.cache_retention_axes_witness
 
-import std.types { Bool, String }
-import std.measure { byte_size }
-import std.decl_ref { WholeDeclaration }
-import std.cache_interface {
-  ProviderRetention,
-  ReleasedAtProviderScopeExit,
+import std.retention {
+  Retention,
+  ReleasedAtOwnerScopeExit,
   ReleasedNever,
   CapacityUnbounded,
   CapacityUnobserved,
@@ -21,21 +18,24 @@ import std.cache_interface {
   ProviderNativeReplacement,
   capacity_is_bounded,
   LeastRecentlyUsed,
-  retention_growth_is_bounded,
+  retention_is_admitted,
   retention_has_capacity_bound,
-  retention_has_exact_byte_bound,
+  retention_has_exact_byte_bound
 }
+import std.types { Bool, String }
+import std.measure { byte_size }
+import std.decl_ref { WholeDeclaration }
 
-fn capacity_not_established() -> ProviderRetention {
-  ProviderRetention {
+fn capacity_not_established() -> Retention {
+  Retention {
     release_policy: ReleasedNever,
     capacity: CapacityUnobserved
   }
 }
 
-fn scope_exit_byte_bounded_refuse_new() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+fn scope_exit_byte_bounded_refuse_new() -> Retention {
+  Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityBounded {
       limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 268435456) } },
       at_capacity: RefuseNewStore
@@ -43,9 +43,9 @@ fn scope_exit_byte_bounded_refuse_new() -> ProviderRetention {
   }
 }
 
-fn scope_exit_runtime_derived_replace_existing() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+fn scope_exit_runtime_derived_replace_existing() -> Retention {
+  Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityBounded {
       limit: EntryCountCapacity {
         limit: RuntimeDerivedLimit {
@@ -63,17 +63,17 @@ fn scope_exit_runtime_derived_replace_existing() -> ProviderRetention {
 
 test fn unobserved_capacity_never_satisfies_a_bounded_role() -> Bool {
   let r = capacity_not_established()
-  !capacity_is_bounded(c: r.capacity) && !retention_growth_is_bounded(r: r)
+  !capacity_is_bounded(c: r.capacity) && !retention_is_admitted(r: r)
 }
 
 test fn scope_release_and_a_byte_ceiling_are_one_value() -> Bool {
   let r = scope_exit_byte_bounded_refuse_new()
-  capacity_is_bounded(c: r.capacity) && retention_growth_is_bounded(r: r)
+  capacity_is_bounded(c: r.capacity) && retention_is_admitted(r: r)
 }
 
 test fn scope_release_and_a_runtime_derived_ceiling_are_one_value() -> Bool {
   let r = scope_exit_runtime_derived_replace_existing()
-  capacity_is_bounded(c: r.capacity) && retention_growth_is_bounded(r: r)
+  capacity_is_bounded(c: r.capacity) && retention_is_admitted(r: r)
 }
 
 test fn refuse_new_store_is_distinct_from_replacement() -> Bool {
@@ -101,16 +101,16 @@ test fn refuse_new_store_is_distinct_from_replacement() -> Bool {
 }
 
 test fn unbounded_and_unobserved_capacity_are_different_states() -> Bool {
-  let known_unbounded = ProviderRetention {
+  let known_unbounded = Retention {
     release_policy: ReleasedNever,
     capacity: CapacityUnbounded
   }
-  let not_established = ProviderRetention {
+  let not_established = Retention {
     release_policy: ReleasedNever,
     capacity: CapacityUnobserved
   }
   let neither_is_bounded =
-    !retention_growth_is_bounded(r: known_unbounded) && !retention_growth_is_bounded(r: not_established)
+    !retention_is_admitted(r: known_unbounded) && !retention_is_admitted(r: not_established)
   let they_are_distinguishable = match known_unbounded.capacity {
     CapacityUnbounded => true
     CapacityUnobserved => false
@@ -120,28 +120,28 @@ test fn unbounded_and_unobserved_capacity_are_different_states() -> Bool {
 }
 
 test fn scope_release_with_unbounded_capacity_bounds_growth_but_not_capacity() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+  let r = Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityUnbounded
   }
-  retention_growth_is_bounded(r: r)
+  retention_is_admitted(r: r)
     && !retention_has_capacity_bound(r: r)
     && !retention_has_exact_byte_bound(r: r)
 }
 
 test fn scope_release_with_unobserved_capacity_bounds_growth_but_not_capacity() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+  let r = Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityUnobserved
   }
-  retention_growth_is_bounded(r: r)
+  retention_is_admitted(r: r)
     && !retention_has_capacity_bound(r: r)
     && !retention_has_exact_byte_bound(r: r)
 }
 
 test fn an_entry_count_ceiling_is_not_a_byte_budget() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+  let r = Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityBounded {
       limit: EntryCountCapacity { limit: ExactLimit { value: 1000000 } },
       at_capacity: RefuseNewStore
@@ -151,7 +151,7 @@ test fn an_entry_count_ceiling_is_not_a_byte_budget() -> Bool {
 }
 
 test fn an_unobserved_byte_ceiling_is_not_a_byte_budget() -> Bool {
-  let r = ProviderRetention {
+  let r = Retention {
     release_policy: ReleasedNever,
     capacity: CapacityBounded {
       limit: ByteCapacity { limit: EffectiveLimitUnobserved },

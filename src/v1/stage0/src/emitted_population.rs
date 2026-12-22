@@ -41,6 +41,7 @@
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
 // src/gunbc_rust_crate_package_ident.rs
@@ -54,8 +55,10 @@
 // src/gunbc_stage0_stage0_emitted_edge_admission.rs
 // src/gunbc_stage0_stage0_emitted_population_manifest.rs
 // src/gunbc_stage0_stage0_executable_assembly_generated.rs
+// src/gunbc_stage0_stage0_host_shell_modules.rs
 // src/gunbc_stage0_stage0_partition_package_graph.rs
 // src/gunbc_structural_realization_bindings.rs
+// src/gunbc_test_admission.rs
 // src/gunbc_test_operands.rs
 // src/lib.rs
 // src/main.rs
@@ -74,6 +77,7 @@
 // src/std_effects.rs
 // src/std_emit_model.rs
 // src/std_error_primitives.rs
+// src/std_execution_mode.rs
 // src/std_float.rs
 // src/std_generated_provider.rs
 // src/std_graph.rs

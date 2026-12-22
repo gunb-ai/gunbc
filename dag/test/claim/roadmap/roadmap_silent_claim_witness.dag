@@ -10,6 +10,7 @@ import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, Pathless }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
@@ -50,11 +51,11 @@ fn auth(subject: String) -> EventPrincipal {
 
 fn deadline_fixtures() -> List<WorkDecomposition> {
   [
-    decomposition(node: real_item() as String, waits_on: [], stages: [
+    decomposition(node: real_item() as String, identity: fixture_identity(node: real_item()), waits_on: [], stages: [
       [leaf(label: "probe", days: 5)],
       [findings_family(label: "findings", days: 1, probe: "probe", owner: real_item() as String)],
     ]),
-    decomposition(node: priced_item() as String, waits_on: [], stages: [
+    decomposition(node: priced_item() as String, identity: fixture_identity(node: priced_item()), waits_on: [], stages: [
       [leaf(label: "first", days: 5)], [leaf(label: "second", days: 4)],
     ]),
   ]
@@ -66,22 +67,28 @@ fn priced_item() -> RoadmapNodeId { nid(s: "replan-criterion-and-decision-modele
 
 fn unpriced_item() -> RoadmapNodeId { nid(s: "no-such-silent-claim-node") }
 
+fn fixture_identity(node: RoadmapNodeId) -> MintedIdentity {
+  if node == real_item() { "rn_FIXTURE_NAMESPACE_REFERENCE_DERIVED_CLOSURE" as MintedIdentity }
+  else if node == priced_item() { "rn_FIXTURE_REPLAN_CRITERION_AND_DECISION_MODELED" as MintedIdentity }
+  else { "rn_FIXTURE_NO_SUCH_SILENT_CLAIM_NODE" as MintedIdentity }
+}
+
 fn day(y: Int, m: Int, d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: d } }
 
 fn grain_at(node: RoadmapNodeId, stage: Int, piece: Int, member: Int) -> ClaimGrain {
-  AtPath { path: LeafPath { item: node, stage: stage, piece: piece, member: member } }
+  AtPath { path: LeafPath { identity: fixture_identity(node: node), stage: stage, piece: piece, member: member } }
 }
 
 fn claim_ev(node: RoadmapNodeId, grain: ClaimGrain, parent: Optional<RoadmapEventId>, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: auth("alice"), parent: parent, kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
+    identity: fixture_identity(node: node), author: auth("alice"), parent: parent, kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
     recorded_at: at,
   })
 }
 
 fn ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: Optional<RoadmapEventId>, at: String) -> RoadmapEventEnvelope {
   roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: auth("fabric"), parent: parent, kind: kind, recorded_at: at,
+    identity: fixture_identity(node: node), author: auth("fabric"), parent: parent, kind: kind, recorded_at: at,
   })
 }
 
@@ -340,7 +347,7 @@ test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_l
     ClaimDeadlineUndeclared { claim: _, cause: _ } => false
     ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
   })
-    && (match claim_is_open(envs: filter(envs: whole_log, e => (e.event.node as String) == (real_item() as String)), claim: claim.id) {
+    && (match claim_is_open(envs: filter(envs: whole_log, e => e.event.identity == fixture_identity(node: real_item())), claim: claim.id) {
          Absent => true
          Present { value: _ } => false
        })
@@ -397,7 +404,7 @@ test fn a_claim_whose_claimed_leaf_prices_no_days_is_reported_distinctly() -> Bo
   (match standing {
     ClaimDeadlineUndeclared { claim: got, cause: cause } =>
       ((got) == (claim.id))
-        && ((cause) == (UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath { item: real_item(), stage: 0, piece: 0, member: 1 } }))
+        && ((cause) == (UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath { identity: fixture_identity(node: real_item()), stage: 0, piece: 0, member: 1 } }))
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
     ClaimNotOpen { claim: _, settlement: _ } => false
@@ -423,10 +430,10 @@ test fn a_claim_on_an_item_with_no_plan_is_reported_distinctly() -> Bool {
     ClaimDeadlineUndeclared { claim: got, cause: cause } =>
       ((got) == (claim.id))
         && (match cause {
-             UndeclaredNoItemPlan { item: item, rows: rows } =>
-               ((item) == (unpriced_item())) && ((rows) == (0))
+             UndeclaredNoItemPlan { identity: identity, rows: rows } =>
+               ((identity) == (fixture_identity(node: unpriced_item()))) && ((rows) == (0))
              UndeclaredClaimedLeafPricesNoDays { leaf: _ } => false
-             UndeclaredItemPricesNoDays { item: _ } => false
+             UndeclaredItemPricesNoDays { identity: _ } => false
            })
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
@@ -447,7 +454,7 @@ test fn an_item_wide_claim_on_an_unpriced_plan_is_reported_distinctly() -> Bool 
   let claim = claim_ev(node: real_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
   match read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
     ClaimDeadlineUndeclared { claim: got, cause: cause } =>
-      ((got) == (claim.id)) && ((cause) == (UndeclaredItemPricesNoDays { item: real_item() }))
+      ((got) == (claim.id)) && ((cause) == (UndeclaredItemPricesNoDays { identity: fixture_identity(node: real_item()) }))
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
     ClaimNotOpen { claim: _, settlement: _ } => false
@@ -549,8 +556,8 @@ test fn the_escalation_survives_a_log_that_holds_every_item() -> Bool {
          DoesNotMeetReplanCriterion { cause: _ } => false
          ReplanCriterionUnhandled { trigger: _ } => false
        })
-    && ((count(silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: whole_log, item: real_item(), read_on: day(2026, 12, 21)))) == (1))
-    && ((count(silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: whole_log, item: priced_item(), read_on: day(2026, 12, 21)))) == (1))
+    && ((count(silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: whole_log, identity: fixture_identity(node: real_item()), read_on: day(2026, 12, 21)))) == (1))
+    && ((count(silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: whole_log, identity: fixture_identity(node: priced_item()), read_on: day(2026, 12, 21)))) == (1))
 }
 
 test fn a_claim_recorded_after_the_read_is_reported_distinctly() -> Bool {
@@ -580,7 +587,7 @@ test fn every_claim_the_log_lists_for_the_item_gets_a_standing() -> Bool {
   let first_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
   let rel = ev(node: real_item(), kind: Released, parent: Present { value: first_claim.id }, at: "2026-12-08T09:00:00Z")
   let second_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Present { value: rel.id }, at: "2026-12-09T09:00:00Z")
-  let standings = silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: [first_claim, rel, second_claim], item: real_item(), read_on: day(2026, 12, 21))
+  let standings = silent_claim_standings_of_item_in(pieces: deadline_fixtures(), envs: [first_claim, rel, second_claim], identity: fixture_identity(node: real_item()), read_on: day(2026, 12, 21))
   ((count(standings)) == (2))
     && match standings.first() {
          Present { value: older } => match older {
@@ -634,7 +641,7 @@ test fn the_pinned_history_reports_no_declared_deadline_rather_than_within() -> 
   match roadmap_event_decode(text: pinned_claim_bytes()) {
     RoadmapEventUndecodable { reason: _ } => false
     RoadmapEventDecoded { envelope: claim_env } =>
-      ((claim_env.id as String) == "ceecbdd885ce6c27")
+      ((claim_env.id as String) == "f83c6e700487bac4")
         && (match claim_is_open(envs: [claim_env], claim: claim_env.id) {
              Present { value: open } => open
              Absent => false
@@ -643,10 +650,10 @@ test fn the_pinned_history_reports_no_declared_deadline_rather_than_within() -> 
              ClaimDeadlineUndeclared { claim: got, cause: cause } =>
                ((got) == (claim_env.id))
                  && (match cause {
-                      UndeclaredNoItemPlan { item: item, rows: rows } =>
-                        ((item as String) == "shell-dag-codex-app-server-trip-script") && ((rows) == (0))
+                      UndeclaredNoItemPlan { identity: identity, rows: rows } =>
+                        ((identity) == (claim_env.event.identity)) && ((rows) == (0))
                       UndeclaredClaimedLeafPricesNoDays { leaf: _ } => false
-                      UndeclaredItemPricesNoDays { item: _ } => false
+                      UndeclaredItemPricesNoDays { identity: _ } => false
                     })
              ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
              ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
@@ -671,7 +678,7 @@ test fn the_pinned_accepted_history_reports_the_claim_not_open() -> Bool {
       match roadmap_event_decode(text: pinned_acceptance_bytes()) {
         RoadmapEventUndecodable { reason: _ } => false
         RoadmapEventDecoded { envelope: acceptance_env } =>
-          ((acceptance_env.id as String) == "084a64b7bfdae746")
+          ((acceptance_env.id as String) == "0b893b50bc4e5f3a")
             && (match silent_claim_standing_in(pieces: deadline_fixtures(), envs: [claim_env, acceptance_env], claim: claim_env.id, read_on: day(2026, 12, 20)) {
                  ClaimNotOpen { claim: got, settlement: settlement } =>
                    ((got) == (claim_env.id)) && ((settlement) == (ClaimClosedByAcceptance { by: acceptance_env.id }))
