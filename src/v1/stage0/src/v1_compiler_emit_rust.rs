@@ -153,6 +153,8 @@ use self::TypeNodeUnitVariantOwnership::*;
 use self::TypeLeafVariantOwnership::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
+use self::GeneratedFragmentSource::*;
+use self::GeneratedFragmentCarriage::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
 use self::BoundFixpointOutcome::*;
@@ -2146,17 +2148,20 @@ pub fn rust_type_arg_identity_spelling(
         } else {
             match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())).clone() {
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => Some(name.clone()),
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => if (crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) && !width_position.clone()) {
-                Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
-            } else {
-                if crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) {
-                    match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
+    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
+                let width_nat_literal = crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone());
+if width_nat_literal.clone() {
+                    if !width_position.clone() {
+                        Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
+                    } else {
+                        match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
     Some(v) => match crate::v1_compiler_infer_env::static_width_index_declaring_module(env.clone()) {
     Some(declaring) => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), crate::gunbc_rust_emitted_edge::module_to_filename(declaring.clone())), "::".to_string()), crate::v1_compiler_infer_env::static_width_index_arm_name()), "<".to_string()), crate::v1_compiler_emit_core_support::to_string(v.clone())), ">".to_string())),
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 },
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 }
+                    }
                 } else {
                     if is_machine_width_phantom_token(name.clone()) {
                         Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
@@ -2164,7 +2169,7 @@ pub fn rust_type_arg_identity_spelling(
                         std::option::Option::None
                     }
                 }
-            },
+},
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for ".to_string(), name.clone()), " at ".to_string()), crate::v1_std_core::render_span_location(n.span.clone(), source_indices.clone())))),
 }
         }
@@ -2413,58 +2418,58 @@ pub fn render_rust_applied_type_arg(
             env.clone(),
         )
     } else {
-        if (rust_type_arg_identity_spelling(
-            n.clone(),
-            generic_param_names.clone(),
-            source_indices.clone(),
-            env.clone(),
-            width_position.clone(),
-        ) != std::option::Option::None)
         {
-            rust_type_arg_identity_spelling(
+            let identity_spelling = rust_type_arg_identity_spelling(
                 n.clone(),
                 generic_param_names.clone(),
                 source_indices.clone(),
                 env.clone(),
-                width_position.clone(),
-            )
-            .clone()
-            .unwrap()
-        } else {
-            if type_node_has_unbound_type_variable(
-                n.clone(),
-                generic_param_names.clone(),
-                source_indices.clone(),
-            ) {
-                "_".to_string()
-            } else {
-                match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => {
-                        if type_var_in_fn_generic_scope(tv.clone(), generic_param_names.clone()) {
-                            rust_carrier_optional_wrap(
+                width_position,
+            );
+            match identity_spelling.clone() {
+                Some(identity) => identity.clone(),
+                std::option::Option::None => {
+                    if type_node_has_unbound_type_variable(
+                        n.clone(),
+                        generic_param_names.clone(),
+                        source_indices.clone(),
+                    ) {
+                        "_".to_string()
+                    } else {
+                        match n.inferred.clone().as_deref().cloned() {
+                            Some(crate::v1_std_core::InferredNode::TypeVariable {
+                                id: tv, ..
+                            }) => {
+                                if type_var_in_fn_generic_scope(
+                                    tv.clone(),
+                                    generic_param_names.clone(),
+                                ) {
+                                    rust_carrier_optional_wrap(
+                                        n.clone(),
+                                        crate::v1_compiler_emit_core_support::to_pascal(tv.clone()),
+                                    )
+                                } else {
+                                    "_".to_string()
+                                }
+                            }
+                            _ => match rust_render_checkpoint_scalar_bare(
                                 n.clone(),
-                                crate::v1_compiler_emit_core_support::to_pascal(tv.clone()),
-                            )
-                        } else {
-                            "_".to_string()
+                                source_indices.clone(),
+                                shared_types.clone(),
+                                env.clone(),
+                            ) {
+                                Some(scalar) => scalar.clone(),
+                                std::option::Option::None => render_rust_decl_type(
+                                    n.clone(),
+                                    generic_param_names.clone(),
+                                    shared_types.clone(),
+                                    source_indices.clone(),
+                                    variant_to_enum.clone(),
+                                    env.clone(),
+                                ),
+                            },
                         }
                     }
-                    _ => match rust_render_checkpoint_scalar_bare(
-                        n.clone(),
-                        source_indices.clone(),
-                        shared_types.clone(),
-                        env.clone(),
-                    ) {
-                        Some(scalar) => scalar.clone(),
-                        std::option::Option::None => render_rust_decl_type(
-                            n.clone(),
-                            generic_param_names.clone(),
-                            shared_types.clone(),
-                            source_indices.clone(),
-                            variant_to_enum.clone(),
-                            env.clone(),
-                        ),
-                    },
                 }
             }
         }
@@ -2964,17 +2969,20 @@ pub fn render_rust_decl_type(
 let peel = is_parametric_opaque_type_by_name(env.clone(), name.clone());
 let arg_list = Rc::new({ let mut __result = Vec::new(); for arg in n.children.clone().iter().cloned() { __result.push({
                                             let typed_arg = render_rust_decl_type_container_arg(arg.clone(), source_indices.clone(), env.clone());
+let arg_width_position = crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone());
 if peel.clone() {
-                                                render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone()))
+                                                render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), arg_width_position.clone())
                                             } else {
-                                                if (rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone())) != std::option::Option::None) {
-                                                    rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone())).clone().unwrap()
-                                                } else {
-                                                    match rust_render_checkpoint_scalar_bare(typed_arg.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
+                                                {
+                                                    let identity_spelling = rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), arg_width_position.clone());
+match identity_spelling.clone() {
+    Some(identity) => identity.clone(),
+    std::option::Option::None => match rust_render_checkpoint_scalar_bare(typed_arg.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
     Some(scalar) => scalar.clone(),
     std::option::Option::None => render_rust_decl_type(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone()),
+},
 }
-                                                }
+}
                                             }
 }); } __result });
 let applied_ty = if (name.clone() == tuple_type_name()) {
@@ -7890,9 +7898,21 @@ pub fn emit_rust_selected(
                     ),
                     Rc::new(vec![rt_file.clone()]),
                 ),
-                dry_run_file.clone(),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in dry_run_file.iter().cloned() {
+                        __result.push(g.file.clone());
+                    }
+                    __result
+                }),
             ),
-            cli_dispatch_file.clone(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for g in cli_dispatch_file.iter().cloned() {
+                    __result.push(g.file.clone());
+                }
+                __result
+            }),
         );
         let all_mod_paths = v1_rt::concat(
             v1_rt::concat(
@@ -7920,16 +7940,16 @@ pub fn emit_rust_selected(
                 ),
                 Rc::new({
                     let mut __result = Vec::new();
-                    for f in dry_run_file.iter().cloned() {
-                        __result.push(f.path.clone());
+                    for g in dry_run_file.iter().cloned() {
+                        __result.push(g.file.path.clone());
                     }
                     __result
                 }),
             ),
             Rc::new({
                 let mut __result = Vec::new();
-                for f in cli_dispatch_file.iter().cloned() {
-                    __result.push(f.path.clone());
+                for g in cli_dispatch_file.iter().cloned() {
+                    __result.push(g.file.path.clone());
                 }
                 __result
             }),
@@ -8009,16 +8029,52 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let generated_fragment_files = v1_rt::concat(
+        let generated_fragment_carriages = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
-                Rc::new(vec![rt_file.clone()]),
+                v1_rt::concat(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in
+                            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone())
+                                .iter()
+                                .cloned()
+                        {
+                            __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                                file: f.clone(),
+                            }));
+                        }
+                        __result
+                    }),
+                    Rc::new(vec![Rc::new(
+                        GeneratedFragmentCarriage::ScanFragmentSource {
+                            file: rt_file.clone(),
+                        },
+                    )]),
+                ),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(Rc::new(GeneratedFragmentCarriage::CarryFragmentSource {
+                            facts: g.clone(),
+                        }));
+                    }
+                    __result
+                }),
             ),
-            v1_rt::concat(
-                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
-                compiler_tests_file.clone(),
-            ),
+            Rc::new({
+                let mut __result = Vec::new();
+                for f in compiler_tests_file.iter().cloned() {
+                    __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                        file: f.clone(),
+                    }));
+                }
+                __result
+            }),
         );
+        let generated_fragment_files = generated_fragment_sources(generated_fragment_carriages);
         let inline_edges = emitted_fragment_edges(
             published_module_emissions.clone(),
             generated_fragment_files,
@@ -8173,9 +8229,93 @@ pub fn emitted_inline_path_edges(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GeneratedFileFacts {
+    pub file: Rc<TextFile>,
+    pub crate_targets: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DispatchArmFacts {
+    pub text: String,
+    pub crate_targets: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum GeneratedFragmentSource {
+    ScannedGeneratedBlob {
+        file: Rc<TextFile>,
+    },
+    CarriedGeneratedFile {
+        file: Rc<TextFile>,
+        crate_targets: Rc<Vec<String>>,
+    },
+}
+impl GeneratedFragmentSource {
+    pub fn file(&self) -> Rc<TextFile> {
+        match self {
+            GeneratedFragmentSource::ScannedGeneratedBlob { file: __val, .. } => __val.clone(),
+            GeneratedFragmentSource::CarriedGeneratedFile { file: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum GeneratedFragmentCarriage {
+    ScanFragmentSource { file: Rc<TextFile> },
+    CarryFragmentSource { facts: Rc<GeneratedFileFacts> },
+}
+
+pub fn generated_fragment_sources(
+    sources: Rc<Vec<Rc<GeneratedFragmentCarriage>>>,
+) -> Rc<Vec<Rc<GeneratedFragmentSource>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for s in sources.iter().cloned() {
+            __result.push(match (*s.clone()).clone() {
+                crate::v1_compiler_emit_rust::GeneratedFragmentCarriage::ScanFragmentSource {
+                    file: file,
+                    ..
+                } => Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob { file: file.clone() }),
+                crate::v1_compiler_emit_rust::GeneratedFragmentCarriage::CarryFragmentSource {
+                    facts: facts,
+                    ..
+                } => Rc::new(GeneratedFragmentSource::CarriedGeneratedFile {
+                    file: facts.file.clone(),
+                    crate_targets: facts.crate_targets.clone(),
+                }),
+            });
+        }
+        __result
+    })
+}
+
+pub fn generated_fragment_edges(
+    source: Rc<GeneratedFragmentSource>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    match (*source.clone()).clone() {
+        crate::v1_compiler_emit_rust::GeneratedFragmentSource::ScannedGeneratedBlob {
+            file: file,
+            ..
+        } => emitted_inline_path_edges(file.clone(), module_basenames.clone()),
+        crate::v1_compiler_emit_rust::GeneratedFragmentSource::CarriedGeneratedFile {
+            file,
+            crate_targets,
+            ..
+        } => inline_path_edges_from_targets(
+            rust_emitted_module_basename(file.path.clone()),
+            crate_targets.clone(),
+            module_basenames.clone(),
+        ),
+    }
+}
+
 pub fn emitted_fragment_edges(
     emissions: Rc<Vec<Rc<ModuleEmission>>>,
-    generated_files: Rc<Vec<Rc<TextFile>>>,
+    generated_files: Rc<Vec<Rc<GeneratedFragmentSource>>>,
     module_basenames: Rc<HashMap<String, bool>>,
 ) -> Rc<Vec<Rc<EmittedEdge>>> {
     {
@@ -8196,9 +8336,9 @@ pub fn emitted_fragment_edges(
         });
         let from_generated = Rc::new({
             let mut __result = Vec::new();
-            for f in generated_files.iter().cloned() {
+            for s in generated_files.iter().cloned() {
                 __result.extend(
-                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
+                    (*generated_fragment_edges(s.clone(), module_basenames.clone()))
                         .iter()
                         .cloned(),
                 );
@@ -50220,7 +50360,7 @@ pub fn emit_candidate_compile_host_method(params: String) -> String {
 }
 
 pub fn emit_candidate_run_host_helpers() -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\n".to_string(), "fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {\n".to_string()), "    cli_run::parse_run_arg_specs(raw)\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn functions_to_run(functions: &[String]) -> Vec<String> {\n".to_string()), "    if functions.is_empty() {\n".to_string()), "        return vec![\"main\".to_string()];\n".to_string()), "    }\n".to_string()), "    functions.to_vec()\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_verb(\n".to_string()), "    source_roots: &[String],\n".to_string()), "    functions: &[String],\n".to_string()), "    entry: Option<&str>,\n".to_string()), "    dry_run: bool,\n".to_string()), "    args: &[String],\n".to_string()), ") -> Verdict {\n".to_string()), "    if source_roots.is_empty() {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\"error: provide at least one --source-root\")),\n".to_string()), "        };\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.\n".to_string()), "    //\n".to_string()), "    // Everything downstream keys module-graph facts and content indices against it, so it must be\n".to_string()), "    // decided before the first read rather than discovered on first use -- and it is decided HERE\n".to_string()), "    // because this is the only place that holds the request's source roots. Discovery is the\n".to_string()), "    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it\n".to_string()), "    // always did; the request names the base only where there is no checkout to discover one from,\n".to_string()), "    // and a run that can name no base at all refuses with a located cause instead of aborting\n".to_string()), "    // inside a helper thirty frames down.\n".to_string()), "    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module\n".to_string()), "    // graph differently, so which one answered is a fact the operator of a run is entitled to see\n".to_string()), "    // without reconstructing it from their own cwd. A selection nobody can observe is how a\n".to_string()), "    // fall-through becomes indistinguishable from a silent widen.\n".to_string()), "    let bound = cli_run::pre_entry_phase::timed(\n".to_string()), "        \"workspace_discovery\",\n".to_string()), "        cli_run::pre_entry_phase::PhaseScale::Closure,\n".to_string()), "        || cli_run::bind_process_workspace_root(source_roots),\n".to_string()), "    );\n".to_string()), "    match bound {\n".to_string()), "        Ok((root, basis)) => {\n".to_string()), "            eprintln!(\"[workspace-root] {} {}\", basis.wire(), root.display());\n".to_string()), "        }\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing\n".to_string()), "    // printed rather than the last thing after a minute of resolution.\n".to_string()), "    let run_args = match decode_run_args(args) {\n".to_string()), "        Ok(parsed) => parsed,\n".to_string()), "        Err(message) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {message}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let Some(entry_file) = entry else {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: --entry <file.dag> is required.\\n  \\\n".to_string()), "             cause: this seam resolves an entry's import closure; the whole-tree run the \\\n".to_string()), "             deleted handler also served is not implemented here.\\n  \\\n".to_string()), "             status: refused rather than approximated — loading every file under \\\n".to_string()), "             --source-root would answer a different question with the same exit code.\"\n".to_string()), "            )),\n".to_string()), "        };\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let to_run = functions_to_run(functions);\n".to_string()), "\n".to_string()), "    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb\n".to_string()), "    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect\n".to_string()), "    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed\n".to_string()), "    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The\n".to_string()), "    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by\n".to_string()), "    // the ONE shared authority `gunbc.test_admission` `test_execution_mode_default`\n".to_string()), "    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both\n".to_string()), "    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the\n".to_string()), "    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.\n".to_string()), "    let execution_mode = v1_compiler::gunbc_test_admission::test_execution_mode_default(false, dry_run);\n".to_string()), "    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,\n".to_string()), "    // scoped to the functions this run executes, is the only resolve -- for this verb and for\n".to_string()), "    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor\n".to_string()), "    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic\n".to_string()), "    // itself, so no second gate over the same set follows it here.\n".to_string()), "    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the\n".to_string()), "    // executable this process runs (gunbc.design_ruling\n".to_string()), "    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its\n".to_string()), "    // binary, so no flag and no environment variable carries the store.\n".to_string()), "    let store = match cli_run::resolved_program_store_beside_running_binary() {\n".to_string()), "        Ok(store) => store,\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "    let (graph, ctx) = match cli_run::load_entry_for_functions(\n".to_string()), "        &cli_run::EntrySession::per_entry(source_roots),\n".to_string()), "        cli_run::ProgramEntry::Path(entry_file),\n".to_string()), "        &to_run,\n".to_string()), "        execution_mode,\n".to_string()), "        store.as_deref(),\n".to_string()), "        None,\n".to_string()), "    ) {\n".to_string()), "        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),\n".to_string()), "        Err(cause) => {\n".to_string()), "            let what = match cause {\n".to_string()), "                cli_run::LoadEntryRefusal::Resolve(_) => \"resolve failed\",\n".to_string()), "                cli_run::LoadEntryRefusal::Store(_)\n".to_string()), "                | cli_run::LoadEntryRefusal::WrongAccount(_) => \"run refused\",\n".to_string()), "            };\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {what} for {entry_file}\\n  cause: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run\n".to_string()), "    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first\n".to_string()), "    // failure, because a later function may depend on the effects of an earlier one. Claims are not\n".to_string()), "    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the\n".to_string()), "    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.\n".to_string()), "    let mut verdict = Verdict {\n".to_string()), "        status: 0,\n".to_string()), "        message: None,\n".to_string()), "    };\n".to_string()), "    let mut failures: Vec<String> = Vec::new();\n".to_string()), "    for function in &to_run {\n".to_string()), "        let one = run_one_function(&ctx, function, entry_file, &run_args);\n".to_string()), "        if one.status != 0 {\n".to_string()), "            if let Some(m) = &one.message {\n".to_string()), "                failures.push(m.clone());\n".to_string()), "            }\n".to_string()), "            if verdict.status == 0 {\n".to_string()), "                verdict.status = one.status;\n".to_string()), "            }\n".to_string()), "            break;\n".to_string()), "        } else if let Some(m) = &one.message {\n".to_string()), "            eprintln!(\"{m}\");\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    if verdict.status != 0 {\n".to_string()), "        verdict.message = Some(failures.join(\"\\n\"));\n".to_string()), "    }\n".to_string()), "    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS\n".to_string()), "    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB\n".to_string()), "    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step\n".to_string()), "    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the\n".to_string()), "    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s\n".to_string()), "    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:\n".to_string()), "    // every effect is performed synchronously during evaluation, and InterpContext holds only\n".to_string()), "    // in-memory caches.\n".to_string()), "    std::mem::forget(ctx);\n".to_string()), "    std::mem::forget(graph);\n".to_string()), "    verdict\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_one_function(\n".to_string()), "    ctx: &v1_compiler::v1_interpreter::InterpContext,\n".to_string()), "    function: &str,\n".to_string()), "    entry_file: &str,\n".to_string()), "    run_args: &[(String, String)],\n".to_string()), ") -> Verdict {\n".to_string()), "    match cli_run::run_named_function(ctx, function, run_args) {\n".to_string()), "        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value\n".to_string()), "        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`\n".to_string()), "        // is the single authority for reading the ProcessExit variant; `exit_status_for`\n".to_string()), "        // is the total map from that class to a status.\n".to_string()), "        Ok(value) => {\n".to_string()), "            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,\n".to_string()), "            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound\n".to_string()), "            // HttpIngressAdmission is served by this process -- bind, accept, one independent\n".to_string()), "            // handler evaluation per request -- and a refused one exits before any listener\n".to_string()), "            // exists. Read from the answer's type, never from the entry's name.\n".to_string()), "            match cli_run::http_ingress_host::ingress_answer(&value, ctx) {\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::NotABinding => {}\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => {\n".to_string()), "                    return Verdict {\n".to_string()), "                        status: 2,\n".to_string()), "                        message: Some(format!(\"REFUSED: ingress binding `{function}`: {reason}\")),\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => {\n".to_string()), "                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);\n".to_string()), "                    return Verdict {\n".to_string()), "                        status,\n".to_string()), "                        message: Some(message),\n".to_string()), "                    };\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape\n".to_string()), "            // that carries bytes for the operator. Binding it HERE rather than under a new\n".to_string()), "            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every\n".to_string()), "            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and\n".to_string()), "            // whatever else renders next -- instead of the host growing an arm per verb.\n".to_string()), "            //\n".to_string()), "            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the\n".to_string()), "            // run refused with \"wrap the result in ExitSuccess / ExitFailure\", which is why\n".to_string()), "            // gunbc.scm.render's two wire functions had no consumer outside their witness\n".to_string()), "            // test: the answer was computed and discarded.\n".to_string()), "            //\n".to_string()), "            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry\n".to_string()), "            // behaves exactly as it did.\n".to_string()), "            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) {\n".to_string()), "                Some(outcome) => {\n".to_string()), "                    if let Some(bytes) = outcome.stdout {\n".to_string()), "                        use std::io::Write;\n".to_string()), "                        let mut out = std::io::stdout();\n".to_string()), "                        // Written verbatim: the .dag renderer already decided every byte,\n".to_string()), "                        // including trailing newlines. `print!` plus an implicit flush-at-exit\n".to_string()), "                        // is not enough when the process exits nonzero, so flush explicitly\n".to_string()), "                        // and refuse rather than silently dropping the answer.\n".to_string()), "                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())\n".to_string()), "                        {\n".to_string()), "                            return Verdict {\n".to_string()), "                                status: 1,\n".to_string()), "                                message: Some(format!(\n".to_string()), "                                    \"error: `{function}` rendered {} bytes that could not be \\\n".to_string()), "                                     written to stdout.\\n  cause: {err}\\n  status: refused — \\\n".to_string()), "                                     exiting nonzero rather than reporting success for an \\\n".to_string()), "                                     answer the operator never received.\",\n".to_string()), "                                    bytes.len()\n".to_string()), "                                )),\n".to_string()), "                            };\n".to_string()), "                        }\n".to_string()), "                    }\n".to_string()), "                    Verdict {\n".to_string()), "                        status: outcome.status,\n".to_string()), "                        message: outcome.message,\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                None => {\n".to_string()), "                    let (status, message) =\n".to_string()), "                        exit_status_for(cli_run::classify_exit(&value, ctx), function);\n".to_string()), "                    Verdict { status, message }\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "        // An argument the declared parameter types do not admit is no observation: exit 2.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\"error: {message}\")),\n".to_string()), "        },\n".to_string()), "        // An absent function or an evaluation error is a failed run: exit 1. The claim route's\n".to_string()), "        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the\n".to_string()), "        // `gunbc test` route now.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: no function \\\n".to_string()), "                 `{function}` is declared in the loaded closure\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: {err:?}\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,\n".to_string()), "/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct\n".to_string()), "/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means\n".to_string()), "/// editing THIS function rather than forgetting a case.\n".to_string()), "///\n".to_string()), "/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs\n".to_string()), "/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is\n".to_string()), "/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the\n".to_string()), "/// totality above. The planted-drift control is a manual procedure recorded in the PR.\n".to_string()), "fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) {\n".to_string()), "    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the\n".to_string()), "    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what\n".to_string()), "    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where\n".to_string()), "    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs\n".to_string()), "    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled\n".to_string()), "    // by clippy and run by nobody.\n".to_string()), "    cli_run::exit_status_for_class(class, function)\n".to_string()), "}\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\n".to_string(), "fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {\n".to_string()), "    cli_run::parse_run_arg_specs(raw)\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn functions_to_run(functions: &[String]) -> Vec<String> {\n".to_string()), "    if functions.is_empty() {\n".to_string()), "        return vec![\"main\".to_string()];\n".to_string()), "    }\n".to_string()), "    functions.to_vec()\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_verb(\n".to_string()), "    source_roots: &[String],\n".to_string()), "    functions: &[String],\n".to_string()), "    entry: Option<&str>,\n".to_string()), "    dry_run: bool,\n".to_string()), "    args: &[String],\n".to_string()), ") -> Verdict {\n".to_string()), "    if source_roots.is_empty() {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\"error: provide at least one --source-root\")),\n".to_string()), "        };\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.\n".to_string()), "    //\n".to_string()), "    // Everything downstream keys module-graph facts and content indices against it, so it must be\n".to_string()), "    // decided before the first read rather than discovered on first use -- and it is decided HERE\n".to_string()), "    // because this is the only place that holds the request's source roots. Discovery is the\n".to_string()), "    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it\n".to_string()), "    // always did; the request names the base only where there is no checkout to discover one from,\n".to_string()), "    // and a run that can name no base at all refuses with a located cause instead of aborting\n".to_string()), "    // inside a helper thirty frames down.\n".to_string()), "    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module\n".to_string()), "    // graph differently, so which one answered is a fact the operator of a run is entitled to see\n".to_string()), "    // without reconstructing it from their own cwd. A selection nobody can observe is how a\n".to_string()), "    // fall-through becomes indistinguishable from a silent widen.\n".to_string()), "    let bound = cli_run::pre_entry_phase::timed(\n".to_string()), "        \"workspace_discovery\",\n".to_string()), "        cli_run::pre_entry_phase::PhaseScale::Closure,\n".to_string()), "        || cli_run::bind_process_workspace_root(source_roots),\n".to_string()), "    );\n".to_string()), "    match bound {\n".to_string()), "        Ok((root, basis)) => {\n".to_string()), "            eprintln!(\"[workspace-root] {} {}\", basis.wire(), root.display());\n".to_string()), "        }\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing\n".to_string()), "    // printed rather than the last thing after a minute of resolution.\n".to_string()), "    let run_args = match decode_run_args(args) {\n".to_string()), "        Ok(parsed) => parsed,\n".to_string()), "        Err(message) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {message}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let Some(entry_file) = entry else {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: --entry <file.dag> is required.\\n  \\\n".to_string()), "             cause: this seam resolves an entry's import closure; the whole-tree run the \\\n".to_string()), "             deleted handler also served is not implemented here.\\n  \\\n".to_string()), "             status: refused rather than approximated — loading every file under \\\n".to_string()), "             --source-root would answer a different question with the same exit code.\"\n".to_string()), "            )),\n".to_string()), "        };\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let to_run = functions_to_run(functions);\n".to_string()), "\n".to_string()), "    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb\n".to_string()), "    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect\n".to_string()), "    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed\n".to_string()), "    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The\n".to_string()), "    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by\n".to_string()), "    // the ONE shared authority `cli_run::execution_mode_for`\n".to_string()), "    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both\n".to_string()), "    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the\n".to_string()), "    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.\n".to_string()), "    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);\n".to_string()), "    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,\n".to_string()), "    // scoped to the functions this run executes, is the only resolve -- for this verb and for\n".to_string()), "    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor\n".to_string()), "    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic\n".to_string()), "    // itself, so no second gate over the same set follows it here.\n".to_string()), "    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the\n".to_string()), "    // executable this process runs (gunbc.design_ruling\n".to_string()), "    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its\n".to_string()), "    // binary, so no flag and no environment variable carries the store.\n".to_string()), "    let store = match cli_run::resolved_program_store_beside_running_binary() {\n".to_string()), "        Ok(store) => store,\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "    let (graph, ctx) = match cli_run::load_entry_for_functions(\n".to_string()), "        &cli_run::EntrySession::per_entry(source_roots),\n".to_string()), "        cli_run::ProgramEntry::Path(entry_file),\n".to_string()), "        &to_run,\n".to_string()), "        execution_mode,\n".to_string()), "        store.as_deref(),\n".to_string()), "        None,\n".to_string()), "    ) {\n".to_string()), "        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),\n".to_string()), "        Err(cause) => {\n".to_string()), "            let what = match cause {\n".to_string()), "                cli_run::LoadEntryRefusal::Resolve(_) => \"resolve failed\",\n".to_string()), "                cli_run::LoadEntryRefusal::Store(_)\n".to_string()), "                | cli_run::LoadEntryRefusal::WrongAccount(_) => \"run refused\",\n".to_string()), "            };\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {what} for {entry_file}\\n  cause: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run\n".to_string()), "    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first\n".to_string()), "    // failure, because a later function may depend on the effects of an earlier one. Claims are not\n".to_string()), "    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the\n".to_string()), "    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.\n".to_string()), "    let mut verdict = Verdict {\n".to_string()), "        status: 0,\n".to_string()), "        message: None,\n".to_string()), "    };\n".to_string()), "    let mut failures: Vec<String> = Vec::new();\n".to_string()), "    for function in &to_run {\n".to_string()), "        let one = run_one_function(&ctx, function, entry_file, &run_args);\n".to_string()), "        if one.status != 0 {\n".to_string()), "            if let Some(m) = &one.message {\n".to_string()), "                failures.push(m.clone());\n".to_string()), "            }\n".to_string()), "            if verdict.status == 0 {\n".to_string()), "                verdict.status = one.status;\n".to_string()), "            }\n".to_string()), "            break;\n".to_string()), "        } else if let Some(m) = &one.message {\n".to_string()), "            eprintln!(\"{m}\");\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    if verdict.status != 0 {\n".to_string()), "        verdict.message = Some(failures.join(\"\\n\"));\n".to_string()), "    }\n".to_string()), "    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS\n".to_string()), "    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB\n".to_string()), "    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step\n".to_string()), "    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the\n".to_string()), "    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s\n".to_string()), "    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:\n".to_string()), "    // every effect is performed synchronously during evaluation, and InterpContext holds only\n".to_string()), "    // in-memory caches.\n".to_string()), "    std::mem::forget(ctx);\n".to_string()), "    std::mem::forget(graph);\n".to_string()), "    verdict\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_one_function(\n".to_string()), "    ctx: &v1_compiler::v1_interpreter::InterpContext,\n".to_string()), "    function: &str,\n".to_string()), "    entry_file: &str,\n".to_string()), "    run_args: &[(String, String)],\n".to_string()), ") -> Verdict {\n".to_string()), "    match cli_run::run_named_function(ctx, function, run_args) {\n".to_string()), "        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value\n".to_string()), "        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`\n".to_string()), "        // is the single authority for reading the ProcessExit variant; `exit_status_for`\n".to_string()), "        // is the total map from that class to a status.\n".to_string()), "        Ok(value) => {\n".to_string()), "            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,\n".to_string()), "            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound\n".to_string()), "            // HttpIngressAdmission is served by this process -- bind, accept, one independent\n".to_string()), "            // handler evaluation per request -- and a refused one exits before any listener\n".to_string()), "            // exists. Read from the answer's type, never from the entry's name.\n".to_string()), "            match cli_run::http_ingress_host::ingress_answer(&value, ctx) {\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::NotABinding => {}\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => {\n".to_string()), "                    return Verdict {\n".to_string()), "                        status: 2,\n".to_string()), "                        message: Some(format!(\"REFUSED: ingress binding `{function}`: {reason}\")),\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => {\n".to_string()), "                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);\n".to_string()), "                    return Verdict {\n".to_string()), "                        status,\n".to_string()), "                        message: Some(message),\n".to_string()), "                    };\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape\n".to_string()), "            // that carries bytes for the operator. Binding it HERE rather than under a new\n".to_string()), "            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every\n".to_string()), "            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and\n".to_string()), "            // whatever else renders next -- instead of the host growing an arm per verb.\n".to_string()), "            //\n".to_string()), "            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the\n".to_string()), "            // run refused with \"wrap the result in ExitSuccess / ExitFailure\", which is why\n".to_string()), "            // gunbc.scm.render's two wire functions had no consumer outside their witness\n".to_string()), "            // test: the answer was computed and discarded.\n".to_string()), "            //\n".to_string()), "            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry\n".to_string()), "            // behaves exactly as it did.\n".to_string()), "            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) {\n".to_string()), "                Some(outcome) => {\n".to_string()), "                    if let Some(bytes) = outcome.stdout {\n".to_string()), "                        use std::io::Write;\n".to_string()), "                        let mut out = std::io::stdout();\n".to_string()), "                        // Written verbatim: the .dag renderer already decided every byte,\n".to_string()), "                        // including trailing newlines. `print!` plus an implicit flush-at-exit\n".to_string()), "                        // is not enough when the process exits nonzero, so flush explicitly\n".to_string()), "                        // and refuse rather than silently dropping the answer.\n".to_string()), "                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())\n".to_string()), "                        {\n".to_string()), "                            return Verdict {\n".to_string()), "                                status: 1,\n".to_string()), "                                message: Some(format!(\n".to_string()), "                                    \"error: `{function}` rendered {} bytes that could not be \\\n".to_string()), "                                     written to stdout.\\n  cause: {err}\\n  status: refused — \\\n".to_string()), "                                     exiting nonzero rather than reporting success for an \\\n".to_string()), "                                     answer the operator never received.\",\n".to_string()), "                                    bytes.len()\n".to_string()), "                                )),\n".to_string()), "                            };\n".to_string()), "                        }\n".to_string()), "                    }\n".to_string()), "                    Verdict {\n".to_string()), "                        status: outcome.status,\n".to_string()), "                        message: outcome.message,\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                None => {\n".to_string()), "                    let (status, message) =\n".to_string()), "                        exit_status_for(cli_run::classify_exit(&value, ctx), function);\n".to_string()), "                    Verdict { status, message }\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "        // An argument the declared parameter types do not admit is no observation: exit 2.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\"error: {message}\")),\n".to_string()), "        },\n".to_string()), "        // An absent function or an evaluation error is a failed run: exit 1. The claim route's\n".to_string()), "        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the\n".to_string()), "        // `gunbc test` route now.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: no function \\\n".to_string()), "                 `{function}` is declared in the loaded closure\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: {err:?}\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,\n".to_string()), "/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct\n".to_string()), "/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means\n".to_string()), "/// editing THIS function rather than forgetting a case.\n".to_string()), "///\n".to_string()), "/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs\n".to_string()), "/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is\n".to_string()), "/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the\n".to_string()), "/// totality above. The planted-drift control is a manual procedure recorded in the PR.\n".to_string()), "fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) {\n".to_string()), "    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the\n".to_string()), "    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what\n".to_string()), "    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where\n".to_string()), "    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs\n".to_string()), "    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled\n".to_string()), "    // by clippy and run by nobody.\n".to_string()), "    cli_run::exit_status_for_class(class, function)\n".to_string()), "}\n".to_string())
 }
 
 pub fn emit_candidate_cli_host(crate_name: String) -> String {
@@ -50297,25 +50437,43 @@ pub fn emit_generated_dispatch_match_arm(
     sub: Rc<CliSubcommandRow>,
     crate_name: String,
     executor_name: String,
-) -> String {
+) -> Rc<DispatchArmFacts> {
     {
         let fields =
             crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
         let binds = fields.clone().join(&", ".to_string());
         let call_args = fields.clone().join(&", ".to_string());
         match cli_dispatch_host_method_name(sub.clone()) {
-    Some(method) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), if (binds.clone() == "".to_string()) {
+    Some(method) => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), if (binds.clone() == "".to_string()) {
             "".to_string()
         } else {
             v1_rt::concat(v1_rt::concat(" { ".to_string(), binds.clone()), " }".to_string())
         }), ", _)".to_string()), " => ".to_string()), executor_name.clone()), ".".to_string()), method.clone()), "(".to_string()), call_args.clone()), "),".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
     std::option::Option::None => match (*sub.realization.clone()).clone() {
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: ".to_string()), successor.clone()), " is not wired\"); std::process::exit(2); },".to_string()),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization { operation: operation, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ".to_string()), operation.module_path.clone()), ".".to_string()), operation.decl_name.clone()), "\"); std::process::exit(2); },".to_string()),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: ".to_string()), successor.clone()), " is not wired\"); std::process::exit(2); },".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization { operation: operation, .. } => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ".to_string()), operation.module_path.clone()), ".".to_string()), operation.decl_name.clone()), "\"); std::process::exit(2); },".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
     crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation { binding: binding, .. } => emit_bootstrap_dag_operation_match_arm(sub.clone(), binding.clone(), crate_name),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => "".to_string(),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn { symbol: _, .. } => "".to_string(),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => "".to_string(),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn { symbol: _, .. } => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
 },
 }
     }
@@ -50325,7 +50483,7 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
     crate_name: String,
     rows: Rc<Vec<Rc<CliSubcommandRow>>>,
     executor_name: String,
-) -> Rc<TextFile> {
+) -> Rc<GeneratedFileFacts> {
     {
         let variants = Rc::new({
             let mut __result = Vec::new();
@@ -50353,7 +50511,7 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
             __result
         })
         .join(&"".to_string());
-        let arms = Rc::new({
+        let arm_facts = Rc::new({
             let mut __result = Vec::new();
             for sub in rows.iter().cloned() {
                 __result.push(emit_generated_dispatch_match_arm(
@@ -50363,11 +50521,28 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
                 ));
             }
             __result
+        });
+        let arms = Rc::new({
+            let mut __result = Vec::new();
+            for a in arm_facts.iter().cloned() {
+                __result.push(a.text.clone());
+            }
+            __result
         })
         .join(&"\n".to_string());
-        Rc::new(TextFile {
+        let crate_targets = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+            let mut __result = Vec::new();
+            for a in arm_facts.iter().cloned() {
+                __result.extend((*a.crate_targets.clone()).iter().cloned());
+            }
+            __result
+        }));
+        Rc::new(GeneratedFileFacts {
+    file: Rc::new(TextFile {
     path: v1_rt::concat(v1_rt::concat(rust_source_root(), "gunbc_cli_dispatch_generated".to_string()), rust_source_ext()),
     content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "// Authority: gunbc.cli_dispatch_surface.\n\n".to_string()), "use clap::{Parser, Subcommand};\n\n".to_string()), emit_cli_root_struct(crate::gunbc_cli_dispatch_surface::gunbc_cli_binary_name(), crate::gunbc_cli_dispatch_surface::gunbc_cli_about(), true)), "\n\n".to_string()), "#[derive(Subcommand)]\npub enum Commands {\n".to_string()), variants.clone()), "\n}\n\n".to_string()), "pub trait CliDispatchHost {\n".to_string()), host_methods.clone()), "}\n\n".to_string()), "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ".to_string()), executor_name.clone()), ": &H) -> ! {\n    match (command, dry_run) {\n".to_string()), arms.clone()), "\n    }\n}\n".to_string()),
+}),
+    crate_targets: crate_targets.clone(),
 })
     }
 }
@@ -50375,12 +50550,15 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
 pub fn emit_gunbc_cli_dispatch_generated_for_rows(
     crate_name: String,
     rows: Rc<Vec<Rc<CliSubcommandRow>>>,
-) -> Rc<TextFile> {
+) -> Rc<GeneratedFileFacts> {
     match crate::extdeps_languages_rust_emit::fresh_rust_value_binding_name(crate::gunbc_cli_dispatch_surface::dispatch_local_binding_names(rows.clone()), crate::gunbc_cli_dispatch_surface::gunbc_cli_dispatch_executor_binding_prefix()) {
     Some(executor_name) => emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name, rows.clone(), executor_name.clone()),
-    std::option::Option::None => Rc::new(TextFile {
+    std::option::Option::None => Rc::new(GeneratedFileFacts {
+    file: Rc::new(TextFile {
     path: v1_rt::concat(v1_rt::concat(rust_source_root(), "gunbc_cli_dispatch_generated".to_string()), rust_source_ext()),
     content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n".to_string(),
+}),
+    crate_targets: Rc::new(vec![]),
 }),
 }
 }
@@ -50655,7 +50833,7 @@ pub fn emit_ambiguous_compiler_pipeline_main_rs(module_names: String) -> Rc<Text
 })
 }
 
-pub fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> Rc<TextFile> {
+pub fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> Rc<GeneratedFileFacts> {
     emit_gunbc_cli_dispatch_generated_for_rows(
         crate_name,
         crate::gunbc_cli_dispatch_surface::gunbc_cli_generated_dispatch_subcommands(),
@@ -53355,11 +53533,15 @@ pub fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> Str
     }
 }
 
+pub fn cli_dispatch_runtime_module() -> String {
+    "cli_run".to_string()
+}
+
 pub fn emit_bootstrap_dag_operation_match_arm(
     sub: Rc<CliSubcommandRow>,
     binding: Rc<CliBootstrapDagOperationBinding>,
     crate_name: String,
-) -> String {
+) -> Rc<DispatchArmFacts> {
     {
         let operation = crate::gunbc_cli_dispatch_surface::admitted_bootstrap_operation_declaration(
             binding.operation.clone(),
@@ -53414,11 +53596,19 @@ pub fn emit_bootstrap_dag_operation_match_arm(
             }),
         )
         .join(&", ".to_string());
+        let runtime_module =
+            crate::gunbc_rust_emitted_edge::module_to_filename(cli_dispatch_runtime_module());
         match binding.execution_class.clone() {
     crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
-            "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
+            Rc::new(DispatchArmFacts {
+    text: "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string(),
+    crate_targets: Rc::new(vec![]),
+})
         } else {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
+            Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::".to_string()), runtime_module.clone()), "::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::".to_string()), runtime_module.clone()), "::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string()),
+    crate_targets: Rc::new(vec![runtime_module.clone()]),
+})
         },
 }
     }
@@ -53467,15 +53657,18 @@ pub fn emit_main_diagnostic_fns(crate_name: String) -> String {
     }
 }
 
-pub fn emit_dry_run_module() -> Rc<TextFile> {
+pub fn emit_dry_run_module() -> Rc<GeneratedFileFacts> {
     {
         let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "//\n".to_string()), "// Dry-run support: when DryRunMode(true), service methods return\n".to_string()), "// mock data instead of performing real I/O.\n\n".to_string()), "#[derive(Debug, Clone)]\n".to_string()), "pub struct DryRunMode(pub bool);\n\n".to_string()), "impl DryRunMode {\n".to_string()), "    pub fn is_dry_run(&self) -> bool {\n".to_string()), "        self.0\n".to_string()), "    }\n".to_string()), "}\n\n".to_string()), "impl Default for DryRunMode {\n".to_string()), "    fn default() -> Self {\n".to_string()), "        DryRunMode(false)\n".to_string()), "    }\n".to_string()), "}\n".to_string());
-        Rc::new(TextFile {
-            path: v1_rt::concat(
-                v1_rt::concat(rust_source_root(), "dry_run".to_string()),
-                rust_source_ext(),
-            ),
-            content: content.clone(),
+        Rc::new(GeneratedFileFacts {
+            file: Rc::new(TextFile {
+                path: v1_rt::concat(
+                    v1_rt::concat(rust_source_root(), "dry_run".to_string()),
+                    rust_source_ext(),
+                ),
+                content: content.clone(),
+            }),
+            crate_targets: Rc::new(vec![]),
         })
     }
 }
