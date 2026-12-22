@@ -2641,7 +2641,7 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.co
   concat(
     shared_types.inconsistent_leaves |> flat_map(leaf =>
       let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
-      match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
+      match shared_type_offending_declaration_site(typed: typed, shared_types: shared_types, leaf: leaf, source_indices: source_indices) {
         Present { value: site } => [make_error_node(
           diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
           module_name: site.module_name
@@ -2655,6 +2655,48 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.co
 type SharedTypeDeclSite {
   span: SourceSpan
   module_name: String
+}
+
+fn shared_type_offending_declaration_site(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, leaf: String, source_indices: Map<String, NewlineIndex>) -> SharedTypeDeclSite? {
+  let identities = v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: shared_types.type_decl_items, leaf: leaf)
+  let bare_offenders = identities |> filter(id => set_contains(shared_types.representation_keys, id) && !set_contains(shared_types.identity_shared, id))
+  let offenders = if bare_offenders |> count > 0 { bare_offenders } else { identities }
+  match offenders |> fold(init: Absent, f: (acc, id) =>
+    match acc {
+      Present { value: _ } => acc
+      Absent => shared_type_declared_site_of_identity(typed: typed, shared_types: shared_types, id: id, leaf: leaf, source_indices: source_indices)
+    }
+  ) {
+    Present { value: site } => Present { value: site }
+    Absent => shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices)
+  }
+}
+
+fn shared_type_declared_site_of_identity(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, id: String, leaf: String, source_indices: Map<String, NewlineIndex>) -> SharedTypeDeclSite? {
+  match map_get(shared_types.type_decl_items.by_identity, id) {
+    Absent => Absent
+    Present { value: _ } =>
+      let owner = value_ref_qualifier_prefix(name: id)
+      typed.modules |> fold(init: Absent, f: (acc, tm) =>
+        match acc {
+          Present { value: _ } => acc
+          Absent => if authored_name_at(source_indices: source_indices, node: tm.module) != owner {
+            Absent
+          } else {
+            tm.items |> fold(init: Absent, f: (inner, item) =>
+              match inner {
+                Present { value: _ } => inner
+                Absent => if authored_name_at(source_indices: source_indices, node: item) == leaf {
+                  Present { value: SharedTypeDeclSite { span: item.span, module_name: owner } }
+                } else {
+                  Absent
+                }
+              }
+            )
+          }
+        }
+      )
+  }
 }
 
 fn shared_type_first_declaring_site(typed: ResolvedGraph, leaf: String, source_indices: Map<String, NewlineIndex>) -> SharedTypeDeclSite? {

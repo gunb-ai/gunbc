@@ -1,0 +1,79 @@
+module gunbc.instruments.native_marking_pair_closure
+
+import std.types { Bool, Int, List, String }
+import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
+import gunbc.instruments.native_emission_controls_marking_pair_serving_topology_bare { serving_topology_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_serving_topology_marked { serving_topology_marked_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_placement_bare { placement_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_placement_marked { placement_marked_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_teardown_refusal_cause_bare { teardown_refusal_cause_bare_probe }
+import gunbc.instruments.native_emission_controls_marking_pair_teardown_refusal_cause_marked { teardown_refusal_cause_marked_probe }
+
+type NativeEmissionCase {
+  identity: String
+  held: Bool
+}
+
+data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+
+fn serving_topology_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_serving_topology_bare_declaration_runs_its_own_answer", held: serving_topology_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_serving_topology_marked_declaration_runs_its_own_answer", held: serving_topology_marked_probe() == 3 },
+    NativeEmissionCase { identity: "marking_pair_serving_topology_pair_answers_by_declaration_not_by_spelling", held: serving_topology_bare_probe() != serving_topology_marked_probe() }
+  ]
+}
+
+fn placement_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_placement_bare_declaration_runs_its_own_answer", held: placement_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_placement_marked_declaration_runs_its_own_answer", held: placement_marked_probe() == 5 },
+    NativeEmissionCase { identity: "marking_pair_placement_pair_answers_by_declaration_not_by_spelling", held: placement_bare_probe() != placement_marked_probe() }
+  ]
+}
+
+fn teardown_refusal_cause_marking_pair_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_bare_declaration_runs_its_own_answer", held: teardown_refusal_cause_bare_probe() == 1 },
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_marked_declaration_runs_its_own_answer", held: teardown_refusal_cause_marked_probe() == 4 },
+    NativeEmissionCase { identity: "marking_pair_teardown_refusal_cause_pair_answers_by_declaration_not_by_spelling", held: teardown_refusal_cause_bare_probe() != teardown_refusal_cause_marked_probe() }
+  ]
+}
+
+fn native_marking_pair_cases() -> List<NativeEmissionCase> {
+  concat(concat(serving_topology_marking_pair_cases(), placement_marking_pair_cases()), teardown_refusal_cause_marking_pair_cases())
+}
+
+fn native_marking_pair_expected_identities() -> List<String> {
+  [
+    "marking_pair_serving_topology_bare_declaration_runs_its_own_answer"
+    "marking_pair_serving_topology_marked_declaration_runs_its_own_answer"
+    "marking_pair_serving_topology_pair_answers_by_declaration_not_by_spelling"
+    "marking_pair_placement_bare_declaration_runs_its_own_answer"
+    "marking_pair_placement_marked_declaration_runs_its_own_answer"
+    "marking_pair_placement_pair_answers_by_declaration_not_by_spelling"
+    "marking_pair_teardown_refusal_cause_bare_declaration_runs_its_own_answer"
+    "marking_pair_teardown_refusal_cause_marked_declaration_runs_its_own_answer"
+    "marking_pair_teardown_refusal_cause_pair_answers_by_declaration_not_by_spelling"
+  ]
+}
+
+fn case_row(c: NativeEmissionCase) -> String {
+  concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(if c.held { "as_decided" } else { "other_answer" }, "\n")))))
+}
+
+fn held_terminal() -> NativeClaimTerminal {
+  NativeClaimHeld
+}
+
+fn not_held_terminal(reason: String) -> NativeClaimTerminal {
+  NativeClaimNotHeld { reason: reason }
+}
+
+fn native_claim_report() -> NativeClaimReport {
+  let cases = native_marking_pair_cases()
+  let roster = concat("roster ", concat(native_marking_pair_expected_identities() |> join(separator: ","), "\n"))
+  let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
+  let terminal = if (failed |> count) == 0 { held_terminal() } else { not_held_terminal(reason: concat("not held: ", failed |> join(separator: ","))) }
+  NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
+}
