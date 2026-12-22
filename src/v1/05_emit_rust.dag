@@ -269,7 +269,7 @@ import v1.compiler.infer {
   call_args_by_name,
   caller_resource_requirements, established_resource_binding,
   key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent,
-  map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused, MapKeyStructuralBasis, MapKeyStructuralKernel, MapKeyStructuralDeclaredNotAdmitted,
+  map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused,
   is_map_key_write_operation_spelling, map_key_retention_binder, map_key_retention_keyed_chain_binder, v1_key_retention_demand_for_fn, map_key_type_node_mentions_binder,
   map_key_retention_binder_from_param_name, map_key_retention_collect_let_inits,
   unify_generics, unify_binding_is_concrete, map_key_evidence_from_key_type,
@@ -7292,18 +7292,25 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
         let evidence =
           if node_is_keyed_collection(n: ty, source_indices: si) { map_key_realization_evidence(map_type_node: ty, source_indices: si) }
           else {
-            match key_realization_judgment(owner_module: owner_module, declared_name: ty_shown) {
-              KeyRealizationAdmitted { comparison: c, hash: h } =>
-                MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: type_declaration_identity_key(decl_file: owner_module, declared_name: ty_shown) }
-              KeyRealizationNotAdmitted =>
-                match declaration_carried_through_resolution(n: ty, hops: 8) {
-                  Present { value: _ } => map_key_evidence_from_key_type(key_child: ty)
-                  Absent => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
+            // P1-2: the judgment is asked ONLY with the identity the type CARRIES through
+            // resolution. The caller module plus the leaf spelling is not evidence about
+            // this type: a carrier admitted under another module must not leak an
+            // AdmittedRetention into this emit through a homonym spelling, and a type that
+            // carries no declaration at all gets the checker's own fail-closed answer --
+            // NoOpinion, which the disposition match below refuses -- never a manufactured
+            // MapKeyStructuralDeclaredNotAdmitted.
+            match declaration_carried_through_resolution(n: ty, hops: 8) {
+              Absent => MapKeyEvidenceNoOpinion
+              Present { value: carried } =>
+                match key_realization_judgment(owner_module: (carried.module_path as String), declared_name: (carried.decl_name as String)) {
+                  KeyRealizationAdmitted { comparison: c, hash: h } =>
+                    MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: type_declaration_identity_key(decl_file: (carried.module_path as String), declared_name: (carried.decl_name as String)) }
+                  KeyRealizationNotAdmitted => map_key_evidence_from_key_type(key_child: ty)
+                  KeyRealizationAmbiguous { carrier: carrier } =>
+                    MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
+                  KeyRealizationInconsistent { carrier: carrier, reason: why } =>
+                    MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: why }
                 }
-              KeyRealizationAmbiguous { carrier: carrier } =>
-                MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
-              KeyRealizationInconsistent { carrier: carrier, reason: why } =>
-                MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: why }
             }
           }
         match evidence {

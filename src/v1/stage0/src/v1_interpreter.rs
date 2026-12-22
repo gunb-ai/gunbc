@@ -14596,14 +14596,19 @@ thread_local! {
     // the process (cleared only by the probe reset). The demand-share root evicts the eval-frame
     // memo map when it closes (#18426), so a post-entry map peek cannot observe what a root
     // recorded; this accumulator is the production-route witness seam for that fact -- appended
-    // at every key construction, never read by the route itself.
+    // at every key construction, never read by the route itself. Test-gated: an unconditional
+    // per-construction append here would grow without bound in production (P1-1), and no
+    // production code reads it.
+    #[cfg(test)]
     static KEY_RETENTION_INSTANTIATION_RECORDS: std::cell::RefCell<
         std::collections::HashMap<usize, Vec<Vec<usize>>>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
     // The instantiation components whose keys actually reached the memo map through
     // `eval_call_memo_put` (a cap-refused or effect-withheld store is NOT recorded here).
     // Together with KEY_RETENTION_INSTANTIATION_RECORDS this lets a witness distinguish
-    // "the route constructed distinct keys" from "those keys were also stored".
+    // "the route constructed distinct keys" from "those keys were also stored". Test-gated for
+    // the same reason: witness-only, unbounded if unconditional.
+    #[cfg(test)]
     static KEY_RETENTION_MEMO_PUT_KEYS: std::cell::RefCell<
         std::collections::HashMap<usize, Vec<Vec<usize>>>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
@@ -14620,12 +14625,17 @@ pub(crate) fn key_retention_frames_peak() -> usize {
 pub(crate) fn key_retention_probe_reset() {
     KEY_RETENTION_DEPTH.with(|depth| depth.set(0));
     KEY_RETENTION_PEAK.with(|peak| peak.set(0));
-    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| records.borrow_mut().clear());
-    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| records.borrow_mut().clear());
+    #[cfg(test)]
+    {
+        KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| records.borrow_mut().clear());
+        KEY_RETENTION_MEMO_PUT_KEYS.with(|records| records.borrow_mut().clear());
+    }
 }
 
 /// The instantiation components whose keys were actually STORED in the eval-frame memo
 /// for one callee's node (witness seam; the demand-share root evicts the map on close).
+/// Test-gated: the ledgers it reads exist only under `cfg(test)`.
+#[cfg(test)]
 pub(crate) fn key_retention_memo_put_keys(fn_ptr: usize) -> Vec<Vec<usize>> {
     KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
         records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
@@ -14634,6 +14644,8 @@ pub(crate) fn key_retention_memo_put_keys(fn_ptr: usize) -> Vec<Vec<usize>> {
 
 /// The instantiation components the memo-key route recorded for one callee's node, in recording
 /// order. Witnesses read this where the demand-share root has already evicted the memo map.
+/// Test-gated: the ledger it reads exists only under `cfg(test)`.
+#[cfg(test)]
 pub(crate) fn key_retention_instantiation_records(fn_ptr: usize) -> Vec<Vec<usize>> {
     KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
         records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
@@ -16271,13 +16283,16 @@ fn eval_recompute_key(
         args: keys,
         instantiation: key_retention_instantiation_ids(fn_node),
     };
-    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
+    #[cfg(test)]
+    {
+        KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
         records
             .borrow_mut()
             .entry(key.fn_ptr)
             .or_default()
             .push(key.instantiation.clone());
-    });
+        });
+    }
     Some(key)
 }
 
@@ -17127,13 +17142,16 @@ fn eval_call_memo_put(
     let stored_args: Vec<(Option<String>, Value)> = args.to_vec();
     let stored_key = (key.fn_ptr, key.instantiation.clone());
     m.map.entry(key).or_default().push((stored_args, value));
-    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
+    #[cfg(test)]
+    {
+        KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
         records
             .borrow_mut()
             .entry(stored_key.0)
             .or_default()
             .push(stored_key.1);
-    });
+        });
+    }
 }
 
 #[cfg(test)]
@@ -18094,6 +18112,102 @@ mod key_retention_memo_identity_tests {
 }
 
 #[cfg(test)]
+/// P1-2 controls (node://derived_equality_residual_field_equality): the emitter asks the
+/// key-realization judgment ONLY with the identity the type CARRIES through resolution.
+/// Discriminating pair: the same leaf spelling `NodeOccurrence` (admitted under
+/// `v2.std.node`) under caller module `v2.std.node` answers AdmittedRetention ONLY when
+/// the carried declaration really is `v2.std.node::NodeOccurrence`; carried from another
+/// module it must not borrow the caller module's admission. And a demanded disposition
+/// with NO carried identity REFUSES (NoOpinion) instead of manufacturing
+/// MapKeyStructuralDeclaredNotAdmitted -> OrdinaryInsert.
+mod key_retention_disposition_controls_tests {
+    use std::rc::Rc;
+
+    use crate::std_decl_ref::{DeclField, DeclarationRef};
+    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
+
+    fn carried_leaf(name: &str, owner_module: &str, declared_name: &str) -> Rc<Node> {
+        let mut n = (*make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            name.to_string(),
+            no_span(),
+        ))
+        .clone();
+        n.name = name.to_string();
+        n.declaration = Some(Rc::new(DeclarationRef {
+            module_path: owner_module.to_string(),
+            decl_name: declared_name.to_string(),
+            field: Rc::new(DeclField::WholeDeclaration),
+        }));
+        Rc::new(n)
+    }
+
+    fn uncarried_leaf(name: &str) -> Rc<Node> {
+        let mut n = (*make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            name.to_string(),
+            no_span(),
+        ))
+        .clone();
+        n.name = name.to_string();
+        n.declaration = None;
+        Rc::new(n)
+    }
+
+    fn disposition(ty: Rc<Node>, owner_module: &str) -> String {
+        crate::v1_compiler_emit_rust::map_key_retention_disposition_for_type(
+            ty,
+            Rc::new(im::Vector::new()),
+            "P".to_string(),
+            Rc::new(im::HashMap::new()),
+            owner_module.to_string(),
+        )
+    }
+
+    #[test]
+    fn a_demanded_disposition_with_no_carried_identity_refuses() {
+        // RED hook: fabricating MapKeyStructuralDeclaredNotAdmitted on Absent answers this
+        // with "v1_rt::KeyRetention::OrdinaryInsert"; the fail-closed reading REFUSES.
+        let refused = disposition(uncarried_leaf("Widgety"), "control/disposition");
+        assert!(
+            refused.contains("EMIT REFUSED"),
+            "a demanded disposition with no carried declaration must refuse, got {refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_carried_identity_answers_the_admitted_retention() {
+        // Positive control: the very node the judgment admits, consulted by its OWN identity.
+        let d = disposition(
+            carried_leaf("Whatever", "v2.std.node", "NodeOccurrence"),
+            "control/disposition",
+        );
+        assert_eq!(
+            d, "v1_rt::KeyRetention::AdmittedRetention",
+            "the judgment is asked with the carried identity and admits"
+        );
+    }
+
+    #[test]
+    fn a_foreign_homonym_never_borrows_the_caller_module_admission() {
+        // Discriminating for P1-2: caller module `v2.std.node` + leaf spelling
+        // `NodeOccurrence` answers Admitted in the roster; the TYPE here is carried from
+        // `control/homonym`. Asking the judgment under the caller module and the spelling
+        // (the deleted reading) leaks AdmittedRetention; the carried identity does not.
+        let d = disposition(
+            carried_leaf("NodeOccurrence", "control/homonym", "NodeOccurrence"),
+            "v2.std.node",
+        );
+        assert_eq!(
+            d, "v1_rt::KeyRetention::OrdinaryInsert",
+            "the unadmitted carrier must answer structurally, never through the caller's roster"
+        );
+    }
+}
+
+#[cfg(test)]
 mod key_retention_call_entry_tests {
     use super::*;
 
@@ -18148,14 +18262,30 @@ mod key_retention_call_entry_tests {
     // binder nothing answers and the located refusal fires: this control goes red, not quiet.
     #[test]
     fn demanded_callee_under_a_frameless_generic_caller_is_answered_by_the_checkers_stamp() {
+        // The premise, asserted rather than assumed (P2): the relay is FRAMELESS because
+        // its own body writes nothing -- it carries NO key-retention demand at all. Under
+        // transitive demand propagation a U would otherwise be manufactured here, the
+        // relay would get a frame, and this control would silently stop testing what its
+        // name says. The demand lives ONLY on the demanded sink.
+        assert_eq!(
+            kgr_demand_of("kgr_free_relay"),
+            Vec::<String>::new(),
+            "the frameless relay must carry an EMPTY key-retention demand: it writes nothing itself"
+        );
+        assert_eq!(
+            kgr_demand_of("kgr_sink"),
+            vec!["K2".to_string()],
+            "the demanded sink carries its own binder demand"
+        );
         let (value, peak) = kgr_run("kgr_relay_without_frame_is_answered_by_the_checkers_stamp");
         assert!(
             matches!(value, Value::Bool(true)),
             "the demanded sink's writes must keep the representative with no frame above it"
         );
-        assert!(
-            peak >= 1,
-            "the callee's own frame must still install from the checker's stamped instantiation"
+        assert_eq!(
+            peak, 1,
+            "EXACTLY ONE frame installs across the run -- the sink's own, from the checker's
+             stamped instantiation; a second frame means the relay is not frameless after all"
         );
     }
 
@@ -18300,6 +18430,7 @@ mod key_retention_call_entry_tests {
         )
         .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
         let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        super::key_retention_probe_reset();
         let value = super::evaluate_entry(
             &ctx,
             "kgr_two_instantiations_one_call_site_distinct_results",
@@ -18472,6 +18603,43 @@ mod key_retention_call_entry_tests {
             demands,
             vec!["K".to_string()],
             "the genuine generic method-write on a Map<K, Int> keeps its binder demand"
+        );
+    }
+
+    #[test]
+    fn a_map_payload_on_a_string_keyed_write_lends_no_binder_demand() {
+        // P1-3 control: the Map<P, Int> RIDES the write as the value of a String-keyed
+        // insert. Payload never carries the written key, so P must not appear. RED hook:
+        // letting the value operand speak again (the deleted every-child fold) makes P a
+        // demanded binder.
+        assert_eq!(
+            kgr_demand_of("kgr_payload_map_under_string_keyed_write"),
+            Vec::<String>::new(),
+            "a Map<P, Int> supplied only as the VALUE of a String-keyed insert lends no P demand"
+        );
+    }
+
+    #[test]
+    fn a_permuted_named_write_still_demands_its_key_binder() {
+        // P1-3 control: named arguments authored out of position (value: before key: before
+        // m:). Operands are selected by RESOLVED correspondence, so the binder demand is
+        // exactly Q. RED hook: authored-index-1 guessing reads the value operand and the
+        // demand lands wrong (empty, or on v's binder).
+        assert_eq!(
+            kgr_demand_of("kgr_permuted_named_write"),
+            vec!["Q".to_string()],
+            "permuted named arguments must not defeat the key-binder demand"
+        );
+    }
+
+    #[test]
+    fn a_permuted_named_map_payload_still_lends_no_binder_demand() {
+        // P1-3 control, both directions at once: permuted named call AND a map-valued
+        // payload. Neither the reordering nor the payload may manufacture a P demand.
+        assert_eq!(
+            kgr_demand_of("kgr_payload_map_permuted_named_write"),
+            Vec::<String>::new(),
+            "a permuted named call still refuses to let the map payload lend P"
         );
     }
 

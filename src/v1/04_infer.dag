@@ -3310,13 +3310,51 @@ fn map_key_retention_operand_key_generics(operand: Node, generics: List<String>)
   }
 }
 
+// P1-3: key-carrying slots of a write call, read from the RESOLVED application plan.
+// The written key ("key"), the written map ("m"/"map"/"acc") and the merge source maps
+// ("base"/"overlay") may lend a key binder; a payload operand ("value", "entry") never
+// may: a Map<K, Int> supplied only as the VALUE of a String-keyed insert is data flowing
+// through the write, not the written key, and its binder must not acquire a key-retention
+// demand. Identity is the plan step's formal identity (the builtin plan stamps
+// "'<param>' of <func>"), so named and permuted calls select operands by RESOLVED
+// correspondence, never by authored position.
+fn map_key_retention_key_carrying_formal_identity(identity: String) -> Bool {
+  starts_with(s: identity, prefix: "'key' of ")
+    || starts_with(s: identity, prefix: "'m' of ")
+    || starts_with(s: identity, prefix: "'map' of ")
+    || starts_with(s: identity, prefix: "'acc' of ")
+    || starts_with(s: identity, prefix: "'base' of ")
+    || starts_with(s: identity, prefix: "'overlay' of ")
+}
+
+fn map_key_retention_write_call_plan(node: Node) -> List<ResolvedCallFormal> {
+  match node.expr_data {
+    ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } }, descent_evidence: _ } => plan
+    _ => []
+  }
+}
+
 fn map_key_retention_write_key_generics(node: Node, generics: List<String>, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let spelling = map_key_retention_call_spelling(node: node)
   let own = if is_map_key_write_operation_spelling(name: spelling) {
-    match map_key_retention_write_operand(node: node, index: 1) {
-      Absent => []
-      Present { value: operand } => map_key_retention_operand_key_generics(operand: operand, generics: generics)
-    }
+    // P1-3: the key-side operands come from the resolved application plan (key + written
+    // map slots), not from authored argument index 1: a permuted named call put the
+    // payload at position 1 and the key elsewhere, so the authored index was a guess.
+    // A write call whose semantics never resolved contributes NOTHING: unresolved
+    // correspondence decides nothing (fail closed), it does not fall back to a guess.
+    map_key_retention_write_call_plan(node: node) |> fold(init: [], f: (acc, step) =>
+      if !map_key_retention_key_carrying_formal_identity(identity: step.formal.parameter_identity) {
+        acc
+      } else {
+        match step.matched_argument_index {
+          Absent => acc
+          Present { value: idx } =>
+            match map_key_retention_write_operand(node: node, index: idx) {
+              Absent => acc
+              Present { value: operand } => v1_union_string_names(base: acc, extra: map_key_retention_operand_key_generics(operand: operand, generics: generics))
+            }
+        }
+      })
   } else {
     []
   }
@@ -3338,26 +3376,42 @@ fn v1_key_retention_demand_for_fn(
   if depth > 3 { return [] }
   let spelling = map_key_retention_call_spelling(node: body)
   let here = if is_map_key_write_operation_spelling(name: spelling) {
-    let direct = body.children |> fold(init: [], f: (acc, child) =>
-      let found = match child.inferred {
-        Present { value: Resolved { node: ty } } =>
-          match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
-            MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: ty, retention_names: generic_param_names) {
-              Present { value: binder } => [binder]
+    // P1-3: the direct walk asks ONLY the key-carrying operands selected by the resolved
+    // application plan. Folding every child let a Map<K, Int> that merely RIDES the write
+    // as the value of a String-keyed insert lend K: the value operand is payload, and
+    // payload never carries the written key. Unresolved semantics => no direct demand
+    // (the secondary walk below is plan-gated too); fail closed, never guess.
+    let direct = map_key_retention_write_call_plan(node: body) |> fold(init: [], f: (acc, step) =>
+      if !map_key_retention_key_carrying_formal_identity(identity: step.formal.parameter_identity) {
+        acc
+      } else {
+        let found = match step.matched_argument_index {
+          Absent => []
+          Present { value: idx } =>
+            match map_key_retention_write_operand(node: body, index: idx) {
               Absent => []
+              Present { value: child } => match child.inferred {
+                Present { value: Resolved { node: ty } } =>
+                  match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
+                    MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: ty, retention_names: generic_param_names) {
+                      Present { value: binder } => [binder]
+                      Absent => []
+                    }
+                    _ => []
+                  }
+                _ => map_key_retention_binder_from_param_name(
+                  operand: child,
+                  value_params: value_params,
+                  generic_param_names: generic_param_names,
+                  source_indices: source_indices,
+                  local_inits: local_inits,
+                  depth: 0
+                )
+              }
             }
-            _ => []
-          }
-        _ => map_key_retention_binder_from_param_name(
-          operand: child,
-          value_params: value_params,
-          generic_param_names: generic_param_names,
-          source_indices: source_indices,
-          local_inits: local_inits,
-          depth: 0
-        )
-      }
-      v1_union_string_names(base: acc, extra: found))
+        }
+        v1_union_string_names(base: acc, extra: found)
+      })
     if (direct |> count) == 0 {
       let key_generics = map_key_retention_write_key_generics(node: body, generics: generic_param_names, source_indices: source_indices)
       value_params |> fold(init: [], f: (a, p) =>
