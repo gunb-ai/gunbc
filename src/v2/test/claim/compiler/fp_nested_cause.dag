@@ -1,0 +1,26 @@
+module v2.test.claim.compiler.fp_nested_cause
+
+import std.types { Bool }
+import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
+import v2.test.fixture.fp_nested_callee { NestedHolder }
+
+fn consume_name(n: QualifiedName) -> Bool {
+  qualified_name_to_dotted_string(qn: n) == "a.b"
+}
+
+fn consume_holder(h: NestedHolder) -> Bool {
+  qualified_name_to_dotted_string(qn: h.meta.name) == "a.b"
+}
+
+test fn nested_second_projection_in_argument_position() -> Bool {
+  consume_name(n: v2.test.fixture.fp_nested_callee.get_nested().meta.name)
+}
+
+test fn nested_second_projection_in_typed_let() -> Bool {
+  let s: QualifiedName = v2.test.fixture.fp_nested_callee.get_nested().meta.name
+  qualified_name_to_dotted_string(qn: s) == "a.b"
+}
+
+test fn nested_first_projection_alone_is_the_absent_arm() -> Bool {
+  consume_holder(h: v2.test.fixture.fp_nested_callee.get_nested().meta)
+}
