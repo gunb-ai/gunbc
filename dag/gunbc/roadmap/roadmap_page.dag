@@ -19,6 +19,8 @@ import gunbc.site.dependency_graph { DependencyGraphItem, dependency_graph_inter
 
 import gunbc.planning.plan { plan, results }
 import gunbc.planning.ledger { GoalStanding, goal_ledger }
+import gunbc.planning.piece { Plan }
+import gunbc.planning.result { Result }
 import gunbc.principal_mention { principal_mention_read, principal_mention_markdown }
 import extdeps.uri { uri_wire }
 import gunbc.site.controls { site_client_path }
@@ -2449,12 +2451,16 @@ fn goal_standing_markup(row: GoalStanding) -> Fragment {
   ])
 }
 
-fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>, receipt_mismatched: List<RoadmapNodeId>) -> Fragment {
-  let done = fold(accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let held = fold(withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let mismatched = fold(receipt_mismatched, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let rows = goal_ledger(given: plan, results: results, done: done, withheld: held, mismatched: mismatched)
+fn goals_ledger_markup_over(goals: DailyGoals) -> Fragment {
+  let done = fold(goals.accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let held = fold(goals.withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let mismatched = fold(goals.receipt_mismatched, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
+  let rows = goal_ledger(given: goals.given, results: goals.results, done: done, withheld: held, mismatched: mismatched)
   el_class("section", "goals-ledger", concat([el("h2", [txt("Goals")])], map(rows, row => goal_standing_markup(row: row))))
+}
+
+fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>, receipt_mismatched: List<RoadmapNodeId>) -> Fragment {
+  goals_ledger_markup_over(goals: DailyGoals { given: plan, results: results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched })
 }
 
 fn roadmap_page_for_doc(
@@ -2600,9 +2606,18 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
   )
 }
 
+type DailyGoals {
+  given: Plan
+  results: List<Result>
+  accepted: List<RoadmapNodeId>
+  withheld: List<RoadmapNodeId>
+  receipt_mismatched: List<RoadmapNodeId>
+}
+
 type DailyWorkspaceProjection {
   workspace: DailyWorkspaceView
   edges: List<RoadmapEdge>
+  goals: DailyGoals
   refusal: String?
 }
 
@@ -2623,7 +2638,7 @@ fn daily_workspace_projection(
         attempts: attempts, attempts_refused: attempts_refused, standings: standings,
         launch: launch, stale_nodes: stale_nodes, profiles: profiles, include_all: true,
       ),
-      edges: [], refusal: Present { value: detail },
+      edges: [], goals: DailyGoals { given: plan, results: results, accepted: [], withheld: [], receipt_mismatched: [] }, refusal: Present { value: detail },
     }
     RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => DailyWorkspaceProjection {
       workspace: daily_workspace_view_of_for_accepted(
@@ -2632,7 +2647,9 @@ fn daily_workspace_projection(
         attempts: attempts, attempts_refused: attempts_refused, standings: standings,
         launch: launch, stale_nodes: stale_nodes, profiles: profiles, include_all: true,
       ),
-      edges: doc_all_edges(doc: doc), refusal: none,
+      edges: doc_all_edges(doc: doc),
+      goals: DailyGoals { given: plan, results: results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched },
+      refusal: none,
     }
   }
 }
@@ -2646,7 +2663,7 @@ fn daily_workspace_page_from_projection(
     ws: projection.workspace, edges: projection.edges,
     main_prefix: match projection.refusal {
       Present { value: detail } => [roadmap_authority_refusal_markup(detail: detail)]
-      Absent => []
+      Absent => [goals_ledger_markup_over(goals: projection.goals)]
     },
     stylesheet: stylesheet, source: source,
   )
