@@ -98,7 +98,11 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
     Present { value: _ } => view
     Absent =>
       if !shared_input_demanded(view: view, name: name) {
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
+        let next = match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: shared_input_held(view: view)) {
+          PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
+          PopulationMemberRead { member: member } => SharedInputPresent { member: member }
+        }
+        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
       } else {
         let held = shared_input_held(view: view)
         let next = match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held) {
