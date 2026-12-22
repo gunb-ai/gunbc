@@ -2,6 +2,7 @@
 // Source module: v1.compiler.infer_env
 
 use self::BareOccurrenceBinding::*;
+use self::FullPathTypeRead::*;
 use self::GlobalBareLookupState::*;
 use self::OwnerImportRead::*;
 use self::TypeNodeDeclarationReading::*;
@@ -1525,6 +1526,63 @@ pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>
         declaration: n.declaration.clone(),
         expr_data: n.expr_data.clone(),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum FullPathTypeRead {
+    FptFound { decl: Rc<Node> },
+    FptFoundOther { kind: String },
+    FptMissing { qualified_name: String },
+}
+
+pub fn census_declaration_kind_label(n: Rc<Node>) -> String {
+    match n.module_item_kind.clone() {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => "function".to_string(),
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => "data value".to_string(),
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => "service".to_string(),
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => "resource".to_string(),
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => {
+            "unrecognized module item".to_string()
+        }
+        crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => {
+            "non-declaration node".to_string()
+        }
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+            if (n.connective.clone() == Connective::Disj) {
+                "variant".to_string()
+            } else {
+                "type".to_string()
+            }
+        }
+    }
+}
+
+pub fn is_type_denoting_census_declaration(n: Rc<Node>) -> bool {
+    match n.module_item_kind.clone() {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
+        _ => false,
+    }
+}
+
+pub fn read_full_path_type(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    qualified_name: String,
+) -> Rc<FullPathTypeRead> {
+    match v1_rt::map_get(&census, qualified_name.clone()) {
+        Some(decl) => {
+            if is_type_denoting_census_declaration(decl.clone()) {
+                Rc::new(FullPathTypeRead::FptFound { decl: decl.clone() })
+            } else {
+                Rc::new(FullPathTypeRead::FptFoundOther {
+                    kind: census_declaration_kind_label(decl.clone()),
+                })
+            }
+        }
+        std::option::Option::None => Rc::new(FullPathTypeRead::FptMissing {
+            qualified_name: qualified_name.clone(),
+        }),
+    }
 }
 
 pub fn lookup_qualified_module_projection(

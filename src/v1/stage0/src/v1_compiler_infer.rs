@@ -36264,6 +36264,337 @@ pub fn census_duplicate_provider_diagnostics(
     }
 }
 
+pub fn annotation_full_path_direct_read_diagnostics(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    typed_modules: Rc<Vec<Rc<TypedModule>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for typed_module in typed_modules.iter().cloned() {
+            __result.extend(
+                (*{
+                    let module_path = crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        typed_module.module.clone(),
+                    );
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for item in typed_module.items.clone().iter().cloned() {
+                            __result.extend(
+                                (*annotation_node_reference_errors(
+                                    census.clone(),
+                                    module_path.clone(),
+                                    item.clone(),
+                                    source_indices.clone(),
+                                ))
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    })
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn annotation_inferred_type_channel(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let declared = match node.inferred.clone() {
+            Some(inf) => crate::v1_std_core::inferred_to_node(inf.clone()),
+            std::option::Option::None => std::option::Option::None,
+        };
+        match declared.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(te) => annotation_type_expr_reference_errors(
+                census,
+                module_name,
+                te.clone(),
+                source_indices,
+            ),
+        }
+    }
+}
+
+pub fn annotation_body_position_errors(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let ann = match node.type_annotation.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(te) => annotation_type_expr_reference_errors(
+                census.clone(),
+                module_name.clone(),
+                te.clone(),
+                source_indices.clone(),
+            ),
+        };
+        let ps = Rc::new({
+            let mut __result = Vec::new();
+            for p in node.params.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_param_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        p.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let kids = Rc::new({
+            let mut __result = Vec::new();
+            for c in node.children.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_body_position_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        c.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let nested = match node.body.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(b) => annotation_body_position_errors(
+                census.clone(),
+                module_name.clone(),
+                b.clone(),
+                source_indices.clone(),
+            ),
+        };
+        v1_rt::concat(
+            ann.clone(),
+            v1_rt::concat(ps.clone(), v1_rt::concat(kids.clone(), nested.clone())),
+        )
+    })
+}
+
+pub fn annotation_node_reference_errors(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let direct = match item.type_annotation.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(te) => annotation_type_expr_reference_errors(
+                census.clone(),
+                module_name.clone(),
+                te.clone(),
+                source_indices.clone(),
+            ),
+        };
+        let declared_return = annotation_inferred_type_channel(
+            census.clone(),
+            module_name.clone(),
+            item.clone(),
+            source_indices.clone(),
+        );
+        let in_params = Rc::new({
+            let mut __result = Vec::new();
+            for p in item.params.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_param_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        p.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let in_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in item.children.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_node_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        c.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let in_body = match item.body.clone() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(b) => annotation_body_position_errors(
+                census.clone(),
+                module_name.clone(),
+                b.clone(),
+                source_indices.clone(),
+            ),
+        };
+        v1_rt::concat(
+            direct.clone(),
+            v1_rt::concat(
+                declared_return.clone(),
+                v1_rt::concat(
+                    in_params.clone(),
+                    v1_rt::concat(in_children.clone(), in_body.clone()),
+                ),
+            ),
+        )
+    })
+}
+
+pub fn annotation_type_expr_reference_errors(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    expr: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let here = annotation_reference_errors(
+            census.clone(),
+            module_name.clone(),
+            crate::v1_std_core::authored_name_at(source_indices.clone(), expr.clone()),
+            expr.span.clone(),
+        );
+        let in_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in expr.children.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_type_expr_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        c.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let in_params = Rc::new({
+            let mut __result = Vec::new();
+            for p in expr.params.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_param_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        p.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let in_declared = annotation_inferred_type_channel(
+            census.clone(),
+            module_name.clone(),
+            expr.clone(),
+            source_indices.clone(),
+        );
+        v1_rt::concat(
+            here.clone(),
+            v1_rt::concat(
+                in_children.clone(),
+                v1_rt::concat(in_params.clone(), in_declared.clone()),
+            ),
+        )
+    })
+}
+
+pub fn annotation_param_reference_errors(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    param: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let in_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in param.children.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_type_expr_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        c.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let in_params = Rc::new({
+            let mut __result = Vec::new();
+            for p in param.params.clone().iter().cloned() {
+                __result.extend(
+                    (*annotation_param_reference_errors(
+                        census.clone(),
+                        module_name.clone(),
+                        p.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(in_children.clone(), in_params.clone())
+    })
+}
+
+pub fn annotation_reference_errors(
+    census: Rc<HashMap<String, Rc<Node>>>,
+    module_name: String,
+    name: String,
+    span: Rc<SourceSpan>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    if ((name.clone() == "".to_string()) || !v1_rt::contains(name.clone(), ".".to_string())) {
+        Rc::new(vec![])
+    } else {
+        match (*crate::v1_compiler_infer_env::read_full_path_type(census, name.clone())).clone() {
+    crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing { qualified_name: qualified_name, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
+    qualified_name: qualified_name.clone(),
+    detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it".to_string(),
+    span: span.clone(),
+}), module_name.clone())]),
+    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { kind: found_kind, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
+    qualified_name: name.clone(),
+    detail: v1_rt::concat("it names a ".to_string(), v1_rt::concat(found_kind.clone(), ", not a type".to_string())),
+    span: span.clone(),
+}), module_name.clone())]),
+}
+    }
+}
+
 pub fn symbol_index_with_bare_fill(
     closure: Rc<SymbolIndex>,
     tree: Rc<SymbolIndex>,
@@ -45543,28 +45874,35 @@ pub fn typecheck_with_provider_roots(
                             source_indices.clone(),
                         ),
                         v1_rt::concat(
-                            v1_rt::concat(
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in diag_chunks.iter().cloned() {
-                                        __result.extend((*c.clone()).iter().cloned());
-                                    }
-                                    __result
-                                }),
-                                incompleteness_diagnostics.clone(),
-                            ),
-                            realization_profile_diagnostic(
-                                realization.clone(),
-                                provider_roots.clone(),
-                                graph.modules.clone(),
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in diag_chunks.iter().cloned() {
-                                        __result.extend((*c.clone()).iter().cloned());
-                                    }
-                                    __result
-                                }),
+                            annotation_full_path_direct_read_diagnostics(
+                                symbol_index.entries.clone(),
+                                modules.clone(),
                                 source_indices.clone(),
+                            ),
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    Rc::new({
+                                        let mut __result = Vec::new();
+                                        for c in diag_chunks.iter().cloned() {
+                                            __result.extend((*c.clone()).iter().cloned());
+                                        }
+                                        __result
+                                    }),
+                                    incompleteness_diagnostics.clone(),
+                                ),
+                                realization_profile_diagnostic(
+                                    realization.clone(),
+                                    provider_roots.clone(),
+                                    graph.modules.clone(),
+                                    Rc::new({
+                                        let mut __result = Vec::new();
+                                        for c in diag_chunks.iter().cloned() {
+                                            __result.extend((*c.clone()).iter().cloned());
+                                        }
+                                        __result
+                                    }),
+                                    source_indices.clone(),
+                                ),
                             ),
                         ),
                     ),
