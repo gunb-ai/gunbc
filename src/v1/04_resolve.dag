@@ -459,12 +459,7 @@ fn resolve_generic_use_decl(env: TypeEnv, n: Node) -> Node {
       v1.compiler.infer_env.FptFound { decl: decl } =>
         if decl.params |> count > 0 { decl }
         else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
-      v1.compiler.infer_env.FptFoundArm { owner: owner, arm: _ } =>
-        if owner.params |> count > 0 { owner }
-        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: owner, brand: brand) }
-      v1.compiler.infer_env.FptFoundOther { decl: decl, kind: _ } =>
-        if decl.params |> count > 0 { decl }
-        else { resolve_paramless_generic_use_decl(env: env, n: n, decl: decl, brand: brand) }
+      v1.compiler.infer_env.FptFoundOther { kind: _ } => n
       v1.compiler.infer_env.FptMissing { qualified_name: _ } => n
     }
   } else {
@@ -864,8 +859,7 @@ fn missing_generic_args_diagnostics(n: Node, env: TypeEnv, module_name: String) 
     if contains(type_name, ".") {
       match v1.compiler.infer_env.read_full_path_type(census: env.symbol_index.entries, qualified_name: type_name) {
         v1.compiler.infer_env.FptFound { decl: d } => if d.params |> count > 0 { [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: d.params |> count, got: 0, span: n.span }, module_name: module_name)] } else { [] }
-        v1.compiler.infer_env.FptFoundArm { owner: owner, arm: _ } => if owner.params |> count > 0 { [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: owner.params |> count, got: 0, span: n.span }, module_name: module_name)] } else { [] }
-        v1.compiler.infer_env.FptFoundOther { decl: _, kind: _ } => []
+        v1.compiler.infer_env.FptFoundOther { kind: _ } => []
         v1.compiler.infer_env.FptMissing { qualified_name: _ } => []
       }
     } else {
@@ -1312,16 +1306,7 @@ fn qualified_reference_with_declaration(n: Node, type_name: String, env: TypeEnv
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
         }
-      v1.compiler.infer_env.FptFoundArm { owner: selected, arm: _ } =>
-        match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
-          Present { value: d } => node_with_declaration(n: n, declaration: d)
-          Absent => n
-        }
-      v1.compiler.infer_env.FptFoundOther { decl: selected, kind: _ } =>
-        match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
-          Present { value: d } => node_with_declaration(n: n, declaration: d)
-          Absent => n
-        }
+      v1.compiler.infer_env.FptFoundOther { kind: _ } => n
       v1.compiler.infer_env.FptMissing { qualified_name: _ } => n
     }
   }
