@@ -25,7 +25,7 @@ import v2.compiler.fold_lowering { FoldRealization, FoldRealizesDeclaration, Fol
 import v2.std.qualified_name { QualifiedName, optional_declaration_identity, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_init, qualified_name_last_segment, qualified_name_to_dotted_string, qualified_name_snoc, declaration_reference_node, declaration_reference_path_optional, parameter_reference_node, qualified_name_spine_segment_nodes, lexical_reference_node, declaration_denotation_of_type, declaration_denotation_is_optional }
 import v2.std.resolution_policy { ImportScoped, NameResolutionPolicy, NamespaceOnlyY, default_name_resolution_policy }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_declarations, symbol_index_edge_introduces_no_declarations }
-import v2.std.symbol_index { symbol_index_candidate_category, ExcludedCandidate, symbol_index_enclosing_declaration_paths, symbol_index_entry_at, LexicalAmbiguous, LexicalBindingCandidate, LexicalHit, LexicalLookup, LexicalUnbound, SymbolIndex, empty_symbol_index, GlobalBareHit, GlobalBareLookupAmbiguous, GlobalBareLookupUnbound, symbol_index_absolute_candidates, RecordTypePayload, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declares_resource_at, symbol_index_global_unique_lookup, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, symbol_index_declaring_path_of, symbol_index_lexical_eligible, symbol_index_lexical_eligible_declared_payload, symbol_index_lexical_lookup, symbol_index_lexical_lookup_for, symbol_index_lexical_lookup_for_declared_payload, symbol_index_declared_binders_at, symbol_index_declared_type_params_at, symbol_index_lookup, symbol_index_renaming_alias_at, type_decl_member_shape, type_decl_member_child_walk, TypeDeclChildrenInherited, TypeDeclChildrenTypeOccurrence, TypeDeclChildWalk, symbol_index_owning_module_of, EligibleLookup, ExcludedByCategory, LexicalEligibility, symbol_index_lexical_eligibility }
+import v2.std.symbol_index { symbol_index_candidate_category, ExcludedCandidate, symbol_index_enclosing_declaration_paths, symbol_index_entry_at, LexicalAmbiguous, LexicalBindingCandidate, LexicalHit, LexicalLookup, LexicalUnbound, SymbolIndex, empty_symbol_index, GlobalBareHit, GlobalBareLookupAmbiguous, GlobalBareLookupUnbound, symbol_index_absolute_candidates, RecordTypePayload, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declares_resource_at, symbol_index_global_unique_lookup, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, symbol_index_declaring_path_of, symbol_index_lexical_eligible, symbol_index_lexical_eligible_declared_payload, symbol_index_lexical_lookup, symbol_index_lexical_lookup_for, symbol_index_lexical_lookup_for_declared_payload, symbol_index_declared_binders_at, symbol_index_declared_type_params_at, symbol_index_bound_declarings, symbol_index_lookup, symbol_index_renaming_alias_at, type_decl_member_shape, type_decl_member_child_walk, TypeDeclChildrenInherited, TypeDeclChildrenTypeOccurrence, TypeDeclChildWalk, symbol_index_owning_module_of, EligibleLookup, ExcludedByCategory, LexicalEligibility, symbol_index_lexical_eligibility }
 import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, positional_child_target_nodes, BinderTypeEdge, core_edge, MapLiteralEntriesEdge, labeled_core_is, named_edges, positional_child_count, positional_edges, Arrow, Atom, Bind, Branch, Instantiation, Loop, Value, ComputationNode, Conj, Disj, Edge, Match, Authored, Node, NodeFold, Positional, Symbol, Transform, TypeNode, fold_node, LoopCarrierBinder, LoopRealizedDeclaration, loop_edge_role, symbol_intern_lexeme, symbol_lexeme, arrow_domain_binds_a_name, AdmitCallersEdge, edge_label_of, node_with_occurrence_id, symbol_eq, labeled_named_is, well_formed, LoopBoundMeasure, MatchArmPatternEdge, MatchArmScopeExitEdge, ArrowSignatureOrderEdge, edge_is_core, StructuralLabel, label_sort_key, ConstructTagEdge, ArrowBodyEdge, BinderDefaultEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, match_positional_slot, node_child_slots, NotADeclaration }
 import v2.std.type_binder { ArgumentInhabitsKind, ArgumentLiteralUnjudged, ArgumentOutsideKind, ArgumentForwardedKindDiffers, ArgumentForwardedUnkinded, ArgumentForwardedUnresolved, KindInhabitance, KindUnresolved, TypeApplicationArityMismatch, TypeApplicationConformance, TypeApplicationConforms, TypeApplicationKindNotInhabited, TypeApplicationKindUnresolved, TypeApplicationForwardedParameterUnkinded, TypeApplicationForwardedParameterKindDiffers, TypeApplicationForwardedParameterUnresolved, TypeApplicationBinderOrderMalformed, type_application_conformance, type_binder_atom_identity_optional, type_param_kind_optional, GenericTypeDecl, PlainTypeDecl, type_decl_view, edge_is_cast_target, edge_is_type_annotation, edge_is_type_alias, edge_is_type_body, edge_is_type_params, type_binder_first_mislabelled, type_binder_labels_conform, type_param_names, binder_conj_names, kinded_type_param_names, type_binder_target_of, type_param_order }
 import v2.std.node_query { declared_field_list, node_is_coproduct, field_projection_edge_field_optional, field_projection_optional, binder_node_edge, binder_node_parts, declared_field_from_edge, member_edge_type_node, NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup, construct_tag_reading, ConstructTagAuthored, ConstructTagElided, NotAConstruct, construct_tag_optional, field_projection_node, construct_tag_path_optional, declared_field_named, find_named_child, is_wildcard_pattern, pattern_wildcard_name, find_core_child }
@@ -2007,8 +2007,8 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: Node, identity: Symbo
         ScopeUnbound =>
           match resolve_type_parameter_value_reading(ctx: ctx, identity: identity) {
             Present { value: path } =>
-              match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: path) {
-                Present { value: _ } =>
+              match type_param_reading_is_declared(index: ctx.namespace.symbol_index, param_path: path) {
+                true =>
                   Accepted {
                     value: resolved_atom_recorded(
                       node: parameter_reference_node(qn: path, occurrence_id: n.occurrence_id),
@@ -2017,7 +2017,7 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: Node, identity: Symbo
                     ),
                     diagnostics: pending
                   }
-                Absent =>
+                false =>
                   Rejected {
                     diagnostics: rejected_with_pending(
                       pending: pending,
@@ -3735,27 +3735,33 @@ fn resolve_kind_inhabitance(ctx: ResolveContext, declaration: QualifiedName, arg
   }
 }
 
-fn resolve_kind_declaring_path_optional(ctx: ResolveContext, from: QualifiedName, kind: Node) -> Optional<QualifiedName> {
+type KindPathReading
+  = KindPathRead { path: QualifiedName }
+  | KindPathExcluded
+  | KindPathAbsent
+
+fn resolve_kind_path_reading(ctx: ResolveContext, from: QualifiedName, kind: Node) -> KindPathReading {
   match type_binder_atom_identity_optional(n: kind) {
-    Absent => optional_absent()
+    Absent => KindPathAbsent
     Present { value: kind_name } =>
-      match symbol_index_lexical_lookup_for(
+      match symbol_index_lexical_eligibility(
         index: ctx.namespace.symbol_index,
         position: from,
         name: kind_name,
         required: TypeOccurrence
       ) {
-        LexicalHit { node: _, path: kind_binding } =>
+        EligibleLookup { lookup: LexicalHit { node: _, path: kind_binding } } =>
           match symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: kind_binding) {
-            MentionDeclaringUnavailable => optional_absent()
-            MentionDeclaringContested { claimants: _ } => optional_absent()
-            MentionDeclaringUnique { declaring: kind_path } => optional_present(value: kind_path)
+            MentionDeclaringUnique { declaring: kind_path } => KindPathRead { path: kind_path }
+            MentionDeclaringUnavailable => KindPathAbsent
+            MentionDeclaringContested { claimants: _ } => KindPathAbsent
           }
-        LexicalAmbiguous { candidates: _ } => optional_absent()
-        LexicalUnbound => optional_absent()
+        EligibleLookup { lookup: _ } => KindPathAbsent
+        ExcludedByCategory { required: _, excluded: _ } => KindPathExcluded
       }
   }
 }
+
 fn resolve_forwarded_parameter_kind_matches(ctx: ResolveContext, required_from: QualifiedName, argument: Node, kind: Node) -> KindInhabitance {
   match type_binder_atom_identity_optional(n: argument) {
     Absent => ArgumentForwardedUnresolved
@@ -3772,12 +3778,14 @@ fn resolve_forwarded_parameter_kind_matches(ctx: ResolveContext, required_from: 
                   match type_param_kind_optional(binder: binder) {
                     Absent => ArgumentForwardedUnkinded
                     Present { value: supplied_kind } =>
-                      match resolve_kind_declaring_path_optional(ctx: ctx, from: owner_path, kind: supplied_kind) {
-                        Absent => ArgumentForwardedUnresolved
-                        Present { value: supplied_kind_path } =>
-                          match resolve_kind_declaring_path_optional(ctx: ctx, from: required_from, kind: kind) {
-                            Absent => ArgumentForwardedUnresolved
-                            Present { value: required_kind_path } =>
+                      match resolve_kind_path_reading(ctx: ctx, from: owner_path, kind: supplied_kind) {
+                        KindPathExcluded => ArgumentForwardedKindDiffers
+                        KindPathAbsent => ArgumentForwardedUnresolved
+                        KindPathRead { path: supplied_kind_path } =>
+                          match resolve_kind_path_reading(ctx: ctx, from: required_from, kind: kind) {
+                            KindPathExcluded => ArgumentForwardedKindDiffers
+                            KindPathAbsent => ArgumentForwardedUnresolved
+                            KindPathRead { path: required_kind_path } =>
                               if supplied_kind_path == required_kind_path {
                                 ArgumentInhabitsKind
                               } else {
@@ -4207,6 +4215,21 @@ fn type_param_value_binders(n: Node, declaring: DeclaringPosition) -> Map<Symbol
   }
 }
 
+fn type_param_reading_is_declared(index: SymbolIndex, param_path: QualifiedName) -> Bool {
+  match qualified_name_last_segment(qn: param_path) {
+    Present { value: name } =>
+      match symbol_index_declared_binders_at(index: index, qualified_path: qualified_name_init(qn: param_path)) {
+        Present { value: binders } =>
+          match type_binder_target_of(binders: binders, name: name) {
+            Present { value: _ } => true
+            Absent => false
+          }
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
 fn resolve_type_parameter_value_reading(ctx: ResolveContext, identity: Symbol) -> Optional<QualifiedName> {
   match lookup_chain(s: ctx.type_scope, name: identity) {
     Accepted { value: BoundInFrame { canonical: canonical, kind: TypeParameterFrame { binders: binders, owner: _ } }, diagnostics: _ } => map_lookup(m: binders, key: canonical)
@@ -4234,7 +4257,7 @@ fn resolve_type_param_binder(ctx: ResolveContext, binder: Node) -> ResolveNodeWa
           if diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol {
             resolve_type_param_binder_kind(ctx: ctx, binder: binder, identity: id)
           } else {
-            resolve_walk_refused_one(chain: diagnostics_singleton(d: type_param_shadows_visible_name_diagnostic(binder: binder)))
+            resolve_walk_refused_one(chain: d)
           }
         Accepted { value: _, diagnostics: _ } =>
           resolve_walk_refused_one(chain: diagnostics_singleton(d: type_param_shadows_visible_name_diagnostic(binder: binder)))
