@@ -4,15 +4,9 @@
 use self::CitedFigureStanding::*;
 use self::ScopeDecision::*;
 use self::ScopeFinding::*;
-use crate::extdeps_uri::UriScheme::File;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape,
-};
-pub use crate::std_decl_ref::declaration_ref_eq;
-pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -22,15 +16,15 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalAuthority {
-    pub uri: Rc<Uri>,
+    pub uri: Rc<crate::extdeps_uri::Uri>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ObservedReceipt {
-    receipt: Rc<DeclarationRef>,
+    receipt: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 impl ObservedReceipt {
-    pub fn receipt(&self) -> Rc<DeclarationRef> {
+    pub fn receipt(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         self.receipt.clone()
     }
 }
@@ -38,9 +32,15 @@ impl ObservedReceipt {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "_variant")]
 pub enum CitedFigureStanding {
-    CitedToAuthority { authority: Rc<ExternalAuthority> },
-    TranscribedUncited { read_obligation: NonEmptyStr },
-    ObservedByReceipt { observed: Rc<ObservedReceipt> },
+    CitedToAuthority {
+        authority: Rc<ExternalAuthority>,
+    },
+    TranscribedUncited {
+        read_obligation: crate::std_types::NonEmptyStr,
+    },
+    ObservedByReceipt {
+        observed: Rc<ObservedReceipt>,
+    },
 }
 
 pub fn observed_receipt(receipt: Rc<DeclarationRef>) -> Rc<ObservedReceipt> {
@@ -81,7 +81,7 @@ pub fn external_model_scope_law() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalSubjectRef {
-    pub declaration: Rc<DeclarationRef>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -106,7 +106,7 @@ pub fn external_subject_ref_eq(a: Rc<ExternalSubjectRef>, b: Rc<ExternalSubjectR
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FactCitation {
-    pub fact: Rc<DeclarationRef>,
+    pub fact: Rc<crate::std_decl_ref::DeclarationRef>,
     pub authority: Rc<ExternalAuthority>,
 }
 
@@ -121,27 +121,27 @@ pub fn external_model_scope_decision_kernel_note() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeclaredScopeFacts {
-    pub module: NonEmptyStr,
+    pub module: crate::std_types::NonEmptyStr,
     pub scope: Rc<ExternalModelScope>,
     pub product_fact_subjects: Rc<Vec<Rc<ExternalSubjectRef>>>,
-    pub consumer_coverage_rows: Rc<Vec<Rc<DeclarationRef>>>,
+    pub consumer_coverage_rows: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ScopeFinding {
     ForeignSubjectRow {
-        module: NonEmptyStr,
+        module: crate::std_types::NonEmptyStr,
         declared: Rc<ExternalSubjectRef>,
         foreign: Rc<ExternalSubjectRef>,
     },
     ConsumerCoverageInUpstream {
-        module: NonEmptyStr,
-        coverage_row: Rc<DeclarationRef>,
+        module: crate::std_types::NonEmptyStr,
+        coverage_row: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 impl ScopeFinding {
-    pub fn module(&self) -> NonEmptyStr {
+    pub fn module(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ScopeFinding::ForeignSubjectRow { module: __val, .. } => __val.clone(),
             ScopeFinding::ConsumerCoverageInUpstream { module: __val, .. } => __val.clone(),
@@ -260,15 +260,15 @@ pub fn external_model_scope_portfolio_decision(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DownstreamSupportRoster {
-    pub module: NonEmptyStr,
-    pub coverage_rows: Rc<Vec<Rc<DeclarationRef>>>,
+    pub module: crate::std_types::NonEmptyStr,
+    pub coverage_rows: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
 }
 
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
                 Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::File,
         locator: "DESIGN.md#3-single-authority".to_string(),
     }),

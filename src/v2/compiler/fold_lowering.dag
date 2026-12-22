@@ -327,7 +327,7 @@ fn collection_roster_primitive_call_signature_in(rows: std.types.List<Collection
   match std.algebra.fold_list(xs: rows, empty: std.optional.optional_absent(), cons: fn(acc, r) {
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if r.row.module_path + "." + r.row.decl_name == path { std.optional.optional_present(value: r) } else { acc }
+      std.optional.Absent => if concat(r.row.module_path as String, ".", r.row.decl_name as String) == path { std.optional.optional_present(value: r) } else { acc }
     }
   }) {
     std.optional.Absent => NotARosterPrimitiveCallRow
@@ -961,7 +961,7 @@ fn collection_roster_row_at(path: String) -> std.optional.Optional<CollectionRos
   std.algebra.fold_list(xs: collection_roster_rows, empty: std.optional.optional_absent(), cons: fn(acc, r) {
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if r.row.module_path + "." + r.row.decl_name == path { std.optional.optional_present(value: r) } else { acc }
+      std.optional.Absent => if concat(r.row.module_path as String, ".", r.row.decl_name as String) == path { std.optional.optional_present(value: r) } else { acc }
     }
   })
 }
