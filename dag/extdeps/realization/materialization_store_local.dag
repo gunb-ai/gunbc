@@ -1,161 +1,15 @@
 module extdeps.realization.materialization_store_local
 
-import std.retention {
-  AtCapacityDisposition,
-  AtCapacityUnobserved,
-  RefuseNewStore,
-  ReleasedNever,
-  CapacityBounded,
-  ByteCapacity,
-  ExactLimit,
-  ReplaceExisting,
-  LeastRecentlyUsed
-}
-import extdeps.shell
-import std.decl_ref { decl_ref }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFailureKind, FilesystemNotFound, FilesystemAlreadyExists, FilesystemPermissionDenied,
-  FilesystemOtherFailure, FilesystemNotDirectory, FilesystemCrossDevice,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  FilesystemCreateNew, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused,
-  FilesystemCreateKindUnrecognized,
-  filesystem_exact_read, filesystem_create_new, filesystem_failure_kind_name,
-  FilesystemLinkCreateNew, FilesystemLinked, FilesystemLinkTargetOccupied, FilesystemLinkCrossDevice,
-  FilesystemLinkRefused, FilesystemLinkKindUnrecognized, filesystem_link_create_new,
-  filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused,
-  FilesystemDirectorySubjectRefused, filesystem_listing_entry_names,
-  FilesystemDelete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused,
-  FilesystemDeleteKindUnrecognized, filesystem_delete, FilesystemListingObservation,
-}
-import std.decimal { decimal_digits_only }
-import std.fabric_blob {
-  FabricBlobReading, FabricBlobReadingOutcome, FabricBlobRead, FabricBlobReadRefused,
-  read_staged_fabric_blob, fabric_blob_reading_digest, fabric_blob_reading_size, fabric_blob_fault_text,
-}
-import std.checked_arithmetic { int_inclusive_max }
-import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import std.algebra { skip, empty_map, map_lookup, map_insert }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.cache.types { CacheInterfaceCatalogFacts, ContentAddressed, CatalogCasContentEncoding }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash, parse_content_hash }
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  ContentAddressLookup,
-  WriteOnce,
-  MissThenCreate,
-  StructuredArtifact,
-  PerHostFilesystem,
-  WriteThenCommit,
-  FilesystemPerms,
-  LocalDiskUs,
-  Strong,
-  OperatorObserved,
-  ToolchainChange,
-  ManualPurge,
-  Org,
-}
-import std.optional { Absent }
-import std.access { Permit, Deny }
-import std.effect_grant { Verb, Read, Write, NamespacePosition }
-import std.filesystem_path_grant { absolute_path_position }
-import std.materialization_ladder {
-  Frame, CacheProvider, provider_row, persistent_retention, CoversIdentities, ArtifactTier, ContentKeyed,
-  FrameDemand, LadderVerdict, RefusedNoProvider, materialization_ladder,
-}
-import std.artifact_store {
-  ArtifactStore, ArtifactRow, StoreConstruction, StoreReady, StoreRefusedRetention,
-  store_over_provider, store_refused, store_replacement_supported, store_put, StorePutOutcome, StorePutAdmitted, StorePutDidNotFit, StorePutAtCapacity, StorePutPolicyRefused,
-  store_get, StoreHit, StoreMiss, store_bytes_used,
-}
-import std.cache_identity { ArtifactKindId }
-import std.measure { ByteSize, byte_size, measure_count, measure_add, Second, second }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.durable_compare_and_set {
-  cas_attempt, CasOutcome, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  ExpectSlotAbsent, ExpectSlotGeneration, CasExpectation,
-  CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  cas_unreadable_slot_detail, CasUnreadableSlot, CasStoreFailure,
-  CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
-}
-import gunbc.durable_cas_file_store {
-  admit_cas_attempt, CasAttemptAdmitted, CasAttemptDigestMismatch, CasAttemptDigestIncomparable, CasAttemptKeyNotSlotAddressable,
-  file_compare_and_set_windowed, observe_cas_slot_state_windowed, DefaultAccessCreateOnly,
-  cas_generation_window, CasGenerationWindowAdmitted, CasGenerationWindowTooNarrow,
-  CasWindowReclamation, CasReclamationNotCommitted, CasAttemptAdmission,
-  cas_window_generations, CasWindowGenerations, CasWindowGenerationsListed, CasWindowGenerationsUnlisted,
-  cas_reclaim_below, CasGenerationWindow,
-  cas_verify_named_window_head, NamedWindowHeadCurrent, NamedWindowHeadMoved,
-}
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldReleaseRefusal, DurableHoldRecoveryRefusal,
-  HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  DurableHoldObservation, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
-  durable_hold_owner_equal, Fence, hold_fence_of, DurableHoldRef,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire_windowed, FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable, file_hold_ref,
-  file_hold_release_assess_windowed_at, FileHoldWindowedReleasePlanned, FileHoldWindowedReleaseNotEligible, FileHoldWindowedReleaseNamedHeadMoved,
-  file_hold_release_commit, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_recover_dead_holder_windowed, FileHoldWindowedDeadHolderRecovered, FileHoldWindowedDeadHolderHolderLive,
-  FileHoldWindowedDeadHolderHolderUnobservable, FileHoldWindowedDeadHolderNotEligible, FileHoldWindowedDeadHolderNamedHeadMoved,
-  FileHoldWindowedDeadHolderReleaseLost, FileHoldWindowedDeadHolderReleaseStoreUnavailable, FileHoldWindowedDeadHolderReleaseKeyNotAddressable,
-  hold_observation_of_cas,
-}
-import gunbc.process_hold_identity {
-  process_hold_text, process_hold_owner_read, ProcessHoldOwnerRead, ProcessHoldOwnerNamesNoProcess, ProcessHoldOwnerProcessUndecodable, ProcessHoldHolder,
-  self_process_identity, SelfIdentified, SelfUnidentified, holder_process_liveness,
-}
-import std.durable_compare_and_set { CasGeneration, cas_generation_count }
-import std.materialization_provider {
-  ResultContentIdentity, ArtifactRequest, request_key, request_kind, request_judgment_contract, evaluation_store_address,
-  Admitted, IdentityComponentsRefused, AddressedRequest, addressed_request, RequestAddressed, RequestAddressRefused
-}
-import std.materialization_store_grant {
-  MaterializationStoreRoot,
-  MaterializationStoreDurability,
-  materialization_store_root_path,
-  materialization_store_durability,
-  materialization_store_durability_name,
-  materialization_store_admissible,
-  materialization_store_frame,
-}
-import std.materialization_object {
-  ArtifactPayload,
-  StoreFault, StoreFaultClass, StoreFaultUnauthorized, StoreFaultUnreachable, StoreFaultTransportVocabulary,
-  StoreObjectRead, StoreObjectPresent, StoreObjectAbsent, StoreObjectUnavailable,
-  StoreObjectPublish, StoreObjectPublished, StoreObjectOccupied, StoreObjectPublishRefused,
-  OpenedMaterializationStore,
-  StoreLookup, StoreLookupRefused, StoreLookupObjectUnavailable,
-  StoreLookupAddressRefused,
-  StoreCommit, StoreCommitRefused, StoreCommitPublishRefused,
-  StoreCommitRefusal, StoreCommitBudgetUndeclared, StoreCommitDidNotFit, StoreCommitAtCapacity, StoreCommitOccupancyUnavailable,
-  StoreCommitResultIdentityUnverifiable, StoreLookupObjectMalformed, StoreLookupHit, StoreLookupMiss,
-  ArtifactBlobPart, store_lookup_blob_parts,
-  StoreCommitCleanupOutstanding,
-  StoreCommitPreparation, StoreCommitPrepared, StoreCommitNotPrepared,
-  store_object_name, store_object_format_version, store_lookup_from_address, store_commit_prepare_addressed, store_commit_settle,
-  StoreCommitAddressRefused,
-}
-import std.host_text { chars }
-import std.integer { int_to_decimal_string }
-import std.nat { nat_to_decimal_string }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/realization"
   }
 }
 
-data materialization_store_local_id: CacheInterfaceId = "materialization_store_local"
+data materialization_store_local_id: std.cache_identity.CacheInterfaceId = "materialization_store_local"
 
 data materialization_store_marker_name: String = "materialization-store.identity"
 
@@ -165,57 +19,57 @@ fn store_path(root_path: String, name: String) -> String {
 
 data materialization_store_marker_magic: String = "gunbc-materialization-store v4"
 
-fn store_marker_capacity_suffix(action: AtCapacityDisposition) -> String {
+fn store_marker_capacity_suffix(action: std.retention.AtCapacityDisposition) -> String {
   match action {
-    RefuseNewStore => "!"
-    ReplaceExisting { strategy: LeastRecentlyUsed } => ";"
-    ReplaceExisting { strategy: _ } => "?"
-    AtCapacityUnobserved => "?"
+    std.retention.RefuseNewStore => "!"
+    std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } => ";"
+    std.retention.ReplaceExisting { strategy: _ } => "?"
+    std.retention.AtCapacityUnobserved => "?"
   }
 }
 
 fn store_marker_family_row(b: LocalStoreFamilyBudget) -> String {
   let family = b.family as String
-  join([int_to_decimal_string(value: count(unicode_scalar_unfold(s: family))), ":", family, "=", nat_to_decimal_string(value: measure_count(m: b.budget)), store_marker_capacity_suffix(action: b.at_capacity)], "")
+  join([std.integer.int_to_decimal_string(value: count(std.coercion.unicode_scalar_unfold(s: family))), ":", family, "=", std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: b.budget)), store_marker_capacity_suffix(action: b.at_capacity)], "")
 }
 
-fn store_marker_catalog_field(budgets: List<LocalStoreFamilyBudget>) -> String {
+fn store_marker_catalog_field(budgets: std.types.List<LocalStoreFamilyBudget>) -> String {
   join(budgets |> sort_by(b => b.family as String) |> map(b => store_marker_family_row(b: b)), "")
 }
 
-fn store_marker_head(root: MaterializationStoreRoot) -> String {
+fn store_marker_head(root: std.materialization_store_grant.MaterializationStoreRoot) -> String {
   store_marker_header(root: root, magic: materialization_store_marker_magic)
 }
 
-fn store_marker_header(root: MaterializationStoreRoot, magic: String) -> String {
+fn store_marker_header(root: std.materialization_store_grant.MaterializationStoreRoot, magic: String) -> String {
   join([
     magic,
-    concat("durability ", materialization_store_durability_name(d: materialization_store_durability(root: root))),
+    concat("durability ", std.materialization_store_grant.materialization_store_durability_name(d: std.materialization_store_grant.materialization_store_durability(root: root))),
     "families ",
   ], "\n")
 }
 
-fn store_marker_content(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> String {
+fn store_marker_content(root: std.materialization_store_grant.MaterializationStoreRoot, instance_label: std.types.NonEmptyStr, budgets: std.types.List<LocalStoreFamilyBudget>) -> String {
   join([store_marker_head(root: root), store_marker_catalog_field(budgets: budgets), "\ninstance ", instance_label as String, "\n"], "")
 }
 
-fn store_marker_catalog_admissible(budgets: List<LocalStoreFamilyBudget>) -> Bool {
+fn store_marker_catalog_admissible(budgets: std.types.List<LocalStoreFamilyBudget>) -> Bool {
   count(budgets) > 0 && count(local_store_name_set(names: budgets |> map(b => b.family as String))) == count(budgets)
-    && all(budgets, b => match store_replacement_supported(action: b.at_capacity) { Absent => true, Present { value: _ } => false })
+    && all(budgets, b => match std.artifact_store.store_replacement_supported(action: b.at_capacity) { std.optional.Absent => true, Present { value: _ } => false })
 }
 
-fn store_marker_label_admissible(instance_label: NonEmptyStr) -> Bool {
+fn store_marker_label_admissible(instance_label: std.types.NonEmptyStr) -> Bool {
   !string_contains(s: instance_label as String, pattern: "\n")
 }
 
-type StoreMarkerSpan { start: Int, length: Int, bytes: ByteSize, at_capacity: AtCapacityDisposition }
+type StoreMarkerSpan { start: Int, length: Int, bytes: std.measure.ByteSize, at_capacity: std.retention.AtCapacityDisposition }
 
 type StoreMarkerScan
-  = StoreMarkerReadingCount { digits: StoreMarkerDigits, spans: List<StoreMarkerSpan> }
-  | StoreMarkerReadingName { start: Int, remaining: Int, spans: List<StoreMarkerSpan> }
-  | StoreMarkerExpectingEquals { start: Int, length: Int, spans: List<StoreMarkerSpan> }
-  | StoreMarkerReadingBytes { start: Int, length: Int, digits: StoreMarkerDigits, spans: List<StoreMarkerSpan> }
-  | StoreMarkerPastField { tail: Int, spans: List<StoreMarkerSpan> }
+  = StoreMarkerReadingCount { digits: StoreMarkerDigits, spans: std.types.List<StoreMarkerSpan> }
+  | StoreMarkerReadingName { start: Int, remaining: Int, spans: std.types.List<StoreMarkerSpan> }
+  | StoreMarkerExpectingEquals { start: Int, length: Int, spans: std.types.List<StoreMarkerSpan> }
+  | StoreMarkerReadingBytes { start: Int, length: Int, digits: StoreMarkerDigits, spans: std.types.List<StoreMarkerSpan> }
+  | StoreMarkerPastField { tail: Int, spans: std.types.List<StoreMarkerSpan> }
   | StoreMarkerScanRefused
 
 type StoreMarkerDigits
@@ -228,7 +82,7 @@ fn store_marker_digit(d: StoreMarkerDigits, c: Int) -> StoreMarkerDigits? {
   match d {
     StoreMarkerNoDigits => Present { value: StoreMarkerDigitsRead { value: c - 48 } }
     StoreMarkerDigitsRead { value: n } =>
-      if n == 0 || n > (int_inclusive_max() - (c - 48)) / 10 { none } else { Present { value: StoreMarkerDigitsRead { value: n * 10 + (c - 48) } } }
+      if n == 0 || n > (std.checked_arithmetic.int_inclusive_max() - (c - 48)) / 10 { none } else { Present { value: StoreMarkerDigitsRead { value: n * 10 + (c - 48) } } }
   }
 }
 
@@ -240,7 +94,7 @@ fn store_marker_scan_step(scan: StoreMarkerScan, position: Int, c: Int, allow_re
     StoreMarkerReadingCount { digits: d, spans: sp } =>
       if is_digit {
         match store_marker_digit(d: d, c: c) {
-          Absent => StoreMarkerScanRefused
+          std.optional.Absent => StoreMarkerScanRefused
           Present { value: d2 } => StoreMarkerReadingCount { digits: d2, spans: sp }
         }
       } else if c == 58 {
@@ -261,13 +115,13 @@ fn store_marker_scan_step(scan: StoreMarkerScan, position: Int, c: Int, allow_re
     StoreMarkerReadingBytes { start: st, length: l, digits: d, spans: sp } =>
       if is_digit {
         match store_marker_digit(d: d, c: c) {
-          Absent => StoreMarkerScanRefused
+          std.optional.Absent => StoreMarkerScanRefused
           Present { value: d2 } => StoreMarkerReadingBytes { start: st, length: l, digits: d2, spans: sp }
         }
       } else if c == 59 || (c == 33 && allow_retained) {
         match d {
           StoreMarkerDigitsRead { value: n } =>
-            StoreMarkerReadingCount { digits: StoreMarkerNoDigits, spans: sp |> list_push(StoreMarkerSpan { start: st, length: l, bytes: byte_size(count: n), at_capacity: if c == 33 { RefuseNewStore } else { ReplaceExisting { strategy: LeastRecentlyUsed } } }) }
+            StoreMarkerReadingCount { digits: StoreMarkerNoDigits, spans: sp |> list_push(StoreMarkerSpan { start: st, length: l, bytes: std.measure.byte_size(count: n), at_capacity: if c == 33 { std.retention.RefuseNewStore } else { std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } } }) }
           StoreMarkerNoDigits => StoreMarkerScanRefused
         }
       } else { StoreMarkerScanRefused }
@@ -275,23 +129,23 @@ fn store_marker_scan_step(scan: StoreMarkerScan, position: Int, c: Int, allow_re
 }
 
 type StoreMarkerDecode
-  = StoreMarkerDecoded { catalog: List<LocalStoreFamilyBudget> }
+  = StoreMarkerDecoded { catalog: std.types.List<LocalStoreFamilyBudget> }
   | StoreMarkerForeign
   | StoreMarkerMalformed { detail: String }
 
-fn store_marker_decode(root: MaterializationStoreRoot, content: String) -> StoreMarkerDecode {
+fn store_marker_decode(root: std.materialization_store_grant.MaterializationStoreRoot, content: String) -> StoreMarkerDecode {
   let allow_retained = starts_with(s: content, prefix: store_marker_head(root: root))
   let head = if allow_retained { store_marker_head(root: root) } else { store_marker_header(root: root, magic: "gunbc-materialization-store v3") }
   if !starts_with(s: content, prefix: head) { StoreMarkerForeign } else {
-    let scalars = unicode_scalar_unfold(s: substring(s: content, start: string_length(s: head), end: string_length(s: content)))
+    let scalars = std.coercion.unicode_scalar_unfold(s: substring(s: content, start: string_length(s: head), end: string_length(s: content)))
     let scan = fold(scalars, init: StoreMarkerScanAt { position: 0, scan: StoreMarkerReadingCount { digits: StoreMarkerNoDigits, spans: [] } }, f: (acc, c) =>
       StoreMarkerScanAt { position: acc.position + 1, scan: store_marker_scan_step(scan: acc.scan, position: acc.position, c: c, allow_retained: allow_retained) })
     match scan.scan {
       StoreMarkerPastField { tail: tail_at, spans: spans } => {
-        let field = unicode_scalar_fold(xs: take(scalars, tail_at - 1))
-        let tail = unicode_scalar_fold(xs: skip(scalars, tail_at))
+        let field = std.coercion.unicode_scalar_fold(xs: take(scalars, tail_at - 1))
+        let tail = std.coercion.unicode_scalar_fold(xs: std.algebra.skip(scalars, tail_at))
         let catalog = spans |> map(sp => LocalStoreFamilyBudget {
-          family: unicode_scalar_fold(xs: take(skip(scalars, sp.start), sp.length)) as ArtifactKindId,
+          family: std.coercion.unicode_scalar_fold(xs: take(std.algebra.skip(scalars, sp.start), sp.length)) as std.cache_identity.ArtifactKindId,
           budget: sp.bytes,
           at_capacity: sp.at_capacity,
         })
@@ -314,47 +168,47 @@ fn store_marker_decode(root: MaterializationStoreRoot, content: String) -> Store
   }
 }
 
-fn filesystem_fault(kind: FilesystemFailureKind, error: String) -> StoreFault {
-  let detail = join([filesystem_failure_kind_name(kind: kind), ": ", error], "")
+fn filesystem_fault(kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind, error: String) -> std.materialization_object.StoreFault {
+  let detail = join([extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: kind), ": ", error], "")
   match kind {
-    FilesystemPermissionDenied => StoreFault { class: StoreFaultUnauthorized, detail: detail }
-    FilesystemNotFound => StoreFault { class: StoreFaultUnreachable, detail: detail }
-    FilesystemAlreadyExists => StoreFault { class: StoreFaultUnreachable, detail: detail }
-    FilesystemNotDirectory => StoreFault { class: StoreFaultUnreachable, detail: detail }
-    FilesystemCrossDevice => StoreFault { class: StoreFaultUnreachable, detail: detail }
-    FilesystemOtherFailure => StoreFault { class: StoreFaultUnreachable, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemPermissionDenied => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnauthorized, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemNotFound => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemAlreadyExists => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemNotDirectory => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemCrossDevice => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: detail }
+    extdeps.filesystem.filesystem_io.FilesystemOtherFailure => std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: detail }
   }
 }
 
-fn store_read_observation(read: FilesystemExactRead) -> StoreObjectRead {
+fn store_read_observation(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> std.materialization_object.StoreObjectRead {
   match read {
-    FilesystemExactPathRead { path: _, content: c } => StoreObjectPresent { content: c }
-    FilesystemExactPathAbsent { path: _ } => StoreObjectAbsent
-    FilesystemExactPathUnreadable { path: p, kind: k, error: e } =>
-      StoreObjectUnavailable { fault: filesystem_fault(kind: k, error: concat(p, ": ", e)) }
-    FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
-      StoreObjectUnavailable { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: join([p, ": unrecognized error_kind ", o, ": ", e], "") } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => std.materialization_object.StoreObjectPresent { content: c }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => std.materialization_object.StoreObjectAbsent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: k, error: e } =>
+      std.materialization_object.StoreObjectUnavailable { fault: filesystem_fault(kind: k, error: concat(p, ": ", e)) }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
+      std.materialization_object.StoreObjectUnavailable { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultTransportVocabulary, detail: join([p, ": unrecognized error_kind ", o, ": ", e], "") } }
   }
 }
 
 type LocalStoreUnavailableCause
-  = LocalStoreGrantRefused { verb: Verb, target: NamespacePosition, frame: Frame }
+  = LocalStoreGrantRefused { verb: std.effect_grant.Verb, target: std.effect_grant.NamespacePosition, frame: std.materialization_ladder.Frame }
   | LocalStoreNotInitialized { marker_path: String }
   | LocalStoreMarkerUnrecognized { marker_path: String }
   | LocalStoreMarkerMalformed { marker_path: String, detail: String }
   | LocalStoreCatalogMismatch { marker_path: String, offered: String }
   | LocalStoreCatalogInadmissible { detail: String }
-  | LocalStoreMarkerUnavailable { fault: StoreFault }
+  | LocalStoreMarkerUnavailable { fault: std.materialization_object.StoreFault }
   | LocalStoreSweepIncomplete { sweep: LocalStoreSweep }
 
 type LocalStoreBinding sole_constructor {
-  root: MaterializationStoreRoot
-  store: OpenedMaterializationStore
-  budgets: List<LocalStoreFamilyBudget>
+  root: std.materialization_store_grant.MaterializationStoreRoot
+  store: std.materialization_object.OpenedMaterializationStore
+  budgets: std.types.List<LocalStoreFamilyBudget>
 }
 
 fn local_store_binding_path(b: LocalStoreBinding) -> String {
-  materialization_store_root_path(root: b.root)
+  std.materialization_store_grant.materialization_store_root_path(root: b.root)
 }
 
 type LocalStorePreOpen sole_constructor {
@@ -362,8 +216,8 @@ type LocalStorePreOpen sole_constructor {
 }
 
 type LocalStoreCleanSweep sole_constructor {
-  removed: List<String>
-  releases: List<LocalStoreHoldRelease>
+  removed: std.types.List<String>
+  releases: std.types.List<LocalStoreHoldRelease>
 }
 
 type LocalStoreCapability sole_constructor {
@@ -372,29 +226,29 @@ type LocalStoreCapability sole_constructor {
 }
 
 type LocalStoreOpening
-  = LocalStoreOpened { capability: LocalStoreCapability, durability: MaterializationStoreDurability }
+  = LocalStoreOpened { capability: LocalStoreCapability, durability: std.materialization_store_grant.MaterializationStoreDurability }
   | LocalStoreUnavailable { root_path: String, cause: LocalStoreUnavailableCause }
 
 type LocalStorePreOpening
-  = LocalStorePreOpened { pre: LocalStorePreOpen, durability: MaterializationStoreDurability }
+  = LocalStorePreOpened { pre: LocalStorePreOpen, durability: std.materialization_store_grant.MaterializationStoreDurability }
   | LocalStorePreOpenRefused { root_path: String, cause: LocalStoreUnavailableCause }
 
-fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: FilesystemExactRead, budgets: List<LocalStoreFamilyBudget>) -> LocalStorePreOpening
+fn local_store_open_decide(root: std.materialization_store_grant.MaterializationStoreRoot, marker_read: extdeps.filesystem.filesystem_io.FilesystemExactRead, budgets: std.types.List<LocalStoreFamilyBudget>) -> LocalStorePreOpening
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
-    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_store_opens_only_on_its_own_marker"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
+    std.decl_ref.decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_store_opens_only_on_its_own_marker"),
   ]
 {
-  let root_path = materialization_store_root_path(root: root)
+  let root_path = std.materialization_store_grant.materialization_store_root_path(root: root)
   let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
   match marker_read {
-    FilesystemExactPathAbsent { path: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } =>
       LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreNotInitialized { marker_path: marker_path } }
-    FilesystemExactPathUnreadable { path: _, kind: k, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: k, error: e } =>
       LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: filesystem_fault(kind: k, error: e) } }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
-      LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: concat(o, ": ", e) } } }
-    FilesystemExactPathRead { path: _, content: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
+      LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultTransportVocabulary, detail: concat(o, ": ", e) } } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
       if !store_marker_catalog_admissible(budgets: budgets) {
         LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreCatalogInadmissible { detail: "the offered catalog is empty, repeats a family, or requests an unsupported capacity policy" } }
       } else {
@@ -409,14 +263,14 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
                 pre: LocalStorePreOpen {
                   binding: LocalStoreBinding {
                     root: root,
-                    store: OpenedMaterializationStore {
+                    store: std.materialization_object.OpenedMaterializationStore {
                       provider: materialization_store_local_id,
-                      instance: content_hash_of_value(value: c as NonEmptyStr)
+                      instance: std.content_hash.content_hash_of_value(value: c as std.types.NonEmptyStr)
                     },
                     budgets: decoded
                   }
                 },
-                durability: materialization_store_durability(root: root)
+                durability: std.materialization_store_grant.materialization_store_durability(root: root)
               }
             }
         }
@@ -424,9 +278,9 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
   }
 }
 
-fn local_store_open_swept(pre: LocalStorePreOpen, durability: MaterializationStoreDurability, sweep: LocalStoreSweep) -> LocalStoreOpening
+fn local_store_open_swept(pre: LocalStorePreOpen, durability: std.materialization_store_grant.MaterializationStoreDurability, sweep: LocalStoreSweep) -> LocalStoreOpening
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
   ]
 {
   let root_path = local_store_binding_path(b: pre.binding)
@@ -441,34 +295,34 @@ fn local_store_open_swept(pre: LocalStorePreOpen, durability: MaterializationSto
   }
 }
 
-fn local_store_read(root: MaterializationStoreRoot, name: String) -> FilesystemExactRead {
-  let path = store_path(root_path: materialization_store_root_path(root: root), name: name)
-  let r = Filesystem.Read(path: path)
-  filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind)
+fn local_store_read(root: std.materialization_store_grant.MaterializationStoreRoot, name: String) -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
+  let path = store_path(root_path: std.materialization_store_grant.materialization_store_root_path(root: root), name: name)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind)
 }
 
-fn local_store_create_new(root: MaterializationStoreRoot, name: String, content: String) -> StoreObjectPublish {
-  let path = store_path(root_path: materialization_store_root_path(root: root), name: name)
-  let w = Filesystem.WriteCreateNew(path: path, content: content)
-  match filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
-    FilesystemCreated { path: _ } => StoreObjectPublished
-    FilesystemCreateTargetOccupied { path: _ } => StoreObjectOccupied
-    FilesystemCreateRefused { path: p, kind: k, error: e } =>
-      StoreObjectPublishRefused { fault: filesystem_fault(kind: k, error: concat(p, ": ", e)) }
-    FilesystemCreateKindUnrecognized { path: p, observed: o, error: e } =>
-      StoreObjectPublishRefused { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: join([p, ": unrecognized error_kind ", o, ": ", e], "") } }
+fn local_store_create_new(root: std.materialization_store_grant.MaterializationStoreRoot, name: String, content: String) -> std.materialization_object.StoreObjectPublish {
+  let path = store_path(root_path: std.materialization_store_grant.materialization_store_root_path(root: root), name: name)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content)
+  match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => std.materialization_object.StoreObjectPublished
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => std.materialization_object.StoreObjectOccupied
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: p, kind: k, error: e } =>
+      std.materialization_object.StoreObjectPublishRefused { fault: filesystem_fault(kind: k, error: concat(p, ": ", e)) }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: p, observed: o, error: e } =>
+      std.materialization_object.StoreObjectPublishRefused { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultTransportVocabulary, detail: join([p, ": unrecognized error_kind ", o, ": ", e], "") } }
   }
 }
 
-fn local_store_open(root: MaterializationStoreRoot, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreOpening {
-  let root_path = materialization_store_root_path(root: root)
-  match materialization_store_admissible(root: root, verb: Read) {
-    Deny { refusal: _ } =>
+fn local_store_open(root: std.materialization_store_grant.MaterializationStoreRoot, budgets: std.types.List<LocalStoreFamilyBudget>) -> LocalStoreOpening {
+  let root_path = std.materialization_store_grant.materialization_store_root_path(root: root)
+  match std.materialization_store_grant.materialization_store_admissible(root: root, verb: std.effect_grant.Read) {
+    std.access.Deny { refusal: _ } =>
       LocalStoreUnavailable {
         root_path: root_path,
-        cause: LocalStoreGrantRefused { verb: Read, target: absolute_path_position(path: root_path), frame: materialization_store_frame }
+        cause: LocalStoreGrantRefused { verb: std.effect_grant.Read, target: std.filesystem_path_grant.absolute_path_position(path: root_path), frame: std.materialization_store_grant.materialization_store_frame }
       }
-    Permit =>
+    std.access.Permit =>
       match local_store_open_decide(
         root: root,
         marker_read: local_store_read(root: root, name: materialization_store_marker_name),
@@ -484,15 +338,15 @@ type LocalStoreInitialization
   = LocalStoreInitialized { opening: LocalStoreOpening }
   | LocalStoreInitializationRefused { root_path: String, cause: LocalStoreUnavailableCause }
 
-fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreInitialization {
-  let root_path = materialization_store_root_path(root: root)
-  match materialization_store_admissible(root: root, verb: Write) {
-    Deny { refusal: _ } =>
+fn local_store_initialize(root: std.materialization_store_grant.MaterializationStoreRoot, instance_label: std.types.NonEmptyStr, budgets: std.types.List<LocalStoreFamilyBudget>) -> LocalStoreInitialization {
+  let root_path = std.materialization_store_grant.materialization_store_root_path(root: root)
+  match std.materialization_store_grant.materialization_store_admissible(root: root, verb: std.effect_grant.Write) {
+    std.access.Deny { refusal: _ } =>
       LocalStoreInitializationRefused {
         root_path: root_path,
-        cause: LocalStoreGrantRefused { verb: Write, target: absolute_path_position(path: root_path), frame: materialization_store_frame }
+        cause: LocalStoreGrantRefused { verb: std.effect_grant.Write, target: std.filesystem_path_grant.absolute_path_position(path: root_path), frame: std.materialization_store_grant.materialization_store_frame }
       }
-    Permit =>
+    std.access.Permit =>
       if !store_marker_catalog_admissible(budgets: budgets) || !store_marker_label_admissible(instance_label: instance_label) {
         LocalStoreInitializationRefused { root_path: root_path, cause: LocalStoreCatalogInadmissible { detail: "the catalog must name each family once with a supported capacity policy; the instance label must be one line" } }
       } else {
@@ -501,93 +355,93 @@ fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmp
         name: materialization_store_marker_name,
         content: store_marker_content(root: root, instance_label: instance_label, budgets: budgets)
       ) {
-        StoreObjectPublishRefused { fault: f } =>
+        std.materialization_object.StoreObjectPublishRefused { fault: f } =>
           LocalStoreInitializationRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: f } }
-        StoreObjectPublished => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
-        StoreObjectOccupied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+        std.materialization_object.StoreObjectPublished => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+        std.materialization_object.StoreObjectOccupied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
       }
       }
   }
 }
 
 type LocalStoreFamilyBudget {
-  family: ArtifactKindId
-  budget: ByteSize
-  at_capacity: AtCapacityDisposition
+  family: std.cache_identity.ArtifactKindId
+  budget: std.measure.ByteSize
+  at_capacity: std.retention.AtCapacityDisposition
 }
 
-fn local_store_budget_sum(budgets: List<LocalStoreFamilyBudget>) -> ByteSize {
-  byte_size(count: fold(budgets, init: 0, f: (acc, b) => acc + measure_count(m: b.budget)))
+fn local_store_budget_sum(budgets: std.types.List<LocalStoreFamilyBudget>) -> std.measure.ByteSize {
+  std.measure.byte_size(count: fold(budgets, init: 0, f: (acc, b) => acc + std.measure.measure_count(m: b.budget)))
 }
 
-fn local_store_family_provider(family: ArtifactKindId, budget: ByteSize, at_capacity: AtCapacityDisposition) -> CacheProvider {
-  provider_row(
+fn local_store_family_provider(family: std.cache_identity.ArtifactKindId, budget: std.measure.ByteSize, at_capacity: std.retention.AtCapacityDisposition) -> std.materialization_ladder.CacheProvider {
+  std.materialization_ladder.provider_row(
     id: concat("materialization_store_local:", family as String),
-    scope: [materialization_store_frame],
-    coverage: CoversIdentities { identities: [family as String] },
-    tier: ArtifactTier { keying: ContentKeyed },
-    retention: persistent_retention(capacity: CapacityBounded {
-      limit: ByteCapacity { limit: ExactLimit { value: budget } },
+    scope: [std.materialization_store_grant.materialization_store_frame],
+    coverage: std.materialization_ladder.CoversIdentities { identities: [family as String] },
+    tier: std.materialization_ladder.ArtifactTier { keying: std.materialization_ladder.ContentKeyed },
+    retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityBounded {
+      limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: budget } },
       at_capacity: at_capacity
     })
   )
 }
 
-fn local_store_family_budget(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> LocalStoreFamilyBudget? {
+fn local_store_family_budget(budgets: std.types.List<LocalStoreFamilyBudget>, family: std.cache_identity.ArtifactKindId) -> LocalStoreFamilyBudget? {
   budgets |> filter(b => b.family == family) |> first
 }
 
-fn local_store_family_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<CacheProvider> {
+fn local_store_family_providers(budgets: std.types.List<LocalStoreFamilyBudget>, family: std.cache_identity.ArtifactKindId) -> std.types.List<std.materialization_ladder.CacheProvider> {
   match local_store_family_budget(budgets: budgets, family: family) {
     Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
-    Absent => []
+    std.optional.Absent => []
   }
 }
 
-fn local_store_request_demand(req: ArtifactRequest, requests_frame: Frame) -> FrameDemand {
-  FrameDemand {
-    identity: request_kind(req: req) as String,
-    site: [materialization_store_frame, requests_frame],
-    nature: request_judgment_contract(req: req).demand_nature,
+fn local_store_request_demand(req: std.materialization_provider.ArtifactRequest, requests_frame: std.materialization_ladder.Frame) -> std.materialization_ladder.FrameDemand {
+  std.materialization_ladder.FrameDemand {
+    identity: std.materialization_provider.request_kind(req: req) as String,
+    site: [std.materialization_store_grant.materialization_store_frame, requests_frame],
+    nature: std.materialization_provider.request_judgment_contract(req: req).demand_nature,
   }
 }
 
-fn local_store_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest, requests_frame: Frame) -> LadderVerdict {
-  let family = request_kind(req: req)
+fn local_store_ladder_verdict(budgets: std.types.List<LocalStoreFamilyBudget>, req: std.materialization_provider.ArtifactRequest, requests_frame: std.materialization_ladder.Frame) -> std.materialization_ladder.LadderVerdict {
+  let family = std.materialization_provider.request_kind(req: req)
   let demand = local_store_request_demand(req: req, requests_frame: requests_frame)
-  match materialization_ladder(demands: [demand], providers: local_store_family_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
+  match std.materialization_ladder.materialization_ladder(demands: [demand], providers: local_store_family_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
     Present { value: v } => v
-    Absent => RefusedNoProvider { identity: family as String, lca: [] }
+    std.optional.Absent => std.materialization_ladder.RefusedNoProvider { identity: family as String, lca: [] }
   }
 }
 
-fn local_store_object_bytes(object: String) -> ByteSize {
-  byte_size(count: bytes_octets(b: utf8_encode_bytes(s: object)) |> count())
+fn local_store_object_bytes(object: String) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: object)) |> count())
 }
 
 data local_store_index_magic: String = "gunbc-store-occupancy v2"
 
 data local_store_index_window_k: Int = 2
 
-fn local_store_index_key(family: ArtifactKindId) -> NonEmptyStr {
-  concat("occupancy-", family as String) as NonEmptyStr
+fn local_store_index_key(family: std.cache_identity.ArtifactKindId) -> std.types.NonEmptyStr {
+  concat("occupancy-", family as String) as std.types.NonEmptyStr
 }
 
 type LocalStoreIndexRow {
   name: String
-  bytes: ByteSize
+  bytes: std.measure.ByteSize
   ordinal: Int
 }
 
 type LocalStoreDoomedRow {
   name: String
-  bytes: ByteSize
+  bytes: std.measure.ByteSize
 }
 
 type LocalStoreIndex {
   next_ordinal: Int
-  rows: List<LocalStoreIndexRow>
-  doomed: List<LocalStoreDoomedRow>
+  rows: std.types.List<LocalStoreIndexRow>
+  doomed: std.types.List<LocalStoreDoomedRow>
 }
 
 type LocalStoreIndexDecode
@@ -597,7 +451,7 @@ type LocalStoreIndexDecode
 data local_store_empty_index: LocalStoreIndex = LocalStoreIndex { next_ordinal: 1, rows: [], doomed: [] }
 
 fn local_store_object_suffix() -> String {
-  concat(".materialization.", store_object_format_version)
+  concat(".materialization.", std.materialization_object.store_object_format_version)
 }
 
 fn local_store_is_object_name(name: String) -> Bool {
@@ -606,9 +460,9 @@ fn local_store_is_object_name(name: String) -> Bool {
   let k = string_length(s: suffix)
   if n <= k || !ends_with(s: name, suffix: suffix) { false } else {
     let prefix = substring(s: name, start: 0, end: n - k)
-    match parse_content_hash(wire: prefix) {
-      Absent => false
-      Present { value: h } => serialize_content_hash(hash: h) as String == prefix
+    match std.content_hash.parse_content_hash(wire: prefix) {
+      std.optional.Absent => false
+      Present { value: h } => std.content_hash.serialize_content_hash(hash: h) as String == prefix
     }
   }
 }
@@ -618,10 +472,10 @@ fn local_store_is_output_id_text(id: String) -> Bool {
 }
 
 fn local_store_is_part_name(name: String) -> Bool {
-  let pieces: List<String> = name.split(delimiter: ".part.")
+  let pieces: std.types.List<String> = name.split(delimiter: ".part.")
   count(pieces) == 2
-    && local_store_is_object_name(name: match first(pieces) { Present { value: v } => v Absent => "" })
-    && local_store_is_output_id_text(id: match first(skip(pieces, 1)) { Present { value: v } => v Absent => "" })
+    && local_store_is_object_name(name: match first(pieces) { Present { value: v } => v std.optional.Absent => "" })
+    && local_store_is_output_id_text(id: match first(std.algebra.skip(pieces, 1)) { Present { value: v } => v std.optional.Absent => "" })
 }
 
 fn local_store_is_copy_name(name: String) -> Bool {
@@ -634,24 +488,24 @@ fn local_store_is_store_file_name(name: String) -> Bool {
 }
 
 fn local_store_index_row_line(r: LocalStoreIndexRow) -> String {
-  join([r.name, nat_to_decimal_string(value: measure_count(m: r.bytes)), int_to_decimal_string(value: r.ordinal)], " ")
+  join([r.name, std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: r.bytes)), std.integer.int_to_decimal_string(value: r.ordinal)], " ")
 }
 
 fn local_store_doomed_row_line(r: LocalStoreDoomedRow) -> String {
-  join(["doomed", r.name, nat_to_decimal_string(value: measure_count(m: r.bytes))], " ")
+  join(["doomed", r.name, std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: r.bytes))], " ")
 }
 
 fn local_store_index_encode(index: LocalStoreIndex) -> String {
   let rows = index.rows |> sort_by(r => r.name) |> map(r => local_store_index_row_line(r: r))
   let doomed = index.doomed |> sort_by(r => r.name) |> map(r => local_store_doomed_row_line(r: r))
-  join(concat(concat([local_store_index_magic, concat("next ", int_to_decimal_string(value: index.next_ordinal))], rows), doomed), "\n")
+  join(concat(concat([local_store_index_magic, concat("next ", std.integer.int_to_decimal_string(value: index.next_ordinal))], rows), doomed), "\n")
 }
 
 fn local_store_digits_int(s: String) -> Int? {
-  if s == "" || !decimal_digits_only(s: s) { none } else {
+  if s == "" || !std.decimal.decimal_digits_only(s: s) { none } else {
     fold(s |> chars, init: Present { value: 0 }, f: (acc, c) => match acc {
-      Absent => none
-      Present { value: n } => if n > (int_inclusive_max() - (c - 48)) / 10 { none } else { Present { value: n * 10 + (c - 48) } }
+      std.optional.Absent => none
+      Present { value: n } => if n > (std.checked_arithmetic.int_inclusive_max() - (c - 48)) / 10 { none } else { Present { value: n * 10 + (c - 48) } }
     })
   }
 }
@@ -662,24 +516,24 @@ type LocalStoreIndexLine
   | LocalStoreUndecodableLine
 
 fn local_store_index_line_decode(line: String) -> LocalStoreIndexLine {
-  let parts: List<String> = line.split(delimiter: " ")
+  let parts: std.types.List<String> = line.split(delimiter: " ")
   if count(parts) != 3 { LocalStoreUndecodableLine } else {
-    let p0 = match first(parts) { Present { value: v } => v Absent => "" }
-    let p1 = match first(skip(parts, 1)) { Present { value: v } => v Absent => "" }
-    let p2 = match first(skip(parts, 2)) { Present { value: v } => v Absent => "" }
+    let p0 = match first(parts) { Present { value: v } => v std.optional.Absent => "" }
+    let p1 = match first(std.algebra.skip(parts, 1)) { Present { value: v } => v std.optional.Absent => "" }
+    let p2 = match first(std.algebra.skip(parts, 2)) { Present { value: v } => v std.optional.Absent => "" }
     if p0 == "doomed" {
       match local_store_digits_int(s: p2) {
-        Absent => LocalStoreUndecodableLine
+        std.optional.Absent => LocalStoreUndecodableLine
         Present { value: b } =>
-          if local_store_is_object_name(name: p1) || local_store_is_copy_name(name: p1) { LocalStoreDoomedLine { row: LocalStoreDoomedRow { name: p1, bytes: byte_size(count: b) } } } else { LocalStoreUndecodableLine }
+          if local_store_is_object_name(name: p1) || local_store_is_copy_name(name: p1) { LocalStoreDoomedLine { row: LocalStoreDoomedRow { name: p1, bytes: std.measure.byte_size(count: b) } } } else { LocalStoreUndecodableLine }
       }
     } else {
       match local_store_digits_int(s: p1) {
-        Absent => LocalStoreUndecodableLine
+        std.optional.Absent => LocalStoreUndecodableLine
         Present { value: b } => match local_store_digits_int(s: p2) {
-          Absent => LocalStoreUndecodableLine
+          std.optional.Absent => LocalStoreUndecodableLine
           Present { value: o } =>
-            if local_store_is_object_name(name: p0) { LocalStoreLiveLine { row: LocalStoreIndexRow { name: p0, bytes: byte_size(count: b), ordinal: o } } } else { LocalStoreUndecodableLine }
+            if local_store_is_object_name(name: p0) { LocalStoreLiveLine { row: LocalStoreIndexRow { name: p0, bytes: std.measure.byte_size(count: b), ordinal: o } } } else { LocalStoreUndecodableLine }
         }
       }
     }
@@ -688,23 +542,23 @@ fn local_store_index_line_decode(line: String) -> LocalStoreIndexLine {
 
 type LocalStoreIndexLines {
   ok: Bool
-  rows: List<LocalStoreIndexRow>
-  doomed: List<LocalStoreDoomedRow>
+  rows: std.types.List<LocalStoreIndexRow>
+  doomed: std.types.List<LocalStoreDoomedRow>
 }
 
 fn local_store_index_decode(content: String) -> LocalStoreIndexDecode {
-  let lines: List<String> = content.split(delimiter: "\n")
-  let magic = match first(lines) { Present { value: v } => v Absent => "" }
-  let next_line = match first(skip(lines, 1)) { Present { value: v } => v Absent => "" }
+  let lines: std.types.List<String> = content.split(delimiter: "\n")
+  let magic = match first(lines) { Present { value: v } => v std.optional.Absent => "" }
+  let next_line = match first(std.algebra.skip(lines, 1)) { Present { value: v } => v std.optional.Absent => "" }
   if magic != local_store_index_magic {
     LocalStoreIndexCorrupt { detail: "the occupancy index does not start with its format header" }
   } else if !starts_with(s: next_line, prefix: "next ") {
     LocalStoreIndexCorrupt { detail: "the occupancy index has no next-ordinal line" }
   } else {
     match local_store_digits_int(s: substring(s: next_line, start: 5, end: string_length(s: next_line))) {
-      Absent => LocalStoreIndexCorrupt { detail: "the occupancy index's next ordinal is not a number" }
+      std.optional.Absent => LocalStoreIndexCorrupt { detail: "the occupancy index's next ordinal is not a number" }
       Present { value: next } => {
-        let decoded = fold(skip(lines, 2), init: LocalStoreIndexLines { ok: true, rows: [], doomed: [] }, f: (acc, l) => match local_store_index_line_decode(line: l) {
+        let decoded = fold(std.algebra.skip(lines, 2), init: LocalStoreIndexLines { ok: true, rows: [], doomed: [] }, f: (acc, l) => match local_store_index_line_decode(line: l) {
           LocalStoreLiveLine { row: r } => LocalStoreIndexLines { ok: acc.ok, rows: acc.rows |> list_push(r), doomed: acc.doomed }
           LocalStoreDoomedLine { row: d } => LocalStoreIndexLines { ok: acc.ok, rows: acc.rows, doomed: acc.doomed |> list_push(d) }
           LocalStoreUndecodableLine => LocalStoreIndexLines { ok: false, rows: acc.rows, doomed: acc.doomed }
@@ -719,87 +573,87 @@ fn local_store_index_decode(content: String) -> LocalStoreIndexDecode {
   }
 }
 
-fn local_store_doomed_bytes(doomed: List<LocalStoreDoomedRow>) -> ByteSize {
-  byte_size(count: fold(doomed, init: 0, f: (acc, d) => acc + measure_count(m: d.bytes)))
+fn local_store_doomed_bytes(doomed: std.types.List<LocalStoreDoomedRow>) -> std.measure.ByteSize {
+  std.measure.byte_size(count: fold(doomed, init: 0, f: (acc, d) => acc + std.measure.measure_count(m: d.bytes)))
 }
 
-fn local_store_row_key(name: String) -> ContentHash {
+fn local_store_row_key(name: String) -> std.content_hash.ContentHash {
   let suffix = local_store_object_suffix()
   let n = string_length(s: name)
   let k = string_length(s: suffix)
   if n <= k || !ends_with(s: name, suffix: suffix) {
-    content_hash_of_value(value: name as NonEmptyStr)
+    std.content_hash.content_hash_of_value(value: name as std.types.NonEmptyStr)
   } else {
-    match parse_content_hash(wire: substring(s: name, start: 0, end: n - k)) {
+    match std.content_hash.parse_content_hash(wire: substring(s: name, start: 0, end: n - k)) {
       Present { value: address } => address
-      Absent => content_hash_of_value(value: name as NonEmptyStr)
+      std.optional.Absent => std.content_hash.content_hash_of_value(value: name as std.types.NonEmptyStr)
     }
   }
 }
 
-fn local_store_artifact_store(budget: ByteSize, index: LocalStoreIndex, at_capacity: AtCapacityDisposition) -> ArtifactStore {
-  ArtifactStore {
+fn local_store_artifact_store(budget: std.measure.ByteSize, index: LocalStoreIndex, at_capacity: std.retention.AtCapacityDisposition) -> std.artifact_store.ArtifactStore {
+  std.artifact_store.ArtifactStore {
     at_capacity: at_capacity,
     budget: budget,
     next_ordinal: index.next_ordinal,
-    rows: index.rows |> map(r => ArtifactRow { key: local_store_row_key(name: r.name), artifact_bytes: r.bytes, last_use_ordinal: r.ordinal })
+    rows: index.rows |> map(r => std.artifact_store.ArtifactRow { key: local_store_row_key(name: r.name), artifact_bytes: r.bytes, last_use_ordinal: r.ordinal })
   }
 }
 
-fn local_store_name_by_key(names: List<String>) -> Map<String, String> {
-  fold(names, init: empty_map(), f: (m, n) => map_insert(m, serialize_content_hash(hash: local_store_row_key(name: n)) as String, n))
+fn local_store_name_by_key(names: std.types.List<String>) -> Map<String, String> {
+  fold(names, init: std.algebra.empty_map(), f: (m, n) => std.algebra.map_insert(m, std.content_hash.serialize_content_hash(hash: local_store_row_key(name: n)) as String, n))
 }
 
-fn local_store_index_of(store: ArtifactStore, names: List<String>, doomed: List<LocalStoreDoomedRow>) -> LocalStoreIndex {
+fn local_store_index_of(store: std.artifact_store.ArtifactStore, names: std.types.List<String>, doomed: std.types.List<LocalStoreDoomedRow>) -> LocalStoreIndex {
   let by_key = local_store_name_by_key(names: names)
   LocalStoreIndex {
     next_ordinal: store.next_ordinal,
     doomed: doomed,
-    rows: store.rows |> fold(init: [], f: (acc, row) => match map_lookup(by_key, serialize_content_hash(hash: row.key) as String) {
-      Absent => acc
+    rows: store.rows |> fold(init: [], f: (acc, row) => match std.algebra.map_lookup(by_key, std.content_hash.serialize_content_hash(hash: row.key) as String) {
+      std.optional.Absent => acc
       Present { value: n } => acc |> list_push(LocalStoreIndexRow { name: n, bytes: row.artifact_bytes, ordinal: row.last_use_ordinal })
     })
   }
 }
 
-fn local_store_name_set(names: List<String>) -> Set<String> {
+fn local_store_name_set(names: std.types.List<String>) -> Set<String> {
   fold(names, init: empty_set(), f: (acc, n) => set_insert(acc, n))
 }
 
 type LocalStoreRetentionRefusal
-  = LocalStoreRetentionBudgetMissing { family: ArtifactKindId }
-  | LocalStoreRetentionPolicyIncompatible { observed: AtCapacityDisposition }
+  = LocalStoreRetentionBudgetMissing { family: std.cache_identity.ArtifactKindId }
+  | LocalStoreRetentionPolicyIncompatible { observed: std.retention.AtCapacityDisposition }
   | LocalStoreRetentionHoldRefused { refusal: LocalStoreHoldRefusal }
-  | LocalStoreRetentionBindingMismatch { path: String, expected: NonEmptyStr, observed: String }
-  | LocalStoreRetentionBindingReadUnavailable { reading: FilesystemExactRead }
-  | LocalStoreRetentionBindingCreateUnavailable { fault: StoreFault }
-  | LocalStoreRetentionRootsRefused { roots: List<ArtifactRequest> }
+  | LocalStoreRetentionBindingMismatch { path: String, expected: std.types.NonEmptyStr, observed: String }
+  | LocalStoreRetentionBindingReadUnavailable { reading: extdeps.filesystem.filesystem_io.FilesystemExactRead }
+  | LocalStoreRetentionBindingCreateUnavailable { fault: std.materialization_object.StoreFault }
+  | LocalStoreRetentionRootsRefused { roots: std.types.List<std.materialization_provider.ArtifactRequest> }
   | LocalStoreRetentionIndexRefused { refusal: LocalStoreIndexRefusal }
   | LocalStoreRetentionIndexMoved
   | LocalStoreRetentionDeletionUnconfirmed {
-      remaining: List<LocalStoreDoomedRow>, copies: List<LocalStoreDeleteAttempt>, records: List<LocalStoreRecordDeleteAttempt>
+      remaining: std.types.List<LocalStoreDoomedRow>, copies: std.types.List<LocalStoreDeleteAttempt>, records: std.types.List<LocalStoreRecordDeleteAttempt>
     }
 
-fn local_store_bind_retention(held: LocalStoreFamilyHeld, scope: NonEmptyStr) -> LocalStoreRetentionRefusal?
-  admit_callers: [decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store")]
+fn local_store_bind_retention(held: LocalStoreFamilyHeld, scope: std.types.NonEmptyStr) -> LocalStoreRetentionRefusal?
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store")]
 {
   match local_store_hold_check(held: held) {
     LocalStoreHoldCurrent => match local_store_family_budget(budgets: held.binding.budgets, family: held.family) {
-      Absent => Present { value: LocalStoreRetentionBudgetMissing { family: held.family } }
+      std.optional.Absent => Present { value: LocalStoreRetentionBudgetMissing { family: held.family } }
       Present { value: b } => match b.at_capacity {
-        RefuseNewStore => {
+        std.retention.RefuseNewStore => {
           let name = concat("retention-", held.family as String)
           let path = store_path(root_path: local_store_binding_path(b: held.binding), name: name)
           match local_store_create_new(root: held.binding.root, name: name, content: scope as String) {
-            StoreObjectPublished => none
-            StoreObjectOccupied => {
+            std.materialization_object.StoreObjectPublished => none
+            std.materialization_object.StoreObjectOccupied => {
               match local_store_read(root: held.binding.root, name: name) {
-                FilesystemExactPathRead { path: _, content: content } => if content == (scope as String) { none }
+                extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => if content == (scope as String) { none }
                   else { Present { value: LocalStoreRetentionBindingMismatch { path: path, expected: scope, observed: content } } }
                 unavailable => Present { value: LocalStoreRetentionBindingReadUnavailable { reading: unavailable } }
               }
             }
-            StoreObjectPublishRefused { fault: f } => Present { value: LocalStoreRetentionBindingCreateUnavailable { fault: f } }
+            std.materialization_object.StoreObjectPublishRefused { fault: f } => Present { value: LocalStoreRetentionBindingCreateUnavailable { fault: f } }
           }
         }
         observed => Present { value: LocalStoreRetentionPolicyIncompatible { observed: observed } }
@@ -810,12 +664,12 @@ fn local_store_bind_retention(held: LocalStoreFamilyHeld, scope: NonEmptyStr) ->
   }
 }
 
-fn local_store_reclaim_unreferenced(held: LocalStoreFamilyHeld, roots: List<ArtifactRequest>) -> LocalStoreRetentionRefusal?
-  admit_callers: [decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect_under")]
+fn local_store_reclaim_unreferenced(held: LocalStoreFamilyHeld, roots: std.types.List<std.materialization_provider.ArtifactRequest>) -> LocalStoreRetentionRefusal?
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect_under")]
 {
-  let names = roots |> flat_map(q => match evaluation_store_address(req: q) {
-    Admitted { address: address } => if request_kind(req: q) == held.family { [store_object_name(address: address)] } else { [] }
-    IdentityComponentsRefused { components: _, scope: _ } => []
+  let names = roots |> flat_map(q => match std.materialization_provider.evaluation_store_address(req: q) {
+    std.materialization_provider.Admitted { address: address } => if std.materialization_provider.request_kind(req: q) == held.family { [std.materialization_object.store_object_name(address: address)] } else { [] }
+    std.materialization_provider.IdentityComponentsRefused { components: _, scope: _ } => []
   })
   if count(names) != count(roots) { Present { value: LocalStoreRetentionRootsRefused { roots: roots } } } else {
     match local_store_read_index(binding: held.binding, family: held.family) {
@@ -839,7 +693,7 @@ fn local_store_reclaim_unreferenced(held: LocalStoreFamilyHeld, roots: List<Arti
 }
 
 fn local_store_reclaim_doomed(held: LocalStoreFamilyHeld) -> LocalStoreRetentionRefusal?
-  admit_callers: [decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_unreferenced")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_unreferenced")]
 {
   match local_store_read_index(binding: held.binding, family: held.family) {
     LocalStoreIndexUnavailable { refusal: r } => Present { value: LocalStoreRetentionIndexRefused { refusal: r } }
@@ -862,40 +716,40 @@ fn local_store_reclaim_doomed(held: LocalStoreFamilyHeld) -> LocalStoreRetention
   }
 }
 
-fn local_store_index_window() -> CasGenerationWindow? {
-  match cas_generation_window(k: local_store_index_window_k) {
-    CasGenerationWindowAdmitted { window: w } => Present { value: w }
-    CasGenerationWindowTooNarrow { k: _ } => none
+fn local_store_index_window() -> gunbc.durable_cas_file_store.CasGenerationWindow? {
+  match gunbc.durable_cas_file_store.cas_generation_window(k: local_store_index_window_k) {
+    gunbc.durable_cas_file_store.CasGenerationWindowAdmitted { window: w } => Present { value: w }
+    gunbc.durable_cas_file_store.CasGenerationWindowTooNarrow { k: _ } => none
   }
 }
 
 type LocalStoreSlotSettlement
   = LocalStoreSlotSettled
-  | LocalStoreSlotGenerationsOutstanding { key: NonEmptyStr, stale: List<CasGeneration> }
-  | LocalStoreSlotUnlisted { key: NonEmptyStr, cause: String }
+  | LocalStoreSlotGenerationsOutstanding { key: std.types.NonEmptyStr, stale: std.types.List<std.durable_compare_and_set.CasGeneration> }
+  | LocalStoreSlotUnlisted { key: std.types.NonEmptyStr, cause: String }
   | LocalStoreSlotWindowTooNarrow { k: Int }
 
-fn local_store_stale_generations(gs: List<CasGeneration>, k: Int) -> List<CasGeneration> {
-  let head = fold(gs, init: 0, f: (acc, g) => if cas_generation_count(g: g) > acc { cas_generation_count(g: g) } else { acc })
-  gs |> filter(g => cas_generation_count(g: g) <= head - k)
+fn local_store_stale_generations(gs: std.types.List<std.durable_compare_and_set.CasGeneration>, k: Int) -> std.types.List<std.durable_compare_and_set.CasGeneration> {
+  let head = fold(gs, init: 0, f: (acc, g) => if std.durable_compare_and_set.cas_generation_count(g: g) > acc { std.durable_compare_and_set.cas_generation_count(g: g) } else { acc })
+  gs |> filter(g => std.durable_compare_and_set.cas_generation_count(g: g) <= head - k)
 }
 
-fn local_store_settle_slot(binding: LocalStoreBinding, key: NonEmptyStr) -> LocalStoreSlotSettlement
+fn local_store_settle_slot(binding: LocalStoreBinding, key: std.types.NonEmptyStr) -> LocalStoreSlotSettlement
 {
   let root_path = local_store_binding_path(b: binding)
-  match cas_generation_window(k: local_store_index_window_k) {
-    CasGenerationWindowTooNarrow { k: k } => LocalStoreSlotWindowTooNarrow { k: k }
-    CasGenerationWindowAdmitted { window: w } =>
-      match cas_window_generations(root: root_path as NonEmptyStr, key: key) {
-        CasWindowGenerationsUnlisted { cause: c } => LocalStoreSlotUnlisted { key: key, cause: c }
-        CasWindowGenerationsListed { generations: gs } => {
+  match gunbc.durable_cas_file_store.cas_generation_window(k: local_store_index_window_k) {
+    gunbc.durable_cas_file_store.CasGenerationWindowTooNarrow { k: k } => LocalStoreSlotWindowTooNarrow { k: k }
+    gunbc.durable_cas_file_store.CasGenerationWindowAdmitted { window: w } =>
+      match gunbc.durable_cas_file_store.cas_window_generations(root: root_path as std.types.NonEmptyStr, key: key) {
+        gunbc.durable_cas_file_store.CasWindowGenerationsUnlisted { cause: c } => LocalStoreSlotUnlisted { key: key, cause: c }
+        gunbc.durable_cas_file_store.CasWindowGenerationsListed { generations: gs } => {
           let stale = local_store_stale_generations(gs: gs, k: local_store_index_window_k)
           if count(stale) == 0 { LocalStoreSlotSettled } else {
-            let head = fold(gs, init: 0, f: (acc, g) => if cas_generation_count(g: g) > acc { cas_generation_count(g: g) } else { acc })
-            let _reclaimed = cas_reclaim_below(root: root_path as NonEmptyStr, key: key, window: w, head: head)
-            match cas_window_generations(root: root_path as NonEmptyStr, key: key) {
-              CasWindowGenerationsUnlisted { cause: c } => LocalStoreSlotUnlisted { key: key, cause: c }
-              CasWindowGenerationsListed { generations: after } => {
+            let head = fold(gs, init: 0, f: (acc, g) => if std.durable_compare_and_set.cas_generation_count(g: g) > acc { std.durable_compare_and_set.cas_generation_count(g: g) } else { acc })
+            let _reclaimed = gunbc.durable_cas_file_store.cas_reclaim_below(root: root_path as std.types.NonEmptyStr, key: key, window: w, head: head)
+            match gunbc.durable_cas_file_store.cas_window_generations(root: root_path as std.types.NonEmptyStr, key: key) {
+              gunbc.durable_cas_file_store.CasWindowGenerationsUnlisted { cause: c } => LocalStoreSlotUnlisted { key: key, cause: c }
+              gunbc.durable_cas_file_store.CasWindowGenerationsListed { generations: after } => {
                 let still = local_store_stale_generations(gs: after, k: local_store_index_window_k)
                 if count(still) == 0 { LocalStoreSlotSettled } else { LocalStoreSlotGenerationsOutstanding { key: key, stale: still } }
               }
@@ -909,40 +763,40 @@ fn local_store_settle_slot(binding: LocalStoreBinding, key: NonEmptyStr) -> Loca
 fn local_store_settlement_text(s: LocalStoreSlotSettlement) -> String {
   match s {
     LocalStoreSlotSettled => "the slot's window is settled"
-    LocalStoreSlotGenerationsOutstanding { key: k, stale: st } => concat(concat("generations at or below the window could not be reclaimed in ", k as String), concat(": ", int_to_decimal_string(value: count(st))))
+    LocalStoreSlotGenerationsOutstanding { key: k, stale: st } => concat(concat("generations at or below the window could not be reclaimed in ", k as String), concat(": ", std.integer.int_to_decimal_string(value: count(st))))
     LocalStoreSlotUnlisted { key: k, cause: c } => concat(concat("the slot ", k as String), concat(" could not be listed: ", c))
-    LocalStoreSlotWindowTooNarrow { k: k } => concat("the slot window is narrower than its floor: k = ", int_to_decimal_string(value: k))
+    LocalStoreSlotWindowTooNarrow { k: k } => concat("the slot window is narrower than its floor: k = ", std.integer.int_to_decimal_string(value: k))
   }
 }
 
 type LocalStoreIndexRefusal
   = LocalStoreIndexWindowTooNarrow { k: Int }
-  | LocalStoreIndexSlotUnreadable { cause: CasUnreadableSlot }
+  | LocalStoreIndexSlotUnreadable { cause: std.durable_compare_and_set.CasUnreadableSlot }
   | LocalStoreIndexUndecodable { detail: String }
-  | LocalStoreIndexAttemptNotAdmitted { admission: CasAttemptAdmission }
-  | LocalStoreIndexStoreRefused { cause: CasStoreFailure }
+  | LocalStoreIndexAttemptNotAdmitted { admission: gunbc.durable_cas_file_store.CasAttemptAdmission }
+  | LocalStoreIndexStoreRefused { cause: std.durable_compare_and_set.CasStoreFailure }
   | LocalStoreIndexContended { attempts: Int }
   | LocalStoreIndexUnsettled { settlement: LocalStoreSlotSettlement }
-  | LocalStoreIndexHoldStale { observed: DurableHoldObservation }
-  | LocalStoreIndexHoldNamedWindowHeadMoved { named: CasGeneration }
+  | LocalStoreIndexHoldStale { observed: std.durable_exclusive_hold.DurableHoldObservation }
+  | LocalStoreIndexHoldNamedWindowHeadMoved { named: std.durable_compare_and_set.CasGeneration }
 
 fn local_store_index_refusal_text(refusal: LocalStoreIndexRefusal) -> String {
   match refusal {
-    LocalStoreIndexWindowTooNarrow { k: k } => concat("the occupancy index window is narrower than its floor: k = ", int_to_decimal_string(value: k))
-    LocalStoreIndexSlotUnreadable { cause: c } => concat("the occupancy index could not be read: ", cas_unreadable_slot_detail(cause: c))
+    LocalStoreIndexWindowTooNarrow { k: k } => concat("the occupancy index window is narrower than its floor: k = ", std.integer.int_to_decimal_string(value: k))
+    LocalStoreIndexSlotUnreadable { cause: c } => concat("the occupancy index could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c))
     LocalStoreIndexUndecodable { detail: d } => concat("the occupancy index is corrupt: ", d)
     LocalStoreIndexAttemptNotAdmitted { admission: a } => match a {
-      CasAttemptDigestMismatch { claimed: _, actual: _ } => "the occupancy index write was not admitted: its digest did not match its bytes"
-      CasAttemptDigestIncomparable { claimed: _, actual: _ } => "the occupancy index write was not admitted: its digests are of incomparable families"
-      CasAttemptKeyNotSlotAddressable { key: k } => concat("the occupancy index write was not admitted: key is not slot-addressable: ", k as String)
-      CasAttemptAdmitted { verified: _ } => "the occupancy index write was admitted"
+      gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } => "the occupancy index write was not admitted: its digest did not match its bytes"
+      gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } => "the occupancy index write was not admitted: its digests are of incomparable families"
+      gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: k } => concat("the occupancy index write was not admitted: key is not slot-addressable: ", k as String)
+      gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: _ } => "the occupancy index write was admitted"
     }
     LocalStoreIndexStoreRefused { cause: c } => match c {
-      CasSlotObservationRefused { cause: u } => concat("the occupancy index slot could not be observed for the write: ", cas_unreadable_slot_detail(cause: u))
-      CasGenerationPublicationRefused { detail: d } => concat("the occupancy index generation could not be published: ", d as String)
-      CasGenerationSpaceExhausted { head: _ } => "the occupancy index slot exhausted its generation space"
+      std.durable_compare_and_set.CasSlotObservationRefused { cause: u } => concat("the occupancy index slot could not be observed for the write: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: u))
+      std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => concat("the occupancy index generation could not be published: ", d as String)
+      std.durable_compare_and_set.CasGenerationSpaceExhausted { head: _ } => "the occupancy index slot exhausted its generation space"
     }
-    LocalStoreIndexContended { attempts: n } => concat("the occupancy index kept moving under concurrent writers past the attempt bound: ", int_to_decimal_string(value: n))
+    LocalStoreIndexContended { attempts: n } => concat("the occupancy index kept moving under concurrent writers past the attempt bound: ", std.integer.int_to_decimal_string(value: n))
     LocalStoreIndexUnsettled { settlement: st } => concat("the occupancy index cannot advance: ", local_store_settlement_text(s: st))
     LocalStoreIndexHoldStale { observed: _ } => "the occupancy index write was attempted under a hold that is no longer live"
     LocalStoreIndexHoldNamedWindowHeadMoved { named: _ } => "the occupancy index write was attempted after the named window head moved"
@@ -950,22 +804,22 @@ fn local_store_index_refusal_text(refusal: LocalStoreIndexRefusal) -> String {
 }
 
 type LocalStoreIndexRead
-  = LocalStoreIndexAt { index: LocalStoreIndex, expected: CasExpectation }
+  = LocalStoreIndexAt { index: LocalStoreIndex, expected: std.durable_compare_and_set.CasExpectation }
   | LocalStoreIndexUnavailable { refusal: LocalStoreIndexRefusal }
 
-fn local_store_read_index(binding: LocalStoreBinding, family: ArtifactKindId) -> LocalStoreIndexRead
+fn local_store_read_index(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId) -> LocalStoreIndexRead
 {
   let root_path = local_store_binding_path(b: binding)
   match local_store_index_window() {
-    Absent => LocalStoreIndexUnavailable { refusal: LocalStoreIndexWindowTooNarrow { k: local_store_index_window_k } }
+    std.optional.Absent => LocalStoreIndexUnavailable { refusal: LocalStoreIndexWindowTooNarrow { k: local_store_index_window_k } }
     Present { value: window } =>
-      match observe_cas_slot_state_windowed(root: root_path as NonEmptyStr, key: local_store_index_key(family: family), window: window) {
-        CasObservedUnreadable { cause: c } => LocalStoreIndexUnavailable { refusal: LocalStoreIndexSlotUnreadable { cause: c } }
-        CasObservedReadable { readable: r } => match r {
-          CasReadableAbsent => LocalStoreIndexAt { index: local_store_empty_index, expected: ExpectSlotAbsent }
-          CasReadablePresent { version: v } => match local_store_index_decode(content: v.value as String) {
+      match gunbc.durable_cas_file_store.observe_cas_slot_state_windowed(root: root_path as std.types.NonEmptyStr, key: local_store_index_key(family: family), window: window) {
+        std.durable_compare_and_set.CasObservedUnreadable { cause: c } => LocalStoreIndexUnavailable { refusal: LocalStoreIndexSlotUnreadable { cause: c } }
+        std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+          std.durable_compare_and_set.CasReadableAbsent => LocalStoreIndexAt { index: local_store_empty_index, expected: std.durable_compare_and_set.ExpectSlotAbsent }
+          std.durable_compare_and_set.CasReadablePresent { version: v } => match local_store_index_decode(content: v.value as String) {
             LocalStoreIndexCorrupt { detail: d } => LocalStoreIndexUnavailable { refusal: LocalStoreIndexUndecodable { detail: d } }
-            LocalStoreIndexDecoded { index: i } => LocalStoreIndexAt { index: i, expected: ExpectSlotGeneration { generation: v.generation } }
+            LocalStoreIndexDecoded { index: i } => LocalStoreIndexAt { index: i, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: v.generation } }
           }
         }
       }
@@ -973,17 +827,17 @@ fn local_store_read_index(binding: LocalStoreBinding, family: ArtifactKindId) ->
 }
 
 type LocalStoreIndexWrite
-  = LocalStoreIndexWritten { reclamation: CasWindowReclamation }
+  = LocalStoreIndexWritten { reclamation: gunbc.durable_cas_file_store.CasWindowReclamation }
   | LocalStoreIndexLostRace
   | LocalStoreIndexWriteRefused { refusal: LocalStoreIndexRefusal }
 
-fn local_store_write_index(held: LocalStoreFamilyHeld, expected: CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
+fn local_store_write_index(held: LocalStoreFamilyHeld, expected: std.durable_compare_and_set.CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_unreferenced"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_current"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_doom_copy"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_unreferenced"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_current"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_doom_copy"),
   ]
 {
   match local_store_hold_check(held: held) {
@@ -993,9 +847,9 @@ fn local_store_write_index(held: LocalStoreFamilyHeld, expected: CasExpectation,
   }
 }
 
-fn local_store_write_index_current(held: LocalStoreFamilyHeld, expected: CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
+fn local_store_write_index_current(held: LocalStoreFamilyHeld, expected: std.durable_compare_and_set.CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index"),
   ]
 {
   match local_store_settle_slot(binding: held.binding, key: local_store_index_key(family: held.family)) {
@@ -1006,27 +860,27 @@ fn local_store_write_index_current(held: LocalStoreFamilyHeld, expected: CasExpe
   }
 }
 
-fn local_store_write_index_settled(held: LocalStoreFamilyHeld, expected: CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
+fn local_store_write_index_settled(held: LocalStoreFamilyHeld, expected: std.durable_compare_and_set.CasExpectation, index: LocalStoreIndex) -> LocalStoreIndexWrite
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index_current"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index_current"),
   ]
 {
   let root_path = local_store_binding_path(b: held.binding)
   let family = held.family
-  let content = local_store_index_encode(index: index) as NonEmptyStr
+  let content = local_store_index_encode(index: index) as std.types.NonEmptyStr
   match local_store_index_window() {
-    Absent => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexWindowTooNarrow { k: local_store_index_window_k } }
+    std.optional.Absent => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexWindowTooNarrow { k: local_store_index_window_k } }
     Present { value: window } =>
-      match admit_cas_attempt(attempt: cas_attempt(key: local_store_index_key(family: family), expected: expected, proposed: content, proposed_content: content_hash_of_value(value: content))) {
-        CasAttemptDigestMismatch { claimed: c, actual: a } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: CasAttemptDigestMismatch { claimed: c, actual: a } } }
-        CasAttemptDigestIncomparable { claimed: c, actual: a } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: CasAttemptDigestIncomparable { claimed: c, actual: a } } }
-        CasAttemptKeyNotSlotAddressable { key: k } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: CasAttemptKeyNotSlotAddressable { key: k } } }
-        CasAttemptAdmitted { verified: v } => {
-          let write = file_compare_and_set_windowed(root: root_path as NonEmptyStr, publication: DefaultAccessCreateOnly, window: window, verified: v)
+      match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: std.durable_compare_and_set.cas_attempt(key: local_store_index_key(family: family), expected: expected, proposed: content, proposed_content: std.content_hash.content_hash_of_value(value: content))) {
+        gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: c, actual: a } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: c, actual: a } } }
+        gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: c, actual: a } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: c, actual: a } } }
+        gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: k } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexAttemptNotAdmitted { admission: gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: k } } }
+        gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } => {
+          let write = gunbc.durable_cas_file_store.file_compare_and_set_windowed(root: root_path as std.types.NonEmptyStr, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, window: window, verified: v)
           match write.outcome {
-            CasCommitted { committed: _ } => LocalStoreIndexWritten { reclamation: write.reclamation }
-            CasPreconditionFailed { expected: _, observed: _ } => LocalStoreIndexLostRace
-            CasStoreRefused { cause: c } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexStoreRefused { cause: c } }
+            std.durable_compare_and_set.CasCommitted { committed: _ } => LocalStoreIndexWritten { reclamation: write.reclamation }
+            std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => LocalStoreIndexLostRace
+            std.durable_compare_and_set.CasStoreRefused { cause: c } => LocalStoreIndexWriteRefused { refusal: LocalStoreIndexStoreRefused { cause: c } }
           }
         }
       }
@@ -1035,28 +889,28 @@ fn local_store_write_index_settled(held: LocalStoreFamilyHeld, expected: CasExpe
 
 data local_store_hold_owner_prefix: String = "materialization-store"
 
-data local_store_hold_recovery_ref: DurableHoldReleaseRef = "materialization-store: holder observed dead" as DurableHoldReleaseRef
+data local_store_hold_recovery_ref: std.durable_exclusive_hold.DurableHoldReleaseRef = "materialization-store: holder observed dead" as std.durable_exclusive_hold.DurableHoldReleaseRef
 
-data local_store_hold_release_ref: DurableHoldReleaseRef = "materialization-store: write settled" as DurableHoldReleaseRef
+data local_store_hold_release_ref: std.durable_exclusive_hold.DurableHoldReleaseRef = "materialization-store: write settled" as std.durable_exclusive_hold.DurableHoldReleaseRef
 
-fn local_store_hold_key(family: ArtifactKindId) -> NonEmptyStr {
-  concat("hold-", family as String) as NonEmptyStr
+fn local_store_hold_key(family: std.cache_identity.ArtifactKindId) -> std.types.NonEmptyStr {
+  concat("hold-", family as String) as std.types.NonEmptyStr
 }
 
 type LocalStoreHoldRefusal
-  = LocalStoreFamilyBusy { holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | LocalStoreHolderUnobservable { holder: DurableHoldOwnerRef, cause: NonEmptyStr }
-  | LocalStoreHoldRecoveryRefused { refusal: DurableHoldRecoveryRefusal }
+  = LocalStoreFamilyBusy { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | LocalStoreHolderUnobservable { holder: std.durable_exclusive_hold.DurableHoldOwnerRef, cause: std.types.NonEmptyStr }
+  | LocalStoreHoldRecoveryRefused { refusal: std.durable_exclusive_hold.DurableHoldRecoveryRefusal }
   | LocalStoreHoldContended
-  | LocalStoreHoldStoreUnavailable { cause: CasStoreFailure }
-  | LocalStoreHoldSlotUndecodable { detail: NonEmptyStr }
+  | LocalStoreHoldStoreUnavailable { cause: std.durable_compare_and_set.CasStoreFailure }
+  | LocalStoreHoldSlotUndecodable { detail: std.types.NonEmptyStr }
   | LocalStoreHoldKeyNotAddressable
-  | LocalStoreHoldSelfUnidentified { cause: NonEmptyStr }
+  | LocalStoreHoldSelfUnidentified { cause: std.types.NonEmptyStr }
   | LocalStoreHoldWindowTooNarrow { k: Int }
   | LocalStoreHoldUnsettled { settlement: LocalStoreSlotSettlement }
-  | LocalStoreHoldStale { observed: DurableHoldObservation }
-  | LocalStoreHoldNamedWindowHeadMoved { named: CasGeneration }
-  | LocalStoreHoldWrongFamily { held: ArtifactKindId, requested: ArtifactKindId }
+  | LocalStoreHoldStale { observed: std.durable_exclusive_hold.DurableHoldObservation }
+  | LocalStoreHoldNamedWindowHeadMoved { named: std.durable_compare_and_set.CasGeneration }
+  | LocalStoreHoldWrongFamily { held: std.cache_identity.ArtifactKindId, requested: std.cache_identity.ArtifactKindId }
 
 fn local_store_hold_refusal_text(refusal: LocalStoreHoldRefusal) -> String {
   match refusal {
@@ -1068,7 +922,7 @@ fn local_store_hold_refusal_text(refusal: LocalStoreHoldRefusal) -> String {
     LocalStoreHoldSlotUndecodable { detail: d } => concat("the family hold slot is undecodable: ", d as String)
     LocalStoreHoldKeyNotAddressable => "the family hold key is not slot-addressable"
     LocalStoreHoldSelfUnidentified { cause: c } => concat("this process cannot name itself, so it cannot hold a family: ", c as String)
-    LocalStoreHoldWindowTooNarrow { k: k } => concat("the family hold window is narrower than its floor: k = ", int_to_decimal_string(value: k))
+    LocalStoreHoldWindowTooNarrow { k: k } => concat("the family hold window is narrower than its floor: k = ", std.integer.int_to_decimal_string(value: k))
     LocalStoreHoldUnsettled { settlement: st } => concat("the family hold slot cannot advance: ", local_store_settlement_text(s: st))
     LocalStoreHoldStale { observed: _ } => "the hold this write was given is no longer the family's live hold"
     LocalStoreHoldNamedWindowHeadMoved { named: _ } => "the named window head moved; this hold is no longer the family's live hold"
@@ -1078,38 +932,38 @@ fn local_store_hold_refusal_text(refusal: LocalStoreHoldRefusal) -> String {
 
 type LocalStoreFamilyHeld sole_constructor {
   binding: LocalStoreBinding
-  family: ArtifactKindId
-  owner: DurableHoldOwnerRef
-  generation: CasGeneration
-  window: CasGenerationWindow
-  acquisition_fence: Fence
+  family: std.cache_identity.ArtifactKindId
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  generation: std.durable_compare_and_set.CasGeneration
+  window: gunbc.durable_cas_file_store.CasGenerationWindow
+  acquisition_fence: std.durable_fence.Fence
 }
 
 type LocalStoreHoldAcquisition
   = LocalStoreHoldAcquired { held: LocalStoreFamilyHeld }
   | LocalStoreHoldRefused { refusal: LocalStoreHoldRefusal }
 
-fn local_store_hold_owner_process(owner: DurableHoldOwnerRef) -> ProcessHoldHolder? {
-  match process_hold_owner_read(owner: owner as String) {
-    ProcessHoldOwnerRead { head: h, holder: p } => if (h as String) == local_store_hold_owner_prefix { Present { value: p } } else { none }
-    ProcessHoldOwnerNamesNoProcess => none
-    ProcessHoldOwnerProcessUndecodable => none
+fn local_store_hold_owner_process(owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> gunbc.process_hold_identity.ProcessHoldHolder? {
+  match gunbc.process_hold_identity.process_hold_owner_read(owner: owner as String) {
+    gunbc.process_hold_identity.ProcessHoldOwnerRead { head: h, holder: p } => if (h as String) == local_store_hold_owner_prefix { Present { value: p } } else { none }
+    gunbc.process_hold_identity.ProcessHoldOwnerNamesNoProcess => none
+    gunbc.process_hold_identity.ProcessHoldOwnerProcessUndecodable => none
   }
 }
 
-fn local_store_hold_owner_of(process: ProcessIdentity, pid_namespace: NonEmptyStr) -> DurableHoldOwnerRef {
-  concat(local_store_hold_owner_prefix, process_hold_text(p: process, pid_namespace: pid_namespace)) as DurableHoldOwnerRef
+fn local_store_hold_owner_of(process: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  concat(local_store_hold_owner_prefix, gunbc.process_hold_identity.process_hold_text(p: process, pid_namespace: pid_namespace)) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
 data local_store_hold_attempts: Int = 30
-data local_store_hold_pause: Second = second(count: 1)
+data local_store_hold_pause: std.measure.Second = std.measure.second(count: 1)
 
 fn local_store_hold_refusal_waits_out(refusal: LocalStoreHoldRefusal) -> Bool {
   match refusal {
     LocalStoreFamilyBusy { holder: h, evidence: _ } =>
-      match self_process_identity() {
-        SelfIdentified { process: me, pid_namespace: ns } => (h as String) != (local_store_hold_owner_of(process: me, pid_namespace: ns) as String)
-        SelfUnidentified { cause: _ } => false
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfIdentified { process: me, pid_namespace: ns } => (h as String) != (local_store_hold_owner_of(process: me, pid_namespace: ns) as String)
+        gunbc.process_hold_identity.SelfUnidentified { cause: _ } => false
       }
     LocalStoreHoldContended => true
     LocalStoreHolderUnobservable { holder: _, cause: _ } => false
@@ -1127,13 +981,13 @@ fn local_store_hold_refusal_waits_out(refusal: LocalStoreHoldRefusal) -> Bool {
 }
 
 fn local_store_hold_paused() -> Bool {
-  sleep_delay_seconds_second_carrier_projection(duration: local_store_hold_pause)
+  extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: local_store_hold_pause)
 }
 
-fn local_store_acquire_family_hold_waiting_out(binding: LocalStoreBinding, family: ArtifactKindId, attempts_left: Int) -> LocalStoreHoldAcquisition
+fn local_store_acquire_family_hold_waiting_out(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId, attempts_left: Int) -> LocalStoreHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
   ]
 {
   match local_store_acquire_family_hold(binding: binding, family: family, recovered: false) {
@@ -1147,21 +1001,21 @@ fn local_store_acquire_family_hold_waiting_out(binding: LocalStoreBinding, famil
   }
 }
 
-fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: ArtifactKindId, recovered: Bool) -> LocalStoreHoldAcquisition
+fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId, recovered: Bool) -> LocalStoreHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_occupied"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_occupied"),
   ]
 {
   let root = binding.root
   let root_path = local_store_binding_path(b: binding)
   match local_store_index_window() {
-    Absent => LocalStoreHoldRefused { refusal: LocalStoreHoldWindowTooNarrow { k: local_store_index_window_k } }
+    std.optional.Absent => LocalStoreHoldRefused { refusal: LocalStoreHoldWindowTooNarrow { k: local_store_index_window_k } }
     Present { value: window } =>
-      match self_process_identity() {
-        SelfUnidentified { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldSelfUnidentified { cause: c } }
-        SelfIdentified { process: me, pid_namespace: ns } => {
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfUnidentified { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldSelfUnidentified { cause: c } }
+        gunbc.process_hold_identity.SelfIdentified { process: me, pid_namespace: ns } => {
           let owner = local_store_hold_owner_of(process: me, pid_namespace: ns)
           let key = local_store_hold_key(family: family)
           match local_store_settle_slot(binding: binding, key: key) {
@@ -1175,51 +1029,51 @@ fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: ArtifactK
   }
 }
 
-fn local_store_acquire_settled(binding: LocalStoreBinding, family: ArtifactKindId, key: NonEmptyStr, owner: DurableHoldOwnerRef, window: CasGenerationWindow, recovered: Bool) -> LocalStoreHoldAcquisition
+fn local_store_acquire_settled(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId, key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, window: gunbc.durable_cas_file_store.CasGenerationWindow, recovered: Bool) -> LocalStoreHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold"),
   ]
 {
   let root = binding.root
   let root_path = local_store_binding_path(b: binding)
-          match file_hold_acquire_windowed(root: root_path as NonEmptyStr, slot_key: key, requested_owner: owner, window: window) {
-            FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
+          match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_windowed(root: root_path as std.types.NonEmptyStr, slot_key: key, requested_owner: owner, window: window) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
               LocalStoreHoldAcquired { held: LocalStoreFamilyHeld { binding: binding, family: family, owner: o, generation: g, window: window, acquisition_fence: fence } }
-            FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
+            gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
               local_store_hold_occupied(binding: binding, family: family, key: key, holder: h, generation: g, window: window, recovered: recovered)
-            FileHoldAcquireLost { slot_key: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
-            FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldStoreUnavailable { cause: c } }
-            FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => LocalStoreHoldRefused { refusal: LocalStoreHoldSlotUndecodable { detail: d } }
-            FileHoldKeyNotSlotAddressable { slot_key: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldKeyNotAddressable }
+            gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
+            gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldStoreUnavailable { cause: c } }
+            gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => LocalStoreHoldRefused { refusal: LocalStoreHoldSlotUndecodable { detail: d } }
+            gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldKeyNotAddressable }
           }
 }
 
-fn local_store_hold_occupied(binding: LocalStoreBinding, family: ArtifactKindId, key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration, window: CasGenerationWindow, recovered: Bool) -> LocalStoreHoldAcquisition
+fn local_store_hold_occupied(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId, key: std.types.NonEmptyStr, holder: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration, window: gunbc.durable_cas_file_store.CasGenerationWindow, recovered: Bool) -> LocalStoreHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_settled"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_settled"),
   ]
 {
   let root = binding.root
   let root_path = local_store_binding_path(b: binding)
   match local_store_hold_owner_process(owner: holder) {
-    Absent => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: "the holder is not a materialization-store process" as NonEmptyStr } }
+    std.optional.Absent => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: "the holder is not a materialization-store process" as std.types.NonEmptyStr } }
     Present { value: hp } =>
       if recovered {
-        match holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace) {
-          HolderObservedLive { evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
-          HolderLivenessUnobservable { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: c } }
-          HolderObservedDead { evidence: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
+        match gunbc.process_hold_identity.holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace) {
+          std.durable_exclusive_hold.HolderObservedLive { evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
+          std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: c } }
+          std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
         }
       } else {
-        match file_hold_recover_dead_holder_windowed(root: root_path as NonEmptyStr, slot_key: key, holder: holder, generation: generation, released_by: (d, e) => local_store_hold_recovery_ref, live_owner: h => holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace), window: window) {
-          FileHoldWindowedDeadHolderRecovered { dead_holder: _, evidence: _ } => local_store_acquire_family_hold(binding: binding, family: family, recovered: true)
-          FileHoldWindowedDeadHolderHolderLive { holder: _, evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
-          FileHoldWindowedDeadHolderHolderUnobservable { holder: _, cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: c } }
-          FileHoldWindowedDeadHolderNotEligible { refusal: r } => LocalStoreHoldRefused { refusal: LocalStoreHoldRecoveryRefused { refusal: r } }
-          FileHoldWindowedDeadHolderNamedHeadMoved { named: n } => LocalStoreHoldRefused { refusal: LocalStoreHoldNamedWindowHeadMoved { named: n } }
-          FileHoldWindowedDeadHolderReleaseLost => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
-          FileHoldWindowedDeadHolderReleaseStoreUnavailable { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldStoreUnavailable { cause: c } }
-          FileHoldWindowedDeadHolderReleaseKeyNotAddressable => LocalStoreHoldRefused { refusal: LocalStoreHoldKeyNotAddressable }
+        match gunbc.durable_exclusive_hold_file_store.file_hold_recover_dead_holder_windowed(root: root_path as std.types.NonEmptyStr, slot_key: key, holder: holder, generation: generation, released_by: (d, e) => local_store_hold_recovery_ref, live_owner: h => gunbc.process_hold_identity.holder_process_liveness(p: hp.process, pid_namespace: hp.pid_namespace), window: window) {
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderRecovered { dead_holder: _, evidence: _ } => local_store_acquire_family_hold(binding: binding, family: family, recovered: true)
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderHolderLive { holder: _, evidence: e } => LocalStoreHoldRefused { refusal: LocalStoreFamilyBusy { holder: holder, evidence: e } }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderHolderUnobservable { holder: _, cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHolderUnobservable { holder: holder, cause: c } }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderNotEligible { refusal: r } => LocalStoreHoldRefused { refusal: LocalStoreHoldRecoveryRefused { refusal: r } }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderNamedHeadMoved { named: n } => LocalStoreHoldRefused { refusal: LocalStoreHoldNamedWindowHeadMoved { named: n } }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderReleaseLost => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderReleaseStoreUnavailable { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldStoreUnavailable { cause: c } }
+          gunbc.durable_exclusive_hold_file_store.FileHoldWindowedDeadHolderReleaseKeyNotAddressable => LocalStoreHoldRefused { refusal: LocalStoreHoldKeyNotAddressable }
         }
       }
   }
@@ -1227,42 +1081,42 @@ fn local_store_hold_occupied(binding: LocalStoreBinding, family: ArtifactKindId,
 
 type LocalStoreHoldCheck
   = LocalStoreHoldCurrent
-  | LocalStoreHoldNotCurrent { observed: DurableHoldObservation }
-  | LocalStoreHoldNamedWindowMoved { named: CasGeneration }
+  | LocalStoreHoldNotCurrent { observed: std.durable_exclusive_hold.DurableHoldObservation }
+  | LocalStoreHoldNamedWindowMoved { named: std.durable_compare_and_set.CasGeneration }
 
 fn local_store_hold_check(held: LocalStoreFamilyHeld) -> LocalStoreHoldCheck
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_bind_retention"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_held"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_bind_retention"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_write_index"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
   ]
 {
-  match cas_verify_named_window_head(root: local_store_binding_path(b: held.binding) as NonEmptyStr, key: local_store_hold_key(family: held.family), generation: held.generation) {
-    NamedWindowHeadMoved { named_generation: n } => LocalStoreHoldNamedWindowMoved { named: n }
-    NamedWindowHeadCurrent { observation: o } =>
-      local_store_hold_from_current_observation(held: held, observed: hold_observation_of_cas(observed: o))
+  match gunbc.durable_cas_file_store.cas_verify_named_window_head(root: local_store_binding_path(b: held.binding) as std.types.NonEmptyStr, key: local_store_hold_key(family: held.family), generation: held.generation) {
+    gunbc.durable_cas_file_store.NamedWindowHeadMoved { named_generation: n } => LocalStoreHoldNamedWindowMoved { named: n }
+    gunbc.durable_cas_file_store.NamedWindowHeadCurrent { observation: o } =>
+      local_store_hold_from_current_observation(held: held, observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: o))
   }
 }
 
-fn local_store_hold_from_current_observation(held: LocalStoreFamilyHeld, observed: DurableHoldObservation) -> LocalStoreHoldCheck
+fn local_store_hold_from_current_observation(held: LocalStoreFamilyHeld, observed: std.durable_exclusive_hold.DurableHoldObservation) -> LocalStoreHoldCheck
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_check"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_check"),
   ]
 {
   match observed {
-    HoldSlotHeld { generation: g, owner: owner } =>
-      if cas_generation_count(g: g) == cas_generation_count(g: held.generation) && durable_hold_owner_equal(left: owner, right: held.owner) {
+    std.durable_exclusive_hold.HoldSlotHeld { generation: g, owner: owner } =>
+      if std.durable_compare_and_set.cas_generation_count(g: g) == std.durable_compare_and_set.cas_generation_count(g: held.generation) && std.durable_exclusive_hold.durable_hold_owner_equal(left: owner, right: held.owner) {
         LocalStoreHoldCurrent
       } else {
         LocalStoreHoldNotCurrent { observed: observed }
       }
-    HoldSlotAbsent => LocalStoreHoldNotCurrent { observed: observed }
-    HoldSlotFree { generation: _, released_by: _ } => LocalStoreHoldNotCurrent { observed: observed }
-    HoldSlotUndecodable { generation: _, detail: _ } => LocalStoreHoldNotCurrent { observed: observed }
-    HoldObservationUnavailable { cause: _ } => LocalStoreHoldNotCurrent { observed: observed }
+    std.durable_exclusive_hold.HoldSlotAbsent => LocalStoreHoldNotCurrent { observed: observed }
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => LocalStoreHoldNotCurrent { observed: observed }
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => LocalStoreHoldNotCurrent { observed: observed }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => LocalStoreHoldNotCurrent { observed: observed }
   }
 }
 
@@ -1270,15 +1124,15 @@ type LocalStoreBracket<T>
   = LocalStoreBracketRan { value: T, hold_release: LocalStoreHoldRelease }
   | LocalStoreBracketRefused { refusal: LocalStoreHoldRefusal }
 
-fn local_store_with_family<T>(capability: LocalStoreCapability, of: ArtifactRequest, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T> {
-  local_store_with_family_of(binding: capability.binding, family: request_kind(req: of), run: run)
+fn local_store_with_family<T>(capability: LocalStoreCapability, of: std.materialization_provider.ArtifactRequest, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T> {
+  local_store_with_family_of(binding: capability.binding, family: std.materialization_provider.request_kind(req: of), run: run)
 }
 
-fn local_store_with_family_of<T>(binding: LocalStoreBinding, family: ArtifactKindId, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T>
+fn local_store_with_family_of<T>(binding: LocalStoreBinding, family: std.cache_identity.ArtifactKindId, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T>
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_held_session"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_held_session"),
   ]
 {
   match local_store_acquire_family_hold_waiting_out(binding: binding, family: family, attempts_left: local_store_hold_attempts) {
@@ -1290,10 +1144,10 @@ fn local_store_with_family_of<T>(binding: LocalStoreBinding, family: ArtifactKin
   }
 }
 
-fn local_store_held_session<T>(capability: LocalStoreCapability, family: ArtifactKindId, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T>
+fn local_store_held_session<T>(capability: LocalStoreCapability, family: std.cache_identity.ArtifactKindId, run: fn(LocalStoreFamilyHeld) -> T) -> LocalStoreBracket<T>
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store"),
-    decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_with_store"),
+    std.decl_ref.decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution"),
   ]
 {
   local_store_with_family_of(binding: capability.binding, family: family, run: run)
@@ -1301,35 +1155,35 @@ fn local_store_held_session<T>(capability: LocalStoreCapability, family: Artifac
 
 type LocalStoreHoldRelease
   = LocalStoreHoldReleased
-  | LocalStoreHoldReleaseNotEligible { refusal: DurableHoldReleaseRefusal }
-  | LocalStoreHoldReleaseNamedWindowHeadMoved { named: CasGeneration }
+  | LocalStoreHoldReleaseNotEligible { refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal }
+  | LocalStoreHoldReleaseNamedWindowHeadMoved { named: std.durable_compare_and_set.CasGeneration }
   | LocalStoreHoldReleaseLost
-  | LocalStoreHoldReleaseStoreUnavailable { cause: CasStoreFailure }
+  | LocalStoreHoldReleaseStoreUnavailable { cause: std.durable_compare_and_set.CasStoreFailure }
   | LocalStoreHoldReleaseKeyNotAddressable
 
 fn local_store_release_family_hold(held: LocalStoreFamilyHeld) -> LocalStoreHoldRelease
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
   ]
 {
-  match file_hold_release_assess_windowed_at(root: local_store_binding_path(b: held.binding) as NonEmptyStr, slot_key: local_store_hold_key(family: held.family), owner: held.owner, presented: held.acquisition_fence, released_by: local_store_hold_release_ref, window: held.window) {
-    FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: r } => LocalStoreHoldReleaseNotEligible { refusal: r }
-    FileHoldWindowedReleaseNamedHeadMoved { slot_key: _, named: n } => LocalStoreHoldReleaseNamedWindowHeadMoved { named: n }
-    FileHoldWindowedReleasePlanned { plan: pl } =>
-      match file_hold_release_commit(plan: pl) {
-        FileHoldReleased { slot_key: _, generation: _ } => LocalStoreHoldReleased
-        FileHoldReleaseLost { slot_key: _ } => LocalStoreHoldReleaseLost
-        FileHoldReleaseStoreUnavailable { slot_key: _, cause: c } => LocalStoreHoldReleaseStoreUnavailable { cause: c }
-        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => LocalStoreHoldReleaseKeyNotAddressable
+  match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess_windowed_at(root: local_store_binding_path(b: held.binding) as std.types.NonEmptyStr, slot_key: local_store_hold_key(family: held.family), owner: held.owner, presented: held.acquisition_fence, released_by: local_store_hold_release_ref, window: held.window) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: r } => LocalStoreHoldReleaseNotEligible { refusal: r }
+    gunbc.durable_exclusive_hold_file_store.FileHoldWindowedReleaseNamedHeadMoved { slot_key: _, named: n } => LocalStoreHoldReleaseNamedWindowHeadMoved { named: n }
+    gunbc.durable_exclusive_hold_file_store.FileHoldWindowedReleasePlanned { plan: pl } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: pl) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => LocalStoreHoldReleased
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => LocalStoreHoldReleaseLost
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: c } => LocalStoreHoldReleaseStoreUnavailable { cause: c }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => LocalStoreHoldReleaseKeyNotAddressable
       }
   }
 }
 
 type LocalStoreDeleteAttempt {
   name: String
-  outcome: FilesystemDelete
+  outcome: extdeps.filesystem.filesystem_io.FilesystemDelete
 }
 
 type LocalStoreWriteAuthority
@@ -1343,63 +1197,63 @@ fn local_store_authority_root(authority: LocalStoreWriteAuthority) -> String {
   }
 }
 
-fn local_store_delete_attempts(authority: LocalStoreWriteAuthority, names: List<String>) -> List<LocalStoreDeleteAttempt>
+fn local_store_delete_attempts(authority: LocalStoreWriteAuthority, names: std.types.List<String>) -> std.types.List<LocalStoreDeleteAttempt>
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_current"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_delete_records"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_current"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_delete_records"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
   ]
 {
   let root_path = local_store_authority_root(authority: authority)
   names |> map(n => {
     let path = store_path(root_path: root_path, name: n)
-    let d = Filesystem.Delete(path: path)
-    LocalStoreDeleteAttempt { name: n, outcome: filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) }
+    let d = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+    LocalStoreDeleteAttempt { name: n, outcome: extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) }
   })
 }
 
 type LocalStoreDeleteSplit {
-  gone: List<String>
-  refused: List<LocalStoreDeleteAttempt>
+  gone: std.types.List<String>
+  refused: std.types.List<LocalStoreDeleteAttempt>
 }
 
-fn local_store_delete_split(attempts: List<LocalStoreDeleteAttempt>) -> LocalStoreDeleteSplit {
+fn local_store_delete_split(attempts: std.types.List<LocalStoreDeleteAttempt>) -> LocalStoreDeleteSplit {
   fold(attempts, init: LocalStoreDeleteSplit { gone: [], refused: [] }, f: (acc, t) => match t.outcome {
-    FilesystemDeleted { path: _ } => LocalStoreDeleteSplit { gone: acc.gone |> list_push(t.name), refused: acc.refused }
-    FilesystemDeleteTargetAbsent { path: _ } => LocalStoreDeleteSplit { gone: acc.gone |> list_push(t.name), refused: acc.refused }
-    FilesystemDeleteRefused { path: _, kind: _, error: _ } => LocalStoreDeleteSplit { gone: acc.gone, refused: acc.refused |> list_push(t) }
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => LocalStoreDeleteSplit { gone: acc.gone, refused: acc.refused |> list_push(t) }
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => LocalStoreDeleteSplit { gone: acc.gone |> list_push(t.name), refused: acc.refused }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => LocalStoreDeleteSplit { gone: acc.gone |> list_push(t.name), refused: acc.refused }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: _ } => LocalStoreDeleteSplit { gone: acc.gone, refused: acc.refused |> list_push(t) }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => LocalStoreDeleteSplit { gone: acc.gone, refused: acc.refused |> list_push(t) }
   })
 }
 
 data local_store_reservation_attempt_bound: Int = 8
 
 type LocalStoreAdmission sole_constructor {
-  budget: ByteSize
-  evicted: List<LocalStoreDoomedRow>
-  retired: List<String>
-  reclamation: CasWindowReclamation
+  budget: std.measure.ByteSize
+  evicted: std.types.List<LocalStoreDoomedRow>
+  retired: std.types.List<String>
+  reclamation: gunbc.durable_cas_file_store.CasWindowReclamation
 }
 
 type LocalStoreReservation
   = LocalStoreReserved { admission: LocalStoreAdmission }
-  | LocalStoreReservationRefused { refusal: StoreCommitRefusal }
+  | LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitRefusal }
   | LocalStoreReservationIndexRefused { refusal: LocalStoreIndexRefusal }
-  | LocalStoreReservationProviderRefused { construction: StoreConstruction }
+  | LocalStoreReservationProviderRefused { construction: std.artifact_store.StoreConstruction }
 
 type LocalStoreObjectPresence
   = LocalStoreObjectVerified
   | LocalStoreObjectAbsent
-  | LocalStoreObjectUnavailable { lookup: StoreLookup }
+  | LocalStoreObjectUnavailable { lookup: std.materialization_object.StoreLookup }
 
-fn local_store_object_presence(lookup: StoreLookup) -> LocalStoreObjectPresence {
+fn local_store_object_presence(lookup: std.materialization_object.StoreLookup) -> LocalStoreObjectPresence {
   match lookup {
-    StoreLookupHit { artifact: _, payloads: _, receipt: _, evaluation_identity: _ } => LocalStoreObjectVerified
-    StoreLookupMiss { key: _ } => LocalStoreObjectAbsent
-    StoreLookupRefused { key: _, refusal: _ } => LocalStoreObjectUnavailable { lookup: lookup }
+    std.materialization_object.StoreLookupHit { artifact: _, payloads: _, receipt: _, evaluation_identity: _ } => LocalStoreObjectVerified
+    std.materialization_object.StoreLookupMiss { key: _ } => LocalStoreObjectAbsent
+    std.materialization_object.StoreLookupRefused { key: _, refusal: _ } => LocalStoreObjectUnavailable { lookup: lookup }
   }
 }
 
@@ -1411,10 +1265,10 @@ fn local_store_presence_converges(presence: LocalStoreObjectPresence) -> Bool {
   }
 }
 
-fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize, presence: LocalStoreObjectPresence, attempt: Int) -> LocalStoreReservation
+fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: std.measure.ByteSize, presence: LocalStoreObjectPresence, attempt: Int) -> LocalStoreReservation
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
   ]
 {
   let budgets = held.binding.budgets
@@ -1424,12 +1278,12 @@ fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize
     LocalStoreReservationIndexRefused { refusal: LocalStoreIndexContended { attempts: local_store_reservation_attempt_bound } }
   } else {
     match local_store_family_budget(budgets: budgets, family: family) {
-      Absent => LocalStoreReservationRefused { refusal: StoreCommitBudgetUndeclared { family: family } }
+      std.optional.Absent => LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitBudgetUndeclared { family: family } }
       Present { value: b } =>
-        match store_over_provider(provider: local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)) {
-          StoreRefusedRetention { provider_id: pid, declared: dcl, cause: why } =>
-            LocalStoreReservationProviderRefused { construction: StoreRefusedRetention { provider_id: pid, declared: dcl, cause: why } }
-          StoreReady { store: ready } =>
+        match std.artifact_store.store_over_provider(provider: local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)) {
+          std.artifact_store.StoreRefusedRetention { provider_id: pid, declared: dcl, cause: why } =>
+            LocalStoreReservationProviderRefused { construction: std.artifact_store.StoreRefusedRetention { provider_id: pid, declared: dcl, cause: why } }
+          std.artifact_store.StoreReady { store: ready } =>
             match local_store_read_index(binding: held.binding, family: family) {
               LocalStoreIndexUnavailable { refusal: r } => LocalStoreReservationIndexRefused { refusal: r }
               LocalStoreIndexAt { index: index, expected: expected } => {
@@ -1440,26 +1294,26 @@ fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize
                 let cleanup_split = LocalStoreRecordDeleteSplit { gone: concat(record_cleanup.gone, copy_split.gone), refused: record_cleanup.refused }
                 let gone = local_store_name_set(names: cleanup_split.gone)
                 let still_doomed = index.doomed |> filter(d => !set_contains(gone, d.name))
-                let undeleted = measure_count(m: local_store_doomed_bytes(doomed: still_doomed))
-                let budget_total = measure_count(m: ready.budget)
-                let artifact = measure_count(m: bytes)
+                let undeleted = std.measure.measure_count(m: local_store_doomed_bytes(doomed: still_doomed))
+                let budget_total = std.measure.measure_count(m: ready.budget)
+                let artifact = std.measure.measure_count(m: bytes)
                 let live_names = local_store_name_set(names: index.rows |> map(r => r.name))
                 if artifact > budget_total {
-                  LocalStoreReservationRefused { refusal: StoreCommitDidNotFit { artifact_bytes: bytes, budget: ready.budget } }
+                  LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitDidNotFit { artifact_bytes: bytes, budget: ready.budget } }
                 } else if set_contains(live_names, name) && local_store_presence_converges(presence: presence) {
-                  LocalStoreReserved { admission: LocalStoreAdmission { budget: ready.budget, evicted: [], retired: [], reclamation: CasReclamationNotCommitted } }
+                  LocalStoreReserved { admission: LocalStoreAdmission { budget: ready.budget, evicted: [], retired: [], reclamation: gunbc.durable_cas_file_store.CasReclamationNotCommitted } }
                 } else if artifact > budget_total - undeleted {
-                  LocalStoreReservationRefused { refusal: StoreCommitCleanupOutstanding { artifact_bytes: bytes, budget: ready.budget, undeleted: byte_size(count: undeleted) } }
+                  LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitCleanupOutstanding { artifact_bytes: bytes, budget: ready.budget, undeleted: std.measure.byte_size(count: undeleted) } }
                 } else {
                   let cleaned = LocalStoreIndex { next_ordinal: index.next_ordinal, rows: index.rows, doomed: still_doomed }
-                  match store_put(store: local_store_artifact_store(budget: byte_size(count: budget_total - undeleted), index: cleaned, at_capacity: ready.at_capacity), key: local_store_row_key(name: name), artifact_bytes: bytes) {
-                    StorePutAtCapacity { artifact_bytes: a, available: available } =>
-                      LocalStoreReservationRefused { refusal: StoreCommitAtCapacity { artifact_bytes: a, available: available } }
-                    StorePutPolicyRefused { cause: cause } =>
-                      LocalStoreReservationProviderRefused { construction: store_refused(provider: local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity), cause: cause) }
-                    StorePutDidNotFit { artifact_bytes: a, budget: _ } =>
-                      LocalStoreReservationRefused { refusal: StoreCommitCleanupOutstanding { artifact_bytes: a, budget: ready.budget, undeleted: byte_size(count: undeleted) } }
-                    StorePutAdmitted { store: packed, evicted: _ } => {
+                  match std.artifact_store.store_put(store: local_store_artifact_store(budget: std.measure.byte_size(count: budget_total - undeleted), index: cleaned, at_capacity: ready.at_capacity), key: local_store_row_key(name: name), artifact_bytes: bytes) {
+                    std.artifact_store.StorePutAtCapacity { artifact_bytes: a, available: available } =>
+                      LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitAtCapacity { artifact_bytes: a, available: available } }
+                    std.artifact_store.StorePutPolicyRefused { cause: cause } =>
+                      LocalStoreReservationProviderRefused { construction: std.artifact_store.store_refused(provider: local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity), cause: cause) }
+                    std.artifact_store.StorePutDidNotFit { artifact_bytes: a, budget: _ } =>
+                      LocalStoreReservationRefused { refusal: std.materialization_object.StoreCommitCleanupOutstanding { artifact_bytes: a, budget: ready.budget, undeleted: std.measure.byte_size(count: undeleted) } }
+                    std.artifact_store.StorePutAdmitted { store: packed, evicted: _ } => {
                       let names = concat(index.rows |> map(r => r.name), [name])
                       let survivors = local_store_index_of(store: packed, names: names, doomed: []).rows
                       let kept = local_store_name_set(names: survivors |> map(k => k.name))
@@ -1492,7 +1346,7 @@ fn local_store_part_name(record: String, id: ArtifactOutputId) -> String {
 fn local_store_record_of(name: String) -> String {
   match first(name.split(delimiter: ".part.")) {
     Present { value: r } => r
-    Absent => name
+    std.optional.Absent => name
   }
 }
 
@@ -1503,8 +1357,8 @@ fn local_store_is_part_of(name: String, record: String) -> Bool {
 type LocalStoreRecordDelete
   = LocalStoreRecordGone
   | LocalStoreRecordFileRefused { attempt: LocalStoreDeleteAttempt }
-  | LocalStoreRecordPartsRefused { parts: List<LocalStoreDeleteAttempt> }
-  | LocalStoreRecordPartsUnlisted { listing: FilesystemListingObservation }
+  | LocalStoreRecordPartsRefused { parts: std.types.List<LocalStoreDeleteAttempt> }
+  | LocalStoreRecordPartsUnlisted { listing: extdeps.filesystem.filesystem_io.FilesystemListingObservation }
 
 type LocalStoreRecordDeleteAttempt {
   name: String
@@ -1512,11 +1366,11 @@ type LocalStoreRecordDeleteAttempt {
 }
 
 type LocalStoreRecordDeleteSplit {
-  gone: List<String>
-  refused: List<LocalStoreRecordDeleteAttempt>
+  gone: std.types.List<String>
+  refused: std.types.List<LocalStoreRecordDeleteAttempt>
 }
 
-fn local_store_record_delete_split(attempts: List<LocalStoreRecordDeleteAttempt>) -> LocalStoreRecordDeleteSplit {
+fn local_store_record_delete_split(attempts: std.types.List<LocalStoreRecordDeleteAttempt>) -> LocalStoreRecordDeleteSplit {
   fold(attempts, init: LocalStoreRecordDeleteSplit { gone: [], refused: [] }, f: (acc, t) => match t.outcome {
     LocalStoreRecordGone => LocalStoreRecordDeleteSplit { gone: acc.gone |> list_push(t.name), refused: acc.refused }
     LocalStoreRecordFileRefused { attempt: _ } => LocalStoreRecordDeleteSplit { gone: acc.gone, refused: acc.refused |> list_push(t) }
@@ -1525,60 +1379,60 @@ fn local_store_record_delete_split(attempts: List<LocalStoreRecordDeleteAttempt>
   })
 }
 
-fn local_store_group_refused_part(by_record: Map<String, List<LocalStoreDeleteAttempt>>, attempt: LocalStoreDeleteAttempt) -> Map<String, List<LocalStoreDeleteAttempt>> {
+fn local_store_group_refused_part(by_record: Map<String, std.types.List<LocalStoreDeleteAttempt>>, attempt: LocalStoreDeleteAttempt) -> Map<String, std.types.List<LocalStoreDeleteAttempt>> {
   let r = local_store_record_of(name: attempt.name)
-  let filed: List<LocalStoreDeleteAttempt> = match map_lookup(by_record, r) {
+  let filed: std.types.List<LocalStoreDeleteAttempt> = match std.algebra.map_lookup(by_record, r) {
     Present { value: xs } => xs
-    Absent => []
+    std.optional.Absent => []
   }
-  map_insert(by_record, r, filed |> list_push(attempt))
+  std.algebra.map_insert(by_record, r, filed |> list_push(attempt))
 }
 
-fn local_store_delete_records(authority: LocalStoreWriteAuthority, records: List<String>) -> List<LocalStoreRecordDeleteAttempt>
+fn local_store_delete_records(authority: LocalStoreWriteAuthority, records: std.types.List<String>) -> std.types.List<LocalStoreRecordDeleteAttempt>
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reclaim_doomed"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_reserve"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
   ]
 {
   let root_path = local_store_authority_root(authority: authority)
   if count(records) == 0 { [] } else {
     let record_split = local_store_delete_split(attempts: local_store_delete_attempts(authority: authority, names: records))
-    let record_refused: Map<String, LocalStoreDeleteAttempt> = fold(record_split.refused, init: empty_map(), f: (m, t) => map_insert(m, t.name, t))
-    let listing = Filesystem.List(path: root_path)
-    let observed = filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error)
+    let record_refused: Map<String, LocalStoreDeleteAttempt> = fold(record_split.refused, init: std.algebra.empty_map(), f: (m, t) => std.algebra.map_insert(m, t.name, t))
+    let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+    let observed = extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error)
     match observed {
-      FilesystemDirectoryListed(listed) => {
+      extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => {
         let wanted = local_store_name_set(names: records)
         let part_split = local_store_delete_split(attempts: local_store_delete_attempts(
           authority: authority,
-          names: filesystem_listing_entry_names(listing: listed) |> filter(n => (local_store_is_part_name(name: n) || local_store_is_copy_name(name: n)) && set_contains(wanted, local_store_record_of(name: n)))
+          names: extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed) |> filter(n => (local_store_is_part_name(name: n) || local_store_is_copy_name(name: n)) && set_contains(wanted, local_store_record_of(name: n)))
         ))
-        let parts_refused: Map<String, List<LocalStoreDeleteAttempt>> = fold(part_split.refused, init: empty_map(), f: (m, t) => local_store_group_refused_part(by_record: m, attempt: t))
+        let parts_refused: Map<String, std.types.List<LocalStoreDeleteAttempt>> = fold(part_split.refused, init: std.algebra.empty_map(), f: (m, t) => local_store_group_refused_part(by_record: m, attempt: t))
         records |> map(r => LocalStoreRecordDeleteAttempt {
           name: r,
-          outcome: match map_lookup(record_refused, r) {
+          outcome: match std.algebra.map_lookup(record_refused, r) {
             Present { value: t } => LocalStoreRecordFileRefused { attempt: t }
-            Absent => match map_lookup(parts_refused, r) {
+            std.optional.Absent => match std.algebra.map_lookup(parts_refused, r) {
               Present { value: ps } => LocalStoreRecordPartsRefused { parts: ps }
-              Absent => LocalStoreRecordGone
+              std.optional.Absent => LocalStoreRecordGone
             }
           }
         })
       }
-      FilesystemDirectoryListingRefused { directory: _, error: _ } => records |> map(r => LocalStoreRecordDeleteAttempt { name: r, outcome: LocalStoreRecordPartsUnlisted { listing: observed } })
-      FilesystemDirectorySubjectRefused { directory: _, cause: _ } => records |> map(r => LocalStoreRecordDeleteAttempt { name: r, outcome: LocalStoreRecordPartsUnlisted { listing: observed } })
+      extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => records |> map(r => LocalStoreRecordDeleteAttempt { name: r, outcome: LocalStoreRecordPartsUnlisted { listing: observed } })
+      extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => records |> map(r => LocalStoreRecordDeleteAttempt { name: r, outcome: LocalStoreRecordPartsUnlisted { listing: observed } })
     }
   }
 }
 
 type LocalStoreSweepRefusal
-  = LocalStoreSweepListingRefused { listing: FilesystemListingObservation }
-  | LocalStoreSweepIndexRefused { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }
-  | LocalStoreSweepHoldRefused { family: ArtifactKindId, refusal: LocalStoreHoldRefusal, released: List<LocalStoreHoldRelease> }
+  = LocalStoreSweepListingRefused { listing: extdeps.filesystem.filesystem_io.FilesystemListingObservation }
+  | LocalStoreSweepIndexRefused { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreIndexRefusal }
+  | LocalStoreSweepHoldRefused { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreHoldRefusal, released: std.types.List<LocalStoreHoldRelease> }
 
 type LocalStoreSweep
-  = LocalStoreSwept { removed: List<String>, delete_refused: List<LocalStoreDeleteAttempt>, releases: List<LocalStoreHoldRelease> }
+  = LocalStoreSwept { removed: std.types.List<String>, delete_refused: std.types.List<LocalStoreDeleteAttempt>, releases: std.types.List<LocalStoreHoldRelease> }
   | LocalStoreSweepUnavailable { refusal: LocalStoreSweepRefusal }
 
 fn local_store_sweep_text(sweep: LocalStoreSweep) -> String {
@@ -1591,21 +1445,21 @@ fn local_store_sweep_text(sweep: LocalStoreSweep) -> String {
       LocalStoreSweepIndexRefused { family: f, refusal: i } =>
         join(["the sweep could not read family ", f as String, "'s index: ", local_store_index_refusal_text(refusal: i)], "")
       LocalStoreSweepListingRefused { listing: l } => match l {
-        FilesystemDirectoryListed(_) => "the sweep's listing was refused"
-        FilesystemDirectoryListingRefused { directory: p, error: e } => join(["the sweep could not list ", p as String, ": ", e], "")
-        FilesystemDirectorySubjectRefused { directory: p, cause: c } => join(["the sweep could not list ", p, ": ", c], "")
+        extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => "the sweep's listing was refused"
+        extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: p, error: e } => join(["the sweep could not list ", p as String, ": ", e], "")
+        extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: p, cause: c } => join(["the sweep could not list ", p, ": ", c], "")
       }
     }
   }
 }
 
 type LocalStoreIndexedNames
-  = LocalStoreIndexedNamesRead { names: List<String> }
-  | LocalStoreIndexedNamesRefused { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }
+  = LocalStoreIndexedNamesRead { names: std.types.List<String> }
+  | LocalStoreIndexedNamesRefused { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreIndexRefusal }
 
 fn local_store_indexed_names(binding: LocalStoreBinding) -> LocalStoreIndexedNames
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_current"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_current"),
   ]
 {
   let root = binding.root
@@ -1622,16 +1476,16 @@ fn local_store_indexed_names(binding: LocalStoreBinding) -> LocalStoreIndexedNam
 
 type LocalStoreAllHeld
   = LocalStoreAllHeldAcquired { all: LocalStoreAllFamiliesHeld }
-  | LocalStoreAllHeldRefused { family: ArtifactKindId, refusal: LocalStoreHoldRefusal, released: List<LocalStoreHoldRelease> }
+  | LocalStoreAllHeldRefused { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreHoldRefusal, released: std.types.List<LocalStoreHoldRelease> }
 
 type LocalStoreAllFamiliesHeld sole_constructor {
   binding: LocalStoreBinding
-  held: List<LocalStoreFamilyHeld>
+  held: std.types.List<LocalStoreFamilyHeld>
 }
 
 fn local_store_acquire_all(binding: LocalStoreBinding) -> LocalStoreAllHeld
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
   ]
 {
   fold(binding.budgets, init: LocalStoreAllHeldAcquired { all: LocalStoreAllFamiliesHeld { binding: binding, held: [] } }, f: (acc, b) => match acc {
@@ -1645,8 +1499,8 @@ fn local_store_acquire_all(binding: LocalStoreBinding) -> LocalStoreAllHeld
 
 fn local_store_acquire_all_waiting_out(binding: LocalStoreBinding, attempts_left: Int) -> LocalStoreAllHeld
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
   ]
 {
   match local_store_acquire_all(binding: binding) {
@@ -1673,7 +1527,7 @@ fn local_store_hold_release_landed(outcome: LocalStoreHoldRelease) -> Bool {
 
 fn local_store_sweep(binding: LocalStoreBinding) -> LocalStoreSweep
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
   ]
 {
   let root = binding.root
@@ -1694,14 +1548,14 @@ fn local_store_sweep(binding: LocalStoreBinding) -> LocalStoreSweep
 
 fn local_store_sweep_held(all: LocalStoreAllFamiliesHeld) -> LocalStoreSweep
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
   ]
 {
   let root = all.binding.root
   let root_path = local_store_binding_path(b: all.binding)
   let stale = fold(all.held, init: none, f: (acc, h) => match acc {
     Present { value: _ } => acc
-    Absent => match local_store_hold_check(held: h) {
+    std.optional.Absent => match local_store_hold_check(held: h) {
       LocalStoreHoldCurrent => none
       LocalStoreHoldNotCurrent { observed: o } => Present { value: LocalStoreSweepHoldRefused { family: h.family, refusal: LocalStoreHoldStale { observed: o }, released: [] } }
       LocalStoreHoldNamedWindowMoved { named: n } => Present { value: LocalStoreSweepHoldRefused { family: h.family, refusal: LocalStoreHoldNamedWindowHeadMoved { named: n }, released: [] } }
@@ -1709,28 +1563,28 @@ fn local_store_sweep_held(all: LocalStoreAllFamiliesHeld) -> LocalStoreSweep
   })
   match stale {
     Present { value: r } => LocalStoreSweepUnavailable { refusal: r }
-    Absent => local_store_sweep_current(all: all)
+    std.optional.Absent => local_store_sweep_current(all: all)
   }
 }
 
 fn local_store_sweep_current(all: LocalStoreAllFamiliesHeld) -> LocalStoreSweep
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep_held"),
   ]
 {
   let root = all.binding.root
   let root_path = local_store_binding_path(b: all.binding)
-  let listing = Filesystem.List(path: root_path)
-  let observed = filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error)
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
+  let observed = extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error)
   match observed {
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepListingRefused { listing: observed } }
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepListingRefused { listing: observed } }
-    FilesystemDirectoryListed(listed) =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepListingRefused { listing: observed } }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepListingRefused { listing: observed } }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) =>
       match local_store_indexed_names(binding: all.binding) {
         LocalStoreIndexedNamesRefused { family: f, refusal: r } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepIndexRefused { family: f, refusal: r } }
         LocalStoreIndexedNamesRead { names: indexed } => {
           let indexed_set = local_store_name_set(names: indexed)
-          let orphans = filesystem_listing_entry_names(listing: listed)
+          let orphans = extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed)
             |> filter(n => local_store_is_copy_name(name: n) || (local_store_is_store_file_name(name: n) && !set_contains(indexed_set, local_store_record_of(name: n))))
           let split = local_store_delete_split(attempts: local_store_delete_attempts(authority: LocalStoreSweepAuthority { all: all }, names: orphans))
           LocalStoreSwept { removed: split.gone, delete_refused: split.refused, releases: [] }
@@ -1740,23 +1594,23 @@ fn local_store_sweep_current(all: LocalStoreAllFamiliesHeld) -> LocalStoreSweep
 }
 
 type LocalStoreRecency
-  = LocalStoreRecencyRecorded { family: ArtifactKindId, bumped: Int }
-  | LocalStoreRecencyNothingToRecord { family: ArtifactKindId }
-  | LocalStoreRecencyLost { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }
-  | LocalStoreRecencyRaced { family: ArtifactKindId }
-  | LocalStoreRecencyHoldRefused { family: ArtifactKindId, refusal: LocalStoreHoldRefusal }
+  = LocalStoreRecencyRecorded { family: std.cache_identity.ArtifactKindId, bumped: Int }
+  | LocalStoreRecencyNothingToRecord { family: std.cache_identity.ArtifactKindId }
+  | LocalStoreRecencyLost { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreIndexRefusal }
+  | LocalStoreRecencyRaced { family: std.cache_identity.ArtifactKindId }
+  | LocalStoreRecencyHoldRefused { family: std.cache_identity.ArtifactKindId, refusal: LocalStoreHoldRefusal }
 
 type LocalStoreRecencyReceipt {
-  family: ArtifactKindId
+  family: std.cache_identity.ArtifactKindId
   recency: LocalStoreRecency
   hold_release: LocalStoreHoldRelease?
 }
 
-fn local_store_record_recency(capability: LocalStoreCapability, served: List<ArtifactRequest>) -> List<LocalStoreRecencyReceipt> {
+fn local_store_record_recency(capability: LocalStoreCapability, served: std.types.List<std.materialization_provider.ArtifactRequest>) -> std.types.List<LocalStoreRecencyReceipt> {
   capability.binding.budgets |> flat_map(b => {
-    let names = served |> filter(q => request_kind(req: q) == b.family) |> flat_map(q => match evaluation_store_address(req: q) {
-      Admitted { address: addr } => [store_object_name(address: addr)]
-      IdentityComponentsRefused { components: _, scope: _ } => []
+    let names = served |> filter(q => std.materialization_provider.request_kind(req: q) == b.family) |> flat_map(q => match std.materialization_provider.evaluation_store_address(req: q) {
+      std.materialization_provider.Admitted { address: addr } => [std.materialization_object.store_object_name(address: addr)]
+      std.materialization_provider.IdentityComponentsRefused { components: _, scope: _ } => []
     })
     if count(names) == 0 { [] } else {
       [match local_store_with_family_of(binding: capability.binding, family: b.family, run: h => local_store_record_recency_held(held: h, served: names)) {
@@ -1767,9 +1621,9 @@ fn local_store_record_recency(capability: LocalStoreCapability, served: List<Art
   })
 }
 
-fn local_store_record_recency_held(held: LocalStoreFamilyHeld, served: List<String>) -> LocalStoreRecency
+fn local_store_record_recency_held(held: LocalStoreFamilyHeld, served: std.types.List<String>) -> LocalStoreRecency
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency"),
   ]
 {
   let family = held.family
@@ -1781,9 +1635,9 @@ fn local_store_record_recency_held(held: LocalStoreFamilyHeld, served: List<Stri
   }
 }
 
-fn local_store_record_recency_current(held: LocalStoreFamilyHeld, served: List<String>) -> LocalStoreRecency
+fn local_store_record_recency_current(held: LocalStoreFamilyHeld, served: std.types.List<String>) -> LocalStoreRecency
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
   ]
 {
   let family = held.family
@@ -1795,9 +1649,9 @@ fn local_store_record_recency_current(held: LocalStoreFamilyHeld, served: List<S
       let live_names = local_store_name_set(names: names)
       let hits = served |> filter(n => set_contains(live_names, n))
       if count(hits) == 0 { LocalStoreRecencyNothingToRecord { family: family } } else {
-        let bumped = fold(hits, init: local_store_artifact_store(budget: byte_size(count: 0), index: index, at_capacity: RefuseNewStore), f: (st, n) => match store_get(store: st, key: local_store_row_key(name: n)) {
-          StoreHit { store: s2, row: _ } => s2
-          StoreMiss { store: s2 } => s2
+        let bumped = fold(hits, init: local_store_artifact_store(budget: std.measure.byte_size(count: 0), index: index, at_capacity: std.retention.RefuseNewStore), f: (st, n) => match std.artifact_store.store_get(store: st, key: local_store_row_key(name: n)) {
+          std.artifact_store.StoreHit { store: s2, row: _ } => s2
+          std.artifact_store.StoreMiss { store: s2 } => s2
         })
         match local_store_write_index(held: held, expected: expected, index: local_store_index_of(store: bumped, names: names, doomed: index.doomed)) {
           LocalStoreIndexWritten { reclamation: _ } => LocalStoreRecencyRecorded { family: family, bumped: count(hits) }
@@ -1809,50 +1663,50 @@ fn local_store_record_recency_current(held: LocalStoreFamilyHeld, served: List<S
   }
 }
 
-fn local_store_record_lookup(binding: LocalStoreBinding, addressed: AddressedRequest) -> StoreLookup
+fn local_store_record_lookup(binding: LocalStoreBinding, addressed: std.materialization_provider.AddressedRequest) -> std.materialization_object.StoreLookup
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_bound"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_bound"),
   ]
 {
   let root = binding.root
   let store = binding.store
   let root_path = local_store_binding_path(b: binding)
-  match materialization_store_admissible(root: root, verb: Read) {
-    Deny { refusal: _ } =>
-      StoreLookupRefused {
-        key: request_key(req: addressed.request),
-        refusal: StoreLookupObjectUnavailable { fault: StoreFault { class: StoreFaultUnauthorized, detail: concat("read grant refused for ", root_path) } }
+  match std.materialization_store_grant.materialization_store_admissible(root: root, verb: std.effect_grant.Read) {
+    std.access.Deny { refusal: _ } =>
+      std.materialization_object.StoreLookupRefused {
+        key: std.materialization_provider.request_key(req: addressed.request),
+        refusal: std.materialization_object.StoreLookupObjectUnavailable { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnauthorized, detail: concat("read grant refused for ", root_path) } }
       }
-    Permit => {
-      store_lookup_from_address(
+    std.access.Permit => {
+      std.materialization_object.store_lookup_from_address(
         store: store,
         addressed: addressed,
-        read: store_read_observation(read: local_store_read(root: root, name: store_object_name(address: addressed.address)))
+        read: store_read_observation(read: local_store_read(root: root, name: std.materialization_object.store_object_name(address: addressed.address)))
       )
     }
   }
 }
 
 type LocalStorePartsLookup {
-  lookup: StoreLookup
-  parts: List<FabricBlobReading>
+  lookup: std.materialization_object.StoreLookup
+  parts: std.types.List<std.fabric_blob.FabricBlobReading>
 }
 
 type LocalStorePartCheck
-  = LocalStorePartVerified { reading: FabricBlobReading }
+  = LocalStorePartVerified { reading: std.fabric_blob.FabricBlobReading }
   | LocalStorePartRefused { cause: String }
 
-fn local_store_check_part(root_path: String, record: String, part: ArtifactBlobPart) -> LocalStorePartCheck
+fn local_store_check_part(root_path: String, record: String, part: std.materialization_object.ArtifactBlobPart) -> LocalStorePartCheck
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_bound"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_bound"),
   ]
 {
   let path = store_path(root_path: root_path, name: local_store_part_name(record: record, id: part.id))
-  match read_staged_fabric_blob(path: path as NonEmptyStr) {
-    FabricBlobReadRefused { fault: f } => LocalStorePartRefused { cause: concat(concat("byte part ", part.id as String), concat(" could not be read: ", fabric_blob_fault_text(fault: f))) }
-    FabricBlobRead { reading: r } =>
-      if (fabric_blob_reading_digest(reading: r).hex as String) == (part.digest.hex as String)
-        && measure_count(m: fabric_blob_reading_size(reading: r)) == measure_count(m: part.size) {
+  match std.fabric_blob.read_staged_fabric_blob(path: path as std.types.NonEmptyStr) {
+    std.fabric_blob.FabricBlobReadRefused { fault: f } => LocalStorePartRefused { cause: concat(concat("byte part ", part.id as String), concat(" could not be read: ", std.fabric_blob.fabric_blob_fault_text(fault: f))) }
+    std.fabric_blob.FabricBlobRead { reading: r } =>
+      if (std.fabric_blob.fabric_blob_reading_digest(reading: r).hex as String) == (part.digest.hex as String)
+        && std.measure.measure_count(m: std.fabric_blob.fabric_blob_reading_size(reading: r)) == std.measure.measure_count(m: part.size) {
         LocalStorePartVerified { reading: r }
       } else {
         LocalStorePartRefused { cause: concat(concat("byte part ", part.id as String), " does not hold the bytes its record names") }
@@ -1860,43 +1714,43 @@ fn local_store_check_part(root_path: String, record: String, part: ArtifactBlobP
   }
 }
 
-fn local_store_lookup_parts(capability: LocalStoreCapability, req: ArtifactRequest) -> LocalStorePartsLookup {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
+fn local_store_lookup_parts(capability: LocalStoreCapability, req: std.materialization_provider.ArtifactRequest) -> LocalStorePartsLookup {
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
       LocalStorePartsLookup {
-        lookup: StoreLookupRefused { key: request_key(req: req), refusal: StoreLookupAddressRefused { components: f, scope: sc } },
+        lookup: std.materialization_object.StoreLookupRefused { key: std.materialization_provider.request_key(req: req), refusal: std.materialization_object.StoreLookupAddressRefused { components: f, scope: sc } },
         parts: []
       }
-    RequestAddressed { addressed: a } => local_store_lookup_parts_addressed(capability: capability, addressed: a)
+    std.materialization_provider.RequestAddressed { addressed: a } => local_store_lookup_parts_addressed(capability: capability, addressed: a)
   }
 }
 
-fn local_store_lookup_parts_addressed(capability: LocalStoreCapability, addressed: AddressedRequest) -> LocalStorePartsLookup {
+fn local_store_lookup_parts_addressed(capability: LocalStoreCapability, addressed: std.materialization_provider.AddressedRequest) -> LocalStorePartsLookup {
   local_store_lookup_parts_bound(binding: capability.binding, addressed: addressed)
 }
 
-fn local_store_lookup_parts_bound(binding: LocalStoreBinding, addressed: AddressedRequest) -> LocalStorePartsLookup
+fn local_store_lookup_parts_bound(binding: LocalStoreBinding, addressed: std.materialization_provider.AddressedRequest) -> LocalStorePartsLookup
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_addressed"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_bound"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_parts_addressed"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_bound"),
   ]
 {
   let root = binding.root
   let store = binding.store
   let root_path = local_store_binding_path(b: binding)
   let lookup = local_store_record_lookup(binding: binding, addressed: addressed)
-  let blobs = store_lookup_blob_parts(l: lookup)
+  let blobs = std.materialization_object.store_lookup_blob_parts(l: lookup)
   if count(blobs) == 0 { LocalStorePartsLookup { lookup: lookup, parts: [] } } else {
-    let record = store_object_name(address: addressed.address)
+    let record = std.materialization_object.store_object_name(address: addressed.address)
     let checks = blobs |> map(b => local_store_check_part(root_path: root_path, record: record, part: b))
     let refusal = checks |> fold(init: none, f: (acc, c) => match acc {
       Present { value: _ } => acc
-      Absent => match c { LocalStorePartRefused { cause: why } => Present { value: why } LocalStorePartVerified { reading: _ } => none }
+      std.optional.Absent => match c { LocalStorePartRefused { cause: why } => Present { value: why } LocalStorePartVerified { reading: _ } => none }
     })
     match refusal {
       Present { value: why } =>
-        LocalStorePartsLookup { lookup: StoreLookupRefused { key: request_key(req: addressed.request), refusal: StoreLookupObjectMalformed { cause: why } }, parts: [] }
-      Absent =>
+        LocalStorePartsLookup { lookup: std.materialization_object.StoreLookupRefused { key: std.materialization_provider.request_key(req: addressed.request), refusal: std.materialization_object.StoreLookupObjectMalformed { cause: why } }, parts: [] }
+      std.optional.Absent =>
         LocalStorePartsLookup {
           lookup: lookup,
           parts: checks |> flat_map(c => match c { LocalStorePartVerified { reading: r } => [r] LocalStorePartRefused { cause: _ } => [] })
@@ -1905,83 +1759,83 @@ fn local_store_lookup_parts_bound(binding: LocalStoreBinding, addressed: Address
   }
 }
 
-fn local_store_lookup(capability: LocalStoreCapability, req: ArtifactRequest) -> StoreLookup {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
-      StoreLookupRefused { key: request_key(req: req), refusal: StoreLookupAddressRefused { components: f, scope: sc } }
-    RequestAddressed { addressed: a } => local_store_lookup_addressed(capability: capability, addressed: a)
+fn local_store_lookup(capability: LocalStoreCapability, req: std.materialization_provider.ArtifactRequest) -> std.materialization_object.StoreLookup {
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
+      std.materialization_object.StoreLookupRefused { key: std.materialization_provider.request_key(req: req), refusal: std.materialization_object.StoreLookupAddressRefused { components: f, scope: sc } }
+    std.materialization_provider.RequestAddressed { addressed: a } => local_store_lookup_addressed(capability: capability, addressed: a)
   }
 }
 
-fn local_store_lookup_addressed(capability: LocalStoreCapability, addressed: AddressedRequest) -> StoreLookup {
+fn local_store_lookup_addressed(capability: LocalStoreCapability, addressed: std.materialization_provider.AddressedRequest) -> std.materialization_object.StoreLookup {
   local_store_lookup_bound(binding: capability.binding, addressed: addressed)
 }
 
-fn local_store_lookup_bound(binding: LocalStoreBinding, addressed: AddressedRequest) -> StoreLookup
+fn local_store_lookup_bound(binding: LocalStoreBinding, addressed: std.materialization_provider.AddressedRequest) -> std.materialization_object.StoreLookup
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_addressed"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_lookup_addressed"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
   ]
 {
   local_store_lookup_parts_bound(binding: binding, addressed: addressed).lookup
 }
 
 type LocalStoreCommit {
-  commit: StoreCommit
-  evicted: List<String>
-  eviction_delete_refused: List<LocalStoreRecordDeleteAttempt>
-  retired: List<String>
-  index_reclamation: CasWindowReclamation
+  commit: std.materialization_object.StoreCommit
+  evicted: std.types.List<String>
+  eviction_delete_refused: std.types.List<LocalStoreRecordDeleteAttempt>
+  retired: std.types.List<String>
+  index_reclamation: gunbc.durable_cas_file_store.CasWindowReclamation
   index_refusal: LocalStoreIndexRefusal?
   hold_refusal: LocalStoreHoldRefusal?
   hold_release: LocalStoreHoldRelease?
 }
 
-fn local_store_commit_refused(commit: StoreCommit) -> LocalStoreCommit {
-  LocalStoreCommit { commit: commit, evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: CasReclamationNotCommitted, index_refusal: none, hold_refusal: none, hold_release: none }
+fn local_store_commit_refused(commit: std.materialization_object.StoreCommit) -> LocalStoreCommit {
+  LocalStoreCommit { commit: commit, evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: gunbc.durable_cas_file_store.CasReclamationNotCommitted, index_refusal: none, hold_refusal: none, hold_release: none }
 }
 
-fn local_store_commit_index_refused(key: ContentHash, refusal: LocalStoreIndexRefusal) -> LocalStoreCommit {
+fn local_store_commit_index_refused(key: std.content_hash.ContentHash, refusal: LocalStoreIndexRefusal) -> LocalStoreCommit {
   LocalStoreCommit {
-    commit: StoreCommitRefused { key: key, refusal: StoreCommitOccupancyUnavailable { cause: local_store_index_refusal_text(refusal: refusal) } },
-    evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: CasReclamationNotCommitted,
+    commit: std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitOccupancyUnavailable { cause: local_store_index_refusal_text(refusal: refusal) } },
+    evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: gunbc.durable_cas_file_store.CasReclamationNotCommitted,
     index_refusal: Present { value: refusal }, hold_refusal: none, hold_release: none
   }
 }
 
-fn local_store_commit_hold_refused(key: ContentHash, refusal: LocalStoreHoldRefusal) -> LocalStoreCommit {
+fn local_store_commit_hold_refused(key: std.content_hash.ContentHash, refusal: LocalStoreHoldRefusal) -> LocalStoreCommit {
   LocalStoreCommit {
-    commit: StoreCommitRefused { key: key, refusal: StoreCommitOccupancyUnavailable { cause: local_store_hold_refusal_text(refusal: refusal) } },
-    evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: CasReclamationNotCommitted,
+    commit: std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitOccupancyUnavailable { cause: local_store_hold_refusal_text(refusal: refusal) } },
+    evicted: [], eviction_delete_refused: [], retired: [], index_reclamation: gunbc.durable_cas_file_store.CasReclamationNotCommitted,
     index_refusal: none, hold_refusal: Present { value: refusal }, hold_release: none
   }
 }
 
 fn local_store_commit_held(
   held: LocalStoreFamilyHeld,
-  addressed: AddressedRequest,
-  key: ContentHash,
+  addressed: std.materialization_provider.AddressedRequest,
+  key: std.content_hash.ContentHash,
   name: String,
   object: String,
-  offered: ContentHash,
-  offered_result: ResultContentIdentity,
-  parts: List<LocalStoreStagedPart>,
-  blobs: List<ArtifactBlobPart>
+  offered: std.content_hash.ContentHash,
+  offered_result: std.materialization_provider.ResultContentIdentity,
+  parts: std.types.List<LocalStoreStagedPart>,
+  blobs: std.types.List<std.materialization_object.ArtifactBlobPart>
 ) -> LocalStoreCommit
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
   ]
 {
   let store = held.binding.store
   let root = held.binding.root
   let root_path = local_store_binding_path(b: held.binding)
-  let bytes = measure_add(a: local_store_object_bytes(object: object), b: local_store_parts_bytes(parts: blobs))
+  let bytes = std.measure.measure_add(a: local_store_object_bytes(object: object), b: local_store_parts_bytes(parts: blobs))
   let presence = local_store_object_presence(lookup: local_store_lookup_bound(binding: held.binding, addressed: addressed))
   match presence {
     LocalStoreObjectUnavailable { lookup: _ } =>
-      local_store_commit_refused(commit: StoreCommitRefused { key: key, refusal: StoreCommitOccupancyUnavailable { cause: "the object's presence could not be established, so its row is neither converged on nor replaced" } })
+      local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitOccupancyUnavailable { cause: "the object's presence could not be established, so its row is neither converged on nor replaced" } })
     LocalStoreObjectVerified => local_store_commit_verified(held: held, addressed: addressed, key: key, name: name, object: object, offered: offered, offered_result: offered_result)
     LocalStoreObjectAbsent => local_store_commit_reserved(held: held, addressed: addressed, key: key, name: name, object: object, offered: offered, offered_result: offered_result, parts: parts, blobs: blobs, bytes: bytes,
       reservation: local_store_reserve(held: held, name: name, bytes: bytes, presence: presence, attempt: 1))
@@ -1990,15 +1844,15 @@ fn local_store_commit_held(
 
 fn local_store_commit_verified(
   held: LocalStoreFamilyHeld,
-  addressed: AddressedRequest,
-  key: ContentHash,
+  addressed: std.materialization_provider.AddressedRequest,
+  key: std.content_hash.ContentHash,
   name: String,
   object: String,
-  offered: ContentHash,
-  offered_result: ResultContentIdentity
+  offered: std.content_hash.ContentHash,
+  offered_result: std.materialization_provider.ResultContentIdentity
 ) -> LocalStoreCommit
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
   ]
 {
   let root = held.binding.root
@@ -2007,7 +1861,7 @@ fn local_store_commit_verified(
     LocalStoreHoldNotCurrent { observed: o } => local_store_commit_hold_refused(key: key, refusal: LocalStoreHoldStale { observed: o })
     LocalStoreHoldNamedWindowMoved { named: n } => local_store_commit_hold_refused(key: key, refusal: LocalStoreHoldNamedWindowHeadMoved { named: n })
     LocalStoreHoldCurrent =>
-      local_store_commit_refused(commit: store_commit_settle(
+      local_store_commit_refused(commit: std.materialization_object.store_commit_settle(
         store: held.binding.store,
         prepared_key: key,
         offered_digest: offered,
@@ -2020,29 +1874,29 @@ fn local_store_commit_verified(
 
 fn local_store_commit_reserved(
   held: LocalStoreFamilyHeld,
-  addressed: AddressedRequest,
-  key: ContentHash,
+  addressed: std.materialization_provider.AddressedRequest,
+  key: std.content_hash.ContentHash,
   name: String,
   object: String,
-  offered: ContentHash,
-  offered_result: ResultContentIdentity,
-  parts: List<LocalStoreStagedPart>,
-  blobs: List<ArtifactBlobPart>,
-  bytes: ByteSize,
+  offered: std.content_hash.ContentHash,
+  offered_result: std.materialization_provider.ResultContentIdentity,
+  parts: std.types.List<LocalStoreStagedPart>,
+  blobs: std.types.List<std.materialization_object.ArtifactBlobPart>,
+  bytes: std.measure.ByteSize,
   reservation: LocalStoreReservation
 ) -> LocalStoreCommit
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_held"),
   ]
 {
   let store = held.binding.store
   let root = held.binding.root
   let root_path = local_store_binding_path(b: held.binding)
   match reservation {
-    LocalStoreReservationRefused { refusal: r } => local_store_commit_refused(commit: StoreCommitRefused { key: key, refusal: r })
+    LocalStoreReservationRefused { refusal: r } => local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: key, refusal: r })
     LocalStoreReservationIndexRefused { refusal: r } => local_store_commit_index_refused(key: key, refusal: r)
     LocalStoreReservationProviderRefused { construction: _ } =>
-      local_store_commit_refused(commit: StoreCommitRefused { key: key, refusal: StoreCommitOccupancyUnavailable { cause: concat("the family's provider row does not construct a bounded store: ", request_kind(req: addressed.request) as String) } })
+      local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitOccupancyUnavailable { cause: concat("the family's provider row does not construct a bounded store: ", std.materialization_provider.request_kind(req: addressed.request) as String) } })
     LocalStoreReserved { admission: adm } => {
       let budget = adm.budget
       let evicted = adm.evicted
@@ -2052,19 +1906,19 @@ fn local_store_commit_reserved(
       let unconfirmed_set = local_store_name_set(names: split.refused |> map(t => t.name))
       if count(split.refused) > 0 {
         LocalStoreCommit {
-          commit: StoreCommitRefused { key: key, refusal: StoreCommitCleanupOutstanding { artifact_bytes: bytes, budget: budget, undeleted: local_store_doomed_bytes(doomed: evicted |> filter(e => set_contains(unconfirmed_set, e.name))) } },
+          commit: std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitCleanupOutstanding { artifact_bytes: bytes, budget: budget, undeleted: local_store_doomed_bytes(doomed: evicted |> filter(e => set_contains(unconfirmed_set, e.name))) } },
           evicted: evicted |> map(e => e.name), eviction_delete_refused: split.refused, retired: retired, index_reclamation: rc,
           index_refusal: none, hold_refusal: none, hold_release: none
         }
       } else {
         let part_refusal = zip_parts(parts: parts, blobs: blobs) |> fold(init: none, f: (acc, pb) => match acc {
           Present { value: _ } => acc
-          Absent => local_store_publish_part(held: held, record: name, part: pb.part, staged: pb.blob)
+          std.optional.Absent => local_store_publish_part(held: held, record: name, part: pb.part, staged: pb.blob)
         })
         LocalStoreCommit {
           commit: match part_refusal {
-            Present { value: why } => StoreCommitRefused { key: key, refusal: StoreCommitPublishRefused { fault: StoreFault { class: StoreFaultUnreachable, detail: why } } }
-            Absent => store_commit_settle(
+            Present { value: why } => std.materialization_object.StoreCommitRefused { key: key, refusal: std.materialization_object.StoreCommitPublishRefused { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnreachable, detail: why } } }
+            std.optional.Absent => std.materialization_object.store_commit_settle(
             store: store,
             prepared_key: key,
             offered_digest: offered,
@@ -2083,37 +1937,37 @@ fn local_store_commit_reserved(
 
 type LocalStoreStagedPart {
   id: ArtifactOutputId
-  staged: NonEmptyStr
+  staged: std.types.NonEmptyStr
 }
 
 type LocalStoreStagedReading
-  = LocalStoreStagedRead { part: ArtifactBlobPart }
+  = LocalStoreStagedRead { part: std.materialization_object.ArtifactBlobPart }
   | LocalStoreStagedUnreadable { cause: String }
 
-fn local_store_blob_part_of(id: ArtifactOutputId, r: FabricBlobReading) -> ArtifactBlobPart {
-  ArtifactBlobPart { id: id, digest: fabric_blob_reading_digest(reading: r), size: fabric_blob_reading_size(reading: r) }
+fn local_store_blob_part_of(id: ArtifactOutputId, r: std.fabric_blob.FabricBlobReading) -> std.materialization_object.ArtifactBlobPart {
+  std.materialization_object.ArtifactBlobPart { id: id, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r), size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
 }
 
-fn local_store_read_part(id: ArtifactOutputId, path: NonEmptyStr) -> LocalStoreStagedReading
+fn local_store_read_part(id: ArtifactOutputId, path: std.types.NonEmptyStr) -> LocalStoreStagedReading
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_copy_and_link"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_copy_and_link"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
   ]
 {
-  match read_staged_fabric_blob(path: path) {
-    FabricBlobRead { reading: r } => LocalStoreStagedRead { part: local_store_blob_part_of(id: id, r: r) }
-    FabricBlobReadRefused { fault: f } => LocalStoreStagedUnreadable { cause: concat(concat("byte part ", id as String), concat(" could not be read: ", fabric_blob_fault_text(fault: f))) }
+  match std.fabric_blob.read_staged_fabric_blob(path: path) {
+    std.fabric_blob.FabricBlobRead { reading: r } => LocalStoreStagedRead { part: local_store_blob_part_of(id: id, r: r) }
+    std.fabric_blob.FabricBlobReadRefused { fault: f } => LocalStoreStagedUnreadable { cause: concat(concat("byte part ", id as String), concat(" could not be read: ", std.fabric_blob.fabric_blob_fault_text(fault: f))) }
   }
 }
 
-fn local_store_first_unreadable(readings: List<LocalStoreStagedReading>) -> String? {
+fn local_store_first_unreadable(readings: std.types.List<LocalStoreStagedReading>) -> String? {
   readings |> fold(init: none, f: (acc, r) => match acc {
     Present { value: _ } => acc
-    Absent => match r { LocalStoreStagedUnreadable { cause: c } => Present { value: c } LocalStoreStagedRead { part: _ } => none }
+    std.optional.Absent => match r { LocalStoreStagedUnreadable { cause: c } => Present { value: c } LocalStoreStagedRead { part: _ } => none }
   })
 }
 
-fn local_store_read_parts(readings: List<LocalStoreStagedReading>) -> List<ArtifactBlobPart> {
+fn local_store_read_parts(readings: std.types.List<LocalStoreStagedReading>) -> std.types.List<std.materialization_object.ArtifactBlobPart> {
   readings |> flat_map(r => match r { LocalStoreStagedRead { part: p } => [p] LocalStoreStagedUnreadable { cause: _ } => [] })
 }
 
@@ -2121,9 +1975,9 @@ fn local_store_copy_name(record: String, id: ArtifactOutputId) -> String {
   concat(local_store_part_name(record: record, id: id), ".copy")
 }
 
-fn local_store_publish_part(held: LocalStoreFamilyHeld, record: String, part: LocalStoreStagedPart, staged: ArtifactBlobPart) -> String?
+fn local_store_publish_part(held: LocalStoreFamilyHeld, record: String, part: LocalStoreStagedPart, staged: std.materialization_object.ArtifactBlobPart) -> String?
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_reserved"),
   ]
 {
   let root_path = local_store_binding_path(b: held.binding)
@@ -2137,16 +1991,16 @@ fn local_store_publish_part(held: LocalStoreFamilyHeld, record: String, part: Lo
     if removed { outcome } else {
       match local_store_doom_copy(held: held, name: copy_name, bytes: staged.size, attempt: 1) {
         Present { value: why } => Present { value: concat(concat("byte part ", part.id as String), concat(": the store's temporary copy could not be removed or charged: ", why)) }
-        Absent => Present { value: concat(concat("byte part ", part.id as String), ": the store's temporary copy could not be removed; it is charged as cleanup debt") }
+        std.optional.Absent => Present { value: concat(concat("byte part ", part.id as String), ": the store's temporary copy could not be removed; it is charged as cleanup debt") }
       }
     }
   }
 }
 
-fn local_store_doom_copy(held: LocalStoreFamilyHeld, name: String, bytes: ByteSize, attempt: Int) -> String?
+fn local_store_doom_copy(held: LocalStoreFamilyHeld, name: String, bytes: std.measure.ByteSize, attempt: Int) -> String?
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_doom_copy"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_doom_copy"),
   ]
 {
   if attempt > local_store_reservation_attempt_bound { Present { value: "the occupancy index kept moving past the attempt bound" } } else {
@@ -2164,36 +2018,36 @@ fn local_store_doom_copy(held: LocalStoreFamilyHeld, name: String, bytes: ByteSi
   }
 }
 
-fn local_store_copy_and_link(held: LocalStoreFamilyHeld, record: String, part: LocalStoreStagedPart, staged: ArtifactBlobPart) -> String?
+fn local_store_copy_and_link(held: LocalStoreFamilyHeld, record: String, part: LocalStoreStagedPart, staged: std.materialization_object.ArtifactBlobPart) -> String?
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
+    std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_publish_part"),
   ]
 {
   let root_path = local_store_binding_path(b: held.binding)
   let copy_path = store_path(root_path: root_path, name: local_store_copy_name(record: record, id: part.id))
   let target = store_path(root_path: root_path, name: local_store_part_name(record: record, id: part.id))
   let label = concat("byte part ", part.id as String)
-  if !shell.Copy.File(source: part.staged as String, destination: copy_path).success {
+  if !extdeps.shell.shell.Copy.File(source: part.staged as String, destination: copy_path).success {
     Present { value: concat(label, ": the staged bytes could not be copied into the store") }
   } else {
-    match local_store_read_part(id: part.id, path: copy_path as NonEmptyStr) {
+    match local_store_read_part(id: part.id, path: copy_path as std.types.NonEmptyStr) {
       LocalStoreStagedUnreadable { cause: c } => Present { value: c }
       LocalStoreStagedRead { part: copied } =>
         if !local_store_blob_parts_agree(a: [staged], b: [copied]) {
           Present { value: concat(label, ": the store's copy does not hold the staged bytes") }
         } else {
-          let l = Filesystem.LinkCreateNew(source: copy_path, path: target)
-          match filesystem_link_create_new(source: copy_path, path: target, success: l.success, error: l.error, error_kind: l.error_kind) {
-            FilesystemLinked { path: _ } => none
-            FilesystemLinkTargetOccupied { path: _ } =>
-              match local_store_read_part(id: part.id, path: target as NonEmptyStr) {
+          let l = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: copy_path, path: target)
+          match extdeps.filesystem.filesystem_io.filesystem_link_create_new(source: copy_path, path: target, success: l.success, error: l.error, error_kind: l.error_kind) {
+            extdeps.filesystem.filesystem_io.FilesystemLinked { path: _ } => none
+            extdeps.filesystem.filesystem_io.FilesystemLinkTargetOccupied { path: _ } =>
+              match local_store_read_part(id: part.id, path: target as std.types.NonEmptyStr) {
                 LocalStoreStagedUnreadable { cause: c } => Present { value: c }
                 LocalStoreStagedRead { part: existing } =>
                   if local_store_blob_parts_agree(a: [staged], b: [existing]) { none } else { Present { value: concat(label, ": a different part already holds this name") } }
               }
-            FilesystemLinkCrossDevice { source: src, path: _ } => Present { value: concat(concat(label, ": the store's own copy is on another filesystem than its root: "), src) }
-            FilesystemLinkRefused { path: _, kind: _, error: e } => Present { value: concat(concat(label, " could not be published: "), e) }
-            FilesystemLinkKindUnrecognized { path: _, observed: o, error: _ } => Present { value: concat(concat(label, " publish failed with an unrecognized kind: "), o) }
+            extdeps.filesystem.filesystem_io.FilesystemLinkCrossDevice { source: src, path: _ } => Present { value: concat(concat(label, ": the store's own copy is on another filesystem than its root: "), src) }
+            extdeps.filesystem.filesystem_io.FilesystemLinkRefused { path: _, kind: _, error: e } => Present { value: concat(concat(label, " could not be published: "), e) }
+            extdeps.filesystem.filesystem_io.FilesystemLinkKindUnrecognized { path: _, observed: o, error: _ } => Present { value: concat(concat(label, " publish failed with an unrecognized kind: "), o) }
           }
         }
     }
@@ -2202,36 +2056,36 @@ fn local_store_copy_and_link(held: LocalStoreFamilyHeld, record: String, part: L
 
 type LocalStorePartAndBlob {
   part: LocalStoreStagedPart
-  blob: ArtifactBlobPart
+  blob: std.materialization_object.ArtifactBlobPart
 }
 
-fn zip_parts(parts: List<LocalStoreStagedPart>, blobs: List<ArtifactBlobPart>) -> List<LocalStorePartAndBlob> {
-  let by_id: Map<String, ArtifactBlobPart> = fold(blobs, init: empty_map(), f: (m, b) => map_insert(m, b.id as String, b))
-  parts |> flat_map(p => match map_lookup(by_id, p.id as String) {
+fn zip_parts(parts: std.types.List<LocalStoreStagedPart>, blobs: std.types.List<std.materialization_object.ArtifactBlobPart>) -> std.types.List<LocalStorePartAndBlob> {
+  let by_id: Map<String, std.materialization_object.ArtifactBlobPart> = fold(blobs, init: std.algebra.empty_map(), f: (m, b) => std.algebra.map_insert(m, b.id as String, b))
+  parts |> flat_map(p => match std.algebra.map_lookup(by_id, p.id as String) {
     Present { value: b } => [LocalStorePartAndBlob { part: p, blob: b }]
-    Absent => []
+    std.optional.Absent => []
   })
 }
 
-fn local_store_blob_parts_agree(a: List<ArtifactBlobPart>, b: List<ArtifactBlobPart>) -> Bool {
-  count(a) == count(b) && a |> all(x => b |> any(y => y.id == x.id && (y.digest.hex as String) == (x.digest.hex as String) && measure_count(m: y.size) == measure_count(m: x.size)))
+fn local_store_blob_parts_agree(a: std.types.List<std.materialization_object.ArtifactBlobPart>, b: std.types.List<std.materialization_object.ArtifactBlobPart>) -> Bool {
+  count(a) == count(b) && a |> all(x => b |> any(y => y.id == x.id && (y.digest.hex as String) == (x.digest.hex as String) && std.measure.measure_count(m: y.size) == std.measure.measure_count(m: x.size)))
 }
 
-fn local_store_parts_bytes(parts: List<ArtifactBlobPart>) -> ByteSize {
-  fold(parts, init: byte_size(count: 0), f: (acc, p) => measure_add(a: acc, b: p.size))
+fn local_store_parts_bytes(parts: std.types.List<std.materialization_object.ArtifactBlobPart>) -> std.measure.ByteSize {
+  fold(parts, init: std.measure.byte_size(count: 0), f: (acc, p) => std.measure.measure_add(a: acc, b: p.size))
 }
 
-fn local_store_commit(capability: LocalStoreCapability, req: ArtifactRequest, payloads: List<ArtifactPayload>, parts: List<LocalStoreStagedPart>) -> LocalStoreCommit {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
-      local_store_commit_refused(commit: StoreCommitRefused { key: request_key(req: req), refusal: StoreCommitAddressRefused { components: f, scope: sc } })
-    RequestAddressed { addressed: a } => local_store_commit_addressed(capability: capability, addressed: a, payloads: payloads, parts: parts)
+fn local_store_commit(capability: LocalStoreCapability, req: std.materialization_provider.ArtifactRequest, payloads: std.types.List<std.materialization_object.ArtifactPayload>, parts: std.types.List<LocalStoreStagedPart>) -> LocalStoreCommit {
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
+      local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: std.materialization_provider.request_key(req: req), refusal: std.materialization_object.StoreCommitAddressRefused { components: f, scope: sc } })
+    std.materialization_provider.RequestAddressed { addressed: a } => local_store_commit_addressed(capability: capability, addressed: a, payloads: payloads, parts: parts)
   }
 }
 
-fn local_store_commit_addressed(capability: LocalStoreCapability, addressed: AddressedRequest, payloads: List<ArtifactPayload>, parts: List<LocalStoreStagedPart>) -> LocalStoreCommit {
+fn local_store_commit_addressed(capability: LocalStoreCapability, addressed: std.materialization_provider.AddressedRequest, payloads: std.types.List<std.materialization_object.ArtifactPayload>, parts: std.types.List<LocalStoreStagedPart>) -> LocalStoreCommit {
   match local_store_with_family(capability: capability, of: addressed.request, run: h => local_store_commit_under(held: h, addressed: addressed, payloads: payloads, parts: parts)) {
-    LocalStoreBracketRefused { refusal: r } => local_store_commit_hold_refused(key: request_key(req: addressed.request), refusal: r)
+    LocalStoreBracketRefused { refusal: r } => local_store_commit_hold_refused(key: std.materialization_provider.request_key(req: addressed.request), refusal: r)
     LocalStoreBracketRan { value: written, hold_release: rel } => LocalStoreCommit {
       commit: written.commit, evicted: written.evicted, eviction_delete_refused: written.eviction_delete_refused, retired: written.retired,
       index_reclamation: written.index_reclamation, index_refusal: written.index_refusal, hold_refusal: written.hold_refusal, hold_release: Present { value: rel }
@@ -2241,45 +2095,45 @@ fn local_store_commit_addressed(capability: LocalStoreCapability, addressed: Add
 
 fn local_store_commit_under_request(
   held: LocalStoreFamilyHeld,
-  req: ArtifactRequest,
-  payloads: List<ArtifactPayload>,
-  parts: List<LocalStoreStagedPart>
+  req: std.materialization_provider.ArtifactRequest,
+  payloads: std.types.List<std.materialization_object.ArtifactPayload>,
+  parts: std.types.List<LocalStoreStagedPart>
 ) -> LocalStoreCommit {
-  match addressed_request(req: req) {
-    RequestAddressRefused { components: f, scope: sc } =>
-      local_store_commit_refused(commit: StoreCommitRefused { key: request_key(req: req), refusal: StoreCommitAddressRefused { components: f, scope: sc } })
-    RequestAddressed { addressed: a } => local_store_commit_under(held: held, addressed: a, payloads: payloads, parts: parts)
+  match std.materialization_provider.addressed_request(req: req) {
+    std.materialization_provider.RequestAddressRefused { components: f, scope: sc } =>
+      local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: std.materialization_provider.request_key(req: req), refusal: std.materialization_object.StoreCommitAddressRefused { components: f, scope: sc } })
+    std.materialization_provider.RequestAddressed { addressed: a } => local_store_commit_under(held: held, addressed: a, payloads: payloads, parts: parts)
   }
 }
 
 fn local_store_commit_under(
   held: LocalStoreFamilyHeld,
-  addressed: AddressedRequest,
-  payloads: List<ArtifactPayload>,
-  parts: List<LocalStoreStagedPart>
+  addressed: std.materialization_provider.AddressedRequest,
+  payloads: std.types.List<std.materialization_object.ArtifactPayload>,
+  parts: std.types.List<LocalStoreStagedPart>
 ) -> LocalStoreCommit {
   let root = held.binding.root
   let root_path = local_store_binding_path(b: held.binding)
-  if request_kind(req: addressed.request) != held.family {
-    local_store_commit_hold_refused(key: request_key(req: addressed.request), refusal: LocalStoreHoldWrongFamily { held: held.family, requested: request_kind(req: addressed.request) })
+  if std.materialization_provider.request_kind(req: addressed.request) != held.family {
+    local_store_commit_hold_refused(key: std.materialization_provider.request_key(req: addressed.request), refusal: LocalStoreHoldWrongFamily { held: held.family, requested: std.materialization_provider.request_kind(req: addressed.request) })
   } else {
     match local_store_hold_check(held: held) {
-      LocalStoreHoldNotCurrent { observed: o } => local_store_commit_hold_refused(key: request_key(req: addressed.request), refusal: LocalStoreHoldStale { observed: o })
-      LocalStoreHoldNamedWindowMoved { named: n } => local_store_commit_hold_refused(key: request_key(req: addressed.request), refusal: LocalStoreHoldNamedWindowHeadMoved { named: n })
+      LocalStoreHoldNotCurrent { observed: o } => local_store_commit_hold_refused(key: std.materialization_provider.request_key(req: addressed.request), refusal: LocalStoreHoldStale { observed: o })
+      LocalStoreHoldNamedWindowMoved { named: n } => local_store_commit_hold_refused(key: std.materialization_provider.request_key(req: addressed.request), refusal: LocalStoreHoldNamedWindowHeadMoved { named: n })
       LocalStoreHoldCurrent => {
         let staged = parts |> map(p => local_store_read_part(id: p.id, path: p.staged))
         match local_store_first_unreadable(readings: staged) {
           Present { value: why } =>
-            local_store_commit_refused(commit: StoreCommitRefused { key: request_key(req: addressed.request), refusal: StoreCommitResultIdentityUnverifiable { cause: why } })
-          Absent => {
+            local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: std.materialization_provider.request_key(req: addressed.request), refusal: std.materialization_object.StoreCommitResultIdentityUnverifiable { cause: why } })
+          std.optional.Absent => {
             let blobs = local_store_read_parts(readings: staged)
-            match store_commit_prepare_addressed(addressed: addressed, payloads: payloads, blobs: blobs) {
-              StoreCommitNotPrepared { commit: c } => local_store_commit_refused(commit: c)
-              StoreCommitPrepared { key: k, object_name: name, object: object, offered_digest: offered, offered_result: offered_result } =>
-                match materialization_store_admissible(root: root, verb: Write) {
-                  Deny { refusal: _ } =>
-                    local_store_commit_refused(commit: StoreCommitRefused { key: k, refusal: StoreCommitPublishRefused { fault: StoreFault { class: StoreFaultUnauthorized, detail: concat("write grant refused for ", root_path) } } })
-                  Permit => local_store_commit_held(held: held, addressed: addressed, key: k, name: name, object: object, offered: offered, offered_result: offered_result, parts: parts, blobs: blobs)
+            match std.materialization_object.store_commit_prepare_addressed(addressed: addressed, payloads: payloads, blobs: blobs) {
+              std.materialization_object.StoreCommitNotPrepared { commit: c } => local_store_commit_refused(commit: c)
+              std.materialization_object.StoreCommitPrepared { key: k, object_name: name, object: object, offered_digest: offered, offered_result: offered_result } =>
+                match std.materialization_store_grant.materialization_store_admissible(root: root, verb: std.effect_grant.Write) {
+                  std.access.Deny { refusal: _ } =>
+                    local_store_commit_refused(commit: std.materialization_object.StoreCommitRefused { key: k, refusal: std.materialization_object.StoreCommitPublishRefused { fault: std.materialization_object.StoreFault { class: std.materialization_object.StoreFaultUnauthorized, detail: concat("write grant refused for ", root_path) } } })
+                  std.access.Permit => local_store_commit_held(held: held, addressed: addressed, key: k, name: name, object: object, offered: offered, offered_result: offered_result, parts: parts, blobs: blobs)
                 }
             }
           }
@@ -2290,52 +2144,52 @@ fn local_store_commit_under(
 }
 
 type LocalStoreBatchLookup
-  = LocalStoreBatchLooked { store: OpenedMaterializationStore, lookups: List<StoreLookup> }
+  = LocalStoreBatchLooked { store: std.materialization_object.OpenedMaterializationStore, lookups: std.types.List<std.materialization_object.StoreLookup> }
 
-fn local_store_lookup_batch(capability: LocalStoreCapability, reqs: List<ArtifactRequest>) -> LocalStoreBatchLookup {
+fn local_store_lookup_batch(capability: LocalStoreCapability, reqs: std.types.List<std.materialization_provider.ArtifactRequest>) -> LocalStoreBatchLookup {
   LocalStoreBatchLooked { store: capability.binding.store, lookups: reqs |> map(req => local_store_lookup(capability: capability, req: req)) }
 }
 
-fn materialization_store_local_facts_at(ceiling: ByteSize) -> CacheInterfaceCatalogFacts {
+fn materialization_store_local_facts_at(ceiling: std.measure.ByteSize) -> extdeps.cache.types.CacheInterfaceCatalogFacts {
   {
   identity: materialization_store_local_id
   backing_surface: "gunbc-materialization-store-persistent-host-volume"
-  transport_encoding: CatalogCasContentEncoding
+  transport_encoding: extdeps.cache.types.CatalogCasContentEncoding
   key_derivation: {
-    key_inputs: ContentAddressed
+    key_inputs: extdeps.cache.types.ContentAddressed
     overwritable: false
     prefix_fallback_allowed: false
     content_verified_on_read: true
-    visibility_scope: Org
-    invalidation_triggers: [ToolchainChange, ManualPurge]
+    visibility_scope: std.cache_interface.Org
+    invalidation_triggers: [std.cache_interface.ToolchainChange, std.cache_interface.ManualPurge]
   }
   io: {
-    lookup_semantics: ContentAddressLookup
-    write_semantics: WriteOnce
-    miss_semantics: MissThenCreate
+    lookup_semantics: std.cache_interface.ContentAddressLookup
+    write_semantics: std.cache_interface.WriteOnce
+    miss_semantics: std.cache_interface.MissThenCreate
   }
   placement: {
-    value_shape: StructuredArtifact
-    locality: PerHostFilesystem
-    retention: { release_policy: ReleasedNever, capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: ceiling } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } } }
-    atomicity: WriteThenCommit
-    auth: FilesystemPerms
-    read_latency: LocalDiskUs
-    consistency: Strong
+    value_shape: std.cache_interface.StructuredArtifact
+    locality: std.cache_interface.PerHostFilesystem
+    retention: { release_policy: std.retention.ReleasedNever, capacity: std.retention.CapacityBounded { limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: ceiling } }, at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } } }
+    atomicity: std.cache_interface.WriteThenCommit
+    auth: std.cache_interface.FilesystemPerms
+    read_latency: std.cache_interface.LocalDiskUs
+    consistency: std.cache_interface.Strong
   }
   evidence: [
     {
       field: "atomicity"
-      evidence: OperatorObserved {
+      evidence: std.cache_interface.OperatorObserved {
         note: "Filesystem.WriteCreateNew stages, fsyncs, and publishes with hard_link (extdeps.filesystem.rust_realization rust_file_write_create_new_fn_def): the object name appears complete or not at all, and a second writer receives AlreadyExists"
-        observed_at: Absent
+        observed_at: std.optional.Absent
       }
     },
     {
       field: "retention"
-      evidence: OperatorObserved {
+      evidence: std.cache_interface.OperatorObserved {
         note: "the host-wide ceiling is the deploying layer's figure (gunbc.materialization_store_budgets materialization_store_host_ceiling_bytes, the declared sum of materialization_store_durable_family_budgets), passed in as this function's ceiling; each family's store is constructed by std.artifact_store store_over_provider from its own CapacityBounded/ExactLimit/LeastRecentlyUsed provider row, so one family never evicts another's entries and an artifact over its family's budget refuses before any eviction. Occupancy is the family's windowed CAS index slot; recency is advisory and recorded once per process, and losing that write only makes eviction less precise. An open sweeps objects no index names."
-        observed_at: Absent
+        observed_at: std.optional.Absent
       }
     },
   ]

@@ -1,28 +1,22 @@
 module extdeps.rust.rustup
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim, skip, string_contains }
-import std.list { first_where }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "rust-lang.github.io/rustup/"
   }
 }
 
 type RustChannel = Stable | Beta | Nightly
 
-data rustup_install_url: NonEmptyStr = "https://rustup.rs"
+data rustup_install_url: std.types.NonEmptyStr = "https://rustup.rs"
 
 data default_channel: RustChannel = Stable
 
-data rustup_docs: NonEmptyStr = "https://rust-lang.github.io/rustup/"
+data rustup_docs: std.types.NonEmptyStr = "https://rust-lang.github.io/rustup/"
 
-data rustup_component_authority_note: NonEmptyStr = "Components, cited to the rustup book's Components concept page rather than minted here. The load-bearing fact this vocabulary exists to carry is that a component is a property of a TOOLCHAIN, not of a machine: rustup installs each component into one toolchain directory, and the ~/.cargo/bin entries are shims that dispatch to whichever toolchain is active. So 'is rustfmt installed on this host' is not a well-formed question — two toolchains on one host routinely disagree, and the shim resolves through exactly one of them. Any consumer that asks the host-shaped question gets a true-sounding answer to a question it did not mean."
+data rustup_component_authority_note: std.types.NonEmptyStr = "Components, cited to the rustup book's Components concept page rather than minted here. The load-bearing fact this vocabulary exists to carry is that a component is a property of a TOOLCHAIN, not of a machine: rustup installs each component into one toolchain directory, and the ~/.cargo/bin entries are shims that dispatch to whichever toolchain is active. So 'is rustfmt installed on this host' is not a well-formed question — two toolchains on one host routinely disagree, and the shim resolves through exactly one of them. Any consumer that asks the host-shaped question gets a true-sounding answer to a question it did not mean."
 
 type RustupComponent
   = Rustfmt
@@ -31,7 +25,7 @@ type RustupComponent
   | RustAnalyzer
   | RustDocs
 
-fn rustup_component_name(c: RustupComponent) -> NonEmptyStr {
+fn rustup_component_name(c: RustupComponent) -> std.types.NonEmptyStr {
   match c {
     Rustfmt => "rustfmt"
     Clippy => "clippy"
@@ -45,24 +39,24 @@ fn rustup_component_eq(a: RustupComponent, b: RustupComponent) -> Bool {
   (rustup_component_name(c: a) as String) == (rustup_component_name(c: b) as String)
 }
 
-data rustup_environment_variables_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rustup_environment_variables_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "rust-lang.github.io/rustup/environment-variables.html"
   }
 }
 
-data rustup_home_env_name: NonEmptyStr = "RUSTUP_HOME"
+data rustup_home_env_name: std.types.NonEmptyStr = "RUSTUP_HOME"
 
-data rustup_toolchain_file_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rustup_toolchain_file_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "rust-lang.github.io/rustup/overrides.html"
   }
 }
 
 type RustupChannelReading
-  = RustupChannelNamed { channel: NonEmptyStr }
+  = RustupChannelNamed { channel: std.types.NonEmptyStr }
   | RustupChannelAbsent
   | RustupChannelUnsupportedForm { form: String }
 
@@ -77,7 +71,7 @@ type ToolchainFileScan {
 }
 
 fn rustup_toolchain_file_channel(text: String) -> RustupChannelReading {
-  fold(split(s: text, delimiter: "\n") |> map(l => trim(s: l)), init: ToolchainFileScan { table: BeforeAnyTable, reading: RustupChannelAbsent }, f: (acc, line) => rustup_toolchain_scan_step(acc: acc, line: line)).reading
+  fold(split(s: text, delimiter: "\n") |> map(l => std.algebra.trim(s: l)), init: ToolchainFileScan { table: BeforeAnyTable, reading: RustupChannelAbsent }, f: (acc, line) => rustup_toolchain_scan_step(acc: acc, line: line)).reading
 }
 
 fn rustup_toolchain_scan_step(acc: ToolchainFileScan, line: String) -> ToolchainFileScan {
@@ -90,7 +84,7 @@ fn rustup_toolchain_scan_step(acc: ToolchainFileScan, line: String) -> Toolchain
 
 fn rustup_toolchain_scan_unread(acc: ToolchainFileScan, line: String) -> ToolchainFileScan {
   if starts_with(s: line, prefix: "[") {
-    ToolchainFileScan { table: if trim(s: rustup_first_text(split(s: line, delimiter: "#"))).replace(from: " ", to: "") == "[toolchain]" { InToolchainTable } else { InOtherTable }, reading: RustupChannelAbsent }
+    ToolchainFileScan { table: if std.algebra.trim(s: rustup_first_text(split(s: line, delimiter: "#"))).replace(from: " ", to: "") == "[toolchain]" { InToolchainTable } else { InOtherTable }, reading: RustupChannelAbsent }
   } else {
     match acc.table {
       InToolchainTable => ToolchainFileScan { table: InToolchainTable, reading: rustup_channel_value(line: line, key: "channel") }
@@ -102,10 +96,10 @@ fn rustup_toolchain_scan_unread(acc: ToolchainFileScan, line: String) -> Toolcha
 
 fn rustup_channel_value(line: String, key: String) -> RustupChannelReading {
   let parts = split(s: line, delimiter: "=")
-  if count(parts) < 2 || trim(s: rustup_first_text(parts)) != key {
+  if count(parts) < 2 || std.algebra.trim(s: rustup_first_text(parts)) != key {
     RustupChannelAbsent
   } else {
-    rustup_unquote(value: trim(s: join(skip(xs: parts, n: 1), "=")))
+    rustup_unquote(value: std.algebra.trim(s: join(std.algebra.skip(xs: parts, n: 1), "=")))
   }
 }
 
@@ -114,21 +108,21 @@ fn rustup_unquote(value: String) -> RustupChannelReading {
   let literal = value.starts_with(prefix: "'")
   if starts_with(s: value, prefix: "\"\"\"") || starts_with(s: value, prefix: "'''") {
     RustupChannelUnsupportedForm { form: "multi-line string" }
-  } else if (basic || literal) && (basic && string_contains(s: value, pattern: "\\")) {
+  } else if (basic || literal) && (basic && std.algebra.string_contains(s: value, pattern: "\\")) {
     RustupChannelUnsupportedForm { form: "escape sequence in a basic string" }
   } else if basic || literal {
     let quote = if basic { "\"" } else { "'" }
-    let segments = skip(xs: split(s: value, delimiter: quote), n: 1)
+    let segments = std.algebra.skip(xs: split(s: value, delimiter: quote), n: 1)
     let inner = rustup_first_text(segments)
-    if count(segments) < 2 { RustupChannelUnsupportedForm { form: "unterminated string" } } else if inner == "" { RustupChannelAbsent } else { RustupChannelNamed { channel: inner as NonEmptyStr } }
+    if count(segments) < 2 { RustupChannelUnsupportedForm { form: "unterminated string" } } else if inner == "" { RustupChannelAbsent } else { RustupChannelNamed { channel: inner as std.types.NonEmptyStr } }
   } else {
     RustupChannelAbsent
   }
 }
 
-fn rustup_first_text(xs: List<String>) -> String {
-  match first_where(xs, keep: x => true) {
-    Present { value } => value
-    Absent => ""
+fn rustup_first_text(xs: std.types.List<String>) -> String {
+  match std.list.first_where(xs, keep: x => true) {
+    std.optional.Present { value } => value
+    std.optional.Absent => ""
   }
 }

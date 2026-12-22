@@ -1,48 +1,34 @@
 module v2.test.floor_prepared_effect_input_ladder
 
-import std.retention { retention_is_admitted, retention_has_exact_byte_bound }
-import v2.workflow.floor_prepared_effect_input_ladder {
-  carried_input_identities, carried_input_verdicts_after_the_carry,
-  carried_input_verdicts_before_the_carry,
-  every_carried_identity_is_a_single_demand_after_the_carry,
-  every_carried_identity_is_authored_duplication_before_the_carry,
-  the_minimized_demand_graph_is_green, prepared_effect_input_provider
-}
-import v2.workflow.floor_pure_producer_share {
-  cross_claim_tier_retention,
-  carried_input_rows_without_a_prepared_input, floor_cross_claim_carried_input_warm_rows,
-  floor_cross_claim_prepared_effect_inputs
-}
-import std.materialization_ladder { provider_is_content_keyed, provider_is_store_tier }
 
 test fn the_demand_is_authored_duplication_before_the_carry() -> Bool {
-  every_carried_identity_is_authored_duplication_before_the_carry()
+  v2.workflow.floor_prepared_effect_input_ladder.every_carried_identity_is_authored_duplication_before_the_carry()
 }
 
 test fn the_demand_is_a_single_acquisition_after_the_carry() -> Bool {
-  every_carried_identity_is_a_single_demand_after_the_carry()
-    && the_minimized_demand_graph_is_green()
+  v2.workflow.floor_prepared_effect_input_ladder.every_carried_identity_is_a_single_demand_after_the_carry()
+    && v2.workflow.floor_prepared_effect_input_ladder.the_minimized_demand_graph_is_green()
 }
 
 test fn the_provider_is_content_keyed_and_a_store_tier() -> Bool {
-  let p = prepared_effect_input_provider()
-  provider_is_content_keyed(p: p) && provider_is_store_tier(p: p)
+  let p = v2.workflow.floor_prepared_effect_input_ladder.prepared_effect_input_provider()
+  std.materialization_ladder.provider_is_content_keyed(p: p) && std.materialization_ladder.provider_is_store_tier(p: p)
 }
 
 test fn the_retention_is_scope_released_and_byte_bounded() -> Bool {
-  let r = cross_claim_tier_retention()
-  retention_is_admitted(r: r) && retention_has_exact_byte_bound(r: r)
+  let r = v2.workflow.floor_pure_producer_share.cross_claim_tier_retention()
+  std.retention.retention_is_admitted(r: r) && std.retention.retention_has_exact_byte_bound(r: r)
 }
 
 test fn the_covered_population_is_not_empty() -> Bool {
-  length(xs: carried_input_identities()) > 0
-    && length(xs: carried_input_verdicts_before_the_carry()) > 0
-    && length(xs: carried_input_verdicts_after_the_carry()) > 0
+  length(xs: v2.workflow.floor_prepared_effect_input_ladder.carried_input_identities()) > 0
+    && length(xs: v2.workflow.floor_prepared_effect_input_ladder.carried_input_verdicts_before_the_carry()) > 0
+    && length(xs: v2.workflow.floor_prepared_effect_input_ladder.carried_input_verdicts_after_the_carry()) > 0
 }
 
 test fn every_carried_row_names_a_prepared_input() -> Bool {
-  length(xs: carried_input_rows_without_a_prepared_input(
-    rows: floor_cross_claim_carried_input_warm_rows,
-    inputs: floor_cross_claim_prepared_effect_inputs
+  length(xs: v2.workflow.floor_pure_producer_share.carried_input_rows_without_a_prepared_input(
+    rows: v2.workflow.floor_pure_producer_share.floor_cross_claim_carried_input_warm_rows,
+    inputs: v2.workflow.floor_pure_producer_share.floor_cross_claim_prepared_effect_inputs
   )) == 0
 }

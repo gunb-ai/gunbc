@@ -1,28 +1,24 @@
 module extdeps.crypto.mac
 
-import std.types { NonEmptyStr, String, Secret, Int, brand }
-import std.measure { ByteSize, byte_size, byte_size_count }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc2104"
   }
 }
 
-data mac_is_interface_only_note: NonEmptyStr = "extdeps.crypto.mac declares the MAC contract and never implements it. Verification is performed by the bound realization's constant-time comparison, which is the operation RFC 2104 §6 and every established implementation expose for this purpose; a caller that extracts tag bytes and compares them with ordinary equality has reintroduced the timing oracle the library exists to close, so no accessor here yields the computed tag."
+data mac_is_interface_only_note: std.types.NonEmptyStr = "extdeps.crypto.mac declares the MAC contract and never implements it. Verification is performed by the bound realization's constant-time comparison, which is the operation RFC 2104 §6 and every established implementation expose for this purpose; a caller that extracts tag bytes and compares them with ordinary equality has reintroduced the timing oracle the library exists to close, so no accessor here yields the computed tag."
 
 type MacSuite =
   | HmacSha256
 
-data hmac_sha256_authority_note: NonEmptyStr = "HMAC-SHA-256: HMAC (RFC 2104) instantiated with SHA-256 (FIPS 180-4, cited by extdeps.crypto.hash). The tag is 32 octets. RustCrypto's `hmac` crate provides this as Hmac<Sha256> together with verify_slice, which performs the comparison in constant time."
+data hmac_sha256_authority_note: std.types.NonEmptyStr = "HMAC-SHA-256: HMAC (RFC 2104) instantiated with SHA-256 (FIPS 180-4, cited by extdeps.crypto.hash). The tag is 32 octets. RustCrypto's `hmac` crate provides this as Hmac<Sha256> together with verify_slice, which performs the comparison in constant time."
 
-fn mac_suite_name(s: MacSuite) -> NonEmptyStr {
+fn mac_suite_name(s: MacSuite) -> std.types.NonEmptyStr {
   match s {
-    HmacSha256 => "HMAC-SHA-256" as NonEmptyStr
+    HmacSha256 => "HMAC-SHA-256" as std.types.NonEmptyStr
   }
 }
 
@@ -32,17 +28,17 @@ fn mac_suite_tag_octets(s: MacSuite) -> Int {
   }
 }
 
-fn mac_suite_key_size(s: MacSuite) -> ByteSize {
+fn mac_suite_key_size(s: MacSuite) -> std.measure.ByteSize {
   match s {
-    HmacSha256 => byte_size(count: 32)
+    HmacSha256 => std.measure.byte_size(count: 32)
   }
 }
 
 fn mac_key_material_hex_length(s: MacSuite) -> Int {
-  2 * byte_size_count(b: mac_suite_key_size(s: s))
+  2 * std.measure.byte_size_count(b: mac_suite_key_size(s: s))
 }
 
-type MacKeyId = NonEmptyStr where brand("MacKeyId")
+type MacKeyId = std.types.NonEmptyStr where brand("MacKeyId")
 
 type MacKey {
   id: MacKeyId
@@ -50,25 +46,25 @@ type MacKey {
   material: Secret
 }
 
-data symmetric_verification_is_issuance_note: NonEmptyStr = "With HMAC the verifier's secret is the issuer's secret: anything that can check a tag can mint one. 'Verification-only' is therefore a POLICY state enforced by custody, never a cryptographic restriction, and a design that needs a genuinely non-issuing verifier needs an asymmetric construction instead. This note exists so that a later reader does not distribute a verification key on the assumption that it is the weaker half."
+data symmetric_verification_is_issuance_note: std.types.NonEmptyStr = "With HMAC the verifier's secret is the issuer's secret: anything that can check a tag can mint one. 'Verification-only' is therefore a POLICY state enforced by custody, never a cryptographic restriction, and a design that needs a genuinely non-issuing verifier needs an asymmetric construction instead. This note exists so that a later reader does not distribute a verification key on the assumption that it is the weaker half."
 
 type MacTag {
   key_id: MacKeyId
   suite: MacSuite
-  hex: NonEmptyStr
+  hex: std.types.NonEmptyStr
 }
 
 type MacSigning
   = MacSigned { tag: MacTag }
   | MacKeyMaterialNotHex { key_id: MacKeyId }
 
-fn mac_sign(key: MacKey, message: NonEmptyStr) -> MacSigning {
+fn mac_sign(key: MacKey, message: std.types.NonEmptyStr) -> MacSigning {
   match key.suite {
     HmacSha256 =>
       match hmac_sha256_hex(key.material as String, message as String) {
         Absent => MacKeyMaterialNotHex { key_id: key.id }
         Present { value: hex } =>
-          MacSigned { tag: MacTag { key_id: key.id, suite: key.suite, hex: hex as NonEmptyStr } }
+          MacSigned { tag: MacTag { key_id: key.id, suite: key.suite, hex: hex as std.types.NonEmptyStr } }
       }
   }
 }
@@ -76,23 +72,23 @@ fn mac_sign(key: MacKey, message: NonEmptyStr) -> MacSigning {
 type VerifiedMessage sole_constructor {
   key_id: MacKeyId
   suite: MacSuite
-  message: NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
-data verified_message_is_the_join_note: NonEmptyStr = "VerifiedMessage.message is the authentication-to-payload join. A consumer must compare it to the exact bytes it serialized and is about to act on, and refuse otherwise; without that comparison a MacVerified obtained over any message authenticates every message. sole_constructor is what stops a consumer minting the evidence it is supposed to be checking -- on the source-to-.dag acceptance path; DESIGN records that the emitted-Rust mirror of a sole_constructor type is forgeable, and that gap is the wall's, not this carrier's."
+data verified_message_is_the_join_note: std.types.NonEmptyStr = "VerifiedMessage.message is the authentication-to-payload join. A consumer must compare it to the exact bytes it serialized and is about to act on, and refuse otherwise; without that comparison a MacVerified obtained over any message authenticates every message. sole_constructor is what stops a consumer minting the evidence it is supposed to be checking -- on the source-to-.dag acceptance path; DESIGN records that the emitted-Rust mirror of a sole_constructor type is forgeable, and that gap is the wall's, not this carrier's."
 
 type MacVerification
   = MacVerified { verified: VerifiedMessage }
   | MacTagMismatch { key_id: MacKeyId }
   | MacKeyUnknown { key_id: MacKeyId }
-  | MacKeyRetired { key_id: MacKeyId, retired_at: NonEmptyStr }
+  | MacKeyRetired { key_id: MacKeyId, retired_at: std.types.NonEmptyStr }
   | MacSuiteMismatch { expected: MacSuite, key_suite: MacSuite }
   | MacTagMalformed { octets_declared: Int, octets_expected: Int }
 
 fn mac_verification_from_implementation(
   key_id: MacKeyId,
   suite: MacSuite,
-  message: NonEmptyStr,
+  message: std.types.NonEmptyStr,
   implementation_verified: Bool,
 ) -> MacVerification {
   if implementation_verified {
@@ -106,8 +102,8 @@ fn mac_verification_from_implementation(
 
 fn mac_verify(
   key: MacKey,
-  message: NonEmptyStr,
-  tag_hex: NonEmptyStr,
+  message: std.types.NonEmptyStr,
+  tag_hex: std.types.NonEmptyStr,
 ) -> MacVerification {
   mac_verification_from_implementation(
     key_id: key.id,
@@ -132,7 +128,7 @@ fn mac_verification_ok(v: MacVerification) -> Bool {
   }
 }
 
-data mac_verification_ok_exhaustive_note: NonEmptyStr = "mac_verification_ok enumerates every arm instead of using a wildcard so that adding a MacVerification arm is a compile-time decision. A wildcard here would silently classify a new outcome, and the outcome most likely to be added later is one whose correct classification is arguable."
+data mac_verification_ok_exhaustive_note: std.types.NonEmptyStr = "mac_verification_ok enumerates every arm instead of using a wildcard so that adding a MacVerification arm is a compile-time decision. A wildcard here would silently classify a new outcome, and the outcome most likely to be added later is one whose correct classification is arguable."
 
 fn mac_verification_reason(v: MacVerification) -> String {
   match v {

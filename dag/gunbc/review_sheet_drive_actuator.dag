@@ -1,172 +1,137 @@
 module gunbc.review_sheet_drive_actuator
 
-import std.types { NonEmptyStr, String, Bool }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestExchangeStanding,
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.drive
-import extdeps.google.drive {
-  DrivePermissionList,
-  DrivePermissionRole,
-  RoleFileOrganizer,
-  PrincipalUser,
-  drive_permission_role_wire,
-}
-import gunbc.review_sheet_drive_converge {
-  DriveMembershipObservation,
-  MembershipObserved,
-  MembershipAbsent,
-  MembershipUnreadable,
-  MembershipPageIncomplete,
-  MembershipGrantPlan,
-  membership_from_permissions,
-  ensure_drive_membership,
-}
 
 type MembershipConvergeOutcome
-  = MembershipAlreadyHeld { role: DrivePermissionRole }
-  | MembershipGrantedAndVerified { role: DrivePermissionRole }
-  | MembershipGrantUnverified { cause: NonEmptyStr }
-  | MembershipConvergeRefused { cause: NonEmptyStr }
+  = MembershipAlreadyHeld { role: extdeps.google.drive.DrivePermissionRole }
+  | MembershipGrantedAndVerified { role: extdeps.google.drive.DrivePermissionRole }
+  | MembershipGrantUnverified { cause: std.types.NonEmptyStr }
+  | MembershipConvergeRefused { cause: std.types.NonEmptyStr }
 
 fn read_membership(
-  drive_id: NonEmptyStr,
-  writer: ServiceAccountEmail,
-) -> DriveMembershipObservation {
-  match drive.Permissions.ListPermissions(file_id: drive_id as String) {
-    RestAnswered { answer: read } => membership_from_permissions(list: read.list, writer: writer)
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
-        MembershipUnreadable {
-          reason: join(["permissions.list refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+  drive_id: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> gunbc.review_sheet_drive_converge.DriveMembershipObservation {
+  match extdeps.google.drive.drive.Permissions.ListPermissions(file_id: drive_id as String) {
+    extdeps.transports.rest.RestAnswered { answer: read } => gunbc.review_sheet_drive_converge.membership_from_permissions(list: read.list, writer: writer)
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
+        gunbc.review_sheet_drive_converge.MembershipUnreadable {
+          reason: join(["permissions.list refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
-        MembershipUnreadable {
-          reason: join(["permissions.list never reached Drive: ", cause as String], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
+        gunbc.review_sheet_drive_converge.MembershipUnreadable {
+          reason: join(["permissions.list never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
-        MembershipUnreadable {
-          reason: join(["permissions.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
+        gunbc.review_sheet_drive_converge.MembershipUnreadable {
+          reason: join(["permissions.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
-        MembershipUnreadable {
-          reason: join(["permissions.list reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+        gunbc.review_sheet_drive_converge.MembershipUnreadable {
+          reason: join(["permissions.list reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 fn verify_granted_membership(
-  drive_id: NonEmptyStr,
-  writer: ServiceAccountEmail,
-  grant_detail: NonEmptyStr,
+  drive_id: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  grant_detail: std.types.NonEmptyStr,
 ) -> MembershipConvergeOutcome {
   match read_membership(drive_id: drive_id, writer: writer) {
-    MembershipObserved { role: r } => MembershipGrantedAndVerified { role: r }
-    MembershipAbsent =>
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: r } => MembershipGrantedAndVerified { role: r }
+    gunbc.review_sheet_drive_converge.MembershipAbsent =>
       MembershipGrantUnverified {
         cause: join(
           ["the writer is still absent after ", grant_detail as String, "; the grant did not take and was not refused, so nothing here may report it as held"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    MembershipUnreadable { reason: r } =>
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: r } =>
       MembershipGrantUnverified {
-        cause: join([grant_detail as String, ", and the verifying read could not settle it: ", r as String], "") as NonEmptyStr
+        cause: join([grant_detail as String, ", and the verifying read could not settle it: ", r as String], "") as std.types.NonEmptyStr
       }
-    MembershipPageIncomplete { next_page_token: _ } =>
+    gunbc.review_sheet_drive_converge.MembershipPageIncomplete { next_page_token: _ } =>
       MembershipGrantUnverified {
         cause: join(
           [grant_detail as String, ", and the verifying read returned one page of a longer list; a page is not the list, so this establishes neither that the writer is present nor that it is absent"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
   }
 }
 
 fn perform_membership_grant(
-  plan: MembershipGrantPlan,
+  plan: gunbc.review_sheet_drive_converge.MembershipGrantPlan,
 ) -> MembershipConvergeOutcome {
-  match drive.Permissions.CreatePermission(
+  match extdeps.google.drive.drive.Permissions.CreatePermission(
     file_id: plan.drive_id as String,
     role: plan.role,
-    principal_type: PrincipalUser,
+    principal_type: extdeps.google.drive.PrincipalUser,
     email_address: plan.writer as String,
   ) {
-    RestAnswered { answer: created } =>
+    extdeps.transports.rest.RestAnswered { answer: created } =>
       verify_granted_membership(
         drive_id: plan.drive_id,
         writer: plan.writer,
-        grant_detail: "permissions.create answered success" as NonEmptyStr,
+        grant_detail: "permissions.create answered success" as std.types.NonEmptyStr,
       )
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-      RestExchangeCommitAmbiguous { detail } =>
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         verify_granted_membership(
           drive_id: plan.drive_id,
           writer: plan.writer,
-          grant_detail: join(["permissions.create left the write ambiguous (", detail, ")"], "") as NonEmptyStr,
+          grant_detail: join(["permissions.create left the write ambiguous (", detail, ")"], "") as std.types.NonEmptyStr,
         )
-      RestExchangeStatusRefused { status, body } =>
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         MembershipConvergeRefused {
-          cause: join(["permissions.create refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["permissions.create refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         MembershipConvergeRefused {
-          cause: join(["permissions.create never reached Drive: ", cause as String], "") as NonEmptyStr
+          cause: join(["permissions.create never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         MembershipConvergeRefused {
-          cause: join(["permissions.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          cause: join(["permissions.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 fn converge_drive_membership(
-  drive_id: NonEmptyStr,
-  writer: ServiceAccountEmail,
-  policy: EnsurePolicy,
+  drive_id: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> MembershipConvergeOutcome {
   let observed = read_membership(drive_id: drive_id, writer: writer)
-  match ensure_drive_membership(
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
     policy: policy,
     observed: observed,
     drive_id: drive_id,
     writer: writer,
   ) {
-    Noop => membership_noop_outcome(observed: observed)
-    Refuse { reason: r } => MembershipConvergeRefused { cause: r }
-    Apply { plan: p } => perform_membership_grant(plan: p)
+    std.upsert_decision.Noop => membership_noop_outcome(observed: observed)
+    std.upsert_decision.Refuse { reason: r } => MembershipConvergeRefused { cause: r }
+    std.upsert_decision.Apply { plan: p } => perform_membership_grant(plan: p)
   }
 }
 
-fn membership_noop_outcome(observed: DriveMembershipObservation) -> MembershipConvergeOutcome {
+fn membership_noop_outcome(observed: gunbc.review_sheet_drive_converge.DriveMembershipObservation) -> MembershipConvergeOutcome {
   match observed {
-    MembershipObserved { role: r } => MembershipAlreadyHeld { role: r }
-    MembershipAbsent =>
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: r } => MembershipAlreadyHeld { role: r }
+    gunbc.review_sheet_drive_converge.MembershipAbsent =>
       MembershipConvergeRefused {
-        cause: "converged on an absent membership, which no arm of ensure_drive_membership produces" as NonEmptyStr
+        cause: "converged on an absent membership, which no arm of ensure_drive_membership produces" as std.types.NonEmptyStr
       }
-    MembershipUnreadable { reason: r } =>
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: r } =>
       MembershipConvergeRefused {
-        cause: join(["converged on an unreadable membership: ", r as String], "") as NonEmptyStr
+        cause: join(["converged on an unreadable membership: ", r as String], "") as std.types.NonEmptyStr
       }
-    MembershipPageIncomplete { next_page_token: _ } =>
+    gunbc.review_sheet_drive_converge.MembershipPageIncomplete { next_page_token: _ } =>
       MembershipConvergeRefused {
-        cause: "converged on one page of a longer permission list, which no arm of ensure_drive_membership produces" as NonEmptyStr
+        cause: "converged on one page of a longer permission list, which no arm of ensure_drive_membership produces" as std.types.NonEmptyStr
       }
   }
 }
@@ -174,9 +139,9 @@ fn membership_noop_outcome(observed: DriveMembershipObservation) -> MembershipCo
 fn membership_outcome_text(o: MembershipConvergeOutcome) -> String {
   match o {
     MembershipAlreadyHeld { role: r } =>
-      join(["already held: ", drive_permission_role_wire(r: r)], "")
+      join(["already held: ", extdeps.google.drive.drive_permission_role_wire(r: r)], "")
     MembershipGrantedAndVerified { role: r } =>
-      join(["granted and verified by readback: ", drive_permission_role_wire(r: r)], "")
+      join(["granted and verified by readback: ", extdeps.google.drive.drive_permission_role_wire(r: r)], "")
     MembershipGrantUnverified { cause: c } => join(["UNVERIFIED: ", c as String], "")
     MembershipConvergeRefused { cause: c } => join(["REFUSED: ", c as String], "")
   }

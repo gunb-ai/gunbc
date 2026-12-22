@@ -1,124 +1,107 @@
 module product.printed_chassis.cassette
 
-import std.types { Bool, Int, String, List }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.affine_space {signed_frame_component_count}
-import std.euclidean_geometry { Axis3X, Axis3Y, Axis3Z }
-import product.printed_chassis.board_seat {BoardSeat,altra_seat,BoardSeatReady,BoardSeatRefused}
-import product.printed_chassis.tray {tray_parts,tray_interfaces,tray_dock_holders}
-import product.printed_chassis.assembly_geometry {
-  Primitive, Block, RoundPrism, ProfilePrism, AssemblyPart, MechanicalInterface, Printed, Purchased, Metal, Clearance,
-  Cassette, FixedFrame, LayOnXZ, LayOnXY, LayOnYZ, block, round, part, mechanical_interface, PrintedRetainingPin,M4FanThroughBolt,M4SocketThroughBolt,BoardSupportPending,ScrewIntoPrintedPilotHole,ProtectedDcBranch,BondingHardwarePending,Proposed,OriginalPlateFitOnly,Unresolved,
-}
-import product.printed_chassis.tray_panel_features {rear_socket_width_um,rear_socket_inset_um,rear_socket_wall_width_um}
-import product.printed_chassis.cassette_layout {CassetteLayout,current_layout}
-import product.printed_chassis.fan_mount {
-  arctic_p8_fan_mount, FanMountAdmitted, FanMountBoreReachesMountingHoles, FanMountBoreNotEnclosedByPlate, FanMountPlateSmallerThanPattern, fan_mount_plate, fan_mount_bore, fan_mount_mounting_holes,
-}
-import product.printed_chassis.coupon { OpThroughHole }
-import extdeps.fans.arctic { arctic_p8_mounting_pattern }
 
-fn um(m:Micrometer) -> Int { micrometer_count(m: m) as Int }
+fn um(m:std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
 data cassette_revision: String = "10"
-data printed_configuration_layout:CassetteLayout=current_layout()
-data board_w: Micrometer = printed_configuration_layout.board_width
-data board_d: Micrometer = printed_configuration_layout.board_depth
-data margin: Micrometer = printed_configuration_layout.edge_margin
-data tray_w: Micrometer = printed_configuration_layout.tray_width
-data tray_d: Micrometer = printed_configuration_layout.tray_depth
-data bay_pitch: Micrometer = micrometer(count: 140000)
-data bay_w: Micrometer = micrometer(count: um(m: tray_w)+48000)
-data fixed_runner_width: Micrometer = micrometer(count: 8000)
-data fixed_runner_reach: Micrometer = micrometer(count: 6000)
+data printed_configuration_layout:product.printed_chassis.cassette_layout.CassetteLayout=product.printed_chassis.cassette_layout.current_layout()
+data board_w: std.measure.Micrometer = printed_configuration_layout.board_width
+data board_d: std.measure.Micrometer = printed_configuration_layout.board_depth
+data margin: std.measure.Micrometer = printed_configuration_layout.edge_margin
+data tray_w: std.measure.Micrometer = printed_configuration_layout.tray_width
+data tray_d: std.measure.Micrometer = printed_configuration_layout.tray_depth
+data bay_pitch: std.measure.Micrometer = std.measure.micrometer(count: 140000)
+data bay_w: std.measure.Micrometer = std.measure.micrometer(count: um(m: tray_w)+48000)
+data fixed_runner_width: std.measure.Micrometer = std.measure.micrometer(count: 8000)
+data fixed_runner_reach: std.measure.Micrometer = std.measure.micrometer(count: 6000)
 fn fixed_runner_x(col: Int, side: Int) -> Int { col * um(m: bay_w) / 2 + side * (um(m: tray_w) / 2 + um(m: fixed_runner_reach)) }
 data rear_plate_z: Int = 0-um(m: tray_d)/2-76000
 data rear_beam_z: Int = rear_plate_z+20000
-data fan_spacing: Micrometer = micrometer(count: 94000)
-data fan_hole_offset: Micrometer = micrometer(count: micrometer_count(m:arctic_p8_mounting_pattern.hole_pitch)/2)
-data fan_hole_d: Micrometer = arctic_p8_mounting_pattern.hole_clearance_diameter
+data fan_spacing: std.measure.Micrometer = std.measure.micrometer(count: 94000)
+data fan_hole_offset: std.measure.Micrometer = std.measure.micrometer(count: std.measure.micrometer_count(m:extdeps.fans.arctic.arctic_p8_mounting_pattern.hole_pitch)/2)
+data fan_hole_d: std.measure.Micrometer = extdeps.fans.arctic.arctic_p8_mounting_pattern.hole_clearance_diameter
 
-fn hole_y(d:Int,x:Int,z:Int) -> Primitive {round(diameter:d,length:50000,axis:Axis3Y,x:x,y:0,z:z)}
-fn rear_socket(sx:Int,id:String) -> AssemblyPart {
- part(id:id,name:"Separate open rear-arm socket",kind:Printed,scope:Cassette,
- adds:[block(w:micrometer_count(m: rear_socket_width_um) as Int,h:3000,d:42000,x:0,y:1500,z:0),block(w:micrometer_count(m: rear_socket_wall_width_um) as Int,h:8000,d:42000,x:0-(micrometer_count(m: rear_socket_width_um) as Int-micrometer_count(m: rear_socket_wall_width_um) as Int)/2,y:7000,z:0),block(w:micrometer_count(m: rear_socket_wall_width_um) as Int,h:8000,d:42000,x:(micrometer_count(m: rear_socket_width_um) as Int-micrometer_count(m: rear_socket_wall_width_um) as Int)/2,y:7000,z:0)],
+fn hole_y(d:Int,x:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {product.printed_chassis.assembly_geometry.round(diameter:d,length:50000,axis:std.euclidean_geometry.Axis3Y,x:x,y:0,z:z)}
+fn rear_socket(sx:Int,id:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ product.printed_chassis.assembly_geometry.part(id:id,name:"Separate open rear-arm socket",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,
+ adds:[product.printed_chassis.assembly_geometry.block(w:std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_width_um) as Int,h:3000,d:42000,x:0,y:1500,z:0),product.printed_chassis.assembly_geometry.block(w:std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_wall_width_um) as Int,h:8000,d:42000,x:0-(std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_width_um) as Int-std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_wall_width_um) as Int)/2,y:7000,z:0),product.printed_chassis.assembly_geometry.block(w:std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_wall_width_um) as Int,h:8000,d:42000,x:(std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_width_um) as Int-std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_wall_width_um) as Int)/2,y:7000,z:0)],
  cuts:[hole_y(d:4400,x:0,z: -2000)],
- x:sx*(um(m: tray_w)/2-micrometer_count(m: rear_socket_inset_um) as Int),y: -15000,z:0-um(m: tray_d)/2+24000,ex:sx*50000,ey: -45000,ez:0,plane:LayOnXZ,
+ x:sx*(um(m: tray_w)/2-std.measure.micrometer_count(m: product.printed_chassis.tray_panel_features.rear_socket_inset_um) as Int),y: -15000,z:0-um(m: tray_d)/2+24000,ex:sx*50000,ey: -45000,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,
  notes:"Print floor-down, open channel upward, supports disabled. One M4 through-bolt with washers and nut replaces K1/K2 and clamps socket, arm and tray. Proposed M4 x 35 length; check engagement and do not crush plastic. Bearing/creep unqualified. Old torn panels are not assumed repairable.")
 }
-fn extension(sx:Int,id:String) -> AssemblyPart {
- part(id:id,name:"Slide-in rear support arm",kind:Printed,scope:Cassette,adds:[block(w:20000,h:8000,d:112000,x:0,y:0,z:0)],cuts:[hole_y(d:4400,x:0,z:32000),hole_y(d:4400,x:0,z: -46000)],x:sx*(um(m: tray_w)/2-7000),y: -8000,z:0-um(m: tray_d)/2-10000,ex:sx*50000,ey: -20000,ez: -60000,plane:LayOnXZ,notes:"Slides into a separately printed tray socket. One M4 through-bolt retains the tray interface; a removable printed pin retains the fan-bank interface. Pin retention and loaded cantilever behavior remain unqualified.")
+fn extension(sx:Int,id:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ product.printed_chassis.assembly_geometry.part(id:id,name:"Slide-in rear support arm",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:[product.printed_chassis.assembly_geometry.block(w:20000,h:8000,d:112000,x:0,y:0,z:0)],cuts:[hole_y(d:4400,x:0,z:32000),hole_y(d:4400,x:0,z: -46000)],x:sx*(um(m: tray_w)/2-7000),y: -8000,z:0-um(m: tray_d)/2-10000,ex:sx*50000,ey: -20000,ez: -60000,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:"Slides into a separately printed tray socket. One M4 through-bolt retains the tray interface; a removable printed pin retains the fan-bank interface. Pin retention and loaded cantilever behavior remain unqualified.")
 }
-fn fan_plate_adds() -> List<Primitive> {
- match arctic_p8_fan_mount {FanMountAdmitted {geometry:g}=>{
-  let p=fan_mount_plate(g:g)
-  [block(w:micrometer_count(m:p.size_x),h:micrometer_count(m:p.size_y),d:micrometer_count(m:p.size_z),x:0,y:55000,z:0)]
- } FanMountBoreReachesMountingHoles {bore_radius:_,hole_center_distance:_}=>[] FanMountBoreNotEnclosedByPlate {bore_diameter:_,plate_edge:_}=>[] FanMountPlateSmallerThanPattern {plate_edge:_,required_edge:_}=>[]}
+fn fan_plate_adds() -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
+ match product.printed_chassis.fan_mount.arctic_p8_fan_mount {product.printed_chassis.fan_mount.FanMountAdmitted {geometry:g}=>{
+  let p=product.printed_chassis.fan_mount.fan_mount_plate(g:g)
+  [product.printed_chassis.assembly_geometry.block(w:std.measure.micrometer_count(m:p.size_x),h:std.measure.micrometer_count(m:p.size_y),d:std.measure.micrometer_count(m:p.size_z),x:0,y:55000,z:0)]
+ } product.printed_chassis.fan_mount.FanMountBoreReachesMountingHoles {bore_radius:_,hole_center_distance:_}=>[] product.printed_chassis.fan_mount.FanMountBoreNotEnclosedByPlate {bore_diameter:_,plate_edge:_}=>[] product.printed_chassis.fan_mount.FanMountPlateSmallerThanPattern {plate_edge:_,required_edge:_}=>[]}
 }
-fn fan_plate_cuts() -> List<Primitive> {
- match arctic_p8_fan_mount {FanMountAdmitted {geometry:g}=>{
-  let p=fan_mount_plate(g:g)
-  map(concat([fan_mount_bore(g:g)],fan_mount_mounting_holes(g:g)),op=>match op {OpThroughHole {diameter:d,center_x:x,center_y:y}=>round(diameter:micrometer_count(m:d),length:12000,axis:Axis3Z,x:micrometer_count(m:x)-micrometer_count(m:p.size_x)/2,y:55000+micrometer_count(m:y)-micrometer_count(m:p.size_y)/2,z:0)})
- } FanMountBoreReachesMountingHoles {bore_radius:_,hole_center_distance:_}=>[] FanMountBoreNotEnclosedByPlate {bore_diameter:_,plate_edge:_}=>[] FanMountPlateSmallerThanPattern {plate_edge:_,required_edge:_}=>[]}
+fn fan_plate_cuts() -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
+ match product.printed_chassis.fan_mount.arctic_p8_fan_mount {product.printed_chassis.fan_mount.FanMountAdmitted {geometry:g}=>{
+  let p=product.printed_chassis.fan_mount.fan_mount_plate(g:g)
+  map(concat([product.printed_chassis.fan_mount.fan_mount_bore(g:g)],product.printed_chassis.fan_mount.fan_mount_mounting_holes(g:g)),op=>match op {product.printed_chassis.coupon.OpThroughHole {diameter:d,center_x:x,center_y:y}=>product.printed_chassis.assembly_geometry.round(diameter:std.measure.micrometer_count(m:d),length:12000,axis:std.euclidean_geometry.Axis3Z,x:std.measure.micrometer_count(m:x)-std.measure.micrometer_count(m:p.size_x)/2,y:55000+std.measure.micrometer_count(m:y)-std.measure.micrometer_count(m:p.size_y)/2,z:0)})
+ } product.printed_chassis.fan_mount.FanMountBoreReachesMountingHoles {bore_radius:_,hole_center_distance:_}=>[] product.printed_chassis.fan_mount.FanMountBoreNotEnclosedByPlate {bore_diameter:_,plate_edge:_}=>[] product.printed_chassis.fan_mount.FanMountPlateSmallerThanPattern {plate_edge:_,required_edge:_}=>[]}
 }
-fn fan_frame(i:Int,id:String) -> AssemblyPart {
+fn fan_frame(i:Int,id:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
  let outer=i!=0
- let base=[block(w:92000,h:8000,d:36000,x:0,y:0,z:20000),block(w:92000,h:14000,d:8000,x:0,y:6000,z:2000)]
- let tab=if outer {[block(w:16000,h:4000,d:24000,x:0-i*53000,y: -2000,z:20000)]} else {[block(w:92000,h:2000,d:36000,x:0,y: -5000,z:20000)]}
- let tracks=if outer {[]} else {concat(flat_map([-1,1],side=>[block(w:16500,h:4500,d:33000,x:side*41000,y: -2000,z:24200)]),[block(w:um(m: fixed_runner_width),h:2000,d:36000,x:fixed_runner_x(col:1,side:-1),y: -5000,z:20000),block(w:um(m: fixed_runner_width),h:2000,d:36000,x:fixed_runner_x(col:-1,side:1),y: -5000,z:20000)])}
- let guide=if outer {[block(w:3000,h:80000,d:120000,x:i*49000,y:53000,z:60000),block(w:10000,h:8000,d:12000,x:i*46000,y:17000,z:4000)]} else {[]}
- let space=micrometer_count(m: fan_spacing) as Int
+ let base=[product.printed_chassis.assembly_geometry.block(w:92000,h:8000,d:36000,x:0,y:0,z:20000),product.printed_chassis.assembly_geometry.block(w:92000,h:14000,d:8000,x:0,y:6000,z:2000)]
+ let tab=if outer {[product.printed_chassis.assembly_geometry.block(w:16000,h:4000,d:24000,x:0-i*53000,y: -2000,z:20000)]} else {[product.printed_chassis.assembly_geometry.block(w:92000,h:2000,d:36000,x:0,y: -5000,z:20000)]}
+ let tracks=if outer {[]} else {concat(flat_map([-1,1],side=>[product.printed_chassis.assembly_geometry.block(w:16500,h:4500,d:33000,x:side*41000,y: -2000,z:24200)]),[product.printed_chassis.assembly_geometry.block(w:um(m: fixed_runner_width),h:2000,d:36000,x:fixed_runner_x(col:1,side:-1),y: -5000,z:20000),product.printed_chassis.assembly_geometry.block(w:um(m: fixed_runner_width),h:2000,d:36000,x:fixed_runner_x(col:-1,side:1),y: -5000,z:20000)])}
+ let guide=if outer {[product.printed_chassis.assembly_geometry.block(w:3000,h:80000,d:120000,x:i*49000,y:53000,z:60000),product.printed_chassis.assembly_geometry.block(w:10000,h:8000,d:12000,x:i*46000,y:17000,z:4000)]} else {[]}
+ let space=std.measure.micrometer_count(m: fan_spacing) as Int
  let arm=if outer {[hole_y(d:4400,x:i*(um(m: tray_w)/2-7000-space),z:20000)]} else {[]}
  let lock=if i== -1 {[hole_y(d:4400,x:55000,z:26000)]} else {if i==0 {[hole_y(d:4400,x: -39000,z:26000)]} else {[]}}
- part(id:id,name:"Interlocking rear fan frame",kind:Printed,scope:Cassette,adds:concat(fan_plate_adds(),concat(base,concat(tab,guide))),cuts:concat(fan_plate_cuts(),concat(tracks,concat(arm,lock))),x:i*space,y:0,z:rear_plate_z,ex:i*50000,ey:0,ez: -65000,plane:LayOnXZ,notes:"Fitted fan pattern retained; plate and foot are one piece. Center slides over keyed outer feet and one pin retains the bank. Outer frames include airflow guides. Two diagonal M4 bolts secure each fan and guard; the other holes take locating pins.")
+ product.printed_chassis.assembly_geometry.part(id:id,name:"Interlocking rear fan frame",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:concat(fan_plate_adds(),concat(base,concat(tab,guide))),cuts:concat(fan_plate_cuts(),concat(tracks,concat(arm,lock))),x:i*space,y:0,z:rear_plate_z,ex:i*50000,ey:0,ez: -65000,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:"Fitted fan pattern retained; plate and foot are one piece. Center slides over keyed outer feet and one pin retains the bank. Outer frames include airflow guides. Two diagonal M4 bolts secure each fan and guard; the other holes take locating pins.")
 }
-fn guard(i:Int,id:String) -> AssemblyPart {
- let rim=[block(w:92000,h:8000,d:3000,x:0,y:42000,z:0),block(w:92000,h:8000,d:3000,x:0,y: -42000,z:0),block(w:8000,h:92000,d:3000,x:42000,y:0,z:0),block(w:8000,h:92000,d:3000,x: -42000,y:0,z:0)]
- let pads=flat_map([-1,1],x=>flat_map([-1,1],y=>[block(w:12000,h:12000,d:3000,x:x*um(m: fan_hole_offset),y:y*um(m: fan_hole_offset),z:0),round(diameter:8000,length:7000,axis:Axis3Z,x:x*um(m: fan_hole_offset),y:y*um(m: fan_hole_offset),z:5000)]))
- let bars=flat_map([-3,-2,-1,0,1,2,3],j=>[block(w:84000,h:4000,d:3000,x:0,y:j*11000,z:0)])
- let pins=flat_map([-1,1],x=>[round(diameter:3800,length:9000,axis:Axis3Z,x:x*um(m: fan_hole_offset),y:0-x*um(m: fan_hole_offset),z:13000)])
- let holes=flat_map([-1,1],x=>[round(diameter:um(m: fan_hole_d),length:24000,axis:Axis3Z,x:x*um(m: fan_hole_offset),y:x*um(m: fan_hole_offset),z:5000)])
- part(id:id,name:"Guard with integral spacers and locating pins",kind:Printed,scope:Cassette,adds:concat(rim,concat(pads,concat(bars,pins))),cuts:holes,x:i*micrometer_count(m: fan_spacing) as Int,y:55000,z:rear_plate_z-10500,ex:i*40000,ey:0,ez: -100000,plane:LayOnXY,notes:"Two diagonal bolts secure the guard/plate/fan stack; integral posts replace all loose spacers and opposite locating pins register the fan. Guard gap and blade clearance are proposals, not a certified finger-protection rating.")
+fn guard(i:Int,id:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let rim=[product.printed_chassis.assembly_geometry.block(w:92000,h:8000,d:3000,x:0,y:42000,z:0),product.printed_chassis.assembly_geometry.block(w:92000,h:8000,d:3000,x:0,y: -42000,z:0),product.printed_chassis.assembly_geometry.block(w:8000,h:92000,d:3000,x:42000,y:0,z:0),product.printed_chassis.assembly_geometry.block(w:8000,h:92000,d:3000,x: -42000,y:0,z:0)]
+ let pads=flat_map([-1,1],x=>flat_map([-1,1],y=>[product.printed_chassis.assembly_geometry.block(w:12000,h:12000,d:3000,x:x*um(m: fan_hole_offset),y:y*um(m: fan_hole_offset),z:0),product.printed_chassis.assembly_geometry.round(diameter:8000,length:7000,axis:std.euclidean_geometry.Axis3Z,x:x*um(m: fan_hole_offset),y:y*um(m: fan_hole_offset),z:5000)]))
+ let bars=flat_map([-3,-2,-1,0,1,2,3],j=>[product.printed_chassis.assembly_geometry.block(w:84000,h:4000,d:3000,x:0,y:j*11000,z:0)])
+ let pins=flat_map([-1,1],x=>[product.printed_chassis.assembly_geometry.round(diameter:3800,length:9000,axis:std.euclidean_geometry.Axis3Z,x:x*um(m: fan_hole_offset),y:0-x*um(m: fan_hole_offset),z:13000)])
+ let holes=flat_map([-1,1],x=>[product.printed_chassis.assembly_geometry.round(diameter:um(m: fan_hole_d),length:24000,axis:std.euclidean_geometry.Axis3Z,x:x*um(m: fan_hole_offset),y:x*um(m: fan_hole_offset),z:5000)])
+ product.printed_chassis.assembly_geometry.part(id:id,name:"Guard with integral spacers and locating pins",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:concat(rim,concat(pads,concat(bars,pins))),cuts:holes,x:i*std.measure.micrometer_count(m: fan_spacing) as Int,y:55000,z:rear_plate_z-10500,ex:i*40000,ey:0,ez: -100000,plane:product.printed_chassis.assembly_geometry.LayOnXY,notes:"Two diagonal bolts secure the guard/plate/fan stack; integral posts replace all loose spacers and opposite locating pins register the fan. Guard gap and blade clearance are proposals, not a certified finger-protection rating.")
 }
-fn retaining_pin(x:Int,z:Int,bottom:Int,top:Int,id:String) -> AssemblyPart {
- part(id:id,name:"Large removable retaining pin",kind:Printed,scope:Cassette,adds:[round(diameter:4100,length:top-bottom,axis:Axis3Y,x:0,y:(top+bottom)/2,z:0),block(w:14000,h:4000,d:10000,x:0,y:top+2000,z:0)],cuts:[],x:x,y:0,z:z,ex:0,ey:45000,ez:0,plane:LayOnXZ,notes:"Unthreaded prototype retainer with a broad grip. Positive retention under vibration/load still needs assembly review; do not treat a friction fit as qualified service retention.")
+fn retaining_pin(x:Int,z:Int,bottom:Int,top:Int,id:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ product.printed_chassis.assembly_geometry.part(id:id,name:"Large removable retaining pin",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:[product.printed_chassis.assembly_geometry.round(diameter:4100,length:top-bottom,axis:std.euclidean_geometry.Axis3Y,x:0,y:(top+bottom)/2,z:0),product.printed_chassis.assembly_geometry.block(w:14000,h:4000,d:10000,x:0,y:top+2000,z:0)],cuts:[],x:x,y:0,z:z,ex:0,ey:45000,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:"Unthreaded prototype retainer with a broad grip. Positive retention under vibration/load still needs assembly review; do not treat a friction fit as qualified service retention.")
 }
-fn printed_parts() -> List<AssemblyPart> {printed_parts_with(tray:tray_parts())}
-fn printed_parts_with(tray:List<AssemblyPart>) -> List<AssemblyPart> {
+fn printed_parts() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {printed_parts_with(tray:product.printed_chassis.tray.tray_parts())}
+fn printed_parts_with(tray:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  concat(tray,[extension(sx: -1,id:"E1"),extension(sx:1,id:"E2"),fan_frame(i: -1,id:"M1"),fan_frame(i:0,id:"M2"),fan_frame(i:1,id:"M3"),guard(i: -1,id:"G1"),guard(i:0,id:"G2"),guard(i:1,id:"G3"),
  rear_socket(sx: -1,id:"S1"),rear_socket(sx:1,id:"S2"),
  retaining_pin(x:0-um(m: tray_w)/2+7000,z:rear_beam_z,bottom: -12000,top:4000,id:"K3"),retaining_pin(x:um(m: tray_w)/2-7000,z:rear_beam_z,bottom: -12000,top:4000,id:"K4"),retaining_pin(x: -39000,z:rear_plate_z+26000,bottom: -6000,top:4000,id:"K5")])
 }
-fn board_support_interface_for(seat:BoardSeat) -> MechanicalInterface {board_support_interface_with(seat:seat,tray_ids:map(tray_parts(),p=>p.id))}
-fn board_support_interface_with(seat:BoardSeat,tray_ids:List<String>) -> MechanicalInterface {
+fn board_support_interface_for(seat:product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.assembly_geometry.MechanicalInterface {board_support_interface_with(seat:seat,tray_ids:map(product.printed_chassis.tray.tray_parts(),p=>p.id))}
+fn board_support_interface_with(seat:product.printed_chassis.board_seat.BoardSeat,tray_ids:std.types.List<String>) -> product.printed_chassis.assembly_geometry.MechanicalInterface {
  match seat {
-  BoardSeatReady {posts:ps,window:_}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:ScrewIntoPrintedPilotHole,quantity:count(ps),status:Proposed,requirement:"Screw the board down: one M3 x 8 pan-head screw through each hole the Altra fit gauges confirmed (product.printed_chassis.fit_observations altra_fit_gauge_set_fit) into the pilot in the printed post below it, which it cuts its own thread into (operator, 2026-12-15). The CPU socket backplate stands over an open window. Underside clearance and the backplate outline remain estimates (product.printed_chassis.board_seat)")
-  BoardSeatRefused {cause:c}=>mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:BoardSupportPending,quantity:0,status:Unresolved,requirement:concat("The board seat refused: ",c as String))
+  product.printed_chassis.board_seat.BoardSeatReady {posts:ps,window:_}=>product.printed_chassis.assembly_geometry.mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:product.printed_chassis.assembly_geometry.ScrewIntoPrintedPilotHole,quantity:count(ps),status:product.printed_chassis.assembly_geometry.Proposed,requirement:"Screw the board down: one M3 x 8 pan-head screw through each hole the Altra fit gauges confirmed (product.printed_chassis.fit_observations altra_fit_gauge_set_fit) into the pilot in the printed post below it, which it cuts its own thread into (operator, 2026-12-15). The CPU socket backplate stands over an open window. Underside clearance and the backplate outline remain estimates (product.printed_chassis.board_seat)")
+  product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>product.printed_chassis.assembly_geometry.mechanical_interface(id:"board-support",members:concat(["BOARD"],tray_ids),fastener:product.printed_chassis.assembly_geometry.BoardSupportPending,quantity:0,status:product.printed_chassis.assembly_geometry.Unresolved,requirement:concat("The board seat refused: ",c as String))
  }
 }
-fn interfaces() -> List<MechanicalInterface> {interfaces_with(seat:altra_seat(),tray_ids:map(tray_parts(),p=>p.id),tray_joints:tray_interfaces(),dock_holders:tray_dock_holders())}
-fn interfaces_with(seat:BoardSeat,tray_ids:List<String>,tray_joints:List<MechanicalInterface>,dock_holders:List<String>) -> List<MechanicalInterface> {
- concat(tray_joints,[mechanical_interface(id:"slide-in-arms",members:concat(dock_holders,["E1","E2","S1","S2"]),fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"Place arms in separate open sockets; retain each socket/arm/tray stack with one M4 through-bolt, washers and nut."),
- mechanical_interface(id:"rear-bank-keys",members:["M1","M2","M3","K5"],fastener:PrintedRetainingPin,quantity:1,status:Proposed,requirement:"Center slides over outer keyed feet; one retainer holds the assembled bank."),
- mechanical_interface(id:"rear-bank-arms",members:["M1","M3","E1","E2","K3","K4"],fastener:PrintedRetainingPin,quantity:2,status:Proposed,requirement:"Seat rear bank on arms and insert two retainers."),
- mechanical_interface(id:"fan-and-guard",members:["M1","M2","M3","G1","G2","G3","F1","F2","F3"],fastener:M4FanThroughBolt,quantity:6,status:OriginalPlateFitOnly,requirement:"Two diagonal bolts per fan; opposite integral pins register it. Nominal 39 mm stack plus washers/nut; final bolt engagement unresolved."),
+fn interfaces() -> std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> {interfaces_with(seat:product.printed_chassis.board_seat.altra_seat(),tray_ids:map(product.printed_chassis.tray.tray_parts(),p=>p.id),tray_joints:product.printed_chassis.tray.tray_interfaces(),dock_holders:product.printed_chassis.tray.tray_dock_holders())}
+fn interfaces_with(seat:product.printed_chassis.board_seat.BoardSeat,tray_ids:std.types.List<String>,tray_joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>,dock_holders:std.types.List<String>) -> std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface> {
+ concat(tray_joints,[product.printed_chassis.assembly_geometry.mechanical_interface(id:"slide-in-arms",members:concat(dock_holders,["E1","E2","S1","S2"]),fastener:product.printed_chassis.assembly_geometry.M4SocketThroughBolt,quantity:2,status:product.printed_chassis.assembly_geometry.Proposed,requirement:"Place arms in separate open sockets; retain each socket/arm/tray stack with one M4 through-bolt, washers and nut."),
+ product.printed_chassis.assembly_geometry.mechanical_interface(id:"rear-bank-keys",members:["M1","M2","M3","K5"],fastener:product.printed_chassis.assembly_geometry.PrintedRetainingPin,quantity:1,status:product.printed_chassis.assembly_geometry.Proposed,requirement:"Center slides over outer keyed feet; one retainer holds the assembled bank."),
+ product.printed_chassis.assembly_geometry.mechanical_interface(id:"rear-bank-arms",members:["M1","M3","E1","E2","K3","K4"],fastener:product.printed_chassis.assembly_geometry.PrintedRetainingPin,quantity:2,status:product.printed_chassis.assembly_geometry.Proposed,requirement:"Seat rear bank on arms and insert two retainers."),
+ product.printed_chassis.assembly_geometry.mechanical_interface(id:"fan-and-guard",members:["M1","M2","M3","G1","G2","G3","F1","F2","F3"],fastener:product.printed_chassis.assembly_geometry.M4FanThroughBolt,quantity:6,status:product.printed_chassis.assembly_geometry.OriginalPlateFitOnly,requirement:"Two diagonal bolts per fan; opposite integral pins register it. Nominal 39 mm stack plus washers/nut; final bolt engagement unresolved."),
  board_support_interface_with(seat:seat,tray_ids:tray_ids),
 
- mechanical_interface(id:"shared-power",members:["PSU","PDB","DC","FEEDS"],fastener:ProtectedDcBranch,quantity:4,status:Unresolved,requirement:"Select rated protected/isolatable branches and fixed shared 12 V supply; no live hot-swap."),
- mechanical_interface(id:"rack-ground",members:["FRAME","SHELF","PSU"],fastener:BondingHardwarePending,quantity:0,status:Unresolved,requirement:"Metal rack joining, runner attachment and permanent protective-earth bond remain hardware interfaces.")])
+ product.printed_chassis.assembly_geometry.mechanical_interface(id:"shared-power",members:["PSU","PDB","DC","FEEDS"],fastener:product.printed_chassis.assembly_geometry.ProtectedDcBranch,quantity:4,status:product.printed_chassis.assembly_geometry.Unresolved,requirement:"Select rated protected/isolatable branches and fixed shared 12 V supply; no live hot-swap."),
+ product.printed_chassis.assembly_geometry.mechanical_interface(id:"rack-ground",members:["FRAME","SHELF","PSU"],fastener:product.printed_chassis.assembly_geometry.BondingHardwarePending,quantity:0,status:product.printed_chassis.assembly_geometry.Unresolved,requirement:"Metal rack joining, runner attachment and permanent protective-earth bond remain hardware interfaces.")])
 }
 
-data socket_hardware_envelope_diameter_um: Micrometer = micrometer(count: 10000)
-data socket_hardware_envelope_depth_um: Micrometer = micrometer(count: 6000)
-fn rear_socket_bolt_clearances() -> List<AssemblyPart> {
+data socket_hardware_envelope_diameter_um: std.measure.Micrometer = std.measure.micrometer(count: 10000)
+data socket_hardware_envelope_depth_um: std.measure.Micrometer = std.measure.micrometer(count: 6000)
+fn rear_socket_bolt_clearances() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  flat_map([-1,1],sx=>{
   let socket=rear_socket(sx:sx,id:"clearance-reference")
   flat_map(socket.cuts,p=>match p {
-   RoundPrism {diameter:_,length:_,axis:_,center:c}=>[part(id:concat("SOCKET-HARDWARE-",to_string(sx)),name:"Proposed socket bolt-head and washer clearance",kind:Clearance,scope:Cassette,
-    adds:[round(diameter:micrometer_count(m: socket_hardware_envelope_diameter_um) as Int,length:micrometer_count(m: socket_hardware_envelope_depth_um) as Int,axis:Axis3Y,x:0,y:0,z:0)],cuts:[],
-    x:signed_frame_component_count(c:socket.at.x)+signed_frame_component_count(c:c.x),y:signed_frame_component_count(c:socket.at.y)-micrometer_count(m: socket_hardware_envelope_depth_um) as Int/2,z:signed_frame_component_count(c:socket.at.z)+signed_frame_component_count(c:c.z),
-    ex:0,ey:0,ez:0,plane:LayOnXZ,notes:"Keep printed material out of this proposed hardware envelope; actual fastener engagement and loaded behavior remain unqualified.")]
-   Block {size:_,center:_}=>[]
-   ProfilePrism {outline:_,axis:_,length:_,center:_}=>[]
+   product.printed_chassis.assembly_geometry.RoundPrism {diameter:_,length:_,axis:_,center:c}=>[product.printed_chassis.assembly_geometry.part(id:concat("SOCKET-HARDWARE-",to_string(sx)),name:"Proposed socket bolt-head and washer clearance",kind:product.printed_chassis.assembly_geometry.Clearance,scope:product.printed_chassis.assembly_geometry.Cassette,
+    adds:[product.printed_chassis.assembly_geometry.round(diameter:std.measure.micrometer_count(m: socket_hardware_envelope_diameter_um) as Int,length:std.measure.micrometer_count(m: socket_hardware_envelope_depth_um) as Int,axis:std.euclidean_geometry.Axis3Y,x:0,y:0,z:0)],cuts:[],
+    x:std.affine_space.signed_frame_component_count(c:socket.at.x)+std.affine_space.signed_frame_component_count(c:c.x),y:std.affine_space.signed_frame_component_count(c:socket.at.y)-std.measure.micrometer_count(m: socket_hardware_envelope_depth_um) as Int/2,z:std.affine_space.signed_frame_component_count(c:socket.at.z)+std.affine_space.signed_frame_component_count(c:c.z),
+    ex:0,ey:0,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:"Keep printed material out of this proposed hardware envelope; actual fastener engagement and loaded behavior remain unqualified.")]
+   product.printed_chassis.assembly_geometry.Block {size:_,center:_}=>[]
+   product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:_}=>[]
   })
  })
 }

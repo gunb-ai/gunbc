@@ -1,27 +1,24 @@
 module std.predictive_claim
 
-import std.types { Bool, CommitSha, EpochMs, FilePath, Int, List, Milliseconds, NonEmptyStr }
-import std.claim_evidence { Claim, ClaimId, RecordedFact }
-import std.decl_ref { DeclarationRef, decl_ref }
 
 type PredictionRestriction<S> {
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
   admits: fn(S) -> Bool
 }
 
 type AdversarialTestingObligation {
-  owner: DeclarationRef
-  next_discriminator: NonEmptyStr
+  owner: std.decl_ref.DeclarationRef
+  next_discriminator: std.types.NonEmptyStr
 }
 
 type PredictionObservationWindow
-  = BoundedPredictionWindow { duration: Milliseconds }
-  | ApproximatePredictionWindow { duration: Milliseconds }
+  = BoundedPredictionWindow { duration: std.types.Milliseconds }
+  | ApproximatePredictionWindow { duration: std.types.Milliseconds }
   | PredictionWindowNotRecorded
 
 type PredictionObservationWindowFold<R> {
-  bounded: fn(Milliseconds) -> R
-  approximate: fn(Milliseconds) -> R
+  bounded: fn(std.types.Milliseconds) -> R
+  approximate: fn(std.types.Milliseconds) -> R
   unrecorded: R
 }
 
@@ -37,21 +34,21 @@ fn prediction_observation_window_fold<R>(
 }
 
 type Prediction<S, O> {
-  claim: Claim<DeclarationRef, DeclarationRef, O, List<PredictionRestriction<S>>, PredictionObservationWindow>
-  statement: NonEmptyStr
-  factual_basis: DeclarationRef
-  further_factual_basis: List<DeclarationRef>
+  claim: std.claim_evidence.Claim<std.decl_ref.DeclarationRef, std.decl_ref.DeclarationRef, O, std.types.List<PredictionRestriction<S>>, PredictionObservationWindow>
+  statement: std.types.NonEmptyStr
+  factual_basis: std.decl_ref.DeclarationRef
+  further_factual_basis: std.types.List<std.decl_ref.DeclarationRef>
   falsifier: O
   obligation: AdversarialTestingObligation
 }
 
 type PredictionTestDiscrimination
-  = IsolatedMechanism { isolation_evidence: DeclarationRef }
-  | ConfoundedMechanisms { first_confound: NonEmptyStr, further_confounds: List<NonEmptyStr> }
+  = IsolatedMechanism { isolation_evidence: std.decl_ref.DeclarationRef }
+  | ConfoundedMechanisms { first_confound: std.types.NonEmptyStr, further_confounds: std.types.List<std.types.NonEmptyStr> }
 
 type PredictionTestDiscriminationFold<R> {
-  isolated: fn(DeclarationRef) -> R
-  confounded: fn(NonEmptyStr, List<NonEmptyStr>) -> R
+  isolated: fn(std.decl_ref.DeclarationRef) -> R
+  confounded: fn(std.types.NonEmptyStr, std.types.List<std.types.NonEmptyStr>) -> R
 }
 
 fn prediction_test_discrimination_fold<R>(
@@ -65,30 +62,30 @@ fn prediction_test_discrimination_fold<R>(
 }
 
 type PostOutcomePredictionArchive {
-  commit: CommitSha
-  artifact: FilePath
-  archive_ref: NonEmptyStr
-  identity_history: NonEmptyStr
-  report: DeclarationRef
+  commit: std.types.CommitSha
+  artifact: std.types.FilePath
+  archive_ref: std.types.NonEmptyStr
+  identity_history: std.types.NonEmptyStr
+  report: std.decl_ref.DeclarationRef
 }
 
 type PredictionRegistration
-  = ConversationOnly { report: DeclarationRef }
-  | CommittedPredictionWithoutWitnessedOrder { commit: CommitSha, artifact: FilePath, report: DeclarationRef }
+  = ConversationOnly { report: std.decl_ref.DeclarationRef }
+  | CommittedPredictionWithoutWitnessedOrder { commit: std.types.CommitSha, artifact: std.types.FilePath, report: std.decl_ref.DeclarationRef }
   | PostOutcomeArchivedPrediction { archive: PostOutcomePredictionArchive }
   | PreregisteredPrediction {
-      commit: CommitSha,
-      declaration: DeclarationRef,
-      recorded_at: EpochMs,
-      started_at: EpochMs,
-      observed_at: EpochMs,
+      commit: std.types.CommitSha,
+      declaration: std.decl_ref.DeclarationRef,
+      recorded_at: std.types.EpochMs,
+      started_at: std.types.EpochMs,
+      observed_at: std.types.EpochMs,
     }
 
 type PredictionRegistrationFold<R> {
-  conversation_only: fn(DeclarationRef) -> R
-  committed_unwitnessed: fn(CommitSha, FilePath, DeclarationRef) -> R
+  conversation_only: fn(std.decl_ref.DeclarationRef) -> R
+  committed_unwitnessed: fn(std.types.CommitSha, std.types.FilePath, std.decl_ref.DeclarationRef) -> R
   archived_after_outcome: fn(PostOutcomePredictionArchive) -> R
-  preregistered: fn(CommitSha, DeclarationRef, EpochMs, EpochMs, EpochMs) -> R
+  preregistered: fn(std.types.CommitSha, std.decl_ref.DeclarationRef, std.types.EpochMs, std.types.EpochMs, std.types.EpochMs) -> R
 }
 
 fn prediction_registration_fold<R>(
@@ -126,8 +123,8 @@ fn prediction_test_verdict_fold<R>(verdict: PredictionTestVerdict, fold: Predict
 
 type PredictionTestReceipt<S, O> {
   configuration: S
-  observation: RecordedFact<O>
-  source: DeclarationRef
+  observation: std.claim_evidence.RecordedFact<O>
+  source: std.decl_ref.DeclarationRef
   registration: PredictionRegistration
   discrimination: PredictionTestDiscrimination
   verdict: PredictionTestVerdict
@@ -135,15 +132,15 @@ type PredictionTestReceipt<S, O> {
 
 type SupersededPrediction<S, O> {
   prediction: Prediction<S, O>
-  tests: List<PredictionTestReceipt<S, O>>
+  tests: std.types.List<PredictionTestReceipt<S, O>>
   falsifying_receipt: PredictionTestReceipt<S, O>
   added_restriction: PredictionRestriction<S>
 }
 
 type PredictiveModel<S, O> sole_constructor {
   prediction: Prediction<S, O>
-  tests: List<PredictionTestReceipt<S, O>>
-  superseded: List<SupersededPrediction<S, O>>
+  tests: std.types.List<PredictionTestReceipt<S, O>>
+  superseded: std.types.List<SupersededPrediction<S, O>>
 }
 
 type PredictiveClaimRefusal
@@ -177,7 +174,7 @@ fn predictive_scope_admits<S, O>(model: PredictiveModel<S, O>, configuration: S)
   all(model.prediction.claim.scope, restriction => restriction.admits(configuration))
 }
 
-fn predictive_falsifiers<S, O>(model: PredictiveModel<S, O>) -> List<PredictionTestReceipt<S, O>> {
+fn predictive_falsifiers<S, O>(model: PredictiveModel<S, O>) -> std.types.List<PredictionTestReceipt<S, O>> {
   model.tests |> filter(receipt => prediction_test_verdict_fold(
     verdict: receipt.verdict,
     fold: PredictionTestVerdictFold { consistent: false, contradicts: true, inconclusive: false },
@@ -196,23 +193,23 @@ fn predictive_test_verdict<S, O>(prediction: Prediction<S, O>, observed: O) -> P
 
 type CommittedPredictionObservation<S, O> {
   snapshot: PredictiveModel<S, O>
-  commit: CommitSha
-  declaration: DeclarationRef
-  recorded_at: EpochMs
+  commit: std.types.CommitSha
+  declaration: std.decl_ref.DeclarationRef
+  recorded_at: std.types.EpochMs
 }
 
 type StartedPredictiveTest<S, O> sole_constructor {
   committed: CommittedPredictionObservation<S, O>
   configuration: S
   discrimination: PredictionTestDiscrimination
-  started_at: EpochMs
+  started_at: std.types.EpochMs
 }
 
 type PredictiveTestStart<S, O>
   = PredictiveTestStarted { test: StartedPredictiveTest<S, O> }
   | PredictiveTestStartRefused { cause: PredictiveClaimRefusal }
 
-fn predictive_receipt_precedes_commit<S, O>(receipt: PredictionTestReceipt<S, O>, recorded_at: EpochMs) -> Bool {
+fn predictive_receipt_precedes_commit<S, O>(receipt: PredictionTestReceipt<S, O>, recorded_at: std.types.EpochMs) -> Bool {
   prediction_registration_fold(registration: receipt.registration, fold: PredictionRegistrationFold {
     conversation_only: fn(_) { true },
     committed_unwitnessed: fn(_, _, _) { true },
@@ -225,7 +222,7 @@ fn start_predictive_test<S, O>(
   committed: CommittedPredictionObservation<S, O>,
   configuration: S,
   discrimination: PredictionTestDiscrimination,
-  started_at: EpochMs,
+  started_at: std.types.EpochMs,
 ) -> PredictiveTestStart<S, O> {
   if prediction_observation_window_fold(window: committed.snapshot.prediction.claim.bound,
     fold: PredictionObservationWindowFold {
@@ -253,16 +250,16 @@ fn start_predictive_test<S, O>(
 fn append_predictive_observation<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
-  observation: RecordedFact<O>,
-  source: DeclarationRef,
+  observation: std.claim_evidence.RecordedFact<O>,
+  source: std.decl_ref.DeclarationRef,
   registration: PredictionRegistration,
   discrimination: PredictionTestDiscrimination,
 ) -> PredictiveModelResult<S, O>
   admit_callers: [
-    decl_ref(module_path: "std.predictive_claim", decl_name: "observe_predictive_test"),
-    decl_ref(module_path: "std.predictive_claim", decl_name: "record_conversation_prediction_test"),
-    decl_ref(module_path: "std.predictive_claim", decl_name: "record_committed_prediction_test"),
-    decl_ref(module_path: "std.predictive_claim", decl_name: "record_archived_prediction_test"),
+    std.decl_ref.decl_ref(module_path: "std.predictive_claim", decl_name: "observe_predictive_test"),
+    std.decl_ref.decl_ref(module_path: "std.predictive_claim", decl_name: "record_conversation_prediction_test"),
+    std.decl_ref.decl_ref(module_path: "std.predictive_claim", decl_name: "record_committed_prediction_test"),
+    std.decl_ref.decl_ref(module_path: "std.predictive_claim", decl_name: "record_archived_prediction_test"),
   ]
 {
   if count(predictive_falsifiers(model: model)) > 0 {
@@ -287,9 +284,9 @@ fn append_predictive_observation<S, O>(
 
 fn observe_predictive_test<S, O>(
   test: StartedPredictiveTest<S, O>,
-  observation: RecordedFact<O>,
-  source: DeclarationRef,
-  observed_at: EpochMs,
+  observation: std.claim_evidence.RecordedFact<O>,
+  source: std.decl_ref.DeclarationRef,
+  observed_at: std.types.EpochMs,
 ) -> PredictiveModelResult<S, O> {
   if observed_at < test.started_at {
     PredictiveModelRefused { cause: PredictionObservationBeforeStart }
@@ -316,8 +313,8 @@ fn observe_predictive_test<S, O>(
 fn record_conversation_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
-  observation: RecordedFact<O>,
-  report: DeclarationRef,
+  observation: std.claim_evidence.RecordedFact<O>,
+  report: std.decl_ref.DeclarationRef,
   discrimination: PredictionTestDiscrimination,
 ) -> PredictiveModelResult<S, O> {
   append_predictive_observation(
@@ -329,10 +326,10 @@ fn record_conversation_prediction_test<S, O>(
 fn record_committed_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
-  observation: RecordedFact<O>,
-  commit: CommitSha,
-  artifact: FilePath,
-  report: DeclarationRef,
+  observation: std.claim_evidence.RecordedFact<O>,
+  commit: std.types.CommitSha,
+  artifact: std.types.FilePath,
+  report: std.decl_ref.DeclarationRef,
   discrimination: PredictionTestDiscrimination,
 ) -> PredictiveModelResult<S, O> {
   append_predictive_observation(
@@ -345,8 +342,8 @@ fn record_committed_prediction_test<S, O>(
 fn record_archived_prediction_test<S, O>(
   model: PredictiveModel<S, O>,
   configuration: S,
-  observation: RecordedFact<O>,
-  source: DeclarationRef,
+  observation: std.claim_evidence.RecordedFact<O>,
+  source: std.decl_ref.DeclarationRef,
   archive: PostOutcomePredictionArchive,
   discrimination: PredictionTestDiscrimination,
 ) -> PredictiveModelResult<S, O> {
@@ -358,8 +355,8 @@ fn record_archived_prediction_test<S, O>(
 
 fn narrow_predictive_model<S, O>(
   model: PredictiveModel<S, O>,
-  revision: ClaimId,
-  statement: NonEmptyStr,
+  revision: std.claim_evidence.ClaimId,
+  statement: std.types.NonEmptyStr,
   restriction: PredictionRestriction<S>,
   retained_configuration: S,
   obligation: AdversarialTestingObligation,
@@ -382,7 +379,7 @@ fn narrow_predictive_model<S, O>(
     })
     PredictiveModelAccepted { model: PredictiveModel {
       prediction: Prediction {
-        claim: Claim {
+        claim: std.claim_evidence.Claim {
           id: revision, subject: model.prediction.claim.subject,
           target: model.prediction.claim.target, proposition: model.prediction.claim.proposition,
           scope: append(model.prediction.claim.scope, items: [restriction]),

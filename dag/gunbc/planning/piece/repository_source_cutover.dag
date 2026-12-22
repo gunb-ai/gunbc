@@ -1,18 +1,15 @@
 module gunbc.planning.piece.repository_source_cutover
 
-import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, seed_tests }
-import gunbc.planning.piece.rewrite_repository_imports { rewrite_repository_imports }
-import gunbc.planning.result.converted_repository_rebuilds_with_v1 { converted_repository_rebuilds_with_v1, repository_source_cutover_witness_module }
 
-data repository_source_cutover: Piece = Piece {
-  id: pid(s: "repository-source-cutover"),
-  identity: minted(s: "rn_3NCPXPJMZZEJHFQ9X6AFB8YBR6"),
-  owner: NamespaceOwner,
+data repository_source_cutover: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "repository-source-cutover"),
+  identity: gunbc.planning.piece.minted(s: "rn_3NCPXPJMZZEJHFQ9X6AFB8YBR6"),
+  owner: gunbc.planning.piece.NamespaceOwner,
   name: "Switch the repository to import-free sources and keep v1 reproducible",
-  produces: [creates(module_path: repository_source_cutover_witness_module)],
-  delivers: [converted_repository_rebuilds_with_v1.id],
-  needs: [rewrite_repository_imports.id],
+  produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.result.converted_repository_rebuilds_with_v1.repository_source_cutover_witness_module)],
+  delivers: [gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id],
+  needs: [gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id],
   checks: [
-    seed_tests(module_path: "test.claim.heal_check_witness", anchor: "the_step_is_fixed_point_only_with_no_findings"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.heal_check_witness", anchor: "the_step_is_fixed_point_only_with_no_findings"),
   ],
 }

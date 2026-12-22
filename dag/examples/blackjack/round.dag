@@ -1,18 +1,16 @@
 module examples.blackjack.round
 
-import examples.blackjack.cards { Card }
-import examples.blackjack.hand { Hand, HandValue, hand_value, is_bust, is_blackjack, add_card }
 
 type PlayerAction = PlayerHits | PlayerStands
 
 type BlackjackRules { dealer_hits_soft_17: Bool }
 
-type Shoe { cards: List<Card> }
+type Shoe { cards: List<examples.blackjack.cards.Card> }
 
 type RoundState
-    = PlayerTurn { player: Hand, dealer: Hand, shoe: Shoe }
-    | DealerTurn { player: Hand, dealer: Hand, shoe: Shoe }
-    | RoundComplete { player: Hand, dealer: Hand, outcome: RoundOutcome }
+    = PlayerTurn { player: examples.blackjack.hand.Hand, dealer: examples.blackjack.hand.Hand, shoe: Shoe }
+    | DealerTurn { player: examples.blackjack.hand.Hand, dealer: examples.blackjack.hand.Hand, shoe: Shoe }
+    | RoundComplete { player: examples.blackjack.hand.Hand, dealer: examples.blackjack.hand.Hand, outcome: RoundOutcome }
 
 type RoundOutcome = PlayerWon | DealerWon | Pushed
 
@@ -36,17 +34,17 @@ fn deal(shoe: Shoe) -> RoundStep {
                 Present { value: player_second } => match shoe.cards.skip(n: 3).first() {
                     Absent => RoundRefused { cause: ShoeExhausted }
                     Present { value: dealer_second } => {
-                        let player = Hand {
+                        let player = examples.blackjack.hand.Hand {
                             cards: [player_first, player_second],
                         }
-                        let dealer = Hand {
+                        let dealer = examples.blackjack.hand.Hand {
                             cards: [dealer_first, dealer_second],
                         }
                         let remaining_shoe = Shoe {
                             cards: shoe.cards.skip(n: 4),
                         }
 
-                        if is_blackjack(hand: player) && is_blackjack(hand: dealer) {
+                        if examples.blackjack.hand.is_blackjack(hand: player) && examples.blackjack.hand.is_blackjack(hand: dealer) {
                             RoundStepped {
                                 state: RoundComplete {
                                     player: player,
@@ -54,7 +52,7 @@ fn deal(shoe: Shoe) -> RoundStep {
                                     outcome: Pushed,
                                 },
                             }
-                        } else if is_blackjack(hand: player) {
+                        } else if examples.blackjack.hand.is_blackjack(hand: player) {
                             RoundStepped {
                                 state: RoundComplete {
                                     player: player,
@@ -62,7 +60,7 @@ fn deal(shoe: Shoe) -> RoundStep {
                                     outcome: PlayerWon,
                                 },
                             }
-                        } else if is_blackjack(hand: dealer) {
+                        } else if examples.blackjack.hand.is_blackjack(hand: dealer) {
                             RoundStepped {
                                 state: RoundComplete {
                                     player: player,
@@ -107,12 +105,12 @@ fn apply_player_action(state: RoundState, action: PlayerAction) -> RoundStep {
             PlayerHits => match shoe.cards.first() {
                 Absent => RoundRefused { cause: ShoeExhausted }
                 Present { value: next_card } => {
-                    let new_player = add_card(hand: player, card: next_card)
+                    let new_player = examples.blackjack.hand.add_card(hand: player, card: next_card)
                     let remaining_shoe = Shoe {
                         cards: shoe.cards.skip(n: 1),
                     }
 
-                    if is_bust(v: hand_value(hand: new_player)) {
+                    if examples.blackjack.hand.is_bust(v: examples.blackjack.hand.hand_value(hand: new_player)) {
                         RoundStepped {
                             state: RoundComplete {
                                 player: new_player,
@@ -144,7 +142,7 @@ fn play_dealer_turn(state: RoundState, rules: BlackjackRules) -> RoundStep {
             RoundRefused { cause: DealerActedOutOfTurn }
 
         DealerTurn { player: player, dealer: dealer, shoe: shoe } => {
-            let dealer_value = hand_value(hand: dealer)
+            let dealer_value = examples.blackjack.hand.hand_value(hand: dealer)
             let should_hit =
                 dealer_value.total < 17
                 || (rules.dealer_hits_soft_17 && dealer_value.total == 17 && dealer_value.soft)
@@ -153,12 +151,12 @@ fn play_dealer_turn(state: RoundState, rules: BlackjackRules) -> RoundStep {
                 match shoe.cards.first() {
                     Absent => RoundRefused { cause: ShoeExhausted }
                     Present { value: next_card } => {
-                        let new_dealer = add_card(hand: dealer, card: next_card)
+                        let new_dealer = examples.blackjack.hand.add_card(hand: dealer, card: next_card)
                         let remaining_shoe = Shoe {
                             cards: shoe.cards.skip(n: 1),
                         }
 
-                        if is_bust(v: hand_value(hand: new_dealer)) {
+                        if examples.blackjack.hand.is_bust(v: examples.blackjack.hand.hand_value(hand: new_dealer)) {
                             RoundStepped {
                                 state: RoundComplete {
                                     player: player,
@@ -184,7 +182,7 @@ fn play_dealer_turn(state: RoundState, rules: BlackjackRules) -> RoundStep {
                         player: player,
                         dealer: dealer,
                         outcome: settle(
-                            player: hand_value(hand: player),
+                            player: examples.blackjack.hand.hand_value(hand: player),
                             dealer: dealer_value,
                         ),
                     },
@@ -194,7 +192,7 @@ fn play_dealer_turn(state: RoundState, rules: BlackjackRules) -> RoundStep {
     }
 }
 
-fn settle(player: HandValue, dealer: HandValue) -> RoundOutcome {
+fn settle(player: examples.blackjack.hand.HandValue, dealer: examples.blackjack.hand.HandValue) -> RoundOutcome {
     if player.total > 21 {
         DealerWon
     } else if dealer.total > 21 {

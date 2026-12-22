@@ -1,21 +1,5 @@
 module test.claim.bmc.redfish_account_service_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import std.algebra { list_head, length }
-import extdeps.bmc.types { AccountRoleAdministrator }
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, JsonDocumentParsed, JsonDocumentUnreadable, FieldRead, FieldAbsent, FieldMalformed,
-}
-import extdeps.languages.json.emit { JsonValue, JsonString }
-import extdeps.bmc.redfish {
-  redfish_manager_account_collection_from_json, RedfishAccountCollection, RedfishAccountCollectionUnreadable,
-  redfish_manager_account_from_json, RedfishAccountResource, RedfishAccountResourceUnreadable,
-  redfish_read_role_id, RedfishRoleIdAbsent, RedfishRoleIdServed, RedfishRoleIdUnknown, RedfishRoleIdMalformed,
-  redfish_manager_account_name_from_odata_id, redfish_account_password_patch_body,
-  redfish_password_change_required_body, redfish_password_change_verdict, RedfishPasswordChangeVerdict,
-  RedfishPasswordChangeRequired, RedfishPasswordChangeNotIndicated, RedfishResponseBodyUnreadable,
-}
 
 data srv13_accounts_collection: String = "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts\",\"@odata.type\":\"#ManagerAccountCollection.ManagerAccountCollection\",\"Description\":\"BMC User Accounts\",\"Members\":[{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}],\"Members@odata.count\":1,\"Name\":\"Accounts Collection\"}"
 
@@ -25,183 +9,183 @@ data root_odata_id: String = "/redfish/v1/AccountService/Accounts/root"
 data base_1_16_0_message_id: String = "Base.1.16.0.PasswordChangeRequired"
 
 test fn the_committed_collection_reads_as_one_root_member() -> Bool {
-  match redfish_manager_account_collection_from_json(body: srv13_accounts_collection) {
-    RedfishAccountCollection { member_odata_ids: members, members_odata_count: count } =>
-      let one_member = length(xs: members) == 1
-      let is_root = match list_head(xs: members) {
-        Present { value: first } => first == root_odata_id
-        Absent => false
+  match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: srv13_accounts_collection) {
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: members, members_odata_count: count } =>
+      let one_member = std.algebra.length(xs: members) == 1
+      let is_root = match std.algebra.list_head(xs: members) {
+        std.optional.Present { value: first } => first == root_odata_id
+        std.optional.Absent => false
       }
       let count_is_one = match count {
-        FieldRead { value: n } => n == 1
-        FieldAbsent => false
-        FieldMalformed { cause: _ } => false
+        extdeps.languages.json.parse.FieldRead { value: n } => n == 1
+        extdeps.languages.json.parse.FieldAbsent => false
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
       }
       one_member && is_root && count_is_one
-    RedfishAccountCollectionUnreadable { cause: _ } => false
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => false
   }
 }
 
 test fn an_unreadable_collection_never_reads_as_an_empty_census() -> Bool {
-  let garbage = match redfish_manager_account_collection_from_json(body: "<html>login</html>") {
-    RedfishAccountCollectionUnreadable { cause: _ } => true
-    RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
+  let garbage = match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: "<html>login</html>") {
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
   }
-  let no_members = match redfish_manager_account_collection_from_json(body: "{\"Name\":\"Accounts\"}") {
-    RedfishAccountCollectionUnreadable { cause: _ } => true
-    RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
+  let no_members = match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: "{\"Name\":\"Accounts\"}") {
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
   }
-  let null_members = match redfish_manager_account_collection_from_json(body: "{\"Members\":null}") {
-    RedfishAccountCollectionUnreadable { cause: _ } => true
-    RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
+  let null_members = match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: "{\"Members\":null}") {
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
   }
-  let members_not_array = match redfish_manager_account_collection_from_json(body: "{\"Members\":\"root\"}") {
-    RedfishAccountCollectionUnreadable { cause: _ } => true
-    RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
+  let members_not_array = match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: "{\"Members\":\"root\"}") {
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
   }
-  let member_without_id = match redfish_manager_account_collection_from_json(body: "{\"Members\":[{\"Name\":\"root\"}]}") {
-    RedfishAccountCollectionUnreadable { cause: _ } => true
-    RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
+  let member_without_id = match extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: "{\"Members\":[{\"Name\":\"root\"}]}") {
+    extdeps.bmc.redfish.RedfishAccountCollectionUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: _, members_odata_count: _ } => false
   }
   garbage && no_members && null_members && members_not_array && member_without_id
 }
 
 test fn the_member_name_is_the_odata_id_tail_and_an_empty_tail_names_nobody() -> Bool {
-  let root_is_root = match redfish_manager_account_name_from_odata_id(id: root_odata_id) {
-    Present { value: name } => name == "root"
-    Absent => false
+  let root_is_root = match extdeps.bmc.redfish.redfish_manager_account_name_from_odata_id(id: root_odata_id) {
+    std.optional.Present { value: name } => name == "root"
+    std.optional.Absent => false
   }
-  let trailing_slash = match redfish_manager_account_name_from_odata_id(id: "/redfish/v1/AccountService/Accounts/") {
-    Present { value: _ } => false
-    Absent => true
+  let trailing_slash = match extdeps.bmc.redfish.redfish_manager_account_name_from_odata_id(id: "/redfish/v1/AccountService/Accounts/") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
   root_is_root && trailing_slash
 }
 
 test fn a_served_resource_reads_its_fields_and_its_role() -> Bool {
-  match redfish_manager_account_from_json(body: "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\",\"UserName\":\"root\",\"Enabled\":true,\"RoleId\":\"Administrator\",\"Locked\":false}") {
-    RedfishAccountResource { account } =>
+  match extdeps.bmc.redfish.redfish_manager_account_from_json(body: "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\",\"UserName\":\"root\",\"Enabled\":true,\"RoleId\":\"Administrator\",\"Locked\":false}") {
+    extdeps.bmc.redfish.RedfishAccountResource { account } =>
       let name_is_root = match account.user_name {
-        FieldRead { value: n } => n == "root"
+        extdeps.languages.json.parse.FieldRead { value: n } => n == "root"
         _ => false
       }
       let enabled_true = match account.enabled {
-        FieldRead { value: b } => b
+        extdeps.languages.json.parse.FieldRead { value: b } => b
         _ => false
       }
       let not_locked = match account.locked {
-        FieldRead { value: b } => !b
+        extdeps.languages.json.parse.FieldRead { value: b } => !b
         _ => false
       }
       let role_is_admin = match account.role_id {
-        RedfishRoleIdServed { role } => match role {
-          AccountRoleAdministrator => true
+        extdeps.bmc.redfish.RedfishRoleIdServed { role } => match role {
+          extdeps.bmc.types.AccountRoleAdministrator => true
           _ => false
         }
         _ => false
       }
       let id_is_root = match account.odata_id {
-        FieldRead { value: i } => i == root_odata_id
+        extdeps.languages.json.parse.FieldRead { value: i } => i == root_odata_id
         _ => false
       }
       name_is_root && enabled_true && not_locked && role_is_admin && id_is_root
-    RedfishAccountResourceUnreadable { cause: _ } => false
+    extdeps.bmc.redfish.RedfishAccountResourceUnreadable { cause: _ } => false
   }
 }
 
 test fn an_unserved_resource_field_stays_absent_and_is_never_a_default() -> Bool {
-  match redfish_manager_account_from_json(body: "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}") {
-    RedfishAccountResource { account } =>
+  match extdeps.bmc.redfish.redfish_manager_account_from_json(body: "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}") {
+    extdeps.bmc.redfish.RedfishAccountResource { account } =>
       let enabled_absent = match account.enabled {
-        FieldAbsent => true
+        extdeps.languages.json.parse.FieldAbsent => true
         _ => false
       }
       let locked_absent = match account.locked {
-        FieldAbsent => true
+        extdeps.languages.json.parse.FieldAbsent => true
         _ => false
       }
       let role_absent = match account.role_id {
-        RedfishRoleIdAbsent => true
+        extdeps.bmc.redfish.RedfishRoleIdAbsent => true
         _ => false
       }
       enabled_absent && locked_absent && role_absent
-    RedfishAccountResourceUnreadable { cause: _ } => false
+    extdeps.bmc.redfish.RedfishAccountResourceUnreadable { cause: _ } => false
   }
 }
 
 test fn an_outside_schema_role_is_reported_not_rounded_to_the_nearest() -> Bool {
-  let unknown = match redfish_manager_account_from_json(body: "{\"RoleId\":\"Superuser\"}") {
-    RedfishAccountResource { account } => match account.role_id {
-      RedfishRoleIdUnknown { word } => word == "Superuser"
+  let unknown = match extdeps.bmc.redfish.redfish_manager_account_from_json(body: "{\"RoleId\":\"Superuser\"}") {
+    extdeps.bmc.redfish.RedfishAccountResource { account } => match account.role_id {
+      extdeps.bmc.redfish.RedfishRoleIdUnknown { word } => word == "Superuser"
       _ => false
     }
-    RedfishAccountResourceUnreadable { cause: _ } => false
+    extdeps.bmc.redfish.RedfishAccountResourceUnreadable { cause: _ } => false
   }
-  let malformed_is_distinct = match redfish_read_role_id(doc: parse_json_body("{\"RoleId\":true}")) {
-    RedfishRoleIdMalformed { cause: _ } => true
+  let malformed_is_distinct = match extdeps.bmc.redfish.redfish_read_role_id(doc: parse_json_body("{\"RoleId\":true}")) {
+    extdeps.bmc.redfish.RedfishRoleIdMalformed { cause: _ } => true
     _ => false
   }
   unknown && malformed_is_distinct
 }
 
 test fn a_non_json_resource_is_unreadable_not_an_empty_account() -> Bool {
-  match redfish_manager_account_from_json(body: "401 Unauthorized") {
-    RedfishAccountResourceUnreadable { cause: _ } => true
-    RedfishAccountResource { account: _ } => false
+  match extdeps.bmc.redfish.redfish_manager_account_from_json(body: "401 Unauthorized") {
+    extdeps.bmc.redfish.RedfishAccountResourceUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishAccountResource { account: _ } => false
   }
 }
 
 test fn the_password_patch_body_carries_only_the_password() -> Bool {
-  let body = redfish_account_password_patch_body(password: "correct horse battery staple")
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value } =>
-      let password_written = match json_field_string(obj: value, key: "Password") {
-        FieldRead { value: p } => p == "correct horse battery staple"
+  let body = extdeps.bmc.redfish.redfish_account_password_patch_body(password: "correct horse battery staple")
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } =>
+      let password_written = match extdeps.languages.json.parse.json_field_string(obj: value, key: "Password") {
+        extdeps.languages.json.parse.FieldRead { value: p } => p == "correct horse battery staple"
         _ => false
       }
-      let no_username = match json_field_string(obj: value, key: "UserName") {
-        FieldAbsent => true
+      let no_username = match extdeps.languages.json.parse.json_field_string(obj: value, key: "UserName") {
+        extdeps.languages.json.parse.FieldAbsent => true
         _ => false
       }
       password_written && no_username
-    JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
   }
 }
 
 test fn the_world_forced_change_body_inhabits_the_verdict_the_capture_inhabits() -> Bool {
-  let from_capture = redfish_password_change_verdict(body: srv13_factory_login_403_body)
-  let from_world = redfish_password_change_verdict(body: redfish_password_change_required_body(account_odata_id: root_odata_id, message_id: base_1_16_0_message_id))
+  let from_capture = extdeps.bmc.redfish.redfish_password_change_verdict(body: srv13_factory_login_403_body)
+  let from_world = extdeps.bmc.redfish.redfish_password_change_verdict(body: extdeps.bmc.redfish.redfish_password_change_required_body(account_odata_id: root_odata_id, message_id: base_1_16_0_message_id))
   let capture_says_required = match from_capture {
-    RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0_message_id
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0_message_id
     _ => false
   }
   let world_says_required = match from_world {
-    RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0_message_id
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0_message_id
     _ => false
   }
   capture_says_required && world_says_required && same_verdict(left: from_capture, right: from_world)
 }
 
-fn same_verdict(left: RedfishPasswordChangeVerdict, right: RedfishPasswordChangeVerdict) -> Bool {
+fn same_verdict(left: extdeps.bmc.redfish.RedfishPasswordChangeVerdict, right: extdeps.bmc.redfish.RedfishPasswordChangeVerdict) -> Bool {
   match left {
-    RedfishPasswordChangeRequired { message_id: l } => match right {
-      RedfishPasswordChangeRequired { message_id: r } => l == r
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id: l } => match right {
+      extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id: r } => l == r
       _ => false
     }
-    RedfishPasswordChangeNotIndicated => match right {
-      RedfishPasswordChangeNotIndicated => true
+    extdeps.bmc.redfish.RedfishPasswordChangeNotIndicated => match right {
+      extdeps.bmc.redfish.RedfishPasswordChangeNotIndicated => true
       _ => false
     }
-    RedfishResponseBodyUnreadable { cause: _ } => match right {
-      RedfishResponseBodyUnreadable { cause: _ } => true
+    extdeps.bmc.redfish.RedfishResponseBodyUnreadable { cause: _ } => match right {
+      extdeps.bmc.redfish.RedfishResponseBodyUnreadable { cause: _ } => true
       _ => false
     }
   }
 }
 
-fn parse_json_body(s: String) -> JsonValue {
-  match parse_json_document(s: s) {
-    JsonDocumentParsed { value } => value
-    JsonDocumentUnreadable { gap: _ } => JsonString { value: "" }
+fn parse_json_body(s: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: s) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => value
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => extdeps.languages.json.emit.JsonString { value: "" }
   }
 }

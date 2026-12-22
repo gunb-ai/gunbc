@@ -1,9 +1,5 @@
 module std.checked_arithmetic
-import std.optional { Present, Absent }
 
-import std.nat { Nat }
-import std.types { String }
-import std.algebra { collection_concat_shape }
 
 fn int_inclusive_max() -> Int {
   9223372036854775807
@@ -143,13 +139,13 @@ fn checked_int_multiply(a: Int, b: Int) -> CheckedInt {
 
 fn checked_int_optional(r: CheckedInt) -> Int? {
   match r {
-    CheckedIntReady { value: v } => Present { value: v }
+    CheckedIntReady { value: v } => std.optional.Present { value: v }
     CheckedIntOverflow { cause: _ } => none
   }
 }
 
 type CheckedNat
-  = CheckedNatReady { value: Nat }
+  = CheckedNatReady { value: std.nat.Nat }
   | CheckedNatOverflow { cause: IntegerOverflow }
 
 fn checked_int_magnitude(a: Int) -> CheckedNat {
@@ -160,18 +156,18 @@ fn checked_int_magnitude(a: Int) -> CheckedNat {
   }
 }
 
-fn checked_int_to_nat(n: Int) -> Nat? {
+fn checked_int_to_nat(n: Int) -> std.nat.Nat? {
   if n < 0 {
     none
   } else {
     match checked_int_magnitude(a: n) {
       CheckedNatOverflow { cause: _ } => none
-      CheckedNatReady { value: v } => Present { value: v }
+      CheckedNatReady { value: v } => std.optional.Present { value: v }
     }
   }
 }
 
-fn nat_magnitude(a: Int) -> Nat {
+fn nat_magnitude(a: Int) -> std.nat.Nat {
   if a < 0 { 0 - a } else { a }
 }
 

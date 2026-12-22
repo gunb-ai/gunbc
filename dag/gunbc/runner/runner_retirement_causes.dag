@@ -1,48 +1,45 @@
 module gunbc.runner.runner_retirement_causes
 
-import std.optional { Absent, Present }
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.github.workflow_runs { WorkflowRun, WorkflowJobRun, WorkflowRunConclusion }
 
 type ReplacementRegistration
-  = Registered { slot: NonEmptyStr }
-  | RegisteredOffline { slot: NonEmptyStr }
-  | NotRegistered { slot: NonEmptyStr }
-  | RegistrationUnreadable { slot: NonEmptyStr, cause: String }
+  = Registered { slot: std.types.NonEmptyStr }
+  | RegisteredOffline { slot: std.types.NonEmptyStr }
+  | NotRegistered { slot: std.types.NonEmptyStr }
+  | RegistrationUnreadable { slot: std.types.NonEmptyStr, cause: String }
 
 type ReplacementJobStanding
-  = JobConcluded { slot: NonEmptyStr, run: WorkflowRun, floor_job: WorkflowJobRun }
-  | JobNotConcluded { slot: NonEmptyStr, cause: String }
-  | JobUnreadable { slot: NonEmptyStr, cause: String }
+  = JobConcluded { slot: std.types.NonEmptyStr, run: extdeps.github.workflow_runs.WorkflowRun, floor_job: extdeps.github.workflow_runs.WorkflowJobRun }
+  | JobNotConcluded { slot: std.types.NonEmptyStr, cause: String }
+  | JobUnreadable { slot: std.types.NonEmptyStr, cause: String }
 
 type ReplacementPendingCause
   = RegistrationPending { standing: ReplacementRegistration }
   | JobPending { standing: ReplacementJobStanding }
 
 type DrainCandidateStanding
-  = StillDesired { unit: NonEmptyStr }
-  | DeclaredRetiree { unit: NonEmptyStr, live_on_host: Bool }
-  | ModelDeclaredFabricMember { unit: NonEmptyStr, live_on_host: Bool }
-  | HandStartedWorkingCapacity { unit: NonEmptyStr }
-  | DrainCandidateUnexplained { unit: NonEmptyStr }
+  = StillDesired { unit: std.types.NonEmptyStr }
+  | DeclaredRetiree { unit: std.types.NonEmptyStr, live_on_host: Bool }
+  | ModelDeclaredFabricMember { unit: std.types.NonEmptyStr, live_on_host: Bool }
+  | HandStartedWorkingCapacity { unit: std.types.NonEmptyStr }
+  | DrainCandidateUnexplained { unit: std.types.NonEmptyStr }
 
 type RetirePendingCause
-  = WaitingOnReplacement { replacement: NonEmptyStr, pending: ReplacementPendingCause }
-  | ReplacementProofMissing { replacement: NonEmptyStr, cause: String }
+  = WaitingOnReplacement { replacement: std.types.NonEmptyStr, pending: ReplacementPendingCause }
+  | ReplacementProofMissing { replacement: std.types.NonEmptyStr, cause: String }
   | IncomingUnprovable { cause: String }
 
 type RetireRefusalCause
-  = StillDesiredUnit { unit: NonEmptyStr }
-  | HandStartedOutsideTheDerivedPopulation { unit: NonEmptyStr }
-  | DrainCandidateUnaccountedFor { unit: NonEmptyStr }
+  = StillDesiredUnit { unit: std.types.NonEmptyStr }
+  | HandStartedOutsideTheDerivedPopulation { unit: std.types.NonEmptyStr }
+  | DrainCandidateUnaccountedFor { unit: std.types.NonEmptyStr }
 
 type RetireDrainDecision
-  = RetireDrainAuthorized { unit: NonEmptyStr, over: List<NonEmptyStr> }
-  | RetireDrainWithheld { unit: NonEmptyStr, cause: RetirePendingCause }
-  | RetireDrainRefused { unit: NonEmptyStr, cause: RetireRefusalCause }
+  = RetireDrainAuthorized { unit: std.types.NonEmptyStr, over: std.types.List<std.types.NonEmptyStr> }
+  | RetireDrainWithheld { unit: std.types.NonEmptyStr, cause: RetirePendingCause }
+  | RetireDrainRefused { unit: std.types.NonEmptyStr, cause: RetireRefusalCause }
 
 type RetireUndecidedCause
-  = NoDecisionFor { candidate: NonEmptyStr }
+  = NoDecisionFor { candidate: std.types.NonEmptyStr }
 
 fn retire_pending_cause_wire(cause: RetirePendingCause) -> String {
   match cause {
@@ -102,40 +99,40 @@ fn retire_refusal_cause_wire(cause: RetireRefusalCause) -> String {
 }
 
 type RunnerHostDrainStep
-  = DrainNow { unit: NonEmptyStr }
-  | DrainHeld { unit: NonEmptyStr, cause: RetirePendingCause }
-  | DrainRefusedByStanding { unit: NonEmptyStr, cause: RetireRefusalCause }
-  | DrainUndecided { unit: NonEmptyStr, cause: RetireUndecidedCause }
+  = DrainNow { unit: std.types.NonEmptyStr }
+  | DrainHeld { unit: std.types.NonEmptyStr, cause: RetirePendingCause }
+  | DrainRefusedByStanding { unit: std.types.NonEmptyStr, cause: RetireRefusalCause }
+  | DrainUndecided { unit: std.types.NonEmptyStr, cause: RetireUndecidedCause }
 
-fn retire_drain_leg_step(unit: NonEmptyStr, decisions: List<RetireDrainDecision>) -> RunnerHostDrainStep {
+fn retire_drain_leg_step(unit: std.types.NonEmptyStr, decisions: std.types.List<RetireDrainDecision>) -> RunnerHostDrainStep {
   let found = filter(decisions, d => match d {
     RetireDrainAuthorized { unit: u, over: _ } => (u as String) == (unit as String)
     RetireDrainWithheld { unit: u, cause: _ } => (u as String) == (unit as String)
     RetireDrainRefused { unit: u, cause: _ } => (u as String) == (unit as String)
   })
   match first(found) {
-    Absent => DrainUndecided { unit: unit, cause: NoDecisionFor { candidate: unit } }
-    Present { value: RetireDrainAuthorized { unit: u, over: _ } } => DrainNow { unit: u }
-    Present { value: RetireDrainWithheld { unit: u, cause: cause } } => DrainHeld { unit: u, cause: cause }
-    Present { value: RetireDrainRefused { unit: u, cause: cause } } =>
+    std.optional.Absent => DrainUndecided { unit: unit, cause: NoDecisionFor { candidate: unit } }
+    std.optional.Present { value: RetireDrainAuthorized { unit: u, over: _ } } => DrainNow { unit: u }
+    std.optional.Present { value: RetireDrainWithheld { unit: u, cause: cause } } => DrainHeld { unit: u, cause: cause }
+    std.optional.Present { value: RetireDrainRefused { unit: u, cause: cause } } =>
       DrainRefusedByStanding { unit: u, cause: cause }
   }
 }
 
 type CollectedFloorJobReading sole_constructor {
-  run: WorkflowRun,
-  floor_job: WorkflowJobRun,
-  conclusion: WorkflowRunConclusion,
+  run: extdeps.github.workflow_runs.WorkflowRun,
+  floor_job: extdeps.github.workflow_runs.WorkflowJobRun,
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion,
 }
 
 type ReplacementJobEvidence
   = FloorJobCollected { collected: CollectedFloorJobReading }
-  | FloorJobRefused { slot: NonEmptyStr, reason: String }
+  | FloorJobRefused { slot: std.types.NonEmptyStr, reason: String }
 
 fn collected_floor_job_reading(
-  run: WorkflowRun,
-  floor_job: WorkflowJobRun,
-  conclusion: WorkflowRunConclusion,
+  run: extdeps.github.workflow_runs.WorkflowRun,
+  floor_job: extdeps.github.workflow_runs.WorkflowJobRun,
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion,
 ) -> CollectedFloorJobReading
   admit_callers: [
     decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "replacement_job_evidence_of"),
@@ -144,12 +141,12 @@ fn collected_floor_job_reading(
   CollectedFloorJobReading { run: run, floor_job: floor_job, conclusion: conclusion }
 }
 
-fn floor_job_ran_on(evidence: ReplacementJobEvidence, slot: NonEmptyStr) -> Bool {
+fn floor_job_ran_on(evidence: ReplacementJobEvidence, slot: std.types.NonEmptyStr) -> Bool {
   match evidence {
     FloorJobCollected { collected: collected } =>
       match collected.floor_job.runner_name {
-        Absent => false
-        Present { value: name } => name == (slot as String)
+        std.optional.Absent => false
+        std.optional.Present { value: name } => name == (slot as String)
       }
     FloorJobRefused { slot: _, reason: _ } => false
   }

@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.binding_chosen_by_pool_membership_rather_than_by_the_declared_rule
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { CeilingAmbiguous, RecurringFailureMode, RungUnread }
 
-data binding_chosen_by_pool_membership_rather_than_by_the_declared_rule: RecurringFailureMode = RecurringFailureMode {
-  identity: "binding_chosen_by_pool_membership_rather_than_by_the_declared_rule" as NonEmptyStr,
+data binding_chosen_by_pool_membership_rather_than_by_the_declared_rule: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "binding_chosen_by_pool_membership_rather_than_by_the_declared_rule" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: CeilingAmbiguous },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingAmbiguous },
 
   receipts: [
     "RECEIPT 2026-10-25, THE SERVICE-ROOT CHANNEL, REPAIRED AT ITS PRODUCER. v1.compiler.infer build_module_context folded every service in the closure's symbol index into each module's svc_locals by namespace root, and the locals fold wrote those bindings OVER the module's own variant locals. So a module that declares `| Filesystem` and never imports extdeps.filesystem.filesystem_io read its own arm as the Filesystem service root as soon as ANY module of the closure imported that service, and the seed interpreter raised NoSuchVariable { name: \"Filesystem\" } at run time for a program the checker had accepted. This is the invariant above falsified on a fourth channel (a service root): adding an importer that the arm's module never reaches changed how that module evaluates. The live specimen was gunbc-private strategy.compute_fabric_model AccessSemantics.Filesystem, red on that repository's witnesses job since 2026-10-18. REPAIR: the closure census now contributes operation entries for qualified service paths and binds no root, so a root is bound only by the module's own service declarations and by merge_scope_from_imports (the services of each imported module). EVIDENCE, the discriminating pair v1_compiler compiler_tests service_root_binds_only_where_its_service_is_imported (re-derivable: `cargo test -p v1-compiler --lib service_root_binds_only_where_its_service_is_imported`): three in-memory modules, a bare-named service, a coproduct with a same-spelled arm, and an entry importing both. The entry run evaluates the arm on the repaired seed and raises NoSuchVariable on the pre-repair seed. The control, with no service in the closure, evaluates on both. The production-shape reading is the gunbc-private witnesses job, whose private_roster_main stops raising NoSuchVariable for Filesystem under the repaired seed. CONSEQUENCE, measured as a differential over every module that uses a service root without importing it (a textual census of 42 modules, compiled as one aggregate closure with each seed): the only newly refused sites were six zero-import modules calling a bare-named service (Clock, Filesystem, Urandom, GovernedUniversalProbe), each now refused loudly as an undefined or ambiguous reference instead of resolving through the leak. They are fixed forward with the service's import, and so is gunbc.tools.review, whose llm.Anthropic call was already refused on the pre-repair seed (no field 'Anthropic' on type 'llm') because it never imported extdeps.llm.anthropic_rest. The aggregate goes from 2 blocking errors on the pre-repair seed to 0. A QUALIFIED service path still resolves from a module that does not import it (fixtures.bare_service_provider compiles clean on both seeds). That is the separate qualified-path behaviour v2.test.claim.resolve.service_operation_call records, and it does not shadow anything, because it binds no bare name.",
@@ -275,10 +272,10 @@ data binding_chosen_by_pool_membership_rather_than_by_the_declared_rule: Recurri
   ],
 
   evidence: [
-    DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_declaring_module_compiles_clean_with_the_unrelated_pool_member", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_same_declaring_module_compiles_clean_without_the_pool_member", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_fixture_modules_are_readable", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "claim_scope_for", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_declaring_module_compiles_clean_with_the_unrelated_pool_member", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_same_declaring_module_compiles_clean_without_the_pool_member", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.if_join_pool_binding_witness", decl_name: "the_fixture_modules_are_readable", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "claim_scope_for", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order", field: std.decl_ref.WholeDeclaration },
   ],
 }

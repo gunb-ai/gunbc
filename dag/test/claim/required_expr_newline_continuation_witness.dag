@@ -1,68 +1,58 @@
 module test.claim.required_expr_newline_continuation_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  ExpectedBlockingDiagnostic,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  row_refused,
-  row_refused_named,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn parses_clean(source: String, path: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), path, [], [])
 }
 
-fn parses_clean(source: String, path: String) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, [], [])
+fn refuses_to_compile(source: String, path: String, rows: List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), path, rows)
 }
 
-fn refuses_to_compile(source: String, path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
-  row_refused_named(single_module_fixture(inline_fixture_module(source)), path, rows)
-}
-
-test data w_untyped_let_newline_before_initializer_test: CompileFixtureRow =
+test data w_untyped_let_newline_before_initializer_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   parses_clean(
     "module untyped_let_newline\nfn demo() -> Int {\n  let x =\n    1\n  x\n}\n",
     "src/untyped_let_newline.rs"
   )
 
-test data w_typed_let_newline_before_initializer_test: CompileFixtureRow =
+test data w_typed_let_newline_before_initializer_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   parses_clean(
     "module typed_let_newline\nfn demo() -> Int {\n  let x: Int =\n    1\n  x\n}\n",
     "src/typed_let_newline.rs"
   )
 
-test data w_return_newline_before_expression_test: CompileFixtureRow =
+test data w_return_newline_before_expression_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   parses_clean(
     "module return_newline\nfn demo() -> Int {\n  return\n    1\n}\n",
     "src/return_newline.rs"
   )
 
-test data w_for_newline_before_collection_test: CompileFixtureRow =
+test data w_for_newline_before_collection_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   parses_clean(
     "module for_newline\nfn demo() -> String {\n  for ch in\n    \"abc\" { ch }\n}\n",
     "src/for_newline.rs"
   )
 
-test data w_statement_boundary_after_complete_initializer_test: CompileFixtureRow =
+test data w_statement_boundary_after_complete_initializer_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   parses_clean(
     "module let_statement_boundary\nfn demo() -> Int {\n  let x = 1\n  let y = 2\n  y\n}\n",
     "src/let_statement_boundary.rs"
   )
 
-test data w_untyped_let_newline_then_rbrace_refuses_test: CompileFixtureRow =
+test data w_untyped_let_newline_then_rbrace_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   refuses_to_compile(
     "module untyped_let_newline_rbrace\nfn demo() -> Int {\n  let x =\n}\n",
     "src/untyped_let_newline_rbrace.rs",
-  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
+  rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
 
-test data w_return_newline_then_rbrace_refuses_test: CompileFixtureRow =
+test data w_return_newline_then_rbrace_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   refuses_to_compile(
     "module return_newline_rbrace\nfn demo() -> Int {\n  return\n}\n",
     "src/return_newline_rbrace.rs",
-  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
+  rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
 
-test data w_for_newline_then_block_without_collection_refuses_test: CompileFixtureRow =
+test data w_for_newline_then_block_without_collection_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   refuses_to_compile(
     "module for_newline_missing_collection\nfn demo() -> List<String> {\n  for x in\n  { x }\n}\n",
     "src/for_newline_missing_collection.rs",
-  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected LBrace, found RBrace")])
+  rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected LBrace, found RBrace")])

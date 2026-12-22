@@ -1,39 +1,11 @@
 module gunbc.machine_intake.access
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.content_hash { ContentHash, content_hash_equal }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.network.mac { Eui48Address }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }
-import extdeps.bmc.access_profile {
-  AccessProfileAmbiguous,
-  AccessProfileBoardNotFactsBound,
-  AccessProfileCatalogRowRefused,
-  AccessProfileKnown,
-  AccessProfileUncatalogued,
-  BmcAccessObservation,
-  BmcAccessObservationStanding,
-  BmcAccessObserved,
-  BmcAccessProfile,
-  BmcAccessProfileCatalogRow,
-  BmcAccessProfileCatalogRowStanding,
-  BmcAccessProfileProvenance,
-  BmcAccessUnobserved,
-  BmcObservedIdentity,
-  ProfileFromExternalAuthority,
-  ProfilePromotedFromObservation,
-  bmc_access_profile_for,
-}
-import extdeps.board_authority { BoardAuthorityLookup }
-import gunbc.board_authority_binding { board_authority_bindings }
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.machine_intake.receipt { EvidenceRef, same_intake_subject }
 
 type BootDeliveryTarget
-  = ControllerAddressedTarget { subject: MachineIntakeSubject, endpoint: BmcControllerEndpoint }
-  | NetworkAddressedTarget { subject: MachineIntakeSubject, mac: Eui48Address }
+  = ControllerAddressedTarget { subject: gunbc.machine_intake.subject.MachineIntakeSubject, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | NetworkAddressedTarget { subject: gunbc.machine_intake.subject.MachineIntakeSubject, mac: extdeps.network.mac.Eui48Address }
 
-fn boot_delivery_target_subject(target: BootDeliveryTarget) -> MachineIntakeSubject {
+fn boot_delivery_target_subject(target: BootDeliveryTarget) -> gunbc.machine_intake.subject.MachineIntakeSubject {
   match target {
     ControllerAddressedTarget { subject: s, endpoint: _ } => s
     NetworkAddressedTarget { subject: s, mac: _ } => s
@@ -44,62 +16,62 @@ fn same_boot_delivery_target(left: BootDeliveryTarget, right: BootDeliveryTarget
   match left {
     ControllerAddressedTarget { subject: ls, endpoint: le } =>
       match right {
-        ControllerAddressedTarget { subject: rs, endpoint: re } => same_intake_subject(left: ls, right: rs) && le == re
+        ControllerAddressedTarget { subject: rs, endpoint: re } => gunbc.machine_intake.receipt.same_intake_subject(left: ls, right: rs) && le == re
         NetworkAddressedTarget { subject: _, mac: _ } => false
       }
     NetworkAddressedTarget { subject: ls, mac: lm } =>
       match right {
         ControllerAddressedTarget { subject: _, endpoint: _ } => false
-        NetworkAddressedTarget { subject: rs, mac: rm } => same_intake_subject(left: ls, right: rs) && lm == rm
+        NetworkAddressedTarget { subject: rs, mac: rm } => gunbc.machine_intake.receipt.same_intake_subject(left: ls, right: rs) && lm == rm
       }
   }
 }
 
 type AccessObservationReceipt {
-  subject: MachineIntakeSubject
-  standing: BmcAccessObservationStanding
-  evidence_manifest: List<EvidenceRef>
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  standing: extdeps.bmc.access_profile.BmcAccessObservationStanding
+  evidence_manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>
 }
 
 type ProfilePromotionVerificationStanding
-  = ProfilePromotionVerified { observation: EvidenceRef, promotion: EvidenceRef }
-  | ProfilePromotionUnverified { observation_receipt: ContentHash, promotion_receipt: ContentHash }
+  = ProfilePromotionVerified { observation: gunbc.machine_intake.receipt.EvidenceRef, promotion: gunbc.machine_intake.receipt.EvidenceRef }
+  | ProfilePromotionUnverified { observation_receipt: std.content_hash.ContentHash, promotion_receipt: std.content_hash.ContentHash }
 
-fn verify_profile_promotion(observation_receipt: ContentHash, promotion_receipt: ContentHash) -> ProfilePromotionVerificationStanding {
+fn verify_profile_promotion(observation_receipt: std.content_hash.ContentHash, promotion_receipt: std.content_hash.ContentHash) -> ProfilePromotionVerificationStanding {
   ProfilePromotionUnverified { observation_receipt: observation_receipt, promotion_receipt: promotion_receipt }
 }
 
 type BoundBmcAccessContext {
-  subject: MachineIntakeSubject
-  endpoint: BmcControllerEndpoint
-  identity: BmcObservedIdentity
-  capability_row: BmcFirmwareReleaseCapabilityRow
-  profile: BmcAccessProfile
-  profile_provenance: BmcAccessProfileProvenance
-  observation: BmcAccessObservation
-  evidence_manifest: List<EvidenceRef>
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  identity: extdeps.bmc.access_profile.BmcObservedIdentity
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
+  profile: extdeps.bmc.access_profile.BmcAccessProfile
+  profile_provenance: extdeps.bmc.access_profile.BmcAccessProfileProvenance
+  observation: extdeps.bmc.access_profile.BmcAccessObservation
+  evidence_manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>
 }
 
 type BoundBmcAccessContextStanding
   = AccessContextBound { context: BoundBmcAccessContext }
-  | AccessContextProfileLookupNotRun { endpoint: BmcControllerEndpoint }
-  | AccessContextUnobserved { endpoint: BmcControllerEndpoint }
-  | AccessContextObservationForOtherAttempt { expected: MachineIntakeSubject, found: MachineIntakeSubject }
-  | AccessContextObservationEvidenceMismatch { endpoint: BmcControllerEndpoint, manifest: List<EvidenceRef>, raw_response: ContentHash }
-  | AccessContextProbeEvidenceMismatch { endpoint: BmcControllerEndpoint, manifest: List<EvidenceRef>, raw_response: ContentHash }
-  | AccessContextControlRouteEvidenceMismatch { endpoint: BmcControllerEndpoint, manifest: List<EvidenceRef>, raw_response: ContentHash }
-  | AccessContextBoardNotFactsBound { observed_identity: BmcObservedIdentity, board: BoardAuthorityLookup }
-  | AccessContextProfileUncatalogued { observed_identity: BmcObservedIdentity }
-  | AccessContextProfileAmbiguous { observed_identity: BmcObservedIdentity, count: Int }
-  | AccessContextCatalogRefused { standing: BmcAccessProfileCatalogRowStanding }
-  | AccessContextPromotedProfileUnverified { observation_receipt: ContentHash, promotion_receipt: ContentHash }
+  | AccessContextProfileLookupNotRun { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | AccessContextUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | AccessContextObservationForOtherAttempt { expected: gunbc.machine_intake.subject.MachineIntakeSubject, found: gunbc.machine_intake.subject.MachineIntakeSubject }
+  | AccessContextObservationEvidenceMismatch { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>, raw_response: std.content_hash.ContentHash }
+  | AccessContextProbeEvidenceMismatch { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>, raw_response: std.content_hash.ContentHash }
+  | AccessContextControlRouteEvidenceMismatch { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>, raw_response: std.content_hash.ContentHash }
+  | AccessContextBoardNotFactsBound { observed_identity: extdeps.bmc.access_profile.BmcObservedIdentity, board: extdeps.board_authority.BoardAuthorityLookup }
+  | AccessContextProfileUncatalogued { observed_identity: extdeps.bmc.access_profile.BmcObservedIdentity }
+  | AccessContextProfileAmbiguous { observed_identity: extdeps.bmc.access_profile.BmcObservedIdentity, count: Int }
+  | AccessContextCatalogRefused { standing: extdeps.bmc.access_profile.BmcAccessProfileCatalogRowStanding }
+  | AccessContextPromotedProfileUnverified { observation_receipt: std.content_hash.ContentHash, promotion_receipt: std.content_hash.ContentHash }
 
 fn bound_access_context(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   receipt: AccessObservationReceipt,
-  observation: BmcAccessObservation,
-  profile: BmcAccessProfile,
-  provenance: BmcAccessProfileProvenance,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  profile: extdeps.bmc.access_profile.BmcAccessProfile,
+  provenance: extdeps.bmc.access_profile.BmcAccessProfileProvenance,
 ) -> BoundBmcAccessContextStanding {
   AccessContextBound {
     context: BoundBmcAccessContext {
@@ -116,16 +88,16 @@ fn bound_access_context(
 }
 
 fn bind_known_profile(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   receipt: AccessObservationReceipt,
-  observation: BmcAccessObservation,
-  profile: BmcAccessProfile,
-  provenance: BmcAccessProfileProvenance,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  profile: extdeps.bmc.access_profile.BmcAccessProfile,
+  provenance: extdeps.bmc.access_profile.BmcAccessProfileProvenance,
 ) -> BoundBmcAccessContextStanding {
   match provenance {
-    ProfileFromExternalAuthority { authority: _ } =>
+    extdeps.bmc.access_profile.ProfileFromExternalAuthority { authority: _ } =>
       bound_access_context(subject: subject, receipt: receipt, observation: observation, profile: profile, provenance: provenance)
-    ProfilePromotedFromObservation { observation_receipt: o, promotion_receipt: p } =>
+    extdeps.bmc.access_profile.ProfilePromotedFromObservation { observation_receipt: o, promotion_receipt: p } =>
       match verify_profile_promotion(observation_receipt: o, promotion_receipt: p) {
         ProfilePromotionVerified { observation: _, promotion: _ } =>
           bound_access_context(subject: subject, receipt: receipt, observation: observation, profile: profile, provenance: provenance)
@@ -135,11 +107,11 @@ fn bind_known_profile(
   }
 }
 
-fn probe_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAccessObservation) -> ContentHash? {
+fn probe_evidence_unnamed(receipt: AccessObservationReceipt, observation: extdeps.bmc.access_profile.BmcAccessObservation) -> std.content_hash.ContentHash? {
   match observation.redfish_virtual_media_probe {
     Absent => none
     Present { value: probe } =>
-      if receipt.evidence_manifest |> any(ev => content_hash_equal(left: ev.digest, right: probe.raw_response)) {
+      if receipt.evidence_manifest |> any(ev => std.content_hash.content_hash_equal(left: ev.digest, right: probe.raw_response)) {
         none
       } else {
         Present { value: probe.raw_response }
@@ -147,42 +119,42 @@ fn probe_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAcc
   }
 }
 
-fn control_route_evidence_unnamed(receipt: AccessObservationReceipt, observation: BmcAccessObservation) -> ContentHash? {
+fn control_route_evidence_unnamed(receipt: AccessObservationReceipt, observation: extdeps.bmc.access_profile.BmcAccessObservation) -> std.content_hash.ContentHash? {
   fold(
     observation.boot_control_routes,
     init: none,
     f: (acc, r) => match acc {
       Present { value: _ } => acc
       Absent =>
-        if receipt.evidence_manifest |> any(ev => content_hash_equal(left: ev.digest, right: r.raw_response)) { none }
+        if receipt.evidence_manifest |> any(ev => std.content_hash.content_hash_equal(left: ev.digest, right: r.raw_response)) { none }
         else { Present { value: r.raw_response } }
     },
   )
 }
 
 fn bind_looked_up_access_context(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   receipt: AccessObservationReceipt,
-  observation: BmcAccessObservation,
-  catalog: List<BmcAccessProfileCatalogRow>,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  catalog: std.types.List<extdeps.bmc.access_profile.BmcAccessProfileCatalogRow>,
 ) -> BoundBmcAccessContextStanding {
-  match bmc_access_profile_for(identity: observation.identity, catalog: catalog, bindings: board_authority_bindings) {
-    AccessProfileKnown { profile: p, provenance: prov } =>
+  match extdeps.bmc.access_profile.bmc_access_profile_for(identity: observation.identity, catalog: catalog, bindings: gunbc.board_authority_binding.board_authority_bindings) {
+    extdeps.bmc.access_profile.AccessProfileKnown { profile: p, provenance: prov } =>
       bind_known_profile(subject: subject, receipt: receipt, observation: observation, profile: p, provenance: prov)
-    AccessProfileBoardNotFactsBound { observed_identity: i, board: b } => AccessContextBoardNotFactsBound { observed_identity: i, board: b }
-    AccessProfileUncatalogued { observed_identity: i } => AccessContextProfileUncatalogued { observed_identity: i }
-    AccessProfileAmbiguous { observed_identity: i, count: n } => AccessContextProfileAmbiguous { observed_identity: i, count: n }
-    AccessProfileCatalogRowRefused { standing: s } => AccessContextCatalogRefused { standing: s }
+    extdeps.bmc.access_profile.AccessProfileBoardNotFactsBound { observed_identity: i, board: b } => AccessContextBoardNotFactsBound { observed_identity: i, board: b }
+    extdeps.bmc.access_profile.AccessProfileUncatalogued { observed_identity: i } => AccessContextProfileUncatalogued { observed_identity: i }
+    extdeps.bmc.access_profile.AccessProfileAmbiguous { observed_identity: i, count: n } => AccessContextProfileAmbiguous { observed_identity: i, count: n }
+    extdeps.bmc.access_profile.AccessProfileCatalogRowRefused { standing: s } => AccessContextCatalogRefused { standing: s }
   }
 }
 
 fn bind_observed_access_context(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   receipt: AccessObservationReceipt,
-  observation: BmcAccessObservation,
-  catalog: List<BmcAccessProfileCatalogRow>,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  catalog: std.types.List<extdeps.bmc.access_profile.BmcAccessProfileCatalogRow>,
 ) -> BoundBmcAccessContextStanding {
-  if (receipt.evidence_manifest |> any(ev => content_hash_equal(left: ev.digest, right: observation.raw_response))) == false {
+  if (receipt.evidence_manifest |> any(ev => std.content_hash.content_hash_equal(left: ev.digest, right: observation.raw_response))) == false {
     AccessContextObservationEvidenceMismatch { endpoint: observation.endpoint, manifest: receipt.evidence_manifest, raw_response: observation.raw_response }
   } else {
     match probe_evidence_unnamed(receipt: receipt, observation: observation) {
@@ -197,16 +169,16 @@ fn bind_observed_access_context(
 }
 
 fn bind_bmc_access_context(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   receipt: AccessObservationReceipt,
-  catalog: List<BmcAccessProfileCatalogRow>,
+  catalog: std.types.List<extdeps.bmc.access_profile.BmcAccessProfileCatalogRow>,
 ) -> BoundBmcAccessContextStanding {
-  if same_intake_subject(left: subject, right: receipt.subject) == false {
+  if gunbc.machine_intake.receipt.same_intake_subject(left: subject, right: receipt.subject) == false {
     AccessContextObservationForOtherAttempt { expected: subject, found: receipt.subject }
   } else {
     match receipt.standing {
-      BmcAccessUnobserved { endpoint: e } => AccessContextUnobserved { endpoint: e }
-      BmcAccessObserved { observation: o } =>
+      extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: e } => AccessContextUnobserved { endpoint: e }
+      extdeps.bmc.access_profile.BmcAccessObserved { observation: o } =>
         bind_observed_access_context(subject: subject, receipt: receipt, observation: o, catalog: catalog)
     }
   }

@@ -1,52 +1,44 @@
 module v2.test.claim.where_clause_predicate_is_not_a_declaration
 
-import v2.compiler.symbol_index_fill { disj_variant_counts_in_module, symbol_index_fill_containment_node }
-import v2.extdeps.languages.dag { dag_surface_edge_label }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_lookup }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.types { List }
-import std.algebra { Cons, Empty }
-import v2.std.node { label_sort_key, Atom, Authored, Conj, Edge, Node, TypeNode, node_synthetic, NotADeclaration }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn wc_conj(children: List<Edge>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: children)
+fn wc_conj(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children)
 }
 
-fn wc_module(carrier: Edge) -> Node {
+fn wc_module(carrier: v2.std.node.Edge) -> v2.std.node.Node {
   wc_conj(children: [
-    Edge { label: Authored { name: ^Char }, target: wc_conj(children: [carrier]), declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^Char }, target: wc_conj(children: [carrier]), declaration: v2.std.node.NotADeclaration }
   ])
 }
 
-fn wc_predicates() -> Node {
+fn wc_predicates() -> v2.std.node.Node {
   wc_conj(children: [
-    Edge { label: Authored { name: ^unicode_scalar }, target: wc_conj(children: []), declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^unicode_scalar }, target: wc_conj(children: []), declaration: v2.std.node.NotADeclaration }
   ])
 }
 
-fn wc_index(module: Node) -> SymbolIndex {
-  symbol_index_fill_containment_node(
-    index: empty_symbol_index(),
-    path: Cons { head: ^m, tail: Empty },
+fn wc_index(module: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+  v2.compiler.symbol_index_fill.symbol_index_fill_containment_node(
+    index: v2.std.symbol_index.empty_symbol_index(),
+    path: std.algebra.Cons { head: ^m, tail: std.algebra.Empty },
     node: module,
-    counts: disj_variant_counts_in_module(root: module),
-    module_qn: Cons { head: ^m, tail: Empty }
+    counts: v2.compiler.symbol_index_fill.disj_variant_counts_in_module(root: module),
+    module_qn: std.algebra.Cons { head: ^m, tail: std.algebra.Empty }
   )
 }
 
-fn wc_indexed_below_char(carrier: Edge) -> Bool {
-  match symbol_index_lookup(index: wc_index(module: wc_module(carrier: carrier)), qualified_path: [^m, ^Char, label_sort_key(label: carrier.label), ^unicode_scalar]) {
-    Present { value: _ } => true
-    Absent => false
+fn wc_indexed_below_char(carrier: v2.std.node.Edge) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: wc_index(module: wc_module(carrier: carrier)), qualified_path: [^m, ^Char, v2.std.node.label_sort_key(label: carrier.label), ^unicode_scalar]) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn a_where_clause_predicate_is_never_indexed_holds() -> Bool {
-  let clause = Edge { label: dag_surface_edge_label(edge: ^dag_surface_where_refinement_clause), target: wc_predicates(), declaration: NotADeclaration }
-  let control = Edge { label: Authored { name: ^refinement }, target: wc_predicates(), declaration: NotADeclaration }
+  let clause = v2.std.node.Edge { label: v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_where_refinement_clause), target: wc_predicates(), declaration: v2.std.node.NotADeclaration }
+  let control = v2.std.node.Edge { label: v2.std.node.Authored { name: ^refinement }, target: wc_predicates(), declaration: v2.std.node.NotADeclaration }
   !wc_indexed_below_char(carrier: clause)
     && wc_indexed_below_char(carrier: control)
 }

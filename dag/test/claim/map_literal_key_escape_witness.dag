@@ -1,13 +1,7 @@
 module test.claim.map_literal_key_escape_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data mlk_source: String = "module esc.keys\n\ndata probe: Map<String, Int> = \{ \"\\\"\": 34, \"\\\\\": 92, \"q\": 1 }\n"
 
-test data a_quote_or_backslash_map_key_is_escaped_and_a_plain_key_is_unchanged: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(mlk_source)), "src/esc_keys.rs", ["__m.insert(\"\\\"\".to_string(), 34);", "__m.insert(\"\\\\\".to_string(), 92);", "__m.insert(\"q\".to_string(), 1);"], ["__m.insert(\"\"\".to_string()"])
+test data a_quote_or_backslash_map_key_is_escaped_and_a_plain_key_is_unchanged: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mlk_source)), "src/esc_keys.rs", ["__m.insert(\"\\\"\".to_string(), 34);", "__m.insert(\"\\\\\".to_string(), 92);", "__m.insert(\"q\".to_string(), 1);"], ["__m.insert(\"\"\".to_string()"])

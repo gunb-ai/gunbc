@@ -1,40 +1,17 @@
 module test.claim.ensure_witness
 
-import std.types { Bool, String }
-import std.upsert_decision { Noop, Apply, Refuse }
-import std.realization_reconcile {
-  Applied,
-  NotApplied,
-  Application,
-  ReconciledEffect,
-  classify_reconciled,
-  EffectConverged,
-  EffectNotConverged,
-}
-import gunbc.ensure {
-  EnsureObserveOnly,
-  EnsureMayApply,
-  EnsureObserved,
-  EnsureAbsent,
-  EnsureInaccessible,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-  ensure_decide,
-  ensure_reconcile,
-  EnsureObservation,
-}
 
 fn reconcile_case(
-  application: Application,
-  after: EnsureObservation<String>,
+  application: std.realization_reconcile.Application,
+  after: gunbc.ensure.EnsureObservation<String>,
   after_satisfies: Bool,
-) -> ReconciledEffect<String, String> {
-  ensure_reconcile(
-    policy: EnsureMayApply,
-    before: EnsureObserved { evidence: "other-program" },
+) -> std.realization_reconcile.ReconciledEffect<String, String> {
+  gunbc.ensure.ensure_reconcile(
+    policy: gunbc.ensure.EnsureMayApply,
+    before: gunbc.ensure.EnsureObserved { evidence: "other-program" },
     before_satisfies: false,
     mismatch_reason: "identity mismatch",
-    plan: EnsurePlanAvailable { plan: "would-install" },
+    plan: gunbc.ensure.EnsurePlanAvailable { plan: "would-install" },
     application: application,
     after: after,
     after_satisfies: after_satisfies,
@@ -42,74 +19,74 @@ fn reconcile_case(
   )
 }
 
-fn reconcile_noop_case() -> ReconciledEffect<String, String> {
-  ensure_reconcile(
-    policy: EnsureMayApply,
-    before: EnsureObserved { evidence: "gunbc-help-identity" },
+fn reconcile_noop_case() -> std.realization_reconcile.ReconciledEffect<String, String> {
+  gunbc.ensure.ensure_reconcile(
+    policy: gunbc.ensure.EnsureMayApply,
+    before: gunbc.ensure.EnsureObserved { evidence: "gunbc-help-identity" },
     before_satisfies: true,
     mismatch_reason: "identity mismatch",
-    plan: EnsurePlanAvailable { plan: "would-install" },
-    application: NotApplied,
-    after: EnsureObserved { evidence: "gunbc-help-identity" },
+    plan: gunbc.ensure.EnsurePlanAvailable { plan: "would-install" },
+    application: std.realization_reconcile.NotApplied,
+    after: gunbc.ensure.EnsureObserved { evidence: "gunbc-help-identity" },
     after_satisfies: true,
     after_mismatch_reason: "identity mismatch",
   )
 }
 
-fn converged(r: ReconciledEffect<String, String>) -> Bool {
-  match classify_reconciled(r: r) {
-    EffectConverged { converged: _ } => true
-    EffectNotConverged { reason: _, attempt: _ } => false
+fn converged(r: std.realization_reconcile.ReconciledEffect<String, String>) -> Bool {
+  match std.realization_reconcile.classify_reconciled(r: r) {
+    std.realization_reconcile.EffectConverged { converged: _ } => true
+    std.realization_reconcile.EffectNotConverged { reason: _, attempt: _ } => false
   }
 }
 
 test fn ensure_satisfied_is_noop_for_every_policy() -> Bool {
-  match ensure_decide(
-    policy: EnsureObserveOnly,
-    observation: EnsureObserved { evidence: "cargo 1.90" },
+  match gunbc.ensure.ensure_decide(
+    policy: gunbc.ensure.EnsureObserveOnly,
+    observation: (gunbc.ensure.EnsureObserved { evidence: "cargo 1.90" }),
     observation_satisfies: true,
     mismatch_reason: "wrong version",
-    plan: EnsurePlanAvailable { plan: "unused" },
+    plan: (gunbc.ensure.EnsurePlanAvailable { plan: "unused" }),
   ) {
-    Noop => true
+    std.upsert_decision.Noop => true
     _ => false
   }
 }
 
 test fn ensure_known_absence_applies_only_with_authority_and_plan() -> Bool {
-  let permitted = ensure_decide(
-    policy: EnsureMayApply,
-    observation: EnsureAbsent { reason: "cargo absent" },
+  let permitted = gunbc.ensure.ensure_decide(
+    policy: gunbc.ensure.EnsureMayApply,
+    observation: gunbc.ensure.EnsureAbsent { reason: "cargo absent" },
     observation_satisfies: false,
     mismatch_reason: "cargo mismatch",
-    plan: EnsurePlanAvailable { plan: "provision-rust-toolchain" },
+    plan: gunbc.ensure.EnsurePlanAvailable { plan: "provision-rust-toolchain" },
   )
-  let observe_only = ensure_decide(
-    policy: EnsureObserveOnly,
-    observation: EnsureAbsent { reason: "cargo absent" },
+  let observe_only = gunbc.ensure.ensure_decide(
+    policy: gunbc.ensure.EnsureObserveOnly,
+    observation: gunbc.ensure.EnsureAbsent { reason: "cargo absent" },
     observation_satisfies: false,
     mismatch_reason: "cargo mismatch",
-    plan: EnsurePlanAvailable { plan: "provision-rust-toolchain" },
+    plan: gunbc.ensure.EnsurePlanAvailable { plan: "provision-rust-toolchain" },
   )
   match permitted {
-    Apply { plan } => plan == "provision-rust-toolchain"
+    std.upsert_decision.Apply { plan } => plan == "provision-rust-toolchain"
     _ => false
   }
     && match observe_only {
-      Refuse { reason } => string_contains(s: reason as String, pattern: "cargo absent")
+      std.upsert_decision.Refuse { reason } => string_contains(s: reason as String, pattern: "cargo absent")
       _ => false
     }
 }
 
 test fn ensure_inaccessible_never_mutates() -> Bool {
-  match ensure_decide(
-    policy: EnsureMayApply,
-    observation: EnsureInaccessible { reason: "probe transport refused" },
+  match gunbc.ensure.ensure_decide(
+    policy: gunbc.ensure.EnsureMayApply,
+    observation: (gunbc.ensure.EnsureInaccessible { reason: "probe transport refused" }),
     observation_satisfies: false,
     mismatch_reason: "unknown",
-    plan: EnsurePlanAvailable { plan: "would-mutate" },
+    plan: (gunbc.ensure.EnsurePlanAvailable { plan: "would-mutate" }),
   ) {
-    Refuse { reason } =>
+    std.upsert_decision.Refuse { reason } =>
       string_contains(s: reason as String, pattern: "transport refused")
     _ => false
   }
@@ -117,24 +94,24 @@ test fn ensure_inaccessible_never_mutates() -> Bool {
 
 test fn ensure_reconcile_apply_applied_over_a_grounding_after_report_converges() -> Bool {
   converged(r: reconcile_case(
-    application: Applied,
-    after: EnsureObserved { evidence: "gunbc-help-identity" },
+    application: std.realization_reconcile.Applied,
+    after: gunbc.ensure.EnsureObserved { evidence: "gunbc-help-identity" },
     after_satisfies: true,
   ))
 }
 
 test fn ensure_reconcile_apply_applied_over_a_non_grounding_after_report_does_not_converge() -> Bool {
   !converged(r: reconcile_case(
-    application: Applied,
-    after: EnsureObserved { evidence: "other-program" },
+    application: std.realization_reconcile.Applied,
+    after: gunbc.ensure.EnsureObserved { evidence: "other-program" },
     after_satisfies: false,
   ))
 }
 
 test fn ensure_reconcile_apply_not_applied_does_not_converge_even_over_a_grounding_report() -> Bool {
   !converged(r: reconcile_case(
-    application: NotApplied,
-    after: EnsureObserved { evidence: "gunbc-help-identity" },
+    application: std.realization_reconcile.NotApplied,
+    after: gunbc.ensure.EnsureObserved { evidence: "gunbc-help-identity" },
     after_satisfies: true,
   ))
 }
@@ -144,21 +121,21 @@ test fn ensure_reconcile_noop_not_applied_over_a_grounding_report_converges() ->
 }
 
 test fn ensure_reconcile_carries_the_exact_after_mismatch_reason_onto_the_outcome() -> Bool {
-  match classify_reconciled(
-    r: ensure_reconcile(
-      policy: EnsureMayApply,
-      before: EnsureObserved { evidence: "other-program" },
+  match std.realization_reconcile.classify_reconciled(
+    r: gunbc.ensure.ensure_reconcile(
+      policy: gunbc.ensure.EnsureMayApply,
+      before: (gunbc.ensure.EnsureObserved { evidence: "other-program" }),
       before_satisfies: false,
       mismatch_reason: "before identity mismatch",
-      plan: EnsurePlanAvailable { plan: "would-install" },
-      application: Applied,
-      after: EnsureObserved { evidence: "other-program" },
+      plan: (gunbc.ensure.EnsurePlanAvailable { plan: "would-install" }),
+      application: std.realization_reconcile.Applied,
+      after: (gunbc.ensure.EnsureObserved { evidence: "other-program" }),
       after_satisfies: false,
       after_mismatch_reason: "after identity readback did not ground the requirement",
     )
   ) {
-    EffectNotConverged { reason: why, attempt: _ } =>
+    std.realization_reconcile.EffectNotConverged { reason: why, attempt: _ } =>
       why == "after identity readback did not ground the requirement"
-    EffectConverged { converged: _ } => false
+    std.realization_reconcile.EffectConverged { converged: _ } => false
   }
 }

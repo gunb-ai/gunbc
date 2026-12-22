@@ -1,123 +1,112 @@
 module test.claim.seed_growth_change_population_witness
 
-import gunbc.rust_item_host_observation {
-  ItemDeclarationRefProjection,
-  ItemDeclarationRefProjected, ItemDeclarationRefUncitable, ItemDeclarationRefRefused
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { List }
-import gunbc.instruments.seed_growth_change_population {
-  RosterCoverageVerdict, RosterCoverageComplete, RosterCoverageRefused,
-  roster_coverage_verdict, coverage_refusal_reason
-}
-import std.algebra { length }
 
-fn rostered_ref() -> DeclarationRef {
-  DeclarationRef {
+fn rostered_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.v1_interpreter",
     decl_name: "collect_listing_names_from",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn unrostered_ref() -> DeclarationRef {
-  DeclarationRef {
+fn unrostered_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.v1_interpreter",
     decl_name: "a_declaration_no_seed_growth_row_names",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn an_uncitable_projection() -> ItemDeclarationRefProjection {
-  ItemDeclarationRefUncitable {
+fn an_uncitable_projection() -> gunbc.rust_item_host_observation.ItemDeclarationRefProjection {
+  gunbc.rust_item_host_observation.ItemDeclarationRefUncitable {
     item_key: "v1_compiler.v1_interpreter::impl Listing::collect",
     detail: "std.decl_ref DeclField cannot name a method on an impl block, nor an unnamed impl block itself"
   }
 }
 
-fn verdict_is_complete(v: RosterCoverageVerdict) -> Bool {
+fn verdict_is_complete(v: gunbc.instruments.seed_growth_change_population.RosterCoverageVerdict) -> Bool {
   match v {
-    RosterCoverageComplete => true
-    RosterCoverageRefused { unaddressable: _, uncitable: _, unjustified: _ } => false
+    gunbc.instruments.seed_growth_change_population.RosterCoverageComplete => true
+    gunbc.instruments.seed_growth_change_population.RosterCoverageRefused { unaddressable: _, uncitable: _, unjustified: _ } => false
   }
 }
 
-fn refused_uncitable_keys(v: RosterCoverageVerdict) -> List<String> {
+fn refused_uncitable_keys(v: gunbc.instruments.seed_growth_change_population.RosterCoverageVerdict) -> std.types.List<String> {
   match v {
-    RosterCoverageComplete => []
-    RosterCoverageRefused { unaddressable: _, uncitable: uncitable, unjustified: _ } => uncitable
+    gunbc.instruments.seed_growth_change_population.RosterCoverageComplete => []
+    gunbc.instruments.seed_growth_change_population.RosterCoverageRefused { unaddressable: _, uncitable: uncitable, unjustified: _ } => uncitable
   }
 }
 
 test fn an_empty_change_population_is_covered() -> Bool {
-  verdict_is_complete(v: roster_coverage_verdict(projections: []))
+  verdict_is_complete(v: gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(projections: []))
 }
 
 test fn a_fully_rostered_citable_population_is_covered() -> Bool {
   verdict_is_complete(
-    v: roster_coverage_verdict(projections: [ItemDeclarationRefProjected { ref: rostered_ref() }])
+    v: gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(projections: [gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: rostered_ref() }])
   )
 }
 
 test fn an_uncitable_addition_alone_refuses_rather_than_reporting_coverage() -> Bool {
-  let v = roster_coverage_verdict(projections: [an_uncitable_projection()])
+  let v = gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(projections: [an_uncitable_projection()])
   !verdict_is_complete(v: v)
-    && length(xs: refused_uncitable_keys(v: v)) == 1
+    && std.algebra.length(xs: refused_uncitable_keys(v: v)) == 1
     && string_contains(
-         s: coverage_refusal_reason(verdict: v),
+         s: gunbc.instruments.seed_growth_change_population.coverage_refusal_reason(verdict: v),
          pattern: "v1_compiler.v1_interpreter::impl Listing::collect"
        )
 }
 
 test fn an_uncitable_addition_beside_covered_ones_still_refuses() -> Bool {
-  let v = roster_coverage_verdict(
+  let v = gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(
     projections: [
-      ItemDeclarationRefProjected { ref: rostered_ref() },
+      gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: rostered_ref() },
       an_uncitable_projection()
     ]
   )
-  !verdict_is_complete(v: v) && length(xs: refused_uncitable_keys(v: v)) == 1
+  !verdict_is_complete(v: v) && std.algebra.length(xs: refused_uncitable_keys(v: v)) == 1
 }
 
 test fn an_unaddressable_addition_refuses_under_its_own_cause() -> Bool {
-  let v = roster_coverage_verdict(
+  let v = gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(
     projections: [
-      ItemDeclarationRefRefused {
+      gunbc.rust_item_host_observation.ItemDeclarationRefRefused {
         item_key: "unclaimed/tree/file.rs::fn::something",
         detail: "no rust_source_namespace_rows row claims this path"
       }
     ]
   )
   !verdict_is_complete(v: v)
-    && length(xs: refused_uncitable_keys(v: v)) == 0
+    && std.algebra.length(xs: refused_uncitable_keys(v: v)) == 0
     && string_contains(
-         s: coverage_refusal_reason(verdict: v),
+         s: gunbc.instruments.seed_growth_change_population.coverage_refusal_reason(verdict: v),
          pattern: "rust_source_namespace_rows does not claim"
        )
 }
 
 test fn a_citable_addition_with_no_roster_row_refuses() -> Bool {
-  let v = roster_coverage_verdict(
-    projections: [ItemDeclarationRefProjected { ref: unrostered_ref() }]
+  let v = gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(
+    projections: [gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: unrostered_ref() }]
   )
   !verdict_is_complete(v: v)
-    && length(xs: refused_uncitable_keys(v: v)) == 0
+    && std.algebra.length(xs: refused_uncitable_keys(v: v)) == 0
     && string_contains(
-         s: coverage_refusal_reason(verdict: v),
+         s: gunbc.instruments.seed_growth_change_population.coverage_refusal_reason(verdict: v),
          pattern: "lack a SeedGrowthJustification row"
        )
 }
 
 test fn all_three_causes_are_reported_together_rather_than_ranked() -> Bool {
-  let reason = coverage_refusal_reason(
-    verdict: roster_coverage_verdict(
+  let reason = gunbc.instruments.seed_growth_change_population.coverage_refusal_reason(
+    verdict: gunbc.instruments.seed_growth_change_population.roster_coverage_verdict(
       projections: [
-        ItemDeclarationRefRefused {
+        gunbc.rust_item_host_observation.ItemDeclarationRefRefused {
           item_key: "unclaimed/tree/file.rs::fn::something",
           detail: "no rust_source_namespace_rows row claims this path"
         },
         an_uncitable_projection(),
-        ItemDeclarationRefProjected { ref: unrostered_ref() }
+        gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: unrostered_ref() }
       ]
     )
   )

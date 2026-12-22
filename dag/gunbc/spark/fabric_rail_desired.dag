@@ -1,48 +1,39 @@
 module gunbc.spark.fabric_rail_desired
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size }
-import product.host_identity { HostIdentity }
-import extdeps.network.ipv4 { Ipv4Address, PrefixLength, ipv4_address }
-import extdeps.netplan.netplan {
-  netplan_config_dir, NetplanDocument, NetplanEthernet, NetplanInterfaceAddress, MatchByName, NetworkManager, render_netplan_document, NetplanDocumentRendering,
-}
-import gunbc.spark.fabric_switch_observed { FabricLaneObserved, fabric_lane_observations, fabric_lane_for_host, fabric_leg_cable_observed }
 
-data fabric_rail_network_prefix: NonEmptyStr = "192.168.110" as NonEmptyStr
-data fabric_rail_prefix_length: PrefixLength = 24
-data fabric_rail_mtu: ByteSize = byte_size(count: 9000)
-data fabric_rail_netplan_file: NonEmptyStr = "90-gunbc-fabric.yaml" as NonEmptyStr
-data fabric_rail_connection_name: NonEmptyStr = "gunbc-fabric" as NonEmptyStr
+data fabric_rail_network_prefix: std.types.NonEmptyStr = "192.168.110" as std.types.NonEmptyStr
+data fabric_rail_prefix_length: extdeps.network.ipv4.PrefixLength = 24
+data fabric_rail_mtu: std.measure.ByteSize = std.measure.byte_size(count: 9000)
+data fabric_rail_netplan_file: std.types.NonEmptyStr = "90-gunbc-fabric.yaml" as std.types.NonEmptyStr
+data fabric_rail_connection_name: std.types.NonEmptyStr = "gunbc-fabric" as std.types.NonEmptyStr
 
 fn fabric_rail_netplan_path() -> String {
-  join([netplan_config_dir as String, "/", fabric_rail_netplan_file as String], "")
+  join([extdeps.netplan.netplan.netplan_config_dir as String, "/", fabric_rail_netplan_file as String], "")
 }
 
-fn fabric_rail_host_octet(o: FabricLaneObserved) -> Nat {
+fn fabric_rail_host_octet(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> std.nat.Nat {
   10 + (o.cage - 1) * 4 + (o.lane + 1) / 2
 }
 
-fn fabric_rail_address_of(o: FabricLaneObserved) -> Ipv4Address {
-  ipv4_address(octet1: 192, octet2: 168, octet3: 110, octet4: fabric_rail_host_octet(o: o))
+fn fabric_rail_address_of(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 110, octet4: fabric_rail_host_octet(o: o))
 }
 
-fn fabric_rail_address(host: HostIdentity) -> Ipv4Address? {
-  match fabric_lane_for_host(host: host) {
+fn fabric_rail_address(host: product.host_identity.HostIdentity) -> extdeps.network.ipv4.Ipv4Address? {
+  match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: host) {
     Absent => none
     Present { value: o } => Present { value: fabric_rail_address_of(o: o) }
   }
 }
 
-fn fabric_rail_netplan_document(o: FabricLaneObserved) -> NetplanDocument {
-  NetplanDocument {
-    renderer: NetworkManager,
+fn fabric_rail_netplan_document(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> extdeps.netplan.netplan.NetplanDocument {
+  extdeps.netplan.netplan.NetplanDocument {
+    renderer: extdeps.netplan.netplan.NetworkManager,
     ethernets: [
-      NetplanEthernet {
+      extdeps.netplan.netplan.NetplanEthernet {
         id: fabric_rail_connection_name,
-        selector: MatchByName { name: o.leg_netdev },
-        addresses: [NetplanInterfaceAddress { address: fabric_rail_address_of(o: o), prefix: fabric_rail_prefix_length }],
+        selector: extdeps.netplan.netplan.MatchByName { name: o.leg_netdev },
+        addresses: [extdeps.netplan.netplan.NetplanInterfaceAddress { address: fabric_rail_address_of(o: o), prefix: fabric_rail_prefix_length }],
         mtu: Present { value: fabric_rail_mtu },
         dhcp4: false,
         dhcp4_route_metric: none,
@@ -50,9 +41,9 @@ fn fabric_rail_netplan_document(o: FabricLaneObserved) -> NetplanDocument {
         link_local: Present { value: [] },
         optional: true,
       },
-      NetplanEthernet {
-        id: join([fabric_rail_connection_name as String, "-twin"], "") as NonEmptyStr,
-        selector: MatchByName { name: o.leg_netdev_twin },
+      extdeps.netplan.netplan.NetplanEthernet {
+        id: join([fabric_rail_connection_name as String, "-twin"], "") as std.types.NonEmptyStr,
+        selector: extdeps.netplan.netplan.MatchByName { name: o.leg_netdev_twin },
         addresses: [],
         mtu: none,
         dhcp4: false,
@@ -65,30 +56,30 @@ fn fabric_rail_netplan_document(o: FabricLaneObserved) -> NetplanDocument {
   }
 }
 
-fn fabric_rail_netplan_rendering(o: FabricLaneObserved) -> NetplanDocumentRendering {
-  render_netplan_document(d: fabric_rail_netplan_document(o: o))
+fn fabric_rail_netplan_rendering(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> extdeps.netplan.netplan.NetplanDocumentRendering {
+  extdeps.netplan.netplan.render_netplan_document(d: fabric_rail_netplan_document(o: o))
 }
 
 type FabricRailDesired {
-  host: HostIdentity
-  netdev: NonEmptyStr
-  address: Ipv4Address
-  netplan: NetplanDocumentRendering
+  host: product.host_identity.HostIdentity
+  netdev: std.types.NonEmptyStr
+  address: extdeps.network.ipv4.Ipv4Address
+  netplan: extdeps.netplan.netplan.NetplanDocumentRendering
 }
 
-fn fabric_rail_desired_of(o: FabricLaneObserved) -> FabricRailDesired {
+fn fabric_rail_desired_of(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> FabricRailDesired {
   FabricRailDesired { host: o.host, netdev: o.leg_netdev, address: fabric_rail_address_of(o: o), netplan: fabric_rail_netplan_rendering(o: o) }
 }
 
-data fabric_rail_desired: List<FabricRailDesired> = map(fabric_lane_observations, o => fabric_rail_desired_of(o: o))
+data fabric_rail_desired: std.types.List<FabricRailDesired> = map(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o => fabric_rail_desired_of(o: o))
 
-fn fabric_rail_desired_for(host: HostIdentity) -> FabricRailDesired? {
-  match fabric_lane_for_host(host: host) {
+fn fabric_rail_desired_for(host: product.host_identity.HostIdentity) -> FabricRailDesired? {
+  match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: host) {
     Absent => none
     Present { value: o } => Present { value: fabric_rail_desired_of(o: o) }
   }
 }
 
-fn fabric_rail_link_gbps() -> Nat {
-  fabric_leg_cable_observed.linked_speed_gbps
+fn fabric_rail_link_gbps() -> std.nat.Nat {
+  gunbc.spark.fabric_switch_observed.fabric_leg_cable_observed.linked_speed_gbps
 }

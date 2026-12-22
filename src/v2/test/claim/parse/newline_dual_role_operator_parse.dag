@@ -1,76 +1,42 @@
 module v2.test.claim.parse.newline_dual_role_operator_parse
 
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_lex_rules, dag_target_model }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.algebra { fold_list, map_lookup }
 
-import v2.std.compilers.lexing { lex_rule_set_matching_rules, lex_rule_token_class_optional }
-import v2.std.compilers.target_model {
-  EmitLineBreaks,
-  EmitSpellingConstant,
-  EmitSpellingIdentity,
-  EmitSpellingQuote,
-  EmitSpellingWrap
-}
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  DeclarationLocus,
-  InvariantPortLocus,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  SourcePortLocus,
-  Textual,
-  WholeFile,
-  bind_outcome,
-  diagnostics_fatal
-}
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.parse_refusal_reason { NewlineBeforeDualRoleOperator, parse_refusal_reason_symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn n_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn n_tokenize_parse(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
   }
 }
 
-fn n_refuses_at_minus(text: String, file: Symbol, start: Int, end: Int) -> Bool {
+fn n_refuses_at_minus(text: String, file: v2.std.node.Symbol, start: Int, end: Int) -> Bool {
   match n_tokenize_parse(text: text, file: file) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      let fatal = diagnostics_fatal(d: d)
-      (fatal.reason == parse_refusal_reason_symbol(reason: NewlineBeforeDualRoleOperator))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
+      (fatal.reason == v2.std.parse_refusal_reason.parse_refusal_reason_symbol(reason: v2.std.parse_refusal_reason.NewlineBeforeDualRoleOperator))
         && match fatal.at {
-          SourcePortLocus { anchor: _, file: f, extent: extent } =>
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: extent } =>
             (f == file)
               && match extent {
-                ByteRange { start: s, end: e } => (s == start) && (e == end)
-                WholeFile => false
+                v2.std.diagnostic.ByteRange { start: s, end: e } => (s == start) && (e == end)
+                v2.std.diagnostic.WholeFile => false
               }
-          Textual { file: _, extent: _ } => false
-          NodeLocus { anchor: _ } => false
-          InvariantPortLocus { anchor: _, invariant: _ } => false
-          DeclarationLocus { declaration: _ } => false
+          v2.std.diagnostic.Textual { file: _, extent: _ } => false
+          v2.std.diagnostic.NodeLocus { anchor: _ } => false
+          v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
+          v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
         }
   }
 }
@@ -91,62 +57,62 @@ test fn a_newline_minus_after_a_block_refuses_holds() -> Bool {
 
 data leading_minus_source: String = "module probe.nl_neg\n\ndata d: Int = -1\n"
 
-fn n_is_unary(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: e } => e == ^dag_surface_unary_expr
-    Absent => false
+fn n_is_unary(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: e } => e == ^dag_surface_unary_expr
+    std.optional.Absent => false
   }
 }
 
-fn n_holds_unary_below(node: Node) -> Bool {
+fn n_holds_unary_below(node: v2.std.node.Node) -> Bool {
   fold(node.children, init: false, f: fn(acc, e) { acc || n_is_unary(node: e.target) || n_holds_unary_below(node: e.target) })
 }
 
-fn n_count_negations(root: Node) -> Int {
+fn n_count_negations(root: v2.std.node.Node) -> Int {
   let own = if n_is_unary(node: root) && n_holds_unary_below(node: root) { 1 } else { 0 }
   fold(root.children, init: own, f: fn(acc, e) { acc + n_count_negations(root: e.target) })
 }
 
-fn n_negations(text: String, file: Symbol) -> Optional<Int> {
+fn n_negations(text: String, file: v2.std.node.Symbol) -> std.optional.Optional<Int> {
   match n_tokenize_parse(text: text, file: file) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } => optional_present(value: n_count_negations(root: tree))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.optional_present(value: n_count_negations(root: tree))
   }
 }
 
 test fn a_same_line_minus_is_subtraction_holds() -> Bool {
   match n_negations(text: same_line_minus_source, file: ^probe_nl_same) {
-    Present { value: n } => n == 0
-    Absent => false
+    std.optional.Present { value: n } => n == 0
+    std.optional.Absent => false
   }
 }
 
 test fn a_leading_minus_is_negation_holds() -> Bool {
   match n_negations(text: leading_minus_source, file: ^probe_nl_neg) {
-    Present { value: n } => n == 1
-    Absent => false
+    std.optional.Present { value: n } => n == 1
+    std.optional.Absent => false
   }
 }
 
-fn dag_class_breaks_no_line(class: Symbol) -> Bool {
-  match map_lookup(m: dag_target_model().token_class_emit_transforms, key: class) {
-    Absent => true
-    Present { value: transform } =>
+fn dag_class_breaks_no_line(class: v2.std.node.Symbol) -> Bool {
+  match std.algebra.map_lookup(m: v2.extdeps.languages.dag.dag_target_model().token_class_emit_transforms, key: class) {
+    std.optional.Absent => true
+    std.optional.Present { value: transform } =>
       match transform {
-        EmitLineBreaks { before: _, after: _ } => false
-        EmitSpellingIdentity => true
-        EmitSpellingConstant { value: _ } => true
-        EmitSpellingWrap { prefix: _, suffix: _ } => true
-        EmitSpellingQuote { prefix: _, open: _, close: _, escapes: _ } => true
+        v2.std.compilers.target_model.EmitLineBreaks { before: _, after: _ } => false
+        v2.std.compilers.target_model.EmitSpellingIdentity => true
+        v2.std.compilers.target_model.EmitSpellingConstant { value: _ } => true
+        v2.std.compilers.target_model.EmitSpellingWrap { prefix: _, suffix: _ } => true
+        v2.std.compilers.target_model.EmitSpellingQuote { prefix: _, open: _, close: _, escapes: _ } => true
       }
   }
 }
 
 test fn no_dag_token_class_emits_a_line_break_holds() -> Bool {
-  fold_list(xs: lex_rule_set_matching_rules(rules: dag_lex_rules()), empty: true, cons: fn(acc, rule) {
-    acc && match lex_rule_token_class_optional(rule: rule) {
-      Present { value: c } => dag_class_breaks_no_line(class: c)
-      Absent => true
+  std.algebra.fold_list(xs: v2.std.compilers.lexing.lex_rule_set_matching_rules(rules: v2.extdeps.languages.dag.dag_lex_rules()), empty: true, cons: fn(acc, rule) {
+    acc && match v2.std.compilers.lexing.lex_rule_token_class_optional(rule: rule) {
+      std.optional.Present { value: c } => dag_class_breaks_no_line(class: c)
+      std.optional.Absent => true
     }
   })
 }

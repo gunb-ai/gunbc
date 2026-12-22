@@ -34,31 +34,31 @@ import gunbc.instruments.multi_module_compile_fixture {
   measure_occurrences
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
-  collection_concat_shape().name == "concat"
-    && collection_count_shape().name == "count"
-    && collection_map_shape().name == "map"
-    && collection_filter_shape().name == "filter"
-    && collection_first_shape().name == "first"
-    && collection_join_shape().name == "join"
+  std.algebra.collection_concat_shape().name == "concat"
+    && std.algebra.collection_count_shape().name == "count"
+    && std.algebra.collection_map_shape().name == "map"
+    && std.algebra.collection_filter_shape().name == "filter"
+    && std.algebra.collection_first_shape().name == "first"
+    && std.algebra.collection_join_shape().name == "join"
 }
 
 test fn concat_has_no_kernel_mint_row() -> Bool {
-  match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: "concat") {
-    KernelMintDeclarationAbsent => true
-    KernelMintDeclarationFound { declaration: _ } => false
-    KernelMintDeclarationAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "concat") {
+    std.literal_elaboration.KernelMintDeclarationAbsent => true
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
   }
 }
 
 test fn optional_mint_row_is_unchanged() -> Bool {
-  match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: "Optional") {
-    KernelMintDeclarationFound { declaration: d } =>
-      declaration_ref_eq(a: d, b: decl_ref(module_path: "std.optional", decl_name: "Optional"))
-    KernelMintDeclarationAbsent => false
-    KernelMintDeclarationAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: d } =>
+      std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional"))
+    std.literal_elaboration.KernelMintDeclarationAbsent => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
   }
 }
 
@@ -67,20 +67,20 @@ data kodi_concat_red: String = "module p\n\nimport v2.std.collection { List }\n\
 data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
 test fn native_bare_concat_without_import_is_unbound() -> Bool {
-  match fmi_assemble(src: kodi_concat_red) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_concat_red) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
   }
 }
 
 test fn native_concat_with_identity_import_binds_the_template() -> Bool {
-  match fmi_assemble(src: kodi_concat_green) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      fold_list(xs: node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
-        acc || (match declaration_reference_path_optional(node: n) {
-          Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
-          Absent => false
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_concat_green) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
+        acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+          std.optional.Absent => false
         })
       })
   }
@@ -89,13 +89,13 @@ test fn native_concat_with_identity_import_binds_the_template() -> Bool {
 data kodi_own_concat: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
 
 test fn own_fn_concat_binds_the_local_declaration() -> Bool {
-  match fmi_assemble(src: kodi_own_concat) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      fold_list(xs: node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
-        acc || (match declaration_reference_path_optional(node: n) {
-          Present { value: p } => qualified_name_to_dotted_string(qn: p) == "p.concat"
-          Absent => false
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_own_concat) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
+        acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "p.concat"
+          std.optional.Absent => false
         })
       })
   }

@@ -1,11 +1,5 @@
 module test.claim.by_ref_bridge_argument_declared_carrier_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn by_ref_plain_name_source() -> String {
   "module byrefplainname\n\nimport std.types { Int, String }\n\nfn use_len(s: String) -> Int {\n  string_length(s: s)\n}\n"
@@ -15,8 +9,8 @@ fn by_ref_branch_call_argument_source() -> String {
   "module byrefbrancharg\n\nimport std.algebra { fold_list, empty_map, map_insert }\nimport std.types { Bool, Int, List, Map }\n\nfn keyed_ids(flag: Bool, ids: List<Int>) -> List<Int> {\n  sorted_map_keys(if flag { fold_list(xs: ids, empty: empty_map(), cons: fn(m, id) { map_insert(m: m, key: id, value: true) }) } else { empty_map() })\n}\n"
 }
 
-test data by_ref_bridge_over_a_name_keeps_the_plain_borrow: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(by_ref_plain_name_source())), "src/byrefplainname.rs", ["v1_rt::string_length(&s"], ["v1_rt::string_length(&{"])
+test data by_ref_bridge_over_a_name_keeps_the_plain_borrow: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(by_ref_plain_name_source())), "src/byrefplainname.rs", ["v1_rt::string_length(&s"], ["v1_rt::string_length(&{"])
 
-test data by_ref_bridge_over_a_branch_call_keeps_the_plain_borrow: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(by_ref_branch_call_argument_source())), "src/byrefbrancharg.rs", ["v1_rt::sorted_map_keys(&if flag.clone() {", "crate::std_algebra::fold_list(ids, v1_rt::rc_empty_map::<_, _>(), |m, id| v1_rt::rc_map_insert(m, id, true))"], ["fold_list::<", "__by_ref_arg", "::<_>"])
+test data by_ref_bridge_over_a_branch_call_keeps_the_plain_borrow: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(by_ref_branch_call_argument_source())), "src/byrefbrancharg.rs", ["v1_rt::sorted_map_keys(&if flag.clone() {", "crate::std_algebra::fold_list(ids, v1_rt::rc_empty_map::<_, _>(), |m, id| v1_rt::rc_map_insert(m, id, true))"], ["fold_list::<", "__by_ref_arg", "::<_>"])

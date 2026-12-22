@@ -1,34 +1,27 @@
 module v2.workflow.floor_eval_step_calibration
 
-import v2.std.integer { Int, int_add, int_mul, int_ge, int_eq }
-import std.measure {
-  Millisecond, millisecond, millisecond_count,
-  EvalStepCount, eval_step_count, eval_step_count_value,
-  EvalStepsPerMillisecond, eval_steps_per_millisecond, eval_steps_per_millisecond_count,
-}
-import std.types { NonEmptyStr, List }
 
 type EvalStepCalibration = PinnedSpecimenCalibration {
-  specimen: NonEmptyStr
-  instrument: NonEmptyStr
-  host: NonEmptyStr
+  specimen: std.types.NonEmptyStr
+  instrument: std.types.NonEmptyStr
+  host: std.types.NonEmptyStr
   readings: Int
-  specimen_eval_steps: EvalStepCount
-  steps_per_ms: EvalStepsPerMillisecond
+  specimen_eval_steps: std.measure.EvalStepCount
+  steps_per_ms: std.measure.EvalStepsPerMillisecond
 }
 
 data floor_eval_step_calibration: EvalStepCalibration = PinnedSpecimenCalibration {
-  specimen: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work" as NonEmptyStr,
-  instrument: "gunbc test //test/claim/floor_eval_step_calibration_specimen:calibration_specimen_performs_its_declared_work, read from its [witness] line (cpu=..ms eval_steps=..)" as NonEmptyStr,
-  host: "RATE SAMPLE, taken at specimen depth 10000 (110,011 eval_steps): authoring container, linux aarch64, three executions at cpu=97ms, 110ms, 110ms; self-hosted CI runner, linux amd64, under the required floor's own fold, cpu=138ms then 152ms. All five returned an IDENTICAL eval_steps of 110011. The pinned rate is 110011/152 floored, the slowest reading from the machine that runs the floor. CURRENT SPECIMEN is depth 5000 (55,011 eval_steps, authoring host 56ms/57ms), reduced so it sits under the new-witness ceiling it helps derive" as NonEmptyStr,
+  specimen: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work" as std.types.NonEmptyStr,
+  instrument: "gunbc test //test/claim/floor_eval_step_calibration_specimen:calibration_specimen_performs_its_declared_work, read from its [witness] line (cpu=..ms eval_steps=..)" as std.types.NonEmptyStr,
+  host: "RATE SAMPLE, taken at specimen depth 10000 (110,011 eval_steps): authoring container, linux aarch64, three executions at cpu=97ms, 110ms, 110ms; self-hosted CI runner, linux amd64, under the required floor's own fold, cpu=138ms then 152ms. All five returned an IDENTICAL eval_steps of 110011. The pinned rate is 110011/152 floored, the slowest reading from the machine that runs the floor. CURRENT SPECIMEN is depth 5000 (55,011 eval_steps, authoring host 56ms/57ms), reduced so it sits under the new-witness ceiling it helps derive" as std.types.NonEmptyStr,
   readings: 5,
-  specimen_eval_steps: eval_step_count(count: 55011),
-  steps_per_ms: eval_steps_per_millisecond(count: 723),
+  specimen_eval_steps: std.measure.eval_step_count(count: 55011),
+  steps_per_ms: std.measure.eval_steps_per_millisecond(count: 723),
 }
 
-fn eval_step_budget_for(calibration: EvalStepCalibration, envelope: Millisecond) -> EvalStepCount {
-  eval_step_count(
-    count: int_mul(a: millisecond_count(m: envelope), b: calibration_rate(calibration: calibration)),
+fn eval_step_budget_for(calibration: EvalStepCalibration, envelope: std.measure.Millisecond) -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(
+    count: v2.std.integer.int_mul(a: std.measure.millisecond_count(m: envelope), b: calibration_rate(calibration: calibration)),
   )
 }
 
@@ -37,11 +30,11 @@ fn calibration_rate(calibration: EvalStepCalibration) -> Int {
     PinnedSpecimenCalibration {
       specimen: _, instrument: _, host: _, readings: _,
       specimen_eval_steps: _, steps_per_ms: r,
-    } => eval_steps_per_millisecond_count(r: r)
+    } => std.measure.eval_steps_per_millisecond_count(r: r)
   }
 }
 
-fn calibration_specimen_eval_steps(calibration: EvalStepCalibration) -> EvalStepCount {
+fn calibration_specimen_eval_steps(calibration: EvalStepCalibration) -> std.measure.EvalStepCount {
   match calibration {
     PinnedSpecimenCalibration {
       specimen: _, instrument: _, host: _, readings: _,
@@ -50,7 +43,7 @@ fn calibration_specimen_eval_steps(calibration: EvalStepCalibration) -> EvalStep
   }
 }
 
-fn calibration_specimen_identity(calibration: EvalStepCalibration) -> NonEmptyStr {
+fn calibration_specimen_identity(calibration: EvalStepCalibration) -> std.types.NonEmptyStr {
   match calibration {
     PinnedSpecimenCalibration {
       specimen: sp, instrument: _, host: _, readings: _,
@@ -64,8 +57,8 @@ type SpecimenStepsGrounding =
   | SpecimenStepsDiffer { declared_steps: Int, observed_steps: Int }
 
 fn specimen_steps_grounding(calibration: EvalStepCalibration, observed_eval_steps: Int) -> SpecimenStepsGrounding {
-  let declared = eval_step_count_value(s: calibration_specimen_eval_steps(calibration: calibration))
-  if int_eq(a: declared, b: observed_eval_steps) {
+  let declared = std.measure.eval_step_count_value(s: calibration_specimen_eval_steps(calibration: calibration))
+  if v2.std.integer.int_eq(a: declared, b: observed_eval_steps) {
     SpecimenStepsMatchThePin {}
   } else {
     SpecimenStepsDiffer { declared_steps: declared, observed_steps: observed_eval_steps }
@@ -86,31 +79,31 @@ type EvalStepRateGrounding =
 
 fn eval_step_rate_grounding(calibration: EvalStepCalibration) -> EvalStepRateGrounding {
   classify_eval_step_rate(
-    rate_work: int_mul(
+    rate_work: v2.std.integer.int_mul(
       a: calibration_rate(calibration: calibration),
-      b: millisecond_count(m: rate_sample_cpu_ms()),
+      b: std.measure.millisecond_count(m: rate_sample_cpu_ms()),
     ),
-    next_rate_work: int_mul(
-      a: int_add(a: calibration_rate(calibration: calibration), b: 1),
-      b: millisecond_count(m: rate_sample_cpu_ms()),
+    next_rate_work: v2.std.integer.int_mul(
+      a: v2.std.integer.int_add(a: calibration_rate(calibration: calibration), b: 1),
+      b: std.measure.millisecond_count(m: rate_sample_cpu_ms()),
     ),
-    measured_steps: eval_step_count_value(s: rate_sample_eval_steps()),
+    measured_steps: std.measure.eval_step_count_value(s: rate_sample_eval_steps()),
   )
 }
 
-fn rate_sample_eval_steps() -> EvalStepCount {
-  eval_step_count(count: 110011)
+fn rate_sample_eval_steps() -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(count: 110011)
 }
 
-fn rate_sample_cpu_ms() -> Millisecond {
-  millisecond(count: 152)
+fn rate_sample_cpu_ms() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 152)
 }
 
 fn classify_eval_step_rate(rate_work: Int, next_rate_work: Int, measured_steps: Int) -> EvalStepRateGrounding {
-  if int_ge(a: rate_work, b: int_add(a: measured_steps, b: 1)) {
+  if v2.std.integer.int_ge(a: rate_work, b: v2.std.integer.int_add(a: measured_steps, b: 1)) {
     RateAboveMeasuredRatio { rate_work: rate_work, measured_steps: measured_steps }
   } else {
-    if int_ge(a: measured_steps, b: next_rate_work) {
+    if v2.std.integer.int_ge(a: measured_steps, b: next_rate_work) {
       RateBelowMeasuredRatio { rate_work: rate_work, measured_steps: measured_steps }
     } else {
       RateIsTheFlooredRatio {}
@@ -131,11 +124,11 @@ type HostSpeedFactor {
 }
 
 type HostSpeedCalibration =
-    HostSpeedCalibrated { specimen_cpu_ms: Millisecond, factor: HostSpeedFactor }
-  | HostSpeedSpecimenNotMeasured { specimen: NonEmptyStr, cause: String }
-  | HostSpeedSpecimenCensored { specimen: NonEmptyStr, cpu_lower_bound_ms: Millisecond }
-  | HostSpeedSpecimenMoved { specimen: NonEmptyStr, declared_steps: Int, observed_steps: Int }
-  | HostSpeedFactorOutOfRange { specimen: NonEmptyStr, factor_permille: Int, lower_permille: Int, upper_permille: Int }
+    HostSpeedCalibrated { specimen_cpu_ms: std.measure.Millisecond, factor: HostSpeedFactor }
+  | HostSpeedSpecimenNotMeasured { specimen: std.types.NonEmptyStr, cause: String }
+  | HostSpeedSpecimenCensored { specimen: std.types.NonEmptyStr, cpu_lower_bound_ms: std.measure.Millisecond }
+  | HostSpeedSpecimenMoved { specimen: std.types.NonEmptyStr, declared_steps: Int, observed_steps: Int }
+  | HostSpeedFactorOutOfRange { specimen: std.types.NonEmptyStr, factor_permille: Int, lower_permille: Int, upper_permille: Int }
 
 fn host_speed_factor_lower_permille() -> Int {
   400
@@ -149,14 +142,14 @@ fn host_speed_reference_factor() -> HostSpeedFactor {
   HostSpeedFactor { factor_permille: 1000 }
 }
 
-fn host_speed_factor_permille_of(calibration: EvalStepCalibration, specimen_cpu_ms: Millisecond) -> Int {
-  (millisecond_count(m: specimen_cpu_ms) * calibration_rate(calibration: calibration) * 1000)
-    / eval_step_count_value(s: calibration_specimen_eval_steps(calibration: calibration))
+fn host_speed_factor_permille_of(calibration: EvalStepCalibration, specimen_cpu_ms: std.measure.Millisecond) -> Int {
+  (std.measure.millisecond_count(m: specimen_cpu_ms) * calibration_rate(calibration: calibration) * 1000)
+    / std.measure.eval_step_count_value(s: calibration_specimen_eval_steps(calibration: calibration))
 }
 
 fn host_speed_calibration_of(
   calibration: EvalStepCalibration,
-  specimen_cpu_ms: Millisecond,
+  specimen_cpu_ms: std.measure.Millisecond,
   specimen_eval_steps: Int,
 ) -> HostSpeedCalibration {
   let specimen = calibration_specimen_identity(calibration: calibration)
@@ -176,15 +169,15 @@ fn host_speed_calibration_of(
   }
 }
 
-fn host_speed_specimen_replicates(calibration: EvalStepCalibration) -> List<NonEmptyStr> {
+fn host_speed_specimen_replicates(calibration: EvalStepCalibration) -> std.types.List<std.types.NonEmptyStr> {
   [
     calibration_specimen_identity(calibration: calibration),
-    "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_replicate_two_performs_its_declared_work" as NonEmptyStr,
-    "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_replicate_three_performs_its_declared_work" as NonEmptyStr,
+    "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_replicate_two_performs_its_declared_work" as std.types.NonEmptyStr,
+    "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_replicate_three_performs_its_declared_work" as std.types.NonEmptyStr,
   ]
 }
 
-fn host_speed_fastest_of(calibrations: List<HostSpeedCalibration>, specimen: NonEmptyStr) -> HostSpeedCalibration {
+fn host_speed_fastest_of(calibrations: std.types.List<HostSpeedCalibration>, specimen: std.types.NonEmptyStr) -> HostSpeedCalibration {
   fold(calibrations, init: HostSpeedSpecimenNotMeasured { specimen: specimen, cause: "no_replicate_readings" }, f: fn(acc, c) {
     match acc {
       HostSpeedCalibrated { specimen_cpu_ms: _, factor: best } =>
@@ -225,6 +218,6 @@ fn host_speed_calibration_name(c: HostSpeedCalibration) -> String {
   }
 }
 
-fn calibrated_cpu_ms(raw: Millisecond, factor: HostSpeedFactor) -> Millisecond {
-  millisecond(count: (millisecond_count(m: raw) * 1000) / factor.factor_permille)
+fn calibrated_cpu_ms(raw: std.measure.Millisecond, factor: HostSpeedFactor) -> std.measure.Millisecond {
+  std.measure.millisecond(count: (std.measure.millisecond_count(m: raw) * 1000) / factor.factor_permille)
 }

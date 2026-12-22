@@ -1,71 +1,55 @@
 module product.spatial_world
 
-import std.types { Bool, List }
-import std.integer { Int }
-import std.measure { CubicMillimeter }
-import std.change {
-  KeyedDiffHunk, KeyedDiffAddedHunk, KeyedDiffRemovedHunk, KeyedDiffModifiedHunk,
-  KeyedPatch,
-}
-import std.orthogonal_geometry { OrthogonalRefusal, OrthogonalReady, OrthogonalRefused }
-import std.orthogonal_topology {
-  EnclosedSpace, space_eq, space_volume,
-  SpaceComplex, space_complex, complex_total_volume,
-}
-import product.placement_supply { RoomIdentity }
-import std.optional { Present, Absent }
-import std.spatial_frame { SpatialFrameRegistry }
-import std.algebra { Cons, Empty }
 
 type WorldRefusal
-  = WorldGeometryRefused { cause: OrthogonalRefusal }
-  | DuplicateRoomIdentity { identity: RoomIdentity }
-  | VariantTargetMissing { identity: RoomIdentity }
-  | VariantTargetAlreadyPresent { identity: RoomIdentity }
-  | VariantBaseChanged { identity: RoomIdentity }
+  = WorldGeometryRefused { cause: std.orthogonal_geometry.OrthogonalRefusal }
+  | DuplicateRoomIdentity { identity: product.placement_supply.RoomIdentity }
+  | VariantTargetMissing { identity: product.placement_supply.RoomIdentity }
+  | VariantTargetAlreadyPresent { identity: product.placement_supply.RoomIdentity }
+  | VariantBaseChanged { identity: product.placement_supply.RoomIdentity }
 
 type WorldConstruction<T>
   = WorldReady { value: T }
   | WorldRefused { cause: WorldRefusal }
 
 type PlacedSpace {
-  identity: RoomIdentity
-  space: EnclosedSpace
+  identity: product.placement_supply.RoomIdentity
+  space: std.orthogonal_topology.EnclosedSpace
 }
 
 type World sole_constructor {
-  rooms: List<PlacedSpace>
+  rooms: std.types.List<PlacedSpace>
 }
 
-fn room_identity_eq(a: RoomIdentity, b: RoomIdentity) -> Bool {
+fn room_identity_eq(a: product.placement_supply.RoomIdentity, b: product.placement_supply.RoomIdentity) -> Bool {
   (a as String) == (b as String)
 }
 
-fn world_rooms(w: World) -> List<PlacedSpace> { w.rooms }
+fn world_rooms(w: World) -> std.types.List<PlacedSpace> { w.rooms }
 
 fn world_room_count(w: World) -> Int { length(w.rooms) }
 
-fn find_room(rooms: List<PlacedSpace>, identity: RoomIdentity) -> PlacedSpace? {
+fn find_room(rooms: std.types.List<PlacedSpace>, identity: product.placement_supply.RoomIdentity) -> PlacedSpace? {
   fold(rooms, init: none, f: (acc, r) =>
     match acc {
-      Present { value: found } => Present { value: found }
-      Absent => if room_identity_eq(a: r.identity, b: identity) { Present { value: r } } else { none }
+      std.optional.Present { value: found } => std.optional.Present { value: found }
+      std.optional.Absent => if room_identity_eq(a: r.identity, b: identity) { std.optional.Present { value: r } } else { none }
     })
 }
 
 type DuplicateScan {
-  seen: List<RoomIdentity>
-  duplicate: RoomIdentity?
+  seen: std.types.List<product.placement_supply.RoomIdentity>
+  duplicate: product.placement_supply.RoomIdentity?
 }
 
-fn first_duplicate_identity(rooms: List<PlacedSpace>) -> RoomIdentity? {
+fn first_duplicate_identity(rooms: std.types.List<PlacedSpace>) -> product.placement_supply.RoomIdentity? {
   let scanned = fold(rooms, init: DuplicateScan { seen: [], duplicate: none }, f: (acc, r) =>
     match acc.duplicate {
-      Present { value: d } => DuplicateScan { seen: acc.seen, duplicate: Present { value: d } }
-      Absent =>
+      std.optional.Present { value: d } => DuplicateScan { seen: acc.seen, duplicate: std.optional.Present { value: d } }
+      std.optional.Absent =>
         let already = fold(acc.seen, init: false, f: (hit, s) => hit || room_identity_eq(a: s, b: r.identity))
         if already {
-          DuplicateScan { seen: acc.seen, duplicate: Present { value: r.identity } }
+          DuplicateScan { seen: acc.seen, duplicate: std.optional.Present { value: r.identity } }
         } else {
           DuplicateScan { seen: concat([r.identity], acc.seen), duplicate: none }
         }
@@ -73,62 +57,62 @@ fn first_duplicate_identity(rooms: List<PlacedSpace>) -> RoomIdentity? {
   scanned.duplicate
 }
 
-fn room_spaces(rooms: List<PlacedSpace>) -> List<EnclosedSpace> {
+fn room_spaces(rooms: std.types.List<PlacedSpace>) -> std.types.List<std.orthogonal_topology.EnclosedSpace> {
   reverse(fold(rooms, init: [], f: (acc, r) => concat([r.space], acc)))
 }
 
-fn world(rooms: List<PlacedSpace>) -> WorldConstruction<World> {
+fn world(rooms: std.types.List<PlacedSpace>) -> WorldConstruction<World> {
   match first_duplicate_identity(rooms: rooms) {
-    Present { value: d } => WorldRefused { cause: DuplicateRoomIdentity { identity: d } }
-    Absent =>
-      match space_complex(spaces: room_spaces(rooms: rooms)) {
-        OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
-        OrthogonalReady { value: _ } => WorldReady { value: World { rooms: rooms } }
+    std.optional.Present { value: d } => WorldRefused { cause: DuplicateRoomIdentity { identity: d } }
+    std.optional.Absent =>
+      match std.orthogonal_topology.space_complex(spaces: room_spaces(rooms: rooms)) {
+        std.orthogonal_geometry.OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
+        std.orthogonal_geometry.OrthogonalReady { value: _ } => WorldReady { value: World { rooms: rooms } }
       }
   }
 }
 
-fn world_complex(w: World) -> WorldConstruction<SpaceComplex> {
-  match space_complex(spaces: room_spaces(rooms: w.rooms)) {
-    OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
-    OrthogonalReady { value: c } => WorldReady { value: c }
+fn world_complex(w: World) -> WorldConstruction<std.orthogonal_topology.SpaceComplex> {
+  match std.orthogonal_topology.space_complex(spaces: room_spaces(rooms: w.rooms)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
+    std.orthogonal_geometry.OrthogonalReady { value: c } => WorldReady { value: c }
   }
 }
 
-fn world_total_volume(registry: SpatialFrameRegistry, w: World) -> WorldConstruction<CubicMillimeter> {
+fn world_total_volume(registry: std.spatial_frame.SpatialFrameRegistry, w: World) -> WorldConstruction<std.measure.CubicMillimeter> {
   match world_complex(w: w) {
     WorldRefused { cause: c } => WorldRefused { cause: c }
     WorldReady { value: complex } =>
-      match complex_total_volume(registry: registry, c: complex) {
-        OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
-        OrthogonalReady { value: v } => WorldReady { value: v }
+      match std.orthogonal_topology.complex_total_volume(registry: registry, c: complex) {
+        std.orthogonal_geometry.OrthogonalRefused { cause: c } => WorldRefused { cause: WorldGeometryRefused { cause: c } }
+        std.orthogonal_geometry.OrthogonalReady { value: v } => WorldReady { value: v }
       }
   }
 }
 
 type WorldVariant sole_constructor {
   base: World
-  delta: KeyedPatch<RoomIdentity, EnclosedSpace>
+  delta: std.change.KeyedPatch<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>
 }
 
-fn world_variant(base: World, delta: KeyedPatch<RoomIdentity, EnclosedSpace>) -> WorldVariant {
+fn world_variant(base: World, delta: std.change.KeyedPatch<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>) -> WorldVariant {
   WorldVariant { base: base, delta: delta }
 }
 
 fn variant_base(v: WorldVariant) -> World { v.base }
-fn variant_delta(v: WorldVariant) -> KeyedPatch<RoomIdentity, EnclosedSpace> { v.delta }
+fn variant_delta(v: WorldVariant) -> std.change.KeyedPatch<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace> { v.delta }
 
 type ApplyAcc {
-  rooms: List<PlacedSpace>
+  rooms: std.types.List<PlacedSpace>
   refusal: WorldRefusal?
 }
 
-fn without_identity(rooms: List<PlacedSpace>, identity: RoomIdentity) -> List<PlacedSpace> {
+fn without_identity(rooms: std.types.List<PlacedSpace>, identity: product.placement_supply.RoomIdentity) -> std.types.List<PlacedSpace> {
   reverse(fold(rooms, init: [], f: (acc, r) =>
     if room_identity_eq(a: r.identity, b: identity) { acc } else { concat([r], acc) }))
 }
 
-fn replace_identity(rooms: List<PlacedSpace>, identity: RoomIdentity, space: EnclosedSpace) -> List<PlacedSpace> {
+fn replace_identity(rooms: std.types.List<PlacedSpace>, identity: product.placement_supply.RoomIdentity, space: std.orthogonal_topology.EnclosedSpace) -> std.types.List<PlacedSpace> {
   reverse(fold(rooms, init: [], f: (acc, r) =>
     if room_identity_eq(a: r.identity, b: identity) {
       concat([PlacedSpace { identity: identity, space: space }], acc)
@@ -137,34 +121,34 @@ fn replace_identity(rooms: List<PlacedSpace>, identity: RoomIdentity, space: Enc
     }))
 }
 
-fn apply_hunk(acc: ApplyAcc, hunk: KeyedDiffHunk<RoomIdentity, EnclosedSpace>) -> ApplyAcc {
+fn apply_hunk(acc: ApplyAcc, hunk: std.change.KeyedDiffHunk<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>) -> ApplyAcc {
   match acc.refusal {
-    Present { value: r } => ApplyAcc { rooms: acc.rooms, refusal: Present { value: r } }
-    Absent =>
+    std.optional.Present { value: r } => ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: r } }
+    std.optional.Absent =>
       match hunk {
-        KeyedDiffAddedHunk { hunk_key: key, to: to } =>
+        std.change.KeyedDiffAddedHunk { hunk_key: key, to: to } =>
           match find_room(rooms: acc.rooms, identity: key) {
-            Present { value: _ } => ApplyAcc { rooms: acc.rooms, refusal: Present { value: VariantTargetAlreadyPresent { identity: key } } }
-            Absent => ApplyAcc { rooms: concat(acc.rooms, [PlacedSpace { identity: key, space: to }]), refusal: none }
+            std.optional.Present { value: _ } => ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: VariantTargetAlreadyPresent { identity: key } } }
+            std.optional.Absent => ApplyAcc { rooms: concat(acc.rooms, [PlacedSpace { identity: key, space: to }]), refusal: none }
           }
-        KeyedDiffRemovedHunk { hunk_key: key, from: from } =>
+        std.change.KeyedDiffRemovedHunk { hunk_key: key, from: from } =>
           match find_room(rooms: acc.rooms, identity: key) {
-            Absent => ApplyAcc { rooms: acc.rooms, refusal: Present { value: VariantTargetMissing { identity: key } } }
-            Present { value: current } =>
-              if space_eq(a: current.space, b: from) {
+            std.optional.Absent => ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: VariantTargetMissing { identity: key } } }
+            std.optional.Present { value: current } =>
+              if std.orthogonal_topology.space_eq(a: current.space, b: from) {
                 ApplyAcc { rooms: without_identity(rooms: acc.rooms, identity: key), refusal: none }
               } else {
-                ApplyAcc { rooms: acc.rooms, refusal: Present { value: VariantBaseChanged { identity: key } } }
+                ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: VariantBaseChanged { identity: key } } }
               }
           }
-        KeyedDiffModifiedHunk { hunk_key: key, from: from, to: to } =>
+        std.change.KeyedDiffModifiedHunk { hunk_key: key, from: from, to: to } =>
           match find_room(rooms: acc.rooms, identity: key) {
-            Absent => ApplyAcc { rooms: acc.rooms, refusal: Present { value: VariantTargetMissing { identity: key } } }
-            Present { value: current } =>
-              if space_eq(a: current.space, b: from) {
+            std.optional.Absent => ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: VariantTargetMissing { identity: key } } }
+            std.optional.Present { value: current } =>
+              if std.orthogonal_topology.space_eq(a: current.space, b: from) {
                 ApplyAcc { rooms: replace_identity(rooms: acc.rooms, identity: key, space: to), refusal: none }
               } else {
-                ApplyAcc { rooms: acc.rooms, refusal: Present { value: VariantBaseChanged { identity: key } } }
+                ApplyAcc { rooms: acc.rooms, refusal: std.optional.Present { value: VariantBaseChanged { identity: key } } }
               }
           }
       }
@@ -175,7 +159,7 @@ fn realize_variant(v: WorldVariant) -> WorldConstruction<World> {
   let applied = fold(v.delta.hunks, init: ApplyAcc { rooms: v.base.rooms, refusal: none }, f: (acc, h) =>
     apply_hunk(acc: acc, hunk: h))
   match applied.refusal {
-    Present { value: r } => WorldRefused { cause: r }
-    Absent => world(rooms: applied.rooms)
+    std.optional.Present { value: r } => WorldRefused { cause: r }
+    std.optional.Absent => world(rooms: applied.rooms)
   }
 }

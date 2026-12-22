@@ -1,50 +1,38 @@
 module extdeps.languages.yaml.ingest
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.types { Char }
-import std.error_primitives { Ok, Err }
-import std.unicode.scalar { SurrogateCodePoint, CodePointOutOfRange, from_code_point }
-import extdeps.languages.yaml.types {
-  YamlValue, YamlKeyValue,
-  YamlNull, YamlBool, YamlInt, YamlFloat, YamlString, YamlSequence, YamlMapping
-}
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "yaml.org/spec/1.2.2/"
   }
 }
 
 type YamlIngestResult
-  = IngestedYaml { value: YamlValue }
+  = IngestedYaml { value: extdeps.languages.yaml.types.YamlValue }
   | YamlIngestRejected { line: Int, reason: String }
 
 type YamlScalarResult
-  = ReadYamlScalar { value: YamlValue }
+  = ReadYamlScalar { value: extdeps.languages.yaml.types.YamlValue }
   | YamlScalarRefused { reason: String }
 
 data yaml_refused_text: String = "\u{0}\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{B}\u{C}\u{D}\u{E}\u{F}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1A}\u{1B}\u{1C}\u{1D}\u{1E}\u{1F}\u{7F}\u{80}\u{81}\u{82}\u{83}\u{84}\u{85}\u{86}\u{87}\u{88}\u{89}\u{8A}\u{8B}\u{8C}\u{8D}\u{8E}\u{8F}\u{90}\u{91}\u{92}\u{93}\u{94}\u{95}\u{96}\u{97}\u{98}\u{99}\u{9A}\u{9B}\u{9C}\u{9D}\u{9E}\u{9F}\u{A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}\u{FFFE}\u{FFFF}"
 
 type YamlRefusedCharacter { cp: Int, spelled: String }
 
-data yaml_refused_rows: List<YamlRefusedCharacter> = map(enumerate(chars(text: yaml_refused_text)), pair => YamlRefusedCharacter { cp: pair.second, spelled: substring(s: yaml_refused_text, start: pair.first, end: pair.first + 1) })
+data yaml_refused_rows: List<YamlRefusedCharacter> = map(enumerate(std.host_text.chars(text: yaml_refused_text)), pair => YamlRefusedCharacter { cp: pair.second, spelled: substring(s: yaml_refused_text, start: pair.first, end: pair.first + 1) })
 
 fn yaml_first_refused(text: String) -> YamlRefusedCharacter? {
   fold(yaml_refused_rows, init: none, f: (acc, r) => match acc {
-    Present { value: found } => Present { value: found }
-    Absent => if string_contains(s: text, pattern: r.spelled) { Present { value: r } } else { none }
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent => if string_contains(s: text, pattern: r.spelled) { std.optional.Present { value: r } } else { none }
   })
 }
 
 fn yaml_line_containing(lines: List<String>, pattern: String, index: Int) -> Int {
   match get(xs: lines, index: index) {
-    Absent => 0
-    Present { value: raw } => if string_contains(s: raw, pattern: pattern) { index + 1 } else { yaml_line_containing(lines: lines, pattern: pattern, index: index + 1) }
+    std.optional.Absent => 0
+    std.optional.Present { value: raw } => if string_contains(s: raw, pattern: pattern) { index + 1 } else { yaml_line_containing(lines: lines, pattern: pattern, index: index + 1) }
   }
 }
 
@@ -62,14 +50,14 @@ fn yaml_hex_text(n: Int, width: Int) -> String {
   }
 }
 
-data yaml_core_schema_words: Map<String, YamlValue> = {
-  "null": YamlNull, "Null": YamlNull, "NULL": YamlNull, "~": YamlNull,
-  "true": YamlBool { value: true }, "True": YamlBool { value: true }, "TRUE": YamlBool { value: true },
-  "false": YamlBool { value: false }, "False": YamlBool { value: false }, "FALSE": YamlBool { value: false },
-  ".inf": YamlFloat { lexeme: ".inf" }, ".Inf": YamlFloat { lexeme: ".Inf" }, ".INF": YamlFloat { lexeme: ".INF" },
-  "+.inf": YamlFloat { lexeme: "+.inf" }, "+.Inf": YamlFloat { lexeme: "+.Inf" }, "+.INF": YamlFloat { lexeme: "+.INF" },
-  "-.inf": YamlFloat { lexeme: "-.inf" }, "-.Inf": YamlFloat { lexeme: "-.Inf" }, "-.INF": YamlFloat { lexeme: "-.INF" },
-  ".nan": YamlFloat { lexeme: ".nan" }, ".NaN": YamlFloat { lexeme: ".NaN" }, ".NAN": YamlFloat { lexeme: ".NAN" }
+data yaml_core_schema_words: Map<String, extdeps.languages.yaml.types.YamlValue> = {
+  "null": extdeps.languages.yaml.types.YamlNull, "Null": extdeps.languages.yaml.types.YamlNull, "NULL": extdeps.languages.yaml.types.YamlNull, "~": extdeps.languages.yaml.types.YamlNull,
+  "true": extdeps.languages.yaml.types.YamlBool { value: true }, "True": extdeps.languages.yaml.types.YamlBool { value: true }, "TRUE": extdeps.languages.yaml.types.YamlBool { value: true },
+  "false": extdeps.languages.yaml.types.YamlBool { value: false }, "False": extdeps.languages.yaml.types.YamlBool { value: false }, "FALSE": extdeps.languages.yaml.types.YamlBool { value: false },
+  ".inf": extdeps.languages.yaml.types.YamlFloat { lexeme: ".inf" }, ".Inf": extdeps.languages.yaml.types.YamlFloat { lexeme: ".Inf" }, ".INF": extdeps.languages.yaml.types.YamlFloat { lexeme: ".INF" },
+  "+.inf": extdeps.languages.yaml.types.YamlFloat { lexeme: "+.inf" }, "+.Inf": extdeps.languages.yaml.types.YamlFloat { lexeme: "+.Inf" }, "+.INF": extdeps.languages.yaml.types.YamlFloat { lexeme: "+.INF" },
+  "-.inf": extdeps.languages.yaml.types.YamlFloat { lexeme: "-.inf" }, "-.Inf": extdeps.languages.yaml.types.YamlFloat { lexeme: "-.Inf" }, "-.INF": extdeps.languages.yaml.types.YamlFloat { lexeme: "-.INF" },
+  ".nan": extdeps.languages.yaml.types.YamlFloat { lexeme: ".nan" }, ".NaN": extdeps.languages.yaml.types.YamlFloat { lexeme: ".NaN" }, ".NAN": extdeps.languages.yaml.types.YamlFloat { lexeme: ".NAN" }
 }
 
 data yaml_decimal_digits: String = "0123456789"
@@ -124,30 +112,30 @@ fn yaml_is_core_float(s: String) -> Bool {
   }
 }
 
-fn yaml_resolve_numeric(s: String) -> YamlValue {
+fn yaml_resolve_numeric(s: String) -> extdeps.languages.yaml.types.YamlValue {
   match parse_int(s: s) {
-    Present { value: _ } => YamlInt { lexeme: s }
-    Absent => yaml_resolve_numeric_grammar(s: s)
+    std.optional.Present { value: _ } => extdeps.languages.yaml.types.YamlInt { lexeme: s }
+    std.optional.Absent => yaml_resolve_numeric_grammar(s: s)
   }
 }
 
-fn yaml_resolve_numeric_grammar(s: String) -> YamlValue {
+fn yaml_resolve_numeric_grammar(s: String) -> extdeps.languages.yaml.types.YamlValue {
   if yaml_is_core_int(s: s) {
-    YamlInt { lexeme: s }
+    extdeps.languages.yaml.types.YamlInt { lexeme: s }
   } else if yaml_is_core_float(s: s) {
-    YamlFloat { lexeme: s }
+    extdeps.languages.yaml.types.YamlFloat { lexeme: s }
   } else {
     match map_get(yaml_core_schema_words, s) {
-      Present { value: v } => v
-      Absent => YamlString { value: s }
+      std.optional.Present { value: v } => v
+      std.optional.Absent => extdeps.languages.yaml.types.YamlString { value: s }
     }
   }
 }
 
-fn yaml_resolve_plain(s: String) -> YamlValue {
+fn yaml_resolve_plain(s: String) -> extdeps.languages.yaml.types.YamlValue {
   match map_get(yaml_core_schema_words, s) {
-    Present { value: v } => v
-    Absent => if string_contains(s: yaml_numeric_starts, pattern: substring(s: s, start: 0, end: 1)) { yaml_resolve_numeric(s: s) } else { YamlString { value: s } }
+    std.optional.Present { value: v } => v
+    std.optional.Absent => if string_contains(s: yaml_numeric_starts, pattern: substring(s: s, start: 0, end: 1)) { yaml_resolve_numeric(s: s) } else { extdeps.languages.yaml.types.YamlString { value: s } }
   }
 }
 
@@ -186,7 +174,7 @@ fn yaml_plain_key_refusal(k: String) -> String {
 }
 
 fn yaml_string_reads_back_plain(s: String) -> Bool {
-  if (s == "") || (trim(s) != s) || string_contains(s: s, pattern: "\n") {
+  if (s == "") || (std.algebra.trim(s) != s) || string_contains(s: s, pattern: "\n") {
     false
   } else if string_contains(s: yaml_value_special_starts, pattern: substring(s: s, start: 0, end: 1)) && !yaml_indicator_opens_plain(v: s) {
     false
@@ -194,19 +182,19 @@ fn yaml_string_reads_back_plain(s: String) -> Bool {
     false
   } else {
     match yaml_resolve_plain(s: s) {
-      YamlString { value: _ } => true
-      YamlNull => false
-      YamlBool { value: _ } => false
-      YamlInt { lexeme: _ } => false
-      YamlFloat { lexeme: _ } => false
-      YamlSequence { elements: _ } => false
-      YamlMapping { entries: _ } => false
+      extdeps.languages.yaml.types.YamlString { value: _ } => true
+      extdeps.languages.yaml.types.YamlNull => false
+      extdeps.languages.yaml.types.YamlBool { value: _ } => false
+      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => false
+      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => false
+      extdeps.languages.yaml.types.YamlSequence { elements: _ } => false
+      extdeps.languages.yaml.types.YamlMapping { entries: _ } => false
     }
   }
 }
 
 fn yaml_string_reads_back_as_plain_key(k: String) -> Bool {
-  (trim(k) == k) && !string_contains(s: k, pattern: "\n") && (yaml_plain_key_refusal(k: k) == "") && !string_contains(s: k, pattern: ": ") && !ends_with(s: k, suffix: ":")
+  (std.algebra.trim(k) == k) && !string_contains(s: k, pattern: "\n") && (yaml_plain_key_refusal(k: k) == "") && !string_contains(s: k, pattern: ": ") && !ends_with(s: k, suffix: ":")
 }
 
 fn yaml_single_quoted(v: String) -> YamlScalarResult {
@@ -217,7 +205,7 @@ fn yaml_single_quoted(v: String) -> YamlScalarResult {
     if string_contains(s: replace(inner, "''", ""), pattern: "'") {
       YamlScalarRefused { reason: "a lone `'` ends a single-quoted scalar before the end of the value (write `''` for a quote)" }
     } else {
-      ReadYamlScalar { value: YamlString { value: replace(inner, "''", "'") } }
+      ReadYamlScalar { value: extdeps.languages.yaml.types.YamlString { value: replace(inner, "''", "'") } }
     }
   }
 }
@@ -238,8 +226,8 @@ fn yaml_hex_value(s: String, i: Int, acc: Int) -> Int {
     acc
   } else {
     match map_get(yaml_hex_values, char_at(s, i)) {
-      Present { value: d } => yaml_hex_value(s: s, i: i + 1, acc: (acc * 16) + d)
-      Absent => -1
+      std.optional.Present { value: d } => yaml_hex_value(s: s, i: i + 1, acc: (acc * 16) + d)
+      std.optional.Absent => -1
     }
   }
 }
@@ -255,7 +243,7 @@ fn yaml_double_quoted(v: String) -> YamlScalarResult {
       if string_contains(s: inner, pattern: "\"") {
         YamlScalarRefused { reason: yaml_unescaped_quote_reason }
       } else {
-        ReadYamlScalar { value: YamlString { value: inner } }
+        ReadYamlScalar { value: extdeps.languages.yaml.types.YamlString { value: inner } }
       }
     } else {
       yaml_double_quoted_pieces(pieces: split(s: inner, delimiter: "\\"), index: 0, escape: false, acc: [])
@@ -265,8 +253,8 @@ fn yaml_double_quoted(v: String) -> YamlScalarResult {
 
 fn yaml_double_quoted_pieces(pieces: List<String>, index: Int, escape: Bool, acc: List<String>) -> YamlScalarResult {
   match get(xs: pieces, index: index) {
-    Absent => ReadYamlScalar { value: YamlString { value: join(acc, "") } }
-    Present { value: p } =>
+    std.optional.Absent => ReadYamlScalar { value: extdeps.languages.yaml.types.YamlString { value: join(acc, "") } }
+    std.optional.Present { value: p } =>
       if !escape {
         if string_contains(s: p, pattern: "\"") {
           YamlScalarRefused { reason: yaml_unescaped_quote_reason }
@@ -290,8 +278,8 @@ fn yaml_double_quoted_escape(pieces: List<String>, index: Int, p: String, acc: L
   let width = if c == "x" { 2 } else if c == "u" { 4 } else if c == "U" { 8 } else { 0 }
   if width == 0 {
     match map_get(yaml_double_quoted_escapes, c) {
-      Absent => YamlScalarRefused { reason: join(["`\\", c, "` is not a YAML escape (section 5.7)"], "") }
-      Present { value: cp } => yaml_double_quoted_scalar(pieces: pieces, index: index, escape: c, cp: cp, rest: substring(s: p, start: 1, end: p.length()), acc: acc)
+      std.optional.Absent => YamlScalarRefused { reason: join(["`\\", c, "` is not a YAML escape (section 5.7)"], "") }
+      std.optional.Present { value: cp } => yaml_double_quoted_scalar(pieces: pieces, index: index, escape: c, cp: cp, rest: substring(s: p, start: 1, end: p.length()), acc: acc)
     }
   } else if p.length() < width + 1 {
     YamlScalarRefused { reason: join(["`\\", c, "` needs ", to_string(width), " hexadecimal digits"], "") }
@@ -306,11 +294,11 @@ fn yaml_double_quoted_escape(pieces: List<String>, index: Int, p: String, acc: L
 }
 
 fn yaml_double_quoted_scalar(pieces: List<String>, index: Int, escape: String, cp: Int, rest: String, acc: List<String>) -> YamlScalarResult {
-  match from_code_point(cp: cp) {
-    Ok { value: text } => yaml_double_quoted_rest(pieces: pieces, index: index, rest: rest, acc: concat(acc, [text]))
-    Err { value: SurrogateCodePoint { code_point: _ } } =>
+  match std.unicode.scalar.from_code_point(cp: cp) {
+    std.error_primitives.Ok { value: text } => yaml_double_quoted_rest(pieces: pieces, index: index, rest: rest, acc: concat(acc, [text]))
+    std.error_primitives.Err { value: std.unicode.scalar.SurrogateCodePoint { code_point: _ } } =>
       YamlScalarRefused { reason: join(["`\\", escape, "` names a surrogate code point, not a Unicode scalar value (sections 5.1, 5.7)"], "") }
-    Err { value: CodePointOutOfRange { code_point: _ } } =>
+    std.error_primitives.Err { value: std.unicode.scalar.CodePointOutOfRange { code_point: _ } } =>
       YamlScalarRefused { reason: join(["`\\", escape, "` is past U+10FFFF, not a Unicode scalar value (sections 5.1, 5.7)"], "") }
   }
 }
@@ -359,11 +347,11 @@ fn yaml_flow_entry(e: String) -> YamlScalarResult {
   }
 }
 
-fn yaml_flow_entries(entries: List<String>, index: Int, acc: List<YamlValue>) -> YamlScalarResult {
+fn yaml_flow_entries(entries: List<String>, index: Int, acc: List<extdeps.languages.yaml.types.YamlValue>) -> YamlScalarResult {
   match get(xs: entries, index: index) {
-    Absent => ReadYamlScalar { value: YamlSequence { elements: acc } }
-    Present { value: e } =>
-      match yaml_flow_entry(e: trim(e)) {
+    std.optional.Absent => ReadYamlScalar { value: extdeps.languages.yaml.types.YamlSequence { elements: acc } }
+    std.optional.Present { value: e } =>
+      match yaml_flow_entry(e: std.algebra.trim(e)) {
         ReadYamlScalar { value: x } => yaml_flow_entries(entries: entries, index: index + 1, acc: concat(acc, [x]))
         YamlScalarRefused { reason: r } => YamlScalarRefused { reason: r }
       }
@@ -397,9 +385,9 @@ fn yaml_flow_sequence(v: String) -> YamlScalarResult {
   if !ends_with(s: v, suffix: "]") {
     YamlScalarRefused { reason: "a flow sequence must close on its own line with nothing after `]` (multi-line flow collections and trailing comments are outside the supported subset)" }
   } else {
-    let inner = trim(substring(s: v, start: 1, end: v.length() - 1))
+    let inner = std.algebra.trim(substring(s: v, start: 1, end: v.length() - 1))
     if inner == "" {
-      ReadYamlScalar { value: YamlSequence { elements: [] } }
+      ReadYamlScalar { value: extdeps.languages.yaml.types.YamlSequence { elements: [] } }
     } else if string_contains(s: inner, pattern: "\"") || string_contains(s: inner, pattern: "'") {
       yaml_flow_entries(entries: yaml_flow_split(s: inner, i: 0, start: 0, quote: "", at_entry_start: true, acc: []), index: 0, acc: [])
     } else if yaml_flow_inner_is_plain(inner: inner) {
@@ -420,19 +408,19 @@ fn yaml_flow_inner_is_plain(inner: String) -> Bool {
 }
 
 fn yaml_flow_plain_sequence(inner: String) -> YamlScalarResult {
-  let reads = map(split(s: inner, delimiter: ","), e => yaml_flow_plain_entry(e: trim(e)))
+  let reads = map(split(s: inner, delimiter: ","), e => yaml_flow_plain_entry(e: std.algebra.trim(e)))
   let elements = flat_map(reads, r => match r { ReadYamlScalar { value: v } => [v]  YamlScalarRefused { reason: _ } => [] })
   if (elements |> count) != (reads |> count) {
     yaml_first_scalar_refusal(reads: reads, index: 0)
   } else {
-    ReadYamlScalar { value: YamlSequence { elements: elements } }
+    ReadYamlScalar { value: extdeps.languages.yaml.types.YamlSequence { elements: elements } }
   }
 }
 
 fn yaml_first_scalar_refusal(reads: List<YamlScalarResult>, index: Int) -> YamlScalarResult {
   match get(xs: reads, index: index) {
-    Absent => YamlScalarRefused { reason: "a flow sequence counted fewer accepted entries than entries but no entry reading refused; the sequence's reading is inconsistent and is refused rather than passed" }
-    Present { value: r } =>
+    std.optional.Absent => YamlScalarRefused { reason: "a flow sequence counted fewer accepted entries than entries but no entry reading refused; the sequence's reading is inconsistent and is refused rather than passed" }
+    std.optional.Present { value: r } =>
       match r {
         YamlScalarRefused { reason: why } => YamlScalarRefused { reason: why }
         ReadYamlScalar { value: _ } => yaml_first_scalar_refusal(reads: reads, index: index + 1)
@@ -445,8 +433,8 @@ fn yaml_flow_plain_entry(e: String) -> YamlScalarResult {
     yaml_flow_entry(e: e)
   } else {
     match map_get(yaml_value_start_class, substring(s: e, start: 0, end: 1)) {
-      Absent => ReadYamlScalar { value: YamlString { value: e } }
-      Present { value: cls } =>
+      std.optional.Absent => ReadYamlScalar { value: extdeps.languages.yaml.types.YamlString { value: e } }
+      std.optional.Present { value: cls } =>
         if cls != 1 {
           ReadYamlScalar { value: yaml_resolve_plain(s: e) }
         } else if yaml_indicator_opens_plain(v: e) {
@@ -480,15 +468,15 @@ data yaml_max_indent: Int = yaml_spaces.length()
 
 fn yaml_first_nonempty(lines: List<String>, index: Int) -> Int {
   match get(xs: lines, index: index) {
-    Absent => index
-    Present { value: l } => if l == "" { yaml_first_nonempty(lines: lines, index: index + 1) } else { index }
+    std.optional.Absent => index
+    std.optional.Present { value: l } => if l == "" { yaml_first_nonempty(lines: lines, index: index + 1) } else { index }
   }
 }
 
 fn yaml_literal_end(lines: List<String>, index: Int, prefix: String) -> Int {
   match get(xs: lines, index: index) {
-    Absent => index
-    Present { value: l } => if (l == "") || starts_with(s: l, prefix: prefix) { yaml_literal_end(lines: lines, index: index + 1, prefix: prefix) } else { index }
+    std.optional.Absent => index
+    std.optional.Present { value: l } => if (l == "") || starts_with(s: l, prefix: prefix) { yaml_literal_end(lines: lines, index: index + 1, prefix: prefix) } else { index }
   }
 }
 
@@ -513,13 +501,13 @@ fn yaml_literal_text(body: String, prefix: String) -> String {
 
 fn yaml_block_scalar(header: String, cont: String, col: Int) -> YamlBlockResult {
   match map_get(yaml_block_scalar_chomping, header) {
-    Absent => YamlBlockRefused { line: 0, reason: join(["the block scalar header `", header, "` is outside the supported subset (only `|`, `|-` and `|+`, with no indentation indicator and no comment)"], "") }
-    Present { value: chomping } => yaml_literal_body(chomping: chomping, cont: cont, col: col)
+    std.optional.Absent => YamlBlockRefused { line: 0, reason: join(["the block scalar header `", header, "` is outside the supported subset (only `|`, `|-` and `|+`, with no indentation indicator and no comment)"], "") }
+    std.optional.Present { value: chomping } => yaml_literal_body(chomping: chomping, cont: cont, col: col)
   }
 }
 
 fn yaml_line_lead(line: String) -> Int {
-  line.length() - trim(line).length()
+  line.length() - std.algebra.trim(line).length()
 }
 
 fn yaml_empty_line_count(text: String) -> Int {
@@ -538,7 +526,7 @@ fn yaml_literal_body(chomping: String, cont: String, col: Int) -> YamlBlockResul
     let prefix = substring(s: yaml_spaces, start: 0, end: lead)
     let blanks = if string_contains(s: concat(cont, "\n"), pattern: "\n\n") { yaml_empty_line_count(text: cont) } else { 0 }
     if (split(s: concat("\n", cont), delimiter: concat("\n", prefix)) |> count) - 1 + blanks == (lines |> count) {
-      YamlBlockParsed { value: YamlString { value: yaml_chomp(chomping: chomping, text: yaml_literal_text(body: cont, prefix: prefix)) } }
+      YamlBlockParsed { value: extdeps.languages.yaml.types.YamlString { value: yaml_chomp(chomping: chomping, text: yaml_literal_text(body: cont, prefix: prefix)) } }
     } else {
       yaml_literal_general(chomping: chomping, cont: cont, col: col, lines: lines)
     }
@@ -546,50 +534,50 @@ fn yaml_literal_body(chomping: String, cont: String, col: Int) -> YamlBlockResul
 }
 
 fn yaml_literal_general(chomping: String, cont: String, col: Int, lines: List<String>) -> YamlBlockResult {
-  let first = match get(xs: lines, index: yaml_first_nonempty(lines: lines, index: 0)) { Present { value: l } => l  Absent => "" }
+  let first = match get(xs: lines, index: yaml_first_nonempty(lines: lines, index: 0)) { std.optional.Present { value: l } => l  std.optional.Absent => "" }
   let content_indent = yaml_indent_of(line: first)
   if (cont == "") || (first == "") || (content_indent <= col) {
     if chomping == "keep" {
       YamlBlockRefused { line: 0, reason: "a keep-chomped (`|+`) block scalar with no content line is outside the supported subset" }
     } else {
-      yaml_scalar_with_cont(value: YamlString { value: "" }, cont: cont)
+      yaml_scalar_with_cont(value: extdeps.languages.yaml.types.YamlString { value: "" }, cont: cont)
     }
   } else if content_indent > yaml_max_indent {
     YamlBlockRefused { line: 1, reason: "block scalar content indented past 64 columns is outside the supported subset" }
   } else {
     let prefix = substring(s: yaml_spaces, start: 0, end: content_indent)
     let end = yaml_literal_end(lines: lines, index: 0, prefix: prefix)
-    match yaml_scalar_with_cont(value: YamlNull, cont: join(lines.skip(n: end), "\n")) {
+    match yaml_scalar_with_cont(value: extdeps.languages.yaml.types.YamlNull, cont: join(lines.skip(n: end), "\n")) {
       YamlBlockRefused { line: l, reason: r } => YamlBlockRefused { line: end + l, reason: r }
       YamlBlockParsed { value: _ } =>
-        YamlBlockParsed { value: YamlString { value: yaml_chomp(chomping: chomping, text: yaml_literal_text(body: join(lines.take(n: end), "\n"), prefix: prefix)) } }
+        YamlBlockParsed { value: extdeps.languages.yaml.types.YamlString { value: yaml_chomp(chomping: chomping, text: yaml_literal_text(body: join(lines.take(n: end), "\n"), prefix: prefix)) } }
     }
   }
 }
 
 type YamlBlockResult
-  = YamlBlockParsed { value: YamlValue }
+  = YamlBlockParsed { value: extdeps.languages.yaml.types.YamlValue }
   | YamlBlockRefused { line: Int, reason: String }
 
 type YamlEntryRead
-  = YamlEntryAccepted { entry: YamlKeyValue }
+  = YamlEntryAccepted { entry: extdeps.languages.yaml.types.YamlKeyValue }
   | YamlEntryRefused { line: Int, reason: String }
 
 data yaml_line_join_mark: String = "\u{1}"
 
 fn yaml_is_ignorable_line(l: String) -> Bool {
-  let t = trim(l)
+  let t = std.algebra.trim(l)
   (t == "") || starts_with(s: t, prefix: "#")
 }
 
 fn yaml_first_content_offset(lines: List<String>, index: Int) -> Int {
   match get(xs: lines, index: index) {
-    Absent => -1
-    Present { value: l } => if yaml_is_ignorable_line(l: l) { yaml_first_content_offset(lines: lines, index: index + 1) } else { index }
+    std.optional.Absent => -1
+    std.optional.Present { value: l } => if yaml_is_ignorable_line(l: l) { yaml_first_content_offset(lines: lines, index: index + 1) } else { index }
   }
 }
 
-fn yaml_scalar_with_cont(value: YamlValue, cont: String) -> YamlBlockResult {
+fn yaml_scalar_with_cont(value: extdeps.languages.yaml.types.YamlValue, cont: String) -> YamlBlockResult {
   if cont == "" {
     YamlBlockParsed { value: value }
   } else {
@@ -681,7 +669,7 @@ fn yaml_one_chunk_block(text: String, n: Int, seq: Bool, base: Int) -> YamlBlock
 
 fn yaml_single_entry_block(c: String, n: Int, base: Int) -> YamlBlockResult {
   match yaml_entry(c: c, n: n) {
-    YamlEntryAccepted { entry: e } => YamlBlockParsed { value: YamlMapping { entries: [e] } }
+    YamlEntryAccepted { entry: e } => YamlBlockParsed { value: extdeps.languages.yaml.types.YamlMapping { entries: [e] } }
     YamlEntryRefused { line: l, reason: why } => YamlBlockRefused { line: base + l, reason: why }
   }
 }
@@ -696,7 +684,7 @@ fn yaml_map_block(chunks: List<String>, n: Int, base: Int) -> YamlBlockResult {
   if (entries |> count) != (chunks |> count) {
     yaml_first_entry_refusal(chunks: chunks, reads: reads, index: 0, line: base)
   } else if yaml_key_sequence_is_clean(keys: join(map(entries, e => e.key), yaml_key_separator), expected_count: entries |> count) {
-    YamlBlockParsed { value: YamlMapping { entries: entries } }
+    YamlBlockParsed { value: extdeps.languages.yaml.types.YamlMapping { entries: entries } }
   } else {
     yaml_map_block_keys(chunks: chunks, entries: entries, base: base)
   }
@@ -713,19 +701,19 @@ fn yaml_key_sequence_is_clean(keys: String, expected_count: Int) -> Bool {
   }
 }
 
-fn yaml_map_block_keys(chunks: List<String>, entries: List<YamlKeyValue>, base: Int) -> YamlBlockResult {
+fn yaml_map_block_keys(chunks: List<String>, entries: List<extdeps.languages.yaml.types.YamlKeyValue>, base: Int) -> YamlBlockResult {
   let keys = fold(entries, init: empty_map(), f: (m, e) => map_insert(m, e.key, true))
   if (map_keys(keys) |> count) != (entries |> count) {
     yaml_duplicate_key_refusal(chunks: chunks, entries: entries, index: 0, line: base, seen: empty_map())
   } else {
-    YamlBlockParsed { value: YamlMapping { entries: entries } }
+    YamlBlockParsed { value: extdeps.languages.yaml.types.YamlMapping { entries: entries } }
   }
 }
 
 fn yaml_first_entry_refusal(chunks: List<String>, reads: List<YamlEntryRead>, index: Int, line: Int) -> YamlBlockResult {
   match get(xs: reads, index: index) {
-    Absent => YamlBlockRefused { line: line, reason: "a mapping counted fewer accepted entries than chunks but no entry reading refused; the block's reading is inconsistent and is refused rather than passed" }
-    Present { value: r } =>
+    std.optional.Absent => YamlBlockRefused { line: line, reason: "a mapping counted fewer accepted entries than chunks but no entry reading refused; the block's reading is inconsistent and is refused rather than passed" }
+    std.optional.Present { value: r } =>
       match r {
         YamlEntryRefused { line: l, reason: why } => YamlBlockRefused { line: line + l, reason: why }
         YamlEntryAccepted { entry: _ } => yaml_first_entry_refusal(chunks: chunks, reads: reads, index: index + 1, line: line + yaml_line_count(c: yaml_chunk_at(chunks: chunks, index: index)))
@@ -734,13 +722,13 @@ fn yaml_first_entry_refusal(chunks: List<String>, reads: List<YamlEntryRead>, in
 }
 
 fn yaml_chunk_at(chunks: List<String>, index: Int) -> String {
-  match get(xs: chunks, index: index) { Present { value: c } => c  Absent => "" }
+  match get(xs: chunks, index: index) { std.optional.Present { value: c } => c  std.optional.Absent => "" }
 }
 
-fn yaml_duplicate_key_refusal(chunks: List<String>, entries: List<YamlKeyValue>, index: Int, line: Int, seen: Map<String, Bool>) -> YamlBlockResult {
+fn yaml_duplicate_key_refusal(chunks: List<String>, entries: List<extdeps.languages.yaml.types.YamlKeyValue>, index: Int, line: Int, seen: Map<String, Bool>) -> YamlBlockResult {
   match get(xs: entries, index: index) {
-    Absent => YamlBlockRefused { line: line, reason: "a mapping holds a key twice" }
-    Present { value: e } =>
+    std.optional.Absent => YamlBlockRefused { line: line, reason: "a mapping holds a key twice" }
+    std.optional.Present { value: e } =>
       if map_contains_key(seen, e.key) {
         YamlBlockRefused { line: line, reason: join(["duplicate mapping key `", e.key, "` (YAML requires the keys of a mapping to be unique)"], "") }
       } else {
@@ -755,14 +743,14 @@ fn yaml_seq_block(chunks: List<String>, n: Int, base: Int) -> YamlBlockResult {
   if (elements |> count) != (chunks |> count) {
     yaml_first_item_refusal(chunks: chunks, reads: reads, index: 0, line: base)
   } else {
-    YamlBlockParsed { value: YamlSequence { elements: elements } }
+    YamlBlockParsed { value: extdeps.languages.yaml.types.YamlSequence { elements: elements } }
   }
 }
 
 fn yaml_first_item_refusal(chunks: List<String>, reads: List<YamlBlockResult>, index: Int, line: Int) -> YamlBlockResult {
   match get(xs: reads, index: index) {
-    Absent => YamlBlockRefused { line: line, reason: "a sequence counted fewer accepted items than chunks but no item reading refused; the block's reading is inconsistent and is refused rather than passed" }
-    Present { value: r } =>
+    std.optional.Absent => YamlBlockRefused { line: line, reason: "a sequence counted fewer accepted items than chunks but no item reading refused; the block's reading is inconsistent and is refused rather than passed" }
+    std.optional.Present { value: r } =>
       match r {
         YamlBlockRefused { line: l, reason: why } => YamlBlockRefused { line: line + l, reason: why }
         YamlBlockParsed { value: _ } => yaml_first_item_refusal(chunks: chunks, reads: reads, index: index + 1, line: line + yaml_line_count(c: yaml_chunk_at(chunks: chunks, index: index)))
@@ -823,8 +811,8 @@ data yaml_key_start_class: Map<String, Int> = {
 
 fn yaml_key_start_leaves_fast_path(c0: String, k: String) -> Bool {
   match map_get(yaml_key_start_class, c0) {
-    Absent => false
-    Present { value: cls } => if cls == 1 { true } else { map_contains_key(yaml_core_schema_words, k) }
+    std.optional.Absent => false
+    std.optional.Present { value: cls } => if cls == 1 { true } else { map_contains_key(yaml_core_schema_words, k) }
   }
 }
 
@@ -832,7 +820,7 @@ fn yaml_key_leaves_fast_path(k: String) -> Bool {
   if yaml_key_start_leaves_fast_path(c0: substring(s: k, start: 0, end: 1), k: k) {
     true
   } else {
-    trim(k) != k
+    std.algebra.trim(k) != k
   }
 }
 
@@ -852,14 +840,14 @@ fn yaml_entry(c: String, n: Int) -> YamlEntryRead {
         yaml_entry_general(c: c, n: n)
       } else {
         match map_get(yaml_value_start_class, substring(s: v, start: 0, end: 1)) {
-          Absent => YamlEntryAccepted { entry: YamlKeyValue { key: k, value: YamlString { value: v } } }
-          Present { value: cls } =>
+          std.optional.Absent => YamlEntryAccepted { entry: extdeps.languages.yaml.types.YamlKeyValue { key: k, value: extdeps.languages.yaml.types.YamlString { value: v } } }
+          std.optional.Present { value: cls } =>
             if cls == 1 {
               yaml_entry_indicator_value(c: c, n: n, k: k, v: v)
             } else if cls == 2 {
-              YamlEntryAccepted { entry: YamlKeyValue { key: k, value: yaml_resolve_numeric(s: v) } }
+              YamlEntryAccepted { entry: extdeps.languages.yaml.types.YamlKeyValue { key: k, value: yaml_resolve_numeric(s: v) } }
             } else {
-              YamlEntryAccepted { entry: YamlKeyValue { key: k, value: yaml_resolve_plain(s: v) } }
+              YamlEntryAccepted { entry: extdeps.languages.yaml.types.YamlKeyValue { key: k, value: yaml_resolve_plain(s: v) } }
             }
         }
       }
@@ -949,9 +937,9 @@ fn yaml_entry_general(c: String, n: Int) -> YamlEntryRead {
     let parts = split(s: f, delimiter: ": ")
     let k = join(parts.take(n: 1), "")
     if (parts |> count) > 1 {
-      yaml_keyed_entry(k: trim(k), v: substring(s: f, start: k.length() + 2, end: f.length()), cont: cont, n: n)
+      yaml_keyed_entry(k: std.algebra.trim(k), v: substring(s: f, start: k.length() + 2, end: f.length()), cont: cont, n: n)
     } else if ends_with(s: f, suffix: ":") {
-      yaml_keyed_entry(k: trim(substring(s: f, start: 0, end: f.length() - 1)), v: "", cont: cont, n: n)
+      yaml_keyed_entry(k: std.algebra.trim(substring(s: f, start: 0, end: f.length() - 1)), v: "", cont: cont, n: n)
     } else {
       yaml_entry_refused(line: 0, reason: yaml_not_an_entry_reason(t: f))
     }
@@ -969,7 +957,7 @@ fn yaml_keyed_entry(k: String, v: String, cont: String, n: Int) -> YamlEntryRead
 
 fn yaml_entry_value(k: String, r: YamlBlockResult) -> YamlEntryRead {
   match r {
-    YamlBlockParsed { value: x } => YamlEntryAccepted { entry: YamlKeyValue { key: k, value: x } }
+    YamlBlockParsed { value: x } => YamlEntryAccepted { entry: extdeps.languages.yaml.types.YamlKeyValue { key: k, value: x } }
     YamlBlockRefused { line: l, reason: why } => yaml_entry_refused(line: l, reason: why)
   }
 }
@@ -994,13 +982,13 @@ fn yaml_quoted_key_entry(f: String, cont: String, n: Int) -> YamlEntryRead {
       YamlScalarRefused { reason: why } => yaml_entry_refused(line: 0, reason: why)
       ReadYamlScalar { value: decoded } =>
         match decoded {
-          YamlString { value: k } => yaml_entry_value(k: k, r: yaml_value(v: trim(substring(s: rest, start: 1, end: rest.length())), cont: cont, col: n, same_col_seq: true))
-          YamlNull => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
-          YamlBool { value: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
-          YamlInt { lexeme: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
-          YamlFloat { lexeme: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
-          YamlSequence { elements: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
-          YamlMapping { entries: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlString { value: k } => yaml_entry_value(k: k, r: yaml_value(v: std.algebra.trim(substring(s: rest, start: 1, end: rest.length())), cont: cont, col: n, same_col_seq: true))
+          extdeps.languages.yaml.types.YamlNull => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlBool { value: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlInt { lexeme: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlSequence { elements: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
+          extdeps.languages.yaml.types.YamlMapping { entries: _ } => yaml_entry_refused(line: 0, reason: "a quoted key did not decode to a string")
         }
     }
   }
@@ -1012,7 +1000,7 @@ fn yaml_value(v: String, cont: String, col: Int, same_col_seq: Bool) -> YamlBloc
   } else {
     let c0 = substring(s: v, start: 0, end: 1)
     if string_contains(s: " \t", pattern: c0) {
-      yaml_value(v: trim(v), cont: cont, col: col, same_col_seq: same_col_seq)
+      yaml_value(v: std.algebra.trim(v), cont: cont, col: col, same_col_seq: same_col_seq)
     } else if !string_contains(s: yaml_value_special_starts, pattern: c0) {
       yaml_plain_value(v: v, cont: cont)
     } else if !string_contains(s: "-?:", pattern: c0) {
@@ -1045,7 +1033,7 @@ fn yaml_special_value(v: String, c0: String, cont: String, col: Int) -> YamlBloc
   } else if c0 == "|" {
     yaml_block_scalar(header: v, cont: cont, col: col)
   } else if v == "{}" {
-    yaml_scalar_with_cont(value: YamlMapping { entries: [] }, cont: cont)
+    yaml_scalar_with_cont(value: extdeps.languages.yaml.types.YamlMapping { entries: [] }, cont: cont)
   } else {
     YamlBlockRefused { line: 0, reason: yaml_indicator_refusal(c: c0) }
   }
@@ -1084,24 +1072,24 @@ fn yaml_nested(cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
 }
 
 fn yaml_content_indent(line: String) -> Int {
-  let t = trim(line)
+  let t = std.algebra.trim(line)
   if t == "" { -1 } else if starts_with(s: t, prefix: "#") { -1 } else { line.length() - t.length() }
 }
 
 fn yaml_line_opens_seq(line: String) -> Bool {
-  starts_with(s: concat(trim(line), " "), prefix: "- ")
+  starts_with(s: concat(std.algebra.trim(line), " "), prefix: "- ")
 }
 
 data yaml_unexpected_indentation_reason: String = "unexpected indentation: this line continues a scalar or sits between block levels (multi-line plain scalars and irregular indentation are outside the supported subset)"
 
 fn yaml_nested_general(cont: String, col: Int, same_col_seq: Bool) -> YamlBlockResult {
   if cont == "" {
-    YamlBlockParsed { value: YamlNull }
+    YamlBlockParsed { value: extdeps.languages.yaml.types.YamlNull }
   } else {
     let lines = split(s: cont, delimiter: "\n")
     let at = yaml_first_content_offset(lines: lines, index: 0)
     if at < 0 {
-      YamlBlockParsed { value: YamlNull }
+      YamlBlockParsed { value: extdeps.languages.yaml.types.YamlNull }
     } else {
       let block = if at == 0 { cont } else { join(lines.skip(n: at), "\n") }
       let m = yaml_indent_of(line: block)
@@ -1123,7 +1111,7 @@ fn yaml_item(c: String, n: Int) -> YamlBlockResult {
   } else if !starts_with(s: f, prefix: "- ") {
     YamlBlockRefused { line: 0, reason: "a block sequence's lines at its own indentation must all be `- ` items (a mapping entry cannot continue a sequence)" }
   } else {
-    let body = trim(substring(s: f, start: 2, end: f.length()))
+    let body = std.algebra.trim(substring(s: f, start: 2, end: f.length()))
     let skip = f.length() - body.length()
     if yaml_opens_mapping_entry(t: body) {
       yaml_block(text: substring(s: c, start: skip, end: c.length()), n: n + skip, seq: false, base: 0)
@@ -1164,9 +1152,9 @@ fn yaml_has_leading_tab(src: String) -> Bool {
 
 fn yaml_line_with_leading_tab(lines: List<String>, index: Int) -> Int {
   match get(xs: lines, index: index) {
-    Absent => 0
-    Present { value: l } =>
-      if string_contains(s: substring(s: l, start: 0, end: l.length() - trim(l).length()), pattern: "\t") { index + 1 } else { yaml_line_with_leading_tab(lines: lines, index: index + 1) }
+    std.optional.Absent => 0
+    std.optional.Present { value: l } =>
+      if string_contains(s: substring(s: l, start: 0, end: l.length() - std.algebra.trim(l).length()), pattern: "\t") { index + 1 } else { yaml_line_with_leading_tab(lines: lines, index: index + 1) }
   }
 }
 
@@ -1176,15 +1164,15 @@ fn yaml_has_trailing_whitespace(src: String) -> Bool {
 
 fn yaml_line_ending_in_whitespace(lines: List<String>, index: Int) -> Int {
   match get(xs: lines, index: index) {
-    Absent => 0
-    Present { value: l } => if ends_with(s: l, suffix: " ") || ends_with(s: l, suffix: "\t") { index + 1 } else { yaml_line_ending_in_whitespace(lines: lines, index: index + 1) }
+    std.optional.Absent => 0
+    std.optional.Present { value: l } => if ends_with(s: l, suffix: " ") || ends_with(s: l, suffix: "\t") { index + 1 } else { yaml_line_ending_in_whitespace(lines: lines, index: index + 1) }
   }
 }
 
 fn ingest_yaml_source(src: String) -> YamlIngestResult {
   match yaml_first_refused(text: src) {
-    Present { value: r } => YamlIngestRejected { line: yaml_line_containing(lines: yaml_source_lines(src: src), pattern: r.spelled, index: 0), reason: yaml_refused_character_reason(cp: r.cp) }
-    Absent =>
+    std.optional.Present { value: r } => YamlIngestRejected { line: yaml_line_containing(lines: yaml_source_lines(src: src), pattern: r.spelled, index: 0), reason: yaml_refused_character_reason(cp: r.cp) }
+    std.optional.Absent =>
       if yaml_has_leading_tab(src: src) {
         YamlIngestRejected { line: yaml_line_with_leading_tab(lines: yaml_source_lines(src: src), index: 0), reason: "a tab in a line's leading whitespace is outside the supported subset (YAML indents with spaces only; a literal line may not begin with a tab either)" }
       } else if yaml_has_trailing_whitespace(src: src) {

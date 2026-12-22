@@ -1,50 +1,44 @@
 module v2.test.claim.sorted_floor_search
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_at_optional }
-import std.types { Bool, List }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.integer { Int }
-import v2.std.sorted_floor { SortedFloorStrides, sorted_floor_position, sorted_floor_strides_empty, sorted_floor_strides_grown }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sfs_strides_for(keys: List<Int>) -> SortedFloorStrides {
-  fold_list(xs: keys, empty: sorted_floor_strides_empty(), cons: fn(acc, _) { sorted_floor_strides_grown(s: acc) })
+fn sfs_strides_for(keys: std.types.List<Int>) -> v2.std.sorted_floor.SortedFloorStrides {
+  std.algebra.fold_list(xs: keys, empty: v2.std.sorted_floor.sorted_floor_strides_empty(), cons: fn(acc, _) { v2.std.sorted_floor.sorted_floor_strides_grown(s: acc) })
 }
 
 type SfsScan {
   at: Int
-  found: Optional<Int>
+  found: std.optional.Optional<Int>
 }
 
-fn sfs_linear(keys: List<Int>, key: Int) -> Optional<Int> {
-  fold_list(xs: keys, empty: SfsScan { at: 0, found: optional_absent() }, cons: fn(acc, k) {
-    SfsScan { at: acc.at + 1, found: if k <= key { optional_present(value: acc.at) } else { acc.found } }
+fn sfs_linear(keys: std.types.List<Int>, key: Int) -> std.optional.Optional<Int> {
+  std.algebra.fold_list(xs: keys, empty: SfsScan { at: 0, found: std.optional.optional_absent() }, cons: fn(acc, k) {
+    SfsScan { at: acc.at + 1, found: if k <= key { std.optional.optional_present(value: acc.at) } else { acc.found } }
   }).found
 }
 
-fn sfs_same(a: Optional<Int>, b: Optional<Int>) -> Bool {
+fn sfs_same(a: std.optional.Optional<Int>, b: std.optional.Optional<Int>) -> Bool {
   match a {
-    Absent =>
+    std.optional.Absent =>
       match b {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-    Present { value: x } =>
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => x == y
+        std.optional.Absent => false
+        std.optional.Present { value: y } => x == y
       }
   }
 }
 
-fn sfs_agrees_everywhere(keys: List<Int>, lo: Int, hi: Int) -> Bool {
+fn sfs_agrees_everywhere(keys: std.types.List<Int>, lo: Int, hi: Int) -> Bool {
   let strides = sfs_strides_for(keys: keys)
-  let probes = fold_list(xs: keys, empty: [lo, hi], cons: fn(acc, k) { Cons { head: k - 1, tail: Cons { head: k, tail: Cons { head: k + 1, tail: acc } } } })
-  fold_list(xs: probes, empty: true, cons: fn(ok, key) {
+  let probes = std.algebra.fold_list(xs: keys, empty: [lo, hi], cons: fn(acc, k) { std.algebra.Cons { head: k - 1, tail: std.algebra.Cons { head: k, tail: std.algebra.Cons { head: k + 1, tail: acc } } } })
+  std.algebra.fold_list(xs: probes, empty: true, cons: fn(ok, key) {
     ok && sfs_same(
-      a: sorted_floor_position(strides: strides, key: key, key_at: fn(i) { list_at_optional(xs: keys, index: i) }),
+      a: v2.std.sorted_floor.sorted_floor_position(strides: strides, key: key, key_at: fn(i) { std.algebra.list_at_optional(xs: keys, index: i) }),
       b: sfs_linear(keys: keys, key: key)
     )
   })

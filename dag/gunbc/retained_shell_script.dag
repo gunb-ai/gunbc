@@ -1,35 +1,32 @@
 module gunbc.retained_shell_script
 
-import std.types { String, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.shell.exec { TransportScript, transport_script_seal }
 
 type RetainedShellScript {
   body: String
-  reason: NonEmptyStr
-  dissolves_to: DeclarationRef
+  reason: std.types.NonEmptyStr
+  dissolves_to: std.decl_ref.DeclarationRef
 }
 
-fn retained_shell_script_to_transport(rss: RetainedShellScript) -> TransportScript {
-  transport_script_seal(body: rss.body)
+fn retained_shell_script_to_transport(rss: RetainedShellScript) -> extdeps.shell.exec.TransportScript {
+  extdeps.shell.exec.transport_script_seal(body: rss.body)
 }
 
 fn retained_transport(
   body: String,
-  reason: NonEmptyStr,
-  dissolves_to: DeclarationRef,
-) -> TransportScript {
+  reason: std.types.NonEmptyStr,
+  dissolves_to: std.decl_ref.DeclarationRef,
+) -> extdeps.shell.exec.TransportScript {
   retained_shell_script_to_transport(
     rss: RetainedShellScript { body: body, reason: reason, dissolves_to: dissolves_to }
   )
 }
 
-data retained_srvn_takeover_ref: DeclarationRef = DeclarationRef {
+data retained_srvn_takeover_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.plans.fleet_subsumption_manual_gaps",
   decl_name: "fleet_subsumption_manual_gaps_plan",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-fn retained_runtime(body: String, reason: NonEmptyStr) -> TransportScript {
+fn retained_runtime(body: String, reason: std.types.NonEmptyStr) -> extdeps.shell.exec.TransportScript {
   retained_transport(body: body, reason: reason, dissolves_to: retained_srvn_takeover_ref)
 }

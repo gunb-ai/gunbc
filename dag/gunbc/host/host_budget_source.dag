@@ -1,50 +1,29 @@
 module gunbc.host.host_budget_source
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.measure { ByteSize, byte_size_count }
-import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
-import extdeps.linux.cgroup_v2 { kernel_provides_cgroup_v2 }
-import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.compute.user_work_standing {
-  UserWorkScopeStanding,
-  ExternallyBoundedExecutor,
-}
-import extdeps.linux.procfs {
-  ProcfsPath,
-  ProcSelfCgroup,
-  ProcfsAvailability,
-  ProcfsAvailable,
-  ProcfsAbsentOnKernel,
-  kernel_provides_procfs,
-  kernel_family_label,
-  procfs_path_literal,
-  procfs_availability,
-}
 
-data host_budget_source_authority_disposition: Disposition = Terminal {
+data host_budget_source_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Single authority for the inputs to the host memory PLANNING ceiling the v1 governor uses for scheduling. This is not an RSS cap. The observed values stay where measured (cgroup reads or sysctl); an operator environment value is separately a request that may narrow an observation but never replace or widen it. This module owns whether a source is observed, whether it is enforced, whether it is degraded, and how it renders."
 }
 
 type HostBudgetSource
-  = BudgetSourceCgroupMemoryHigh { cgroup_dir: NonEmptyStr }
-  | BudgetSourceCgroupMemoryMax { cgroup_dir: NonEmptyStr }
-  | BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: NonEmptyStr }
+  = BudgetSourceCgroupMemoryHigh { cgroup_dir: std.types.NonEmptyStr }
+  | BudgetSourceCgroupMemoryMax { cgroup_dir: std.types.NonEmptyStr }
+  | BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: std.types.NonEmptyStr }
   | BudgetSourceDarwinPhysicalMemory
 
-type HostBudgetObservation = HostBudgetObserved { source: HostBudgetSource, bytes: ByteSize }
+type HostBudgetObservation = HostBudgetObserved { source: HostBudgetSource, bytes: std.measure.ByteSize }
 
 type HostBudgetResolution
   = HostBudgetResolved {
-      effective_bytes: ByteSize,
-      requested_bytes: ByteSize?,
+      effective_bytes: std.measure.ByteSize,
+      requested_bytes: std.measure.ByteSize?,
       observation: HostBudgetObservation
     }
-  | HostBudgetDeclaredUnverified { requested_bytes: ByteSize, reason: NonEmptyStr }
-  | HostBudgetUnreadable { reason: NonEmptyStr }
-  | HostBudgetExternallyBounded { run_id: NonEmptyStr }
+  | HostBudgetDeclaredUnverified { requested_bytes: std.measure.ByteSize, reason: std.types.NonEmptyStr }
+  | HostBudgetUnreadable { reason: std.types.NonEmptyStr }
+  | HostBudgetExternallyBounded { run_id: std.types.NonEmptyStr }
 
-fn host_budget_resolution_bytes(r: HostBudgetResolution) -> ByteSize? {
+fn host_budget_resolution_bytes(r: HostBudgetResolution) -> std.measure.ByteSize? {
   match r {
     HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } => Present { value: b }
     HostBudgetDeclaredUnverified { requested_bytes: requested, reason: _ } => Present { value: requested }
@@ -55,12 +34,12 @@ fn host_budget_resolution_bytes(r: HostBudgetResolution) -> ByteSize? {
 
 fn host_budget_with_external_executor(
   resolution: HostBudgetResolution,
-  standing: UserWorkScopeStanding
+  standing: gunbc.compute.user_work_standing.UserWorkScopeStanding
 ) -> HostBudgetResolution {
   match resolution {
     HostBudgetUnreadable { reason: r } =>
       match standing {
-        ExternallyBoundedExecutor { run_id: id } =>
+        gunbc.compute.user_work_standing.ExternallyBoundedExecutor { run_id: id } =>
           HostBudgetExternallyBounded { run_id: id }
         _ => HostBudgetUnreadable { reason: r }
       }
@@ -72,7 +51,7 @@ fn host_budget_with_external_executor(
   }
 }
 
-fn host_budget_resolved_observation(source: HostBudgetSource, bytes: ByteSize) -> HostBudgetResolution {
+fn host_budget_resolved_observation(source: HostBudgetSource, bytes: std.measure.ByteSize) -> HostBudgetResolution {
   HostBudgetResolved {
     effective_bytes: bytes,
     requested_bytes: none,
@@ -80,15 +59,15 @@ fn host_budget_resolved_observation(source: HostBudgetSource, bytes: ByteSize) -
   }
 }
 
-fn host_budget_unreadable_on_kernel(kernel: KernelFamily) -> HostBudgetResolution {
+fn host_budget_unreadable_on_kernel(kernel: std.os.types.KernelFamily) -> HostBudgetResolution {
   HostBudgetUnreadable {
     reason: concat(
       "no host memory budget is readable on kernel family ",
       concat(
-        kernel_family_label(kernel: kernel) as String,
+        extdeps.linux.procfs.kernel_family_label(kernel: kernel) as String,
         ": no cgroup memory.high or memory.max binds this process, so the planning allowance is UNKNOWN. Refuse the run rather than admitting against the widest cap the consumer could have chosen — an unbounded resolve on an unbounded host is the OOM-kill this arm exists to prevent, and it is not a state an environment integer can rescue. The executor must expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling."
       )
-    ) as NonEmptyStr
+    ) as std.types.NonEmptyStr
   }
 }
 
@@ -111,7 +90,7 @@ fn host_budget_source_bounds_this_process(s: HostBudgetSource) -> Bool {
 }
 
 fn effective_planning_budget(
-  requested: ByteSize?,
+  requested: std.measure.ByteSize?,
   observation: HostBudgetObservation?
 ) -> HostBudgetResolution {
   match observation {
@@ -120,7 +99,7 @@ fn effective_planning_budget(
         HostBudgetObserved { source: source, bytes: observed_bytes } =>
           match requested {
             Present { value: wanted } => HostBudgetResolved {
-              effective_bytes: if byte_size_count(b: wanted) < byte_size_count(b: observed_bytes) { wanted } else { observed_bytes },
+              effective_bytes: if std.measure.byte_size_count(b: wanted) < std.measure.byte_size_count(b: observed_bytes) { wanted } else { observed_bytes },
               requested_bytes: requested,
               observation: HostBudgetObserved { source: source, bytes: observed_bytes }
             }
@@ -142,11 +121,11 @@ fn effective_planning_budget(
   }
 }
 
-fn host_budget_source_admissible_as_bound_on_kernel(s: HostBudgetSource, kernel: KernelFamily) -> Bool {
+fn host_budget_source_admissible_as_bound_on_kernel(s: HostBudgetSource, kernel: std.os.types.KernelFamily) -> Bool {
   if host_budget_source_bounds_this_process(s: s) {
     true
   } else {
-    !kernel_provides_cgroup_v2(kernel: kernel)
+    !extdeps.linux.cgroup_v2.kernel_provides_cgroup_v2(kernel: kernel)
   }
 }
 
@@ -159,21 +138,21 @@ fn host_budget_source_reads_procfs(s: HostBudgetSource) -> Bool {
   }
 }
 
-fn host_budget_source_label(s: HostBudgetSource) -> NonEmptyStr {
+fn host_budget_source_label(s: HostBudgetSource) -> std.types.NonEmptyStr {
   match s {
     BudgetSourceCgroupMemoryHigh { cgroup_dir: d } =>
-      concat("cgroup memory.high (", concat(d as String, ")")) as NonEmptyStr
+      concat("cgroup memory.high (", concat(d as String, ")")) as std.types.NonEmptyStr
     BudgetSourceCgroupMemoryMax { cgroup_dir: d } =>
-      concat("cgroup memory.max (", concat(d as String, ")")) as NonEmptyStr
+      concat("cgroup memory.max (", concat(d as String, ")")) as std.types.NonEmptyStr
     BudgetSourceCgroupV1HierarchicalMemoryLimit { cgroup_dir: d } =>
-      concat("cgroup v1 memory.stat hierarchical_memory_limit (", concat(d as String, ")")) as NonEmptyStr
+      concat("cgroup v1 memory.stat hierarchical_memory_limit (", concat(d as String, ")")) as std.types.NonEmptyStr
     BudgetSourceDarwinPhysicalMemory => "sysctl hw.memsize"
   }
 }
 
-fn host_budget_source_admissible_on_kernel(s: HostBudgetSource, kernel: KernelFamily) -> Bool {
+fn host_budget_source_admissible_on_kernel(s: HostBudgetSource, kernel: std.os.types.KernelFamily) -> Bool {
   if host_budget_source_reads_procfs(s: s) {
-    kernel_provides_procfs(kernel: kernel)
+    extdeps.linux.procfs.kernel_provides_procfs(kernel: kernel)
   } else {
     true
   }
@@ -184,12 +163,12 @@ type KernelBudgetSourcing
   | SourcedAtRuntimeOrRefused
   | UnmodeledPlatform
 
-fn kernel_budget_sourcing(kernel: KernelFamily) -> KernelBudgetSourcing {
+fn kernel_budget_sourcing(kernel: std.os.types.KernelFamily) -> KernelBudgetSourcing {
   match kernel {
-    Darwin => SourcedStatically { source: BudgetSourceDarwinPhysicalMemory }
-    Linux => SourcedAtRuntimeOrRefused
-    LinuxGuestOnWindows => SourcedAtRuntimeOrRefused
-    WindowsNt => UnmodeledPlatform
+    std.os.types.Darwin => SourcedStatically { source: BudgetSourceDarwinPhysicalMemory }
+    std.os.types.Linux => SourcedAtRuntimeOrRefused
+    std.os.types.LinuxGuestOnWindows => SourcedAtRuntimeOrRefused
+    std.os.types.WindowsNt => UnmodeledPlatform
   }
 }
 
@@ -201,12 +180,12 @@ fn kernel_budget_sourcing_static_source(g: KernelBudgetSourcing) -> HostBudgetSo
   }
 }
 
-data host_budget_source_seed_mirror_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data host_budget_source_seed_mirror_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_budget_source",
     decl_name: "HostBudgetSource",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 

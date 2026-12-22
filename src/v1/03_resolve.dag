@@ -1,43 +1,22 @@
 module v1.compiler.resolve
 
-import std.types { kernel_type_set, SourceSpan }
-import std.literal_elaboration {
-  kernel_named_import_standing,
-  KernelNamedImportStanding,
-  KernelNamedImportAdmitted,
-  KernelNamedImportCollides,
-  KernelNamedImportMintAmbiguous,
-}
-import gunbc.structural_realization_bindings { kernel_mint_declaration_rows }
 
-import v1.std.core {
-  Node, Connective, Conj, Disj, NoConnective,
-  ErrorNode, make_error_node,
-  UnresolvedImport, MissingExport, ImportShadowedByLocalDefinition, ImportCollidesWithKernelName,
-  KernelMintDeclarationAmbiguousAtImport,
-  DuplicateModule, DuplicateDeclaration, CircularDependency,
-  ModuleItemTypeDeclaration,
-  no_span, module_node, import_node, import_is_all,
-  import_specific_names_at, module_imports, module_items,
-  NewlineIndex, authored_name_at,
-}
-import std.occurrence_identity { OccurrenceIndex, OccurrenceTransport }
 
 
 type ModuleGraph {
   modules: List<ResolvedModule>
-  diagnostics: List<ErrorNode>
-  occurrence_transport: OccurrenceTransport
+  diagnostics: List<v1.std.core.ErrorNode>
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 }
 
 type ModuleOccurrenceInput {
-  module: Node
-  occurrence_transport: OccurrenceTransport
+  module: v1.std.core.Node
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 }
 
 fn module_occurrence_input(
-  module: Node,
-  occurrence_transport: OccurrenceTransport
+  module: v1.std.core.Node,
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 ) -> ModuleOccurrenceInput {
   ModuleOccurrenceInput {
     module: module,
@@ -45,28 +24,28 @@ fn module_occurrence_input(
   }
 }
 
-fn module_occurrence_input_node(input: ModuleOccurrenceInput) -> Node {
+fn module_occurrence_input_node(input: ModuleOccurrenceInput) -> v1.std.core.Node {
   input.module
 }
 
 fn module_occurrence_input_transport(
   input: ModuleOccurrenceInput
-) -> OccurrenceTransport {
+) -> std.occurrence_identity.OccurrenceTransport {
   input.occurrence_transport
 }
 
 type ResolvedModule {
-  module: Node
+  module: v1.std.core.Node
   resolved_imports: List<ResolvedImport>
   dep_order: Int
-  occurrence_transport: OccurrenceTransport
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 }
 
 type ResolvedImport {
   module_path: String
   is_all: Bool
   specific_names: List<String>
-  target_module: Node?
+  target_module: v1.std.core.Node?
 }
 
 type NamedModuleInput {
@@ -78,7 +57,7 @@ type ResolveAccum {
   adjacency: Map<String, List<String>>
   in_degree_map: Map<String, Int>
   imports_by_name: Map<String, List<ResolvedImport>>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
 fn map_has(m: Map<String, Bool>, key: String) -> Bool {
@@ -90,12 +69,12 @@ fn map_has(m: Map<String, Bool>, key: String) -> Bool {
 
 fn resolve_modules_with_occurrence_transport(
   module_inputs: List<ModuleOccurrenceInput>,
-  source_indices: Map<String, NewlineIndex>,
-  occurrence_transport: OccurrenceTransport
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 ) -> ModuleGraph {
   let modules = module_inputs |> map(input =>
     NamedModuleInput {
-      name: authored_name_at(source_indices: source_indices, node: module_occurrence_input_node(input: input)),
+      name: v1.std.core.authored_name_at(source_indices: source_indices, node: module_occurrence_input_node(input: input)),
       input: input
     }
   )
@@ -172,42 +151,42 @@ fn resolve_modules_with_occurrence_transport(
 }
 
 fn resolve_modules(
-  modules: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> ModuleGraph {
   resolve_modules_with_occurrence_transport(
     module_inputs: modules |> map(module => module_occurrence_input(
       module: module,
-      occurrence_transport: OccurrenceTransport {
-        index: OccurrenceIndex { entries: [] },
+      occurrence_transport: std.occurrence_identity.OccurrenceTransport {
+        index: std.occurrence_identity.OccurrenceIndex { entries: [] },
         declarations: [],
         references: [],
       }
     )),
     source_indices: source_indices,
-    occurrence_transport: OccurrenceTransport {
-      index: OccurrenceIndex { entries: [] },
+    occurrence_transport: std.occurrence_identity.OccurrenceTransport {
+      index: std.occurrence_identity.OccurrenceIndex { entries: [] },
       declarations: [],
       references: [],
     }
   )
 }
 
-fn find_module(module_index: Map<String, Node>, path: String) -> Node? {
+fn find_module(module_index: Map<String, v1.std.core.Node>, path: String) -> v1.std.core.Node? {
   map_get(module_index, path)
 }
 
 type ModuleResolveResult {
   dependencies: List<String>
   resolved_imports: List<ResolvedImport>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn resolve_module_imports(module: NamedModuleInput, module_index: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>) -> ModuleResolveResult {
-  let local_definition_names = module_items(n: module.input.module)
+fn resolve_module_imports(module: NamedModuleInput, module_index: Map<String, v1.std.core.Node>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ModuleResolveResult {
+  let local_definition_names = v1.std.core.module_items(n: module.input.module)
     |> map(item => get_item_name(item: item, source_indices: source_indices))
     |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
-  let results = module_imports(n: module.input.module) |> map(imp =>
+  let results = v1.std.core.module_imports(n: module.input.module) |> map(imp =>
     resolve_import(import: imp, module_index: module_index, importing_module: module.name, export_sets: export_sets, source_indices: source_indices, local_definition_names: local_definition_names)
   )
   let found = results |> filter(r => r.resolved.target_module != none)
@@ -224,13 +203,13 @@ fn resolve_module_imports(module: NamedModuleInput, module_index: Map<String, No
 
 type ImportResolveResult {
   resolved: ResolvedImport
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn module_type_declaration_names(module: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let type_names = module_items(n: module)
-    |> filter(item => item.module_item_kind == ModuleItemTypeDeclaration)
-    |> map(item => authored_name_at(source_indices: source_indices, node: item))
+fn module_type_declaration_names(module: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
+  let type_names = v1.std.core.module_items(n: module)
+    |> filter(item => item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration)
+    |> map(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item))
   type_names |> fold(init: empty_map(), f: fn(acc, name) {
     map_insert(acc, name, true)
   })
@@ -241,9 +220,9 @@ fn kernel_name_collision_diag(
   import_path: String,
   importing_module: String,
   kernel_declaration_module: String,
-  span: SourceSpan
-) -> ErrorNode {
-  make_error_node(diagnostic: ImportCollidesWithKernelName {
+  span: std.types.SourceSpan
+) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(diagnostic: v1.std.core.ImportCollidesWithKernelName {
     name: name,
     module_path: import_path,
     importing_module: importing_module,
@@ -257,9 +236,9 @@ fn kernel_mint_ambiguous_import_diag(
   import_path: String,
   importing_module: String,
   row_count: Int,
-  span: SourceSpan
-) -> ErrorNode {
-  make_error_node(diagnostic: KernelMintDeclarationAmbiguousAtImport {
+  span: std.types.SourceSpan
+) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(diagnostic: v1.std.core.KernelMintDeclarationAmbiguousAtImport {
     name: name,
     module_path: import_path,
     importing_module: importing_module,
@@ -269,19 +248,19 @@ fn kernel_mint_ambiguous_import_diag(
 }
 
 fn kernel_named_import_child_diags(
-  child: Node,
+  child: v1.std.core.Node,
   import_path: String,
   type_decl_names: Map<String, Bool>,
   importing_module: String,
-  source_indices: Map<String, NewlineIndex>
-) -> List<ErrorNode> {
-  let name = authored_name_at(source_indices: source_indices, node: child)
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> List<v1.std.core.ErrorNode> {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: child)
   kernel_named_import_diags(
-    standing: kernel_named_import_standing(
+    standing: std.literal_elaboration.kernel_named_import_standing(
       imported_name: name,
       import_path: import_path,
       module_declares_type: map_has(m: type_decl_names, key: name),
-      rows: kernel_mint_declaration_rows
+      rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows
     ),
     name: name,
     import_path: import_path,
@@ -291,39 +270,39 @@ fn kernel_named_import_child_diags(
 }
 
 fn kernel_named_import_diags(
-  standing: KernelNamedImportStanding,
+  standing: std.literal_elaboration.KernelNamedImportStanding,
   name: String,
   import_path: String,
   importing_module: String,
-  span: SourceSpan
-) -> List<ErrorNode> {
+  span: std.types.SourceSpan
+) -> List<v1.std.core.ErrorNode> {
   match standing {
-    KernelNamedImportAdmitted => []
-    KernelNamedImportCollides { kernel_declaration_module: kernel_mod } =>
+    std.literal_elaboration.KernelNamedImportAdmitted => []
+    std.literal_elaboration.KernelNamedImportCollides { kernel_declaration_module: kernel_mod } =>
       [kernel_name_collision_diag(name: name, import_path: import_path, importing_module: importing_module, kernel_declaration_module: kernel_mod, span: span)]
-    KernelNamedImportMintAmbiguous { row_count: n } =>
+    std.literal_elaboration.KernelNamedImportMintAmbiguous { row_count: n } =>
       [kernel_mint_ambiguous_import_diag(name: name, import_path: import_path, importing_module: importing_module, row_count: n, span: span)]
   }
 }
 
 fn resolve_import(
-  import: Node,
-  module_index: Map<String, Node>,
+  import: v1.std.core.Node,
+  module_index: Map<String, v1.std.core.Node>,
   importing_module: String,
   export_sets: Map<String, Map<String, Bool>>,
-  source_indices: Map<String, NewlineIndex>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   local_definition_names: Map<String, Bool>
 ) -> ImportResolveResult {
-  let import_path = authored_name_at(source_indices: source_indices, node: import)
+  let import_path = v1.std.core.authored_name_at(source_indices: source_indices, node: import)
   let target = find_module(module_index: module_index, path: import_path)
   match target {
     Absent => {
-      let diag = make_error_node(diagnostic: UnresolvedImport { module_path: import_path, importing_module: importing_module, span: import.span }, module_name: importing_module)
+      let diag = v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedImport { module_path: import_path, importing_module: importing_module, span: import.span }, module_name: importing_module)
       ImportResolveResult {
         resolved: ResolvedImport {
           module_path: import_path,
-          is_all: import_is_all(n: import),
-          specific_names: import_specific_names_at(n: import, source_indices: source_indices),
+          is_all: v1.std.core.import_is_all(n: import),
+          specific_names: v1.std.core.import_specific_names_at(n: import, source_indices: source_indices),
           target_module: Absent
         },
         diagnostics: [diag]
@@ -334,29 +313,29 @@ fn resolve_import(
         Present { value: set } => set
         Absent => empty_map()
       }
-      let shadow_diags = if import_is_all(n: import) { [] } else {
+      let shadow_diags = if v1.std.core.import_is_all(n: import) { [] } else {
         import.children
-          |> filter(child => map_has(m: local_definition_names, key: authored_name_at(source_indices: source_indices, node: child)))
+          |> filter(child => map_has(m: local_definition_names, key: v1.std.core.authored_name_at(source_indices: source_indices, node: child)))
           |> map(child =>
-            make_error_node(diagnostic: ImportShadowedByLocalDefinition { name: authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
+            v1.std.core.make_error_node(diagnostic: v1.std.core.ImportShadowedByLocalDefinition { name: v1.std.core.authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
           )
       }
-      let name_diags = if import_is_all(n: import) { [] } else {
+      let name_diags = if v1.std.core.import_is_all(n: import) { [] } else {
         import.children
-          |> filter(child => map_has(m: exported_set, key: authored_name_at(source_indices: source_indices, node: child)) == false)
+          |> filter(child => map_has(m: exported_set, key: v1.std.core.authored_name_at(source_indices: source_indices, node: child)) == false)
           |> map(child =>
-            make_error_node(diagnostic: MissingExport { name: authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
+            v1.std.core.make_error_node(diagnostic: v1.std.core.MissingExport { name: v1.std.core.authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
           )
       }
       let type_decl_names = module_type_declaration_names(module: target_mod, source_indices: source_indices)
-      let kernel_collision_diags = if import_is_all(n: import) {
+      let kernel_collision_diags = if v1.std.core.import_is_all(n: import) {
         map_keys(type_decl_names) |> flat_map(name =>
           kernel_named_import_diags(
-            standing: kernel_named_import_standing(
+            standing: std.literal_elaboration.kernel_named_import_standing(
               imported_name: name,
               import_path: import_path,
               module_declares_type: true,
-              rows: kernel_mint_declaration_rows
+              rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows
             ),
             name: name,
             import_path: import_path,
@@ -378,8 +357,8 @@ fn resolve_import(
       ImportResolveResult {
         resolved: ResolvedImport {
           module_path: import_path,
-          is_all: import_is_all(n: import),
-          specific_names: import_specific_names_at(n: import, source_indices: source_indices),
+          is_all: v1.std.core.import_is_all(n: import),
+          specific_names: v1.std.core.import_specific_names_at(n: import, source_indices: source_indices),
           target_module: Present { value: target_mod }
         },
         diagnostics: concat(concat(name_diags, shadow_diags), kernel_collision_diags)
@@ -392,38 +371,38 @@ fn module_exports_kernel_spellings(module_name: String) -> Bool {
   module_name == "std.types"
 }
 
-fn get_exported_names(module: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
-  let declared_names = module_items(n: module) |> flat_map(item => get_declared_names(item: item, source_indices: source_indices))
-  let imported_names = module_imports(n: module)
-    |> flat_map(imp => if import_is_all(n: imp) { [] } else { import_specific_names_at(n: imp, source_indices: source_indices) })
-  let kernel_names = if module_exports_kernel_spellings(module_name: authored_name_at(source_indices: source_indices, node: module)) {
-    map_keys(kernel_type_set)
+fn get_exported_names(module: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  let declared_names = v1.std.core.module_items(n: module) |> flat_map(item => get_declared_names(item: item, source_indices: source_indices))
+  let imported_names = v1.std.core.module_imports(n: module)
+    |> flat_map(imp => if v1.std.core.import_is_all(n: imp) { [] } else { v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) })
+  let kernel_names = if module_exports_kernel_spellings(module_name: v1.std.core.authored_name_at(source_indices: source_indices, node: module)) {
+    map_keys(std.types.kernel_type_set)
   } else {
     []
   }
   concat(declared_names, imported_names, kernel_names)
 }
 
-fn get_declared_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn get_declared_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   concat([get_item_name(item: item, source_indices: source_indices)], get_variant_names(item: item, source_indices: source_indices))
 }
 
-fn get_item_name(item: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  authored_name_at(source_indices: source_indices, node: item)
+fn get_item_name(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  v1.std.core.authored_name_at(source_indices: source_indices, node: item)
 }
 
-fn get_variant_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
-  let is_coproduct = item.connective == Disj
-  if is_coproduct { item.children |> map(c => authored_name_at(source_indices: source_indices, node: c)) }
+fn get_variant_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  let is_coproduct = item.connective == v1.std.core.Disj
+  if is_coproduct { item.children |> map(c => v1.std.core.authored_name_at(source_indices: source_indices, node: c)) }
   else { [] }
 }
 
 type DuplicateCheckState {
   seen_names: Map<String, Bool>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn check_duplicate_modules(modules: List<NamedModuleInput>) -> List<ErrorNode> {
+fn check_duplicate_modules(modules: List<NamedModuleInput>) -> List<v1.std.core.ErrorNode> {
   let result = modules |> fold(init: DuplicateCheckState {
     seen_names: empty_map(),
     diagnostics: []
@@ -433,7 +412,7 @@ fn check_duplicate_modules(modules: List<NamedModuleInput>) -> List<ErrorNode> {
     if is_dup {
       DuplicateCheckState {
         seen_names: state.seen_names,
-        diagnostics: concat(state.diagnostics, [make_error_node(diagnostic: DuplicateModule { name: m_name, span: m.input.module.span }, module_name: m_name)])
+        diagnostics: concat(state.diagnostics, [v1.std.core.make_error_node(diagnostic: v1.std.core.DuplicateModule { name: m_name, span: m.input.module.span }, module_name: m_name)])
       }
     } else {
       DuplicateCheckState {
@@ -447,7 +426,7 @@ fn check_duplicate_modules(modules: List<NamedModuleInput>) -> List<ErrorNode> {
 
 type TopoResult {
   sorted: List<String>
-  cycle_error: ErrorNode?
+  cycle_error: v1.std.core.ErrorNode?
 }
 
 fn adjacency_add_edge(adjacency: Map<String, List<String>>, from_module: String, to_module: String) -> Map<String, List<String>> {
@@ -490,7 +469,7 @@ fn topological_sort(module_names: List<String>, adjacency: Map<String, List<Stri
       |> filter(name => map_has(m: sorted_set, key: name) == false)
     TopoResult {
       sorted: result.sorted,
-      cycle_error: Present { value: make_error_node(diagnostic: CircularDependency { modules: cycle_members, span: no_span() }, module_name: "") }
+      cycle_error: Present { value: v1.std.core.make_error_node(diagnostic: v1.std.core.CircularDependency { modules: cycle_members, span: v1.std.core.no_span() }, module_name: "") }
     }
   }
 }

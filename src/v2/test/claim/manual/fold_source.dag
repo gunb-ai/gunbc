@@ -1,7 +1,5 @@
 module v2.test.claim.manual.fold_source
 
-import std.algebra { Cons, Empty }
-import v2.std.text { SourceFold, String, fold_source }
 
 type CountAcc {
   count: Int
@@ -21,18 +19,18 @@ fn count_step(acc: CountAcc) -> CountAcc {
   CountAcc { count: next, done: next >= 3 }
 }
 
-fn count_three_algebra() -> SourceFold<CountAcc> {
-  SourceFold {
+fn count_three_algebra() -> v2.std.text.SourceFold<CountAcc> {
+  v2.std.text.SourceFold {
     init: count_init,
     is_done: count_is_done,
     step: count_step
   }
 }
 
-data src_abcde: String = Cons { head: 97, tail: Cons { head: 98, tail: Cons { head: 99, tail: Cons { head: 100, tail: Cons { head: 101, tail: Empty } } } } }
+data src_abcde: String = std.algebra.Cons { head: 97, tail: std.algebra.Cons { head: 98, tail: std.algebra.Cons { head: 99, tail: std.algebra.Cons { head: 100, tail: std.algebra.Cons { head: 101, tail: std.algebra.Empty } } } } }
 
 test fn witness_fold_source_stops_at_is_done() -> Bool {
-  let result = fold_source(src: src_abcde, algebra: count_three_algebra())
+  let result = v2.std.text.fold_source(src: src_abcde, algebra: count_three_algebra())
   result.count == 3 && result.done
 }
 
@@ -40,34 +38,34 @@ type StepCount {
   steps: Int
 }
 
-fn never_done_counting_algebra() -> SourceFold<StepCount> {
-  SourceFold {
+fn never_done_counting_algebra() -> v2.std.text.SourceFold<StepCount> {
+  v2.std.text.SourceFold {
     init: fn(_source) { StepCount { steps: 0 } },
     is_done: fn(_acc) { false },
     step: fn(acc) { StepCount { steps: acc.steps + 1 } }
   }
 }
 
-fn done_at_three_counting_algebra() -> SourceFold<StepCount> {
-  SourceFold {
+fn done_at_three_counting_algebra() -> v2.std.text.SourceFold<StepCount> {
+  v2.std.text.SourceFold {
     init: fn(_source) { StepCount { steps: 0 } },
     is_done: fn(acc) { acc.steps >= 3 },
     step: fn(acc) { StepCount { steps: acc.steps + 1 } }
   }
 }
 
-data src_abc: String = Cons { head: 97, tail: Cons { head: 98, tail: Cons { head: 99, tail: Empty } } }
+data src_abc: String = std.algebra.Cons { head: 97, tail: std.algebra.Cons { head: 98, tail: std.algebra.Cons { head: 99, tail: std.algebra.Empty } } }
 
-data src_none: String = Empty
+data src_none: String = std.algebra.Empty
 
 test fn witness_fold_source_takes_one_step_past_the_last_scalar() -> Bool {
-  fold_source(src: src_abc, algebra: never_done_counting_algebra()).steps == 4
+  v2.std.text.fold_source(src: src_abc, algebra: never_done_counting_algebra()).steps == 4
 }
 
 test fn witness_fold_source_takes_the_end_step_on_an_empty_source() -> Bool {
-  fold_source(src: src_none, algebra: never_done_counting_algebra()).steps == 1
+  v2.std.text.fold_source(src: src_none, algebra: never_done_counting_algebra()).steps == 1
 }
 
 test fn witness_fold_source_end_step_is_subject_to_is_done() -> Bool {
-  fold_source(src: src_abc, algebra: done_at_three_counting_algebra()).steps == 3
+  v2.std.text.fold_source(src: src_abc, algebra: done_at_three_counting_algebra()).steps == 3
 }

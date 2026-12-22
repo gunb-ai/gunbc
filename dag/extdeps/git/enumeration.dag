@@ -1,20 +1,16 @@
 module extdeps.git.enumeration
 
-import std.types { String, List, Bool, Int }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.git { git_for_each_ref_external_authority_anchor }
 
-data extdeps_external_authority_anchor: ExternalAuthority = git_for_each_ref_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.git.git_for_each_ref_external_authority_anchor
 
 type GitRefIdentity {
   refname: String
-  objectname: GitObjectId
+  objectname: extdeps.git.object_store.GitObjectId
   symref: String
 }
 
 type GitRefSetObservation
-  = GitRefSetObserved { refs: List<GitRefIdentity> }
+  = GitRefSetObserved { refs: std.types.List<GitRefIdentity> }
   | GitRefSetReadRefused { exit_code: Int, stderr: String }
   | GitRefSetUndecodable { record_index: Int, raw_record: String, reason: String }
 
@@ -36,7 +32,7 @@ fn git_ref_set_undecodable(state: GitRefDecodeState, record: String, reason: Str
   }
 }
 
-fn git_ref_decode_admit(state: GitRefDecodeState, refs: List<GitRefIdentity>, identity: GitRefIdentity) -> GitRefDecodeState {
+fn git_ref_decode_admit(state: GitRefDecodeState, refs: std.types.List<GitRefIdentity>, identity: GitRefIdentity) -> GitRefDecodeState {
   GitRefDecodeState {
     observation: GitRefSetObserved { refs: Cons { head: identity, tail: refs } },
     record_index: state.record_index + 1,
@@ -46,7 +42,7 @@ fn git_ref_decode_admit(state: GitRefDecodeState, refs: List<GitRefIdentity>, id
 
 fn git_ref_decode_ordered_admit(
   state: GitRefDecodeState,
-  refs: List<GitRefIdentity>,
+  refs: std.types.List<GitRefIdentity>,
   record: String,
   identity: GitRefIdentity,
 ) -> GitRefDecodeState {
@@ -68,7 +64,7 @@ fn git_ref_decode_ordered_admit(
   }
 }
 
-fn git_ref_field_at(fields: List<String>, index: Int) -> String {
+fn git_ref_field_at(fields: std.types.List<String>, index: Int) -> String {
   match fields.skip(n: index).first() {
     Present { value: field } => field
     Absent => ""
@@ -77,9 +73,9 @@ fn git_ref_field_at(fields: List<String>, index: Int) -> String {
 
 fn git_ref_decode_fields(
   state: GitRefDecodeState,
-  refs: List<GitRefIdentity>,
+  refs: std.types.List<GitRefIdentity>,
   record: String,
-  fields: List<String>,
+  fields: std.types.List<String>,
 ) -> GitRefDecodeState {
   if count(fields) != 3 {
     git_ref_set_undecodable(
@@ -94,7 +90,7 @@ fn git_ref_decode_fields(
     if refname == "" {
       git_ref_set_undecodable(state: state, record: record, reason: "empty ref name")
     } else {
-      match git_object_id_from_untagged_hex(hex: object_text) {
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: object_text) {
         Absent =>
           git_ref_set_undecodable(
             state: state,
@@ -135,7 +131,7 @@ fn git_ref_decode_step(state: GitRefDecodeState, record: String) -> GitRefDecode
   }
 }
 
-fn git_ref_set_records(raw: String) -> List<String> {
+fn git_ref_set_records(raw: String) -> std.types.List<String> {
   let records = split(s: raw, delimiter: "\n")
   match records.last() {
     Present { value: final_record } =>

@@ -1,46 +1,40 @@
 module gunbc.host.host_identity_access
 
-import std.types { NonEmptyStr }
-import gunbc.ci.ci_deploy_access { DeployAccess, grounded_principal_privileged_commands }
-import gunbc.fleet.fleet_intent { ComputeHost, srv1_host, srv2_host, srv3_host, srv4_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_posix_accounts { fleet_hostnamectl_command_path, fleet_posix_operator_principal, grounded_posix_principal_name }
-import gunbc.host.host_effect { SshShell }
 
-data host_identity_hostnamectl_path: NonEmptyStr = fleet_hostnamectl_command_path
+data host_identity_hostnamectl_path: std.types.NonEmptyStr = gunbc.fleet.fleet_posix_accounts.fleet_hostnamectl_command_path
 
-fn host_identity_ssh_access(host: ComputeHost, ssh_host: NonEmptyStr) -> DeployAccess {
-  let principal = fleet_posix_operator_principal()
-  DeployAccess {
+fn host_identity_ssh_access(host: gunbc.fleet.fleet_intent.ComputeHost, ssh_host: std.types.NonEmptyStr) -> gunbc.ci.ci_deploy_access.DeployAccess {
+  let principal = gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal()
+  gunbc.ci.ci_deploy_access.DeployAccess {
     principal: principal,
     host: host,
-    transport: SshShell { ssh_host: ssh_host },
-    privileged_commands: grounded_principal_privileged_commands(p: principal),
+    transport: gunbc.host.host_effect.SshShell { ssh_host: ssh_host },
+    privileged_commands: gunbc.ci.ci_deploy_access.grounded_principal_privileged_commands(p: principal),
   }
 }
 
-data host_identity_srv1_access: DeployAccess = host_identity_ssh_access(
-  host: srv1_host,
-  ssh_host: operator_host_srv1 as NonEmptyStr,
+data host_identity_srv1_access: gunbc.ci.ci_deploy_access.DeployAccess = host_identity_ssh_access(
+  host: gunbc.fleet.fleet_intent.srv1_host,
+  ssh_host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as std.types.NonEmptyStr,
 )
 
-data host_identity_srv2_access: DeployAccess = host_identity_ssh_access(
-  host: srv2_host,
-  ssh_host: operator_host_srv2 as NonEmptyStr,
+data host_identity_srv2_access: gunbc.ci.ci_deploy_access.DeployAccess = host_identity_ssh_access(
+  host: gunbc.fleet.fleet_intent.srv2_host,
+  ssh_host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as std.types.NonEmptyStr,
 )
 
-data host_identity_srv4_access: DeployAccess = host_identity_ssh_access(
-  host: srv4_host,
-  ssh_host: operator_host_srv4 as NonEmptyStr,
+data host_identity_srv4_access: gunbc.ci.ci_deploy_access.DeployAccess = host_identity_ssh_access(
+  host: gunbc.fleet.fleet_intent.srv4_host,
+  ssh_host: gunbc.fleet.fleet_host_identity.operator_host_srv4 as std.types.NonEmptyStr,
 )
 
-data host_identity_srv3_access: DeployAccess = host_identity_ssh_access(
-  host: srv3_host,
-  ssh_host: operator_host_srv3 as NonEmptyStr,
+data host_identity_srv3_access: gunbc.ci.ci_deploy_access.DeployAccess = host_identity_ssh_access(
+  host: gunbc.fleet.fleet_intent.srv3_host,
+  ssh_host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr,
 )
 
-fn host_identity_operator_principal_name() -> NonEmptyStr {
-  grounded_posix_principal_name(
-    p: fleet_posix_operator_principal()
+fn host_identity_operator_principal_name() -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(
+    p: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal()
   )
 }

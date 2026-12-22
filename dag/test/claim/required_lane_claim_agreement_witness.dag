@@ -1,84 +1,66 @@
 module test.claim.required_lane_claim_agreement_witness
 
-import std.types { Bool, List, String }
-import std.algebra { count_where, length, list_map, non_empty_to_list }
-import v2.workflow.required_lane_claim_agreement {
-  ProjectedDocument,
-  RequiredLaneClaimRefused,
-  RequiredLaneClaimSite,
-  RequiredLaneClaimVerdict,
-  RequiredLaneClaimsAgree,
-  required_lane_claim_agreement_check,
-}
-import test.fixture.required_lane_claim.stale_claim_fixture {
-  stale_claim_fixture_documents,
-  stale_claim_fixture_rostered_job_ids,
-}
-import gunbc.witness.witness_floor_lanes { RequiredLane, required_lanes_roster }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow }
-import gunbc.design_document { expected_design_md }
-import gunbc.design_ledgers { expected_design_failure_modes_md, expected_design_rung_drops_md }
 
-data rostered_job_ids: List<String> = list_map(xs: non_empty_to_list(xs: required_lanes_roster()), f: fn(lane) { lane.job_id })
+data rostered_job_ids: std.types.List<String> = std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), f: fn(lane) { lane.job_id })
 
-data projected_ledgers: List<ProjectedDocument> = [
-  ProjectedDocument { document: "DESIGN.md", text: expected_design_md() },
-  ProjectedDocument { document: "docs/design-rung-drops.md", text: expected_design_rung_drops_md() },
-  ProjectedDocument { document: "docs/design-failure-modes.md", text: expected_design_failure_modes_md() }
+data projected_ledgers: std.types.List<v2.workflow.required_lane_claim_agreement.ProjectedDocument> = [
+  v2.workflow.required_lane_claim_agreement.ProjectedDocument { document: "DESIGN.md", text: gunbc.design_document.expected_design_md() },
+  v2.workflow.required_lane_claim_agreement.ProjectedDocument { document: "docs/design-rung-drops.md", text: gunbc.design_ledgers.expected_design_rung_drops_md() },
+  v2.workflow.required_lane_claim_agreement.ProjectedDocument { document: "docs/design-failure-modes.md", text: gunbc.design_ledgers.expected_design_failure_modes_md() }
 ]
 
 test fn w_a_stale_claim_about_a_rostered_lane_refuses_and_names_the_document() -> Bool {
-  match required_lane_claim_agreement_check(
-    documents: stale_claim_fixture_documents,
-    job_ids: stale_claim_fixture_rostered_job_ids
+  match v2.workflow.required_lane_claim_agreement.required_lane_claim_agreement_check(
+    documents: test.fixture.required_lane_claim.stale_claim_fixture.stale_claim_fixture_documents,
+    job_ids: test.fixture.required_lane_claim.stale_claim_fixture.stale_claim_fixture_rostered_job_ids
   ) {
-    RequiredLaneClaimRefused { sites } =>
-      count_where(xs: sites, predicate: fn(s) {
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimRefused { sites } =>
+      std.algebra.count_where(xs: sites, predicate: fn(s) {
         s.document == "fixture/stale.md" && s.job_id == "fixture-required-lane"
       }) == 1
-    RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => false
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => false
   }
 }
 
 test fn w_a_true_negation_and_a_bare_mention_are_not_refused() -> Bool {
-  match required_lane_claim_agreement_check(
-    documents: stale_claim_fixture_documents,
-    job_ids: stale_claim_fixture_rostered_job_ids
+  match v2.workflow.required_lane_claim_agreement.required_lane_claim_agreement_check(
+    documents: test.fixture.required_lane_claim.stale_claim_fixture.stale_claim_fixture_documents,
+    job_ids: test.fixture.required_lane_claim.stale_claim_fixture.stale_claim_fixture_rostered_job_ids
   ) {
-    RequiredLaneClaimRefused { sites } => length(xs: sites) == 1
-    RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => false
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimRefused { sites } => std.algebra.length(xs: sites) == 1
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => false
   }
 }
 
 test fn w_the_live_roster_is_read_and_carries_both_lanes() -> Bool {
-  count_where(xs: rostered_job_ids, predicate: fn(id) { id == "required-witnesses-build" }) == 1
-    && count_where(xs: rostered_job_ids, predicate: fn(id) { id == "required-witnesses-floor" }) == 1
-    && count_where(xs: rostered_job_ids, predicate: fn(id) { id == "rust-unit-tests" }) == 0
+  std.algebra.count_where(xs: rostered_job_ids, predicate: fn(id) { id == "required-witnesses-build" }) == 1
+    && std.algebra.count_where(xs: rostered_job_ids, predicate: fn(id) { id == "required-witnesses-floor" }) == 1
+    && std.algebra.count_where(xs: rostered_job_ids, predicate: fn(id) { id == "rust-unit-tests" }) == 0
 }
 
 test fn w_the_ledgers_are_projected_and_not_empty() -> Bool {
-  count_where(xs: projected_ledgers, predicate: fn(d) {
+  std.algebra.count_where(xs: projected_ledgers, predicate: fn(d) {
     string_contains(s: d.text, pattern: "# gunbc")
   }) == 3
 }
 
 test fn w_no_projected_ledger_denies_a_lane_the_roster_requires() -> Bool {
-  match required_lane_claim_agreement_check(
+  match v2.workflow.required_lane_claim_agreement.required_lane_claim_agreement_check(
     documents: projected_ledgers,
     job_ids: rostered_job_ids
   ) {
-    RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => true
-    RequiredLaneClaimRefused { sites: _ } => false
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimsAgree { checked_document_count: _, checked_lane_count: _ } => true
+    v2.workflow.required_lane_claim_agreement.RequiredLaneClaimRefused { sites: _ } => false
   }
 }
 
-data emitted_job_ids: List<String> = match compiler_gate_workflow {
-  Accepted { value: wf, diagnostics: _ } => list_map(xs: wf.jobs, f: fn(j) { j.id })
+data emitted_job_ids: std.types.List<String> = match gunbc.witness.compiler_gate_workflow.compiler_gate_workflow {
+  Accepted { value: wf, diagnostics: _ } => std.algebra.list_map(xs: wf.jobs, f: fn(j) { j.id })
   Rejected { diagnostics: _ } => []
 }
 
 test fn w_every_rostered_lane_appears_as_an_emitted_workflow_job() -> Bool {
-  count_where(xs: rostered_job_ids, predicate: fn(id) {
-    count_where(xs: emitted_job_ids, predicate: fn(e) { e == id }) == 0
+  std.algebra.count_where(xs: rostered_job_ids, predicate: fn(id) {
+    std.algebra.count_where(xs: emitted_job_ids, predicate: fn(e) { e == id }) == 0
   }) == 0
 }

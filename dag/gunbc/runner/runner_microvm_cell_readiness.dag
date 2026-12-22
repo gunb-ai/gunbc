@@ -1,23 +1,13 @@
 module gunbc.runner.runner_microvm_cell_readiness
 
-import std.decl_ref { decl_ref }
 
-import gunbc.workspace_commissioning_evidence { WorkspaceInitialReadinessPermit }
-import std.types { String, NonEmptyStr, Bool, List, Int, Map }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.fabric.sanitation {
-  CellId, CellReadiness, CellReady, CellQuarantined, UnprovenFact, FactNotObserved,
-  required_sanitation_facts, SlotScopedNetwork,
-}
-import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
-import gunbc.runner.runner_microvm_attempt_identity { MicroVmAttempt, runner_microvm_attempt_unit_name }
 
-data runner_microvm_cell_readiness_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_cell_readiness_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type MicroVmWorkload
-  = GitHubRunnerWorkload { registration_id: NonEmptyStr }
-  | WorkspaceWorkload { bootstrap_identity: NonEmptyStr, image_identity: NonEmptyStr, lease_expires_unix: Int }
-  | ClaimSetWorkload { grant: NonEmptyStr, tree: NonEmptyStr }
+  = GitHubRunnerWorkload { registration_id: std.types.NonEmptyStr }
+  | WorkspaceWorkload { bootstrap_identity: std.types.NonEmptyStr, image_identity: std.types.NonEmptyStr, lease_expires_unix: Int }
+  | ClaimSetWorkload { grant: std.types.NonEmptyStr, tree: std.types.NonEmptyStr }
 
 fn microvm_workload_same(a: MicroVmWorkload, b: MicroVmWorkload) -> Bool {
   match a {
@@ -41,22 +31,22 @@ fn microvm_workload_same(a: MicroVmWorkload, b: MicroVmWorkload) -> Bool {
 }
 
 type InFlightAttempt {
-  attempt: MicroVmAttempt
-  invocation_id: NonEmptyStr
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt
+  invocation_id: std.types.NonEmptyStr
   workload: MicroVmWorkload
   credential_device_path: String
 }
 
 type CellReadinessRecord
-  = CellAttemptInFlight { cell: CellId, generation: Int, attempt: InFlightAttempt }
-  | CellSettled { cell: CellId, generation: Int, readiness: CellReadiness }
+  = CellAttemptInFlight { cell: product.fabric.sanitation.CellId, generation: Int, attempt: InFlightAttempt }
+  | CellSettled { cell: product.fabric.sanitation.CellId, generation: Int, readiness: product.fabric.sanitation.CellReadiness }
 
-fn in_flight_attempt_cell(attempt: InFlightAttempt) -> CellId {
-  runner_slot_storage_key(slot: attempt.attempt.slot) as CellId
+fn in_flight_attempt_cell(attempt: InFlightAttempt) -> product.fabric.sanitation.CellId {
+  gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: attempt.attempt.slot) as product.fabric.sanitation.CellId
 }
 
-fn in_flight_attempt_unit(attempt: InFlightAttempt) -> NonEmptyStr {
-  runner_microvm_attempt_unit_name(attempt: attempt.attempt)
+fn in_flight_attempt_unit(attempt: InFlightAttempt) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: attempt.attempt)
 }
 
 fn in_flight_attempt_same(a: InFlightAttempt, b: InFlightAttempt) -> Bool {
@@ -66,16 +56,16 @@ fn in_flight_attempt_same(a: InFlightAttempt, b: InFlightAttempt) -> Bool {
 }
 
 type CellBoundAttempt sole_constructor {
-  cell: CellId
+  cell: product.fabric.sanitation.CellId
   generation: Int
   attempt: InFlightAttempt
 }
 
 type AttemptCellBinding
   = AttemptBoundToCell { bound: CellBoundAttempt }
-  | AttemptCellMismatch { cell: CellId, attempt_cell: CellId }
+  | AttemptCellMismatch { cell: product.fabric.sanitation.CellId, attempt_cell: product.fabric.sanitation.CellId }
 
-fn bind_attempt_to_cell(cell: CellId, generation: Int, attempt: InFlightAttempt) -> AttemptCellBinding {
+fn bind_attempt_to_cell(cell: product.fabric.sanitation.CellId, generation: Int, attempt: InFlightAttempt) -> AttemptCellBinding {
   if (in_flight_attempt_cell(attempt: attempt) as String) == (cell as String) {
     AttemptBoundToCell { bound: CellBoundAttempt { cell: cell, generation: generation, attempt: attempt } }
   } else {
@@ -83,20 +73,20 @@ fn bind_attempt_to_cell(cell: CellId, generation: Int, attempt: InFlightAttempt)
   }
 }
 
-fn record_cell(record: CellReadinessRecord) -> CellId {
+fn record_cell(record: CellReadinessRecord) -> product.fabric.sanitation.CellId {
   match record {
     CellAttemptInFlight { cell: c, generation: _, attempt: _ } => c
     CellSettled { cell: c, generation: _, readiness: _ } => c
   }
 }
 
-fn record_ready_cell_at(record: CellReadinessRecord, generation: Int) -> CellId? {
+fn record_ready_cell_at(record: CellReadinessRecord, generation: Int) -> product.fabric.sanitation.CellId? {
   match record {
     CellAttemptInFlight { cell: _, generation: _, attempt: _ } => none
     CellSettled { cell: _, generation: g, readiness: readiness } => if g != generation { none } else {
       match readiness {
-        CellReady { cell: ready } => Present { value: ready }
-        CellQuarantined { cell: _, unproven: _ } => none
+        product.fabric.sanitation.CellReady { cell: ready } => Present { value: ready }
+        product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } => none
       }
     }
   }
@@ -111,30 +101,30 @@ fn record_generation(record: CellReadinessRecord) -> Int {
 
 type CellReadinessStoreOwnership
   = StoreRootOwned
-  | StoreNotRootOwned { owner_uid: Int, mode: NonEmptyStr }
+  | StoreNotRootOwned { owner_uid: Int, mode: std.types.NonEmptyStr }
 
 type CellReadinessStoreRead
-  = StoreRead { ownership: CellReadinessStoreOwnership, records: List<CellReadinessRecord> }
-  | StoreUnreadable { reason: NonEmptyStr }
+  = StoreRead { ownership: CellReadinessStoreOwnership, records: std.types.List<CellReadinessRecord> }
+  | StoreUnreadable { reason: std.types.NonEmptyStr }
 
 type HostWithdrawal
-  = HostStoreUnreadable { reason: NonEmptyStr }
-  | HostStoreNotRootOwned { owner_uid: Int, mode: NonEmptyStr }
-  | HostStoreAmbiguous { cell: CellId }
-  | HostStoreRecordIncoherent { record_cell: CellId, named_cell: CellId }
+  = HostStoreUnreadable { reason: std.types.NonEmptyStr }
+  | HostStoreNotRootOwned { owner_uid: Int, mode: std.types.NonEmptyStr }
+  | HostStoreAmbiguous { cell: product.fabric.sanitation.CellId }
+  | HostStoreRecordIncoherent { record_cell: product.fabric.sanitation.CellId, named_cell: product.fabric.sanitation.CellId }
 
 type CellReadinessIndex sole_constructor {
-  by_cell: Map<String, CellReadinessRecord>
+  by_cell: std.types.Map<String, CellReadinessRecord>
 }
 
 type CellReadinessIndexing
   = StoreIndexed { index: CellReadinessIndex }
   | StoreIndexRefused { withdrawal: HostWithdrawal }
 
-fn readiness_cell(readiness: CellReadiness) -> CellId {
+fn readiness_cell(readiness: product.fabric.sanitation.CellReadiness) -> product.fabric.sanitation.CellId {
   match readiness {
-    CellReady { cell: c } => c
-    CellQuarantined { cell: c, unproven: _ } => c
+    product.fabric.sanitation.CellReady { cell: c } => c
+    product.fabric.sanitation.CellQuarantined { cell: c, unproven: _ } => c
   }
 }
 
@@ -170,28 +160,28 @@ fn index_step(acc: CellReadinessIndexing, record: CellReadinessRecord) -> CellRe
   }
 }
 
-fn index_cell_readiness(records: List<CellReadinessRecord>) -> CellReadinessIndexing {
+fn index_cell_readiness(records: std.types.List<CellReadinessRecord>) -> CellReadinessIndexing {
   fold(records, init: StoreIndexed { index: CellReadinessIndex { by_cell: empty_map() } }, f: (acc, r) => index_step(acc: acc, record: r))
 }
 
-fn indexed_record(index: CellReadinessIndex, cell: CellId) -> CellReadinessRecord? {
+fn indexed_record(index: CellReadinessIndex, cell: product.fabric.sanitation.CellId) -> CellReadinessRecord? {
   map_get(index.by_cell, cell as String)
 }
 
 type CellWithdrawal
   = CellNeverSettled
-  | CellQuarantinedAt { generation: Int, unproven: List<UnprovenFact> }
+  | CellQuarantinedAt { generation: Int, unproven: std.types.List<product.fabric.sanitation.UnprovenFact> }
   | CellGenerationMismatch { settled: Int, allocated: Int }
 
 type CellIncarnationAdmission
-  = CellIncarnationAdmitted { cell: CellId, generation: Int }
+  = CellIncarnationAdmitted { cell: product.fabric.sanitation.CellId, generation: Int }
   | CellRecoveryRequired { bound: CellBoundAttempt }
-  | CellWithdrawn { cell: CellId, withdrawal: CellWithdrawal }
+  | CellWithdrawn { cell: product.fabric.sanitation.CellId, withdrawal: CellWithdrawal }
   | HostWithdrawn { withdrawal: HostWithdrawal }
 
 fn cell_incarnation_admission(
   store: CellReadinessStoreRead,
-  cell: CellId,
+  cell: product.fabric.sanitation.CellId,
   allocation_generation: Int,
 ) -> CellIncarnationAdmission {
   match store {
@@ -212,7 +202,7 @@ fn cell_incarnation_admission(
 
 fn admission_of_indexed_cell(
   index: CellReadinessIndex,
-  cell: CellId,
+  cell: product.fabric.sanitation.CellId,
   allocation_generation: Int,
 ) -> CellIncarnationAdmission {
   match indexed_record(index: index, cell: cell) {
@@ -231,9 +221,9 @@ fn admission_of_record(record: CellReadinessRecord, allocation_generation: Int) 
       }
     CellSettled { cell: c, generation: g, readiness: readiness } =>
       match readiness {
-        CellQuarantined { cell: _, unproven: u } =>
+        product.fabric.sanitation.CellQuarantined { cell: _, unproven: u } =>
           CellWithdrawn { cell: c, withdrawal: CellQuarantinedAt { generation: g, unproven: u } }
-        CellReady { cell: _ } =>
+        product.fabric.sanitation.CellReady { cell: _ } =>
           if g + 1 == allocation_generation {
             CellIncarnationAdmitted { cell: c, generation: allocation_generation }
           } else {
@@ -243,37 +233,37 @@ fn admission_of_record(record: CellReadinessRecord, allocation_generation: Int) 
   }
 }
 
-type CellReservationRelease sole_constructor { cell: CellId, held_generation: Int, freed_generation: Int }
+type CellReservationRelease sole_constructor { cell: product.fabric.sanitation.CellId, held_generation: Int, freed_generation: Int }
 
-fn cell_reservation_released_write(cell: CellId, held_generation: Int, freed_generation: Int) -> CellReadinessWrite
+fn cell_reservation_released_write(cell: product.fabric.sanitation.CellId, held_generation: Int, freed_generation: Int) -> CellReadinessWrite
   admit_callers: [
-    decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_advance_released_readiness"),
-    decl_ref(module_path: "test.claim.runner.runner_microvm_cell_readiness_release_witness", decl_name: "a_released_reservation_advances_readiness_without_inventing_an_attempt"),
-    decl_ref(module_path: "test.claim.runner.runner_microvm_cell_readiness_release_witness", decl_name: "release_generation_advance_refuses_quarantine_and_skips"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_advance_released_readiness"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_microvm_cell_readiness_release_witness", decl_name: "a_released_reservation_advances_readiness_without_inventing_an_attempt"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_microvm_cell_readiness_release_witness", decl_name: "release_generation_advance_refuses_quarantine_and_skips"),
   ]
 {
   WriteReservationReleased { receipt: CellReservationRelease { cell: cell, held_generation: held_generation, freed_generation: freed_generation } }
 }
 
 type CellReadinessWrite
-  = WriteCommissioned { permit: WorkspaceInitialReadinessPermit }
+  = WriteCommissioned { permit: gunbc.workspace_commissioning_evidence.WorkspaceInitialReadinessPermit }
   | WriteAttemptStarted { bound: CellBoundAttempt }
-  | WriteReadbackSettled { bound: CellBoundAttempt, readiness: CellReadiness }
-  | WriteUnattributedResidue { cell: CellId, generation: Int }
+  | WriteReadbackSettled { bound: CellBoundAttempt, readiness: product.fabric.sanitation.CellReadiness }
+  | WriteUnattributedResidue { cell: product.fabric.sanitation.CellId, generation: Int }
   | WriteReservationReleased { receipt: CellReservationRelease }
 
 type CellReadinessWriteResult
-  = WriteAccepted { records: List<CellReadinessRecord> }
-  | WriteRefusedStale { cell: CellId, stored: Int, offered: Int }
-  | WriteRefusedWouldLoosenQuarantine { cell: CellId, generation: Int }
-  | WriteRefusedAttemptMismatch { cell: CellId, stored_attempt: NonEmptyStr, offered_attempt: NonEmptyStr }
-  | WriteRefusedAttemptAlreadyRecorded { cell: CellId, generation: Int }
-  | WriteRefusedNotAdmitted { cell: CellId, admission: CellIncarnationAdmission }
+  = WriteAccepted { records: std.types.List<CellReadinessRecord> }
+  | WriteRefusedStale { cell: product.fabric.sanitation.CellId, stored: Int, offered: Int }
+  | WriteRefusedWouldLoosenQuarantine { cell: product.fabric.sanitation.CellId, generation: Int }
+  | WriteRefusedAttemptMismatch { cell: product.fabric.sanitation.CellId, stored_attempt: std.types.NonEmptyStr, offered_attempt: std.types.NonEmptyStr }
+  | WriteRefusedAttemptAlreadyRecorded { cell: product.fabric.sanitation.CellId, generation: Int }
+  | WriteRefusedNotAdmitted { cell: product.fabric.sanitation.CellId, admission: CellIncarnationAdmission }
   | WriteRefusedStoreUnsound { withdrawal: HostWithdrawal }
-  | WriteRefusedRecoveryOwed { cell: CellId, in_flight_generation: Int, in_flight_attempt: NonEmptyStr }
+  | WriteRefusedRecoveryOwed { cell: product.fabric.sanitation.CellId, in_flight_generation: Int, in_flight_attempt: std.types.NonEmptyStr }
   | WriteRefusedIncoherent { withdrawal: HostWithdrawal }
 
-fn write_cell(write: CellReadinessWrite) -> CellId {
+fn write_cell(write: CellReadinessWrite) -> product.fabric.sanitation.CellId {
   match write {
     WriteCommissioned { permit: p } => p.cell
     WriteReservationReleased { receipt: r } => r.cell
@@ -285,21 +275,21 @@ fn write_cell(write: CellReadinessWrite) -> CellId {
 
 fn record_of_write(write: CellReadinessWrite) -> CellReadinessRecord {
   match write {
-    WriteCommissioned { permit: p } => CellSettled { cell: p.cell, generation: p.settled_generation, readiness: CellReady { cell: p.cell } }
-    WriteReservationReleased { receipt: r } => CellSettled { cell: r.cell, generation: r.freed_generation, readiness: CellReady { cell: r.cell } }
+    WriteCommissioned { permit: p } => CellSettled { cell: p.cell, generation: p.settled_generation, readiness: product.fabric.sanitation.CellReady { cell: p.cell } }
+    WriteReservationReleased { receipt: r } => CellSettled { cell: r.cell, generation: r.freed_generation, readiness: product.fabric.sanitation.CellReady { cell: r.cell } }
     WriteAttemptStarted { bound: b } => CellAttemptInFlight { cell: b.cell, generation: b.generation, attempt: b.attempt }
     WriteReadbackSettled { bound: b, readiness: r } => CellSettled { cell: b.cell, generation: b.generation, readiness: r }
     WriteUnattributedResidue { cell: c, generation: g } =>
       CellSettled {
         cell: c,
         generation: g,
-        readiness: CellQuarantined { cell: c, unproven: map(required_sanitation_facts(scope: SlotScopedNetwork), f => FactNotObserved { fact: f }) },
+        readiness: product.fabric.sanitation.CellQuarantined { cell: c, unproven: map(product.fabric.sanitation.required_sanitation_facts(scope: product.fabric.sanitation.SlotScopedNetwork), f => product.fabric.sanitation.FactNotObserved { fact: f }) },
       }
   }
 }
 
 fn apply_cell_readiness_write(
-  records: List<CellReadinessRecord>,
+  records: std.types.List<CellReadinessRecord>,
   write: CellReadinessWrite,
 ) -> CellReadinessWriteResult {
   match index_cell_readiness(records: records) {
@@ -321,7 +311,7 @@ fn recovery_owed(stored: CellReadinessRecord) -> CellReadinessWriteResult? {
 }
 
 fn apply_indexed_write(
-  records: List<CellReadinessRecord>,
+  records: std.types.List<CellReadinessRecord>,
   index: CellReadinessIndex,
   write: CellReadinessWrite,
 ) -> CellReadinessWriteResult {
@@ -343,11 +333,11 @@ fn apply_indexed_write(
         Present { value: stored } => match recovery_owed(stored: stored) {
           Present { value: owed } => owed
           Absent => match stored {
-            CellSettled { cell: _, generation: g, readiness: CellReady { cell: _ } } =>
+            CellSettled { cell: _, generation: g, readiness: product.fabric.sanitation.CellReady { cell: _ } } =>
               if r.held_generation >= 0 && r.freed_generation > r.held_generation && r.freed_generation - r.held_generation == 1 && (g == r.held_generation || g == r.freed_generation) {
                 WriteAccepted { records: replaced }
               } else { WriteRefusedStale { cell: r.cell, stored: g, offered: r.freed_generation } }
-            CellSettled { cell: _, generation: g, readiness: CellQuarantined { cell: _, unproven: _ } } =>
+            CellSettled { cell: _, generation: g, readiness: product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } } =>
               WriteRefusedWouldLoosenQuarantine { cell: r.cell, generation: g }
             CellAttemptInFlight { cell: _, generation: g, attempt: a } =>
               WriteRefusedRecoveryOwed { cell: r.cell, in_flight_generation: g, in_flight_attempt: in_flight_attempt_unit(attempt: a) }
@@ -396,8 +386,8 @@ fn apply_indexed_write(
 fn same_generation_settle(
   stored: CellReadinessRecord,
   bound: CellBoundAttempt,
-  readiness: CellReadiness,
-  replaced: List<CellReadinessRecord>,
+  readiness: product.fabric.sanitation.CellReadiness,
+  replaced: std.types.List<CellReadinessRecord>,
 ) -> CellReadinessWriteResult {
   let cell = bound.cell
   let generation = bound.generation
@@ -414,11 +404,11 @@ fn same_generation_settle(
       }
     CellSettled { cell: _, generation: _, readiness: held } =>
       match held {
-        CellQuarantined { cell: _, unproven: _ } => WriteRefusedWouldLoosenQuarantine { cell: cell, generation: generation }
-        CellReady { cell: _ } =>
+        product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } => WriteRefusedWouldLoosenQuarantine { cell: cell, generation: generation }
+        product.fabric.sanitation.CellReady { cell: _ } =>
           match readiness {
-            CellQuarantined { cell: _, unproven: _ } => WriteAccepted { records: replaced }
-            CellReady { cell: _ } => WriteRefusedAttemptAlreadyRecorded { cell: cell, generation: generation }
+            product.fabric.sanitation.CellQuarantined { cell: _, unproven: _ } => WriteAccepted { records: replaced }
+            product.fabric.sanitation.CellReady { cell: _ } => WriteRefusedAttemptAlreadyRecorded { cell: cell, generation: generation }
           }
       }
   }

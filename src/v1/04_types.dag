@@ -1,157 +1,111 @@
 module v1.compiler.infer_types
 
-import std.decl_ref { declaration_ref_eq }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.decl_ref { DeclarationRef, WholeDeclaration, NamedField, TypeParameter, decl_ref, declaration_ref_eq }
-import v1.compiler.type_head_exposure { type_declaration_identity_key }
-
-import v1.compiler.infer_env { TypeBinding, TypeEnv, type_reference_declaration_ref, text_crossing_by_identity, alias_settled_agree, alias_names_settled_agree, settled_type, kernel_settled_name, type_reference_declaration_reading, TypeReferenceIsTypeVariable, is_where_refinement_node, text_representation_by_identity, alias_rhs_of_declaration, refinement_rhs_of_declaration, parameterized_alias_of_declaration }
-
-import std.types { SourceSpan, is_container_type, container_expected_arity, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, container_template_alias_rows }
-
-import std.algebra {
-  list_at_optional,
-  AlgebraProfile, OrderedRingProfile, ApproximateFieldProfile,
-  BooleanAlgebraProfile, FinitePowerSetProfile,
-  FreeMonoidScalarProfile,
-  FreeMonoidCollectionProfile, PartialFunctionProfile, FinitelySupportedFunctionProfile,
-  AlgebraTypeTemplate, ReceiverSelf, ReceiverElement, ReceiverElementOrSelf, ReceiverKey, ReceiverValue,
-  NamedTemplate, ContainerOf, ContainerSource, SameAsReceiver, Named, OptionalOf, WitnessOf, TupleOf, AlgebraTypeVariable,
-  AlgebraFieldTemplate,
-  algebra_carriers,
-  kernel_algebra_profile,
-  algebra_templates_for_profile
-}
-
-import std.syntax { AlgAdd, AlgebraFieldKind, BinOp, LitStr, LiteralValue }
 
 
-import std.coercion { ArithmeticCarrierSelection, ArithmeticCarrierSelected, ArithmeticNoCarrier, ArithmeticCarrierAmbiguous, ArithmeticCarrierUndecided, select_arithmetic_carrier, injection_targets, ConversionPlan, TextRepresentation, HostText, CodePointSequence, NotText, TextRepresentationUnidentified }
-import gunbc.structural_realization_bindings { conversion_plan_rows, kernel_grounding_rows }
-import std.literal_elaboration { UnboundedIntegers }
 
-import v1.std.core { Unmarked, UnaryOpKind, Not, Neg,
-  Node, make_param_node, param_node_type_expr,
-  find_child_named, NewlineIndex,
-  Connective, Conj, Disj, NoConnective,
-  Cardinality, Required, CardOptional,
-  NoExprData, ExprLiteral, ExprError,
-  ExprErrorKind, SemanticExprError, InternalExprError,
-  make_expr_node, make_expr_error_node,
-  LitInt, LitFloat, LitBool, LitNull, LitSymbol,
-  is_kernel_type,
-  Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce,
-  AlgMul, AlgReciprocal, AlgQuotient, AlgRemainder, AlgCompare, AlgMeet, AlgJoin,
-  InferredNode, Resolved, CompilerError, TypeVariable, has_inferred, is_compiler_error,
-  leaf_node_with_span, no_span, with_optional_cardinality, with_required_cardinality,
-  unit_type, bool_type, string_type, symbol_type, int_type, float_type, none_type,
-  error_type,
-  default_ident_span, kernel_span,
-  authored_name_at,
-  ErrorNode, make_error_node, InternalError, AlgebraApplicationEvidenceUnavailable,
-  qualified_last_segment, type_name_compatible,
-  ContainerSpellingVerdict, ContainerSpellingDeclared, NotAContainerSpelling,
-  ContainerSpellingUnknown, authored_container_spelling_verdict
-}
 
-fn is_type_variable(inferred: InferredNode) -> Bool {
+
+
+
+
+fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
   match inferred {
-    TypeVariable { id: _ } => true
+    v1.std.core.TypeVariable { id: _ } => true
     _ => false
   }
 }
 
-fn type_variable_node(id: String) -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: none, children: [], connective: NoConnective, params: [], inferred: Present { value: TypeVariable { id: id } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn type_variable_node(id: String) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn resolved_type(n: Node) -> Node {
+fn resolved_type(n: v1.std.core.Node) -> v1.std.core.Node {
   match n.inferred {
-    Present { value: Resolved { node: rt } } => rt
-    _ => error_type
+    Present { value: v1.std.core.Resolved { node: rt } } => rt
+    _ => v1.std.core.error_type
   }
 }
 
-fn child_type_node(ch: Node) -> Node {
-  if ch.inferred != none && (ch.connective != Arrow) { resolved_type(n: ch) } else { ch }
+fn child_type_node(ch: v1.std.core.Node) -> v1.std.core.Node {
+  if ch.inferred != none && (ch.connective != v1.std.core.Arrow) { resolved_type(n: ch) } else { ch }
 }
 
-fn join_element_type(slot: Node) -> Node {
+fn join_element_type(slot: v1.std.core.Node) -> v1.std.core.Node {
   if slot.children |> count == 0 { child_type_node(ch: slot) } else { slot }
 }
 
-fn is_type_expr_annotation(n: Node) -> Bool {
+fn is_type_expr_annotation(n: v1.std.core.Node) -> Bool {
   match n.expr_data {
-    NoExprData => true
+    v1.std.core.NoExprData => true
     _ => false
   }
 }
 
-fn node_is_finite_power_set_algebra_spelling(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  n.connective == NoConnective && container_spelling_is_algebra(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitePowerSet")
+fn node_is_finite_power_set_algebra_spelling(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  n.connective == v1.std.core.NoConnective && std.types.container_spelling_is_algebra(name: v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitePowerSet")
 }
 
-fn node_is_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  (n.children |> count) > 0 && n.connective == NoConnective && container_head_is_lowerable(n: n, source_indices: source_indices) && (is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: n)) || node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices))
+fn node_is_collection(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  (n.children |> count) > 0 && n.connective == v1.std.core.NoConnective && container_head_is_lowerable(n: n, source_indices: source_indices) && (is_declared_container_alias_spelling(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n)) || node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices))
 }
 
-fn node_is_keyed_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn node_is_keyed_collection(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   (n.children |> count) == 2 && container_head_is_lowerable(n: n, source_indices: source_indices) && (node_is_collection(n: n, source_indices: source_indices) || node_is_keyed_algebra_spelling(n: n, source_indices: source_indices))
 }
 
-fn node_is_keyed_algebra_spelling(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  n.connective == NoConnective && container_spelling_is_algebra(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitelySupportedFunction")
+fn node_is_keyed_algebra_spelling(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  n.connective == v1.std.core.NoConnective && std.types.container_spelling_is_algebra(name: v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n)), algebra: "FinitelySupportedFunction")
 }
 
-fn collection_carrier_node(n: Node) -> Node {
+fn collection_carrier_node(n: v1.std.core.Node) -> v1.std.core.Node {
   if (n.children |> count) == 0 {
     match n.inferred {
-      Present { value: Resolved { node: rt } } => rt
+      Present { value: v1.std.core.Resolved { node: rt } } => rt
       _ => n
     }
   } else { n }
 }
 
-fn node_is_element_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn node_is_element_collection(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   let c = collection_carrier_node(n: n)
   (c.children |> count) == 1 && node_is_collection(n: c, source_indices: source_indices)
 }
 
-fn node_is_set_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn node_is_set_collection(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   node_is_element_collection(n: n, source_indices: source_indices) && node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices)
 }
 
-fn type_is_ordered_element_run(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  t.return_cardinality != CardOptional
+fn type_is_ordered_element_run(t: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  t.return_cardinality != v1.std.core.CardOptional
     && node_is_element_collection(n: t, source_indices: source_indices)
     && !node_is_set_collection(n: t, source_indices: source_indices)
 }
 
-fn type_is_kernel_string(t: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: t)) == "String"
+fn type_is_kernel_string(t: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: t)) == "String"
 }
 
-fn canonical_template_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let nm = authored_name_at(source_indices: source_indices, node: n)
-  match container_template_algebra(name: qualified_last_segment(name: nm)) {
+fn canonical_template_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  match std.types.container_template_algebra(name: v1.std.core.qualified_last_segment(name: nm)) {
     Present { value: algebra } => algebra
     Absent => nm
   }
 }
 
 fn is_declared_container_alias_spelling(name: String) -> Bool {
-  match container_template_alias_algebra(name: qualified_last_segment(name: name)) {
+  match std.types.container_template_alias_algebra(name: v1.std.core.qualified_last_segment(name: name)) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 fn container_alias_canonical_spelling(algebra: String) -> String? {
-  fold(sorted_map_keys(container_template_alias_rows), init: none, f: (acc, k) =>
+  fold(sorted_map_keys(std.types.container_template_alias_rows), init: none, f: (acc, k) =>
     match acc {
       Present { value: _ } => acc
       Absent =>
-        match map_get(container_template_alias_rows, k) {
+        match map_get(std.types.container_template_alias_rows, k) {
           Present { value: v } => if v == algebra { Present { value: k } } else { none }
           Absent => none
         }
@@ -160,11 +114,11 @@ fn container_alias_canonical_spelling(algebra: String) -> String? {
 }
 
 fn container_kind_canonical(name: String) -> String {
-  let last = qualified_last_segment(name: name)
-  match kernel_algebra_profile |> get(last) {
+  let last = v1.std.core.qualified_last_segment(name: name)
+  match std.algebra.kernel_algebra_profile |> get(last) {
     Present { value: _ } => last
     Absent =>
-      match container_template_algebra(name: last) {
+      match std.types.container_template_algebra(name: last) {
         Present { value: algebra } =>
           match container_alias_canonical_spelling(algebra: algebra) {
             Present { value: canonical } => canonical
@@ -175,15 +129,15 @@ fn container_kind_canonical(name: String) -> String {
   }
 }
 
-fn kernel_profile_lookup(name: String) -> AlgebraProfile? {
-  kernel_algebra_profile |> get(container_kind_canonical(name: name))
+fn kernel_profile_lookup(name: String) -> std.algebra.AlgebraProfile? {
+  std.algebra.kernel_algebra_profile |> get(container_kind_canonical(name: name))
 }
 
-fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
-  if n.name != "" && n.name != authored_name_at(source_indices: source_indices, node: n) && is_declared_container_alias_spelling(name: n.name) {
-    Node {
+fn reground_alias_carrier_identity(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  if n.name != "" && n.name != v1.std.core.authored_name_at(source_indices: source_indices, node: n) && is_declared_container_alias_spelling(name: n.name) {
+    v1.std.core.Node {
       ident: Absent,
-      occurrence_identity: OccurrenceSynthetic, name: n.name, span: n.span, ident_span: Present { value: kernel_span(name: n.name) },
+      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, span: n.span, ident_span: Present { value: v1.std.core.kernel_span(name: n.name) },
       children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
       return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
       properties: n.properties, type_annotation: n.type_annotation,
@@ -195,12 +149,12 @@ fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineI
   }
 }
 
-fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  let authored = authored_name_at(source_indices: source_indices, node: n)
+fn dotted_head_holds_std_types_container_home(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   if !contains(authored, ".") {
     false
   } else {
-    let leaf = qualified_last_segment(name: authored)
+    let leaf = v1.std.core.qualified_last_segment(name: authored)
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       false
     } else {
@@ -209,24 +163,24 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
   }
 }
 
-fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn dotted_container_formals_are_argument_bound(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
     false
   } else {
-    let leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
-    match container_expected_arity(name: leaf) {
+    let leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n))
+    match std.types.container_expected_arity(name: leaf) {
       Present { value: home_arity } => (n.children |> count) == home_arity
       Absent => false
     }
   }
 }
 
-fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  let authored = authored_name_at(source_indices: source_indices, node: n)
+fn container_head_is_lowerable(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   if !contains(authored, ".") {
     true
   } else {
-    let leaf = qualified_last_segment(name: authored)
+    let leaf = v1.std.core.qualified_last_segment(name: authored)
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       true
     } else {
@@ -235,19 +189,19 @@ fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex
   }
 }
 
-fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
-  if n.connective != NoConnective { n }
+fn reground_dotted_container_head(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  if n.connective != v1.std.core.NoConnective { n }
   else if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) { n }
   else {
-    let canonical = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
-    match container_expected_arity(name: canonical) {
+    let canonical = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n))
+    match std.types.container_expected_arity(name: canonical) {
       Present { value: home_arity } =>
         if (n.children |> count) != home_arity {
           n
         } else {
-          Node {
+          v1.std.core.Node {
             ident: Absent,
-            occurrence_identity: OccurrenceSynthetic, name: canonical, span: n.span, ident_span: Present { value: kernel_span(name: canonical) },
+            occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: canonical, span: n.span, ident_span: Present { value: v1.std.core.kernel_span(name: canonical) },
             children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
             return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
             properties: n.properties, type_annotation: n.type_annotation,
@@ -260,11 +214,11 @@ fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIn
   }
 }
 
-fn structural_carrier_template_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
+fn structural_carrier_template_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   if n.name != "" {
-    canonical_template_name(n: Node {
+    canonical_template_name(n: v1.std.core.Node {
       ident: Absent,
-      occurrence_identity: OccurrenceSynthetic, name: n.name, span: n.span, ident_span: Present { value: kernel_span(name: n.name) },
+      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, span: n.span, ident_span: Present { value: v1.std.core.kernel_span(name: n.name) },
       children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
       return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
       properties: n.properties, type_annotation: n.type_annotation,
@@ -276,10 +230,10 @@ fn structural_carrier_template_name(n: Node, source_indices: Map<String, Newline
   }
 }
 
-fn is_product_type(n: Node) -> Bool { n.connective == Conj }
-fn is_coproduct_type(n: Node) -> Bool { n.connective == Disj }
-fn is_leaf_type(n: Node) -> Bool { n.connective == NoConnective }
-fn is_unit_like(n: Node) -> Bool { n.connective == Conj && n.children |> count == 0 }
+fn is_product_type(n: v1.std.core.Node) -> Bool { n.connective == v1.std.core.Conj }
+fn is_coproduct_type(n: v1.std.core.Node) -> Bool { n.connective == v1.std.core.Disj }
+fn is_leaf_type(n: v1.std.core.Node) -> Bool { n.connective == v1.std.core.NoConnective }
+fn is_unit_like(n: v1.std.core.Node) -> Bool { n.connective == v1.std.core.Conj && n.children |> count == 0 }
 
 type TypeResolutionVerdict
   = FullyResolved
@@ -302,27 +256,27 @@ fn combine_resolution_verdicts(acc: TypeResolutionVerdict, next: TypeResolutionV
   }
 }
 
-fn callable_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -> TypeResolutionVerdict {
+fn callable_resolution_verdict(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> TypeResolutionVerdict {
   let params_verdict = fold(n.params, init: FullyResolved, f: (acc, p) =>
-    combine_resolution_verdicts(acc: acc, next: type_resolution_verdict(n: child_type_node(ch: param_node_type_expr(n: p)), source_indices: source_indices))
+    combine_resolution_verdicts(acc: acc, next: type_resolution_verdict(n: child_type_node(ch: v1.std.core.param_node_type_expr(n: p)), source_indices: source_indices))
   )
   match n.inferred {
-    Present { value: Resolved { node: ret } } =>
+    Present { value: v1.std.core.Resolved { node: ret } } =>
       combine_resolution_verdicts(acc: params_verdict, next: type_resolution_verdict(n: ret, source_indices: source_indices))
     _ => combine_resolution_verdicts(acc: params_verdict, next: UnderResolved)
   }
 }
 
-fn type_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -> TypeResolutionVerdict {
-  if (n.connective == Arrow) { callable_resolution_verdict(n: n, source_indices: source_indices) } else {
+fn type_resolution_verdict(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> TypeResolutionVerdict {
+  if (n.connective == v1.std.core.Arrow) { callable_resolution_verdict(n: n, source_indices: source_indices) } else {
   let self_is_type_var = match n.inferred { Present { value: inf } => is_type_variable(inferred: inf)  Absent => false }
   if type_is_divergent(n: n) { DivergentExpression }
   else if self_is_type_var { UnderResolved }
   else {
-    match authored_container_spelling_verdict(node: n, source_indices: source_indices) {
-      ContainerSpellingUnknown { container_leaf: _ } =>
-        ContainerSpellingUnresolvable { name: authored_name_at(source_indices: source_indices, node: n) }
-      ContainerSpellingDeclared { arity: expected } =>
+    match v1.std.core.authored_container_spelling_verdict(node: n, source_indices: source_indices) {
+      v1.std.core.ContainerSpellingUnknown { container_leaf: _ } =>
+        ContainerSpellingUnresolvable { name: v1.std.core.authored_name_at(source_indices: source_indices, node: n) }
+      v1.std.core.ContainerSpellingDeclared { arity: expected } =>
         if (n.children |> count) < expected {
           UnderResolved
         } else {
@@ -333,7 +287,7 @@ fn type_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -
             )
           )
         }
-      NotAContainerSpelling =>
+      v1.std.core.NotAContainerSpelling =>
         fold(n.children, init: FullyResolved, f: (acc, ch) =>
           combine_resolution_verdicts(
             acc: acc,
@@ -345,7 +299,7 @@ fn type_resolution_verdict(n: Node, source_indices: Map<String, NewlineIndex>) -
   }
 }
 
-fn is_fully_resolved(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn is_fully_resolved(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match type_resolution_verdict(n: n, source_indices: source_indices) {
     FullyResolved => true
     UnderResolved => false
@@ -354,7 +308,7 @@ fn is_fully_resolved(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool
   }
 }
 
-fn type_is_divergent(n: Node) -> Bool {
+fn type_is_divergent(n: v1.std.core.Node) -> Bool {
   match n.inferred {
     Present { value: inf } =>
       match inf {
@@ -365,16 +319,16 @@ fn type_is_divergent(n: Node) -> Bool {
   }
 }
 
-fn bare_map_node() -> Node? {
-  match container_param_name(kind_name: "Map", index: 0) {
+fn bare_map_node() -> v1.std.core.Node? {
+  match std.types.container_param_name(kind_name: "Map", index: 0) {
     Present { value: key_id } =>
-      match container_param_name(kind_name: "Map", index: 1) {
+      match std.types.container_param_name(kind_name: "Map", index: 1) {
         Present { value: val_id } =>
           Present {
-            value: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Map", span: no_span(), ident_span: Present { value: no_span() }, children: [
-              Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: key_id, span: no_span(), ident_span: Present { value: no_span() }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: type_variable_node(id: key_id) } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
-              Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: val_id, span: no_span(), ident_span: Present { value: no_span() }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: type_variable_node(id: val_id) } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-            ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+            value: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Map", span: v1.std.core.no_span(), ident_span: Present { value: v1.std.core.no_span() }, children: [
+              v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: key_id, span: v1.std.core.no_span(), ident_span: Present { value: v1.std.core.no_span() }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: type_variable_node(id: key_id) } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
+              v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: val_id, span: v1.std.core.no_span(), ident_span: Present { value: v1.std.core.no_span() }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: type_variable_node(id: val_id) } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+            ], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
           }
         Absent => none
       }
@@ -382,82 +336,98 @@ fn bare_map_node() -> Node? {
   }
 }
 
-fn bare_set_node() -> Node? {
-  match container_param_name(kind_name: "Set", index: 0) {
+fn bare_set_node() -> v1.std.core.Node? {
+  match std.types.container_param_name(kind_name: "Set", index: 0) {
     Present { value: elem_id } =>
       Present {
-        value: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Set", span: no_span(), ident_span: Present { value: no_span() }, children: [
-          Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: elem_id, span: no_span(), ident_span: Present { value: no_span() }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: type_variable_node(id: elem_id) } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-        ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+        value: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Set", span: v1.std.core.no_span(), ident_span: Present { value: v1.std.core.no_span() }, children: [
+          v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: elem_id, span: v1.std.core.no_span(), ident_span: Present { value: v1.std.core.no_span() }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: type_variable_node(id: elem_id) } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+        ], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
       }
     Absent => none
   }
 }
 
-fn kernel_container_profile_miss_diagnostic(kind_name: String) -> ErrorNode {
+fn kernel_container_profile_miss_diagnostic(kind_name: String) -> v1.std.core.ErrorNode {
   let msg = concat("missing kernel container profile: ", kind_name)
-  make_error_node(
-    diagnostic: InternalError { message: msg, span: no_span() },
+  v1.std.core.make_error_node(
+    diagnostic: v1.std.core.InternalError { message: msg, span: v1.std.core.no_span() },
     module_name: "v1.compiler.infer_types"
   )
 }
 
-fn missing_kernel_container_profile_type(kind_name: String) -> Node {
+fn missing_kernel_container_profile_type(kind_name: String) -> v1.std.core.Node {
   let msg = concat("missing kernel container profile: ", kind_name)
-  Node {
+  v1.std.core.Node {
     ident: Absent,
-    occurrence_identity: OccurrenceSynthetic, name: "",
-    span: no_span(),
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "",
+    span: v1.std.core.no_span(),
     ident_span: none,
     children: [],
-    connective: NoConnective,
+    connective: v1.std.core.NoConnective,
     params: [],
-    inferred: Present { value: CompilerError { message: msg, span: no_span() } },
-    return_cardinality: Required,
+    inferred: Present { value: v1.std.core.CompilerError { message: msg, span: v1.std.core.no_span() } },
+    return_cardinality: v1.std.core.Required,
     uses: [], body: none, transport: none, properties: [], type_annotation: none,
     is_self_recursive: false, has_non_tail_self_call: false,
     match_pattern: none,
-    module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: ExprError { kind: InternalExprError, message: msg }
+    module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.ExprError { kind: v1.std.core.InternalExprError, message: msg }
   }
 }
 
 type KernelTypeBuild {
-  ty: Node
-  diagnostics: List<ErrorNode>
+  ty: v1.std.core.Node
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn make_kernel_record_field(field_name: String, field_type: Node) -> Node {
-  Node {
+fn make_kernel_record_field(field_name: String, field_type: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.Node {
     ident: Absent,
-    occurrence_identity: OccurrenceSynthetic, name: field_name, span: kernel_span(name: field_name),
-    ident_span: Present { value: kernel_span(name: field_name) },
-    children: [], connective: NoConnective, params: [],
-    inferred: Present { value: Resolved { node: field_type } },
-    return_cardinality: Required, uses: [], body: none, transport: none,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: field_name, span: v1.std.core.kernel_span(name: field_name),
+    ident_span: Present { value: v1.std.core.kernel_span(name: field_name) },
+    children: [], connective: v1.std.core.NoConnective, params: [],
+    inferred: Present { value: v1.std.core.Resolved { node: field_type } },
+    return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none,
     properties: [], type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
   }
 }
 
-fn make_kernel_record_type(type_name: String, fields: List<Node>) -> Node {
-  Node {
+fn make_kernel_record_type(type_name: String, fields: List<v1.std.core.Node>) -> v1.std.core.Node {
+  v1.std.core.Node {
     ident: Absent,
-    occurrence_identity: OccurrenceSynthetic, name: type_name, span: kernel_span(name: type_name),
-    ident_span: Present { value: kernel_span(name: type_name) },
-    children: fields, connective: Conj, params: [], inferred: none,
-    return_cardinality: Required, uses: [], body: none, transport: none,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: type_name, span: v1.std.core.kernel_span(name: type_name),
+    ident_span: Present { value: v1.std.core.kernel_span(name: type_name) },
+    children: fields, connective: v1.std.core.Conj, params: [], inferred: none,
+    return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none,
     properties: [], type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
   }
 }
 
-fn make_container_type(kind_name: String, element: Node) -> KernelTypeBuild {
-  match container_param_name(kind_name: kind_name, index: 0) {
+data kernel_container_carrier_module: String = "std.algebra"
+
+fn kernel_container_carrier(name: String) -> std.decl_ref.DeclarationRef? {
+  match std.types.container_template_alias_algebra(name: name) {
+    Present { value: carrier } => Present { value: std.decl_ref.decl_ref(module_path: kernel_container_carrier_module, decl_name: carrier) }
+    Absent => none
+  }
+}
+
+fn kernel_container_declaration(kind_name: String) -> std.decl_ref.DeclarationRef? {
+  match std.kernel_spelling.kernel_spelling_admission_optional(name: kind_name) {
+    Present { value: row } => if count(row.declarations) == 1 { row.declarations |> first } else { none }
+    Absent => none
+  }
+}
+
+fn make_container_type(kind_name: String, element: v1.std.core.Node) -> KernelTypeBuild {
+  match std.types.container_param_name(kind_name: kind_name, index: 0) {
     Present { value: param_name } =>
       KernelTypeBuild {
-        ty: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: kind_name, span: kernel_span(name: kind_name), ident_span: Present { value: kernel_span(name: kind_name) }, children: [
-          Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: param_name, span: kernel_span(name: param_name), ident_span: Present { value: kernel_span(name: param_name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: element } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-        ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
+        ty: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: kind_name, span: v1.std.core.kernel_span(name: kind_name), ident_span: Present { value: v1.std.core.kernel_span(name: kind_name) }, children: [
+          v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: param_name, span: v1.std.core.kernel_span(name: param_name), ident_span: Present { value: v1.std.core.kernel_span(name: param_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: element } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+        ], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: kernel_container_declaration(kind_name: kind_name), expr_data: v1.std.core.NoExprData },
         diagnostics: []
       }
     Absent =>
@@ -468,16 +438,16 @@ fn make_container_type(kind_name: String, element: Node) -> KernelTypeBuild {
   }
 }
 
-fn make_map_type(key: Node, value: Node) -> KernelTypeBuild {
-  match container_param_name(kind_name: "Map", index: 0) {
+fn make_map_type(key: v1.std.core.Node, value: v1.std.core.Node) -> KernelTypeBuild {
+  match std.types.container_param_name(kind_name: "Map", index: 0) {
     Present { value: key_name } =>
-      match container_param_name(kind_name: "Map", index: 1) {
+      match std.types.container_param_name(kind_name: "Map", index: 1) {
         Present { value: val_name } =>
           KernelTypeBuild {
-            ty: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Map", span: kernel_span(name: "Map"), ident_span: Present { value: kernel_span(name: "Map") }, children: [
-              Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: key_name, span: kernel_span(name: key_name), ident_span: Present { value: kernel_span(name: key_name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: key } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
-              Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: val_name, span: kernel_span(name: val_name), ident_span: Present { value: kernel_span(name: val_name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: value } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-            ], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
+            ty: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Map", span: v1.std.core.kernel_span(name: "Map"), ident_span: Present { value: v1.std.core.kernel_span(name: "Map") }, children: [
+              v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: key_name, span: v1.std.core.kernel_span(name: key_name), ident_span: Present { value: v1.std.core.kernel_span(name: key_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: key } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
+              v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: val_name, span: v1.std.core.kernel_span(name: val_name), ident_span: Present { value: v1.std.core.kernel_span(name: val_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: value } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+            ], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
             diagnostics: []
           }
         Absent =>
@@ -494,39 +464,39 @@ fn make_map_type(key: Node, value: Node) -> KernelTypeBuild {
   }
 }
 
-fn make_callable_type(func_params: List<Node>, ret: Node) -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Callable", span: kernel_span(name: "Callable"), ident_span: Present { value: kernel_span(name: "Callable") }, children: [], connective: Arrow, params: func_params, inferred: Present { value: Resolved { node: ret } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn make_callable_type(func_params: List<v1.std.core.Node>, ret: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Callable", span: v1.std.core.kernel_span(name: "Callable"), ident_span: Present { value: v1.std.core.kernel_span(name: "Callable") }, children: [], connective: v1.std.core.Arrow, params: func_params, inferred: Present { value: v1.std.core.Resolved { node: ret } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn make_tuple_type(first: Node, second: Node) -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: none, children: [
-    Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "first", span: kernel_span(name: "first"), ident_span: Present { value: kernel_span(name: "first") }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: first } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
-    Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "second", span: kernel_span(name: "second"), ident_span: Present { value: kernel_span(name: "second") }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: second } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-  ], connective: Conj, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn make_tuple_type(first: v1.std.core.Node, second: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none, children: [
+    v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "first", span: v1.std.core.kernel_span(name: "first"), ident_span: Present { value: v1.std.core.kernel_span(name: "first") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: first } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
+    v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "second", span: v1.std.core.kernel_span(name: "second"), ident_span: Present { value: v1.std.core.kernel_span(name: "second") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: second } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  ], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn algebra_value_field(name: String, type_node: Node) -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: type_node } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn algebra_value_field(name: String, type_node: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: v1.std.core.kernel_span(name: name), ident_span: Present { value: v1.std.core.kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: type_node } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn algebra_method_field(name: String, param_types: List<Node>, return_type: Node) -> Node {
-  let params = param_types |> map(t => make_param_node(occurrence_identity: OccurrenceSynthetic, name: "_", type_expr: t, default_value: none, span: no_span(), name_span: no_span()))
+fn algebra_method_field(name: String, param_types: List<v1.std.core.Node>, return_type: v1.std.core.Node) -> v1.std.core.Node {
+  let params = param_types |> map(t => v1.std.core.make_param_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "_", type_expr: t, default_value: none, span: v1.std.core.no_span(), name_span: v1.std.core.no_span()))
   let callable = make_callable_type(func_params: params, ret: return_type)
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: callable } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: v1.std.core.kernel_span(name: name), ident_span: Present { value: v1.std.core.kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: callable } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn enrich_base_with_fields(name: String, base: Node, fields: List<Node>) -> Node {
-  Node { ident: Absent, occurrence_identity: base.occurrence_identity, name: name, span: base.span, ident_span: base.ident_span, children: fields, connective: Conj, params: base.params, inferred: base.inferred, return_cardinality: base.return_cardinality, uses: base.uses, body: base.body, transport: base.transport, properties: base.properties, type_annotation: base.type_annotation, is_self_recursive: base.is_self_recursive, has_non_tail_self_call: base.has_non_tail_self_call, match_pattern: base.match_pattern, module_item_kind: base.module_item_kind, declaration_marker: base.declaration_marker, declaration: base.declaration, expr_data: base.expr_data }
+fn enrich_base_with_fields(name: String, base: v1.std.core.Node, fields: List<v1.std.core.Node>) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: base.occurrence_identity, name: name, span: base.span, ident_span: base.ident_span, children: fields, connective: v1.std.core.Conj, params: base.params, inferred: base.inferred, return_cardinality: base.return_cardinality, uses: base.uses, body: base.body, transport: base.transport, properties: base.properties, type_annotation: base.type_annotation, is_self_recursive: base.is_self_recursive, has_non_tail_self_call: base.has_non_tail_self_call, match_pattern: base.match_pattern, module_item_kind: base.module_item_kind, declaration_marker: base.declaration_marker, declaration: base.declaration, expr_data: base.expr_data }
 }
 
-fn nominal_type_ref(name: String) -> Node {
-  leaf_node_with_span(occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name))
+fn nominal_type_ref(name: String) -> v1.std.core.Node {
+  v1.std.core.leaf_node_with_span(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: v1.std.core.kernel_span(name: name))
 }
 
-fn algebra_child_or_placeholder(base: Node, child_index: Int, placeholder: String) -> KernelTypeBuild {
-  let evidence_diags = if base.connective != NoConnective {
-    [make_error_node(
-      diagnostic: AlgebraApplicationEvidenceUnavailable { receiver_type: base.name, argument_index: child_index, span: base.span },
+fn algebra_child_or_placeholder(base: v1.std.core.Node, child_index: Int, placeholder: String) -> KernelTypeBuild {
+  let evidence_diags = if base.connective != v1.std.core.NoConnective {
+    [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.AlgebraApplicationEvidenceUnavailable { receiver_type: base.name, argument_index: child_index, span: base.span },
       module_name: "v1.compiler.infer_types"
     )]
   } else { [] }
@@ -536,28 +506,28 @@ fn algebra_child_or_placeholder(base: Node, child_index: Int, placeholder: Strin
   }
 }
 
-fn instantiate_algebra_type(template: AlgebraTypeTemplate, base: Node, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn instantiate_algebra_type(template: std.algebra.AlgebraTypeTemplate, base: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KernelTypeBuild {
   match template {
-    ReceiverSelf => KernelTypeBuild { ty: base, diagnostics: [] }
-    ReceiverElement => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
-    ReceiverElementOrSelf => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
-    ReceiverKey => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "K")
-    ReceiverValue => algebra_child_or_placeholder(base: base, child_index: 1, placeholder: "V")
-    NamedTemplate { name: n } => KernelTypeBuild { ty: nominal_type_ref(name: n), diagnostics: [] }
-    AlgebraTypeVariable { id: var_id } => KernelTypeBuild { ty: type_variable_node(id: var_id), diagnostics: [] }
-    ContainerOf { source: src, element: inner } =>
-      let kind_name = match src { SameAsReceiver => container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: base))  Named { name: n } => n }
+    std.algebra.ReceiverSelf => KernelTypeBuild { ty: base, diagnostics: [] }
+    std.algebra.ReceiverElement => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
+    std.algebra.ReceiverElementOrSelf => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "T")
+    std.algebra.ReceiverKey => algebra_child_or_placeholder(base: base, child_index: 0, placeholder: "K")
+    std.algebra.ReceiverValue => algebra_child_or_placeholder(base: base, child_index: 1, placeholder: "V")
+    std.algebra.NamedTemplate { name: n } => KernelTypeBuild { ty: nominal_type_ref(name: n), diagnostics: [] }
+    std.algebra.AlgebraTypeVariable { id: var_id } => KernelTypeBuild { ty: type_variable_node(id: var_id), diagnostics: [] }
+    std.algebra.ContainerOf { source: src, element: inner } =>
+      let kind_name = match src { std.algebra.SameAsReceiver => container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: base))  std.algebra.Named { name: n } => n }
       let inner_b = instantiate_algebra_type(template: inner, base: base, source_indices: source_indices)
       let built = make_container_type(kind_name: kind_name, element: inner_b.ty)
       KernelTypeBuild { ty: built.ty, diagnostics: concat(inner_b.diagnostics, built.diagnostics) }
-    OptionalOf { inner: inner } =>
+    std.algebra.OptionalOf { inner: inner } =>
       let ib = instantiate_algebra_type(template: inner, base: base, source_indices: source_indices)
-      KernelTypeBuild { ty: with_optional_cardinality(n: ib.ty), diagnostics: ib.diagnostics }
-    WitnessOf { inner: inner } =>
+      KernelTypeBuild { ty: v1.std.core.with_optional_cardinality(n: ib.ty), diagnostics: ib.diagnostics }
+    std.algebra.WitnessOf { inner: inner } =>
       let ib = instantiate_algebra_type(template: inner, base: base, source_indices: source_indices)
       let built = make_container_type(kind_name: "Witness", element: ib.ty)
       KernelTypeBuild { ty: built.ty, diagnostics: concat(ib.diagnostics, built.diagnostics) }
-    TupleOf { first: first, second: second } =>
+    std.algebra.TupleOf { first: first, second: second } =>
       let fb = instantiate_algebra_type(template: first, base: base, source_indices: source_indices)
       let sb = instantiate_algebra_type(template: second, base: base, source_indices: source_indices)
       KernelTypeBuild { ty: make_tuple_type(first: fb.ty, second: sb.ty), diagnostics: concat(fb.diagnostics, sb.diagnostics) }
@@ -567,13 +537,13 @@ fn instantiate_algebra_type(template: AlgebraTypeTemplate, base: Node, source_in
       let param_nodes = param_bs |> map(b => b.ty)
       let rb = instantiate_algebra_type(template: r, base: base, source_indices: source_indices)
       KernelTypeBuild {
-        ty: make_callable_type(func_params: param_nodes |> map(pn => make_param_node(occurrence_identity: OccurrenceSynthetic, name: "_", type_expr: pn, default_value: none, span: no_span(), name_span: no_span())), ret: rb.ty),
+        ty: make_callable_type(func_params: param_nodes |> map(pn => v1.std.core.make_param_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "_", type_expr: pn, default_value: none, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())), ret: rb.ty),
         diagnostics: concat(param_diags, rb.diagnostics)
       }
   }
 }
 
-fn instantiate_algebra_field(template: AlgebraFieldTemplate, base: Node, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn instantiate_algebra_field(template: std.algebra.AlgebraFieldTemplate, base: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KernelTypeBuild {
   let param_bs = template.param_types |> map(tp => instantiate_algebra_type(template: tp, base: base, source_indices: source_indices))
   let param_types = param_bs |> map(b => b.ty)
   let param_diags = param_bs |> flat_map(b => b.diagnostics)
@@ -586,11 +556,11 @@ fn instantiate_algebra_field(template: AlgebraFieldTemplate, base: Node, source_
   KernelTypeBuild { ty: field_ty, diagnostics: concat(param_diags, return_b.diagnostics) }
 }
 
-fn enrich_kernel_type(name: String, base: Node, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn enrich_kernel_type(name: String, base: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KernelTypeBuild {
   let profile = kernel_profile_lookup(name: name)
   match profile {
     Present { value: p } =>
-      let field_bs = algebra_templates_for_profile(profile: p) |> map(template => instantiate_algebra_field(template: template, base: base, source_indices: source_indices))
+      let field_bs = std.algebra.algebra_templates_for_profile(profile: p) |> map(template => instantiate_algebra_field(template: template, base: base, source_indices: source_indices))
       let fields = field_bs |> map(b => b.ty)
       let field_diags = field_bs |> flat_map(b => b.diagnostics)
       KernelTypeBuild { ty: enrich_base_with_fields(name: name, base: base, fields: fields), diagnostics: field_diags }
@@ -598,12 +568,12 @@ fn enrich_kernel_type(name: String, base: Node, source_indices: Map<String, Newl
   }
 }
 
-fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+fn unify_template(template: std.algebra.AlgebraTypeTemplate, concrete: v1.std.core.Node, receiver: v1.std.core.Node, subst: Map<String, v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.std.core.Node> {
   match template {
-    AlgebraTypeVariable { id: var_id } =>
+    std.algebra.AlgebraTypeVariable { id: var_id } =>
       if map_get(subst, var_id) != none { subst }
       else { map_insert(subst, var_id, concrete) }
-    ReceiverSelf =>
+    std.algebra.ReceiverSelf =>
       let s1 = match concrete.children |> first {
         Present { value: k } =>
           if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
@@ -614,48 +584,48 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
           if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
         Absent => s1
       }
-    ReceiverKey =>
+    std.algebra.ReceiverKey =>
       if map_get(subst, "__key__") != none { subst }
       else { map_insert(subst, "__key__", concrete) }
-    ReceiverValue =>
+    std.algebra.ReceiverValue =>
       if map_get(subst, "__value__") != none { subst }
       else { map_insert(subst, "__value__", concrete) }
-    ReceiverElementOrSelf =>
+    std.algebra.ReceiverElementOrSelf =>
       if type_is_ordered_element_run(t: concrete, source_indices: source_indices)
         && !type_is_kernel_string(t: concrete, source_indices: source_indices) {
         let carrier = collection_carrier_node(n: concrete)
         match carrier.children |> first {
           Present { value: child } =>
-            unify_template(template: ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
+            unify_template(template: std.algebra.ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       } else {
-        unify_template(template: ReceiverElement, concrete: concrete, receiver: receiver, subst: subst, source_indices: source_indices)
+        unify_template(template: std.algebra.ReceiverElement, concrete: concrete, receiver: receiver, subst: subst, source_indices: source_indices)
       }
-    ReceiverElement =>
+    std.algebra.ReceiverElement =>
       if map_get(subst, "__element__") != none { subst }
       else { map_insert(subst, "__element__", concrete) }
     CallableOf { params: _, return_type: ret_template } =>
       let produced = match concrete.connective {
-        Arrow => match concrete.inferred { Present { value: Resolved { node: r } } => r  _ => concrete }
+        v1.std.core.Arrow => match concrete.inferred { Present { value: v1.std.core.Resolved { node: r } } => r  _ => concrete }
         _ => concrete
       }
       unify_template(template: ret_template, concrete: produced, receiver: receiver, subst: subst, source_indices: source_indices)
-    ContainerOf { source: src, element: elem_template } =>
-      let expected_name = match src { SameAsReceiver => container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))  Named { name: n } => n }
-      if container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)) != expected_name { subst }
+    std.algebra.ContainerOf { source: src, element: elem_template } =>
+      let expected_name = match src { std.algebra.SameAsReceiver => container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))  std.algebra.Named { name: n } => n }
+      if container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: concrete)) != expected_name { subst }
       else {
         match concrete.children |> first {
           Present { value: child } => unify_template(template: elem_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       }
-    OptionalOf { inner: inner_template } =>
+    std.algebra.OptionalOf { inner: inner_template } =>
       match concrete.children |> first {
         Present { value: child } => unify_template(template: inner_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
       }
-    TupleOf { first: ft, second: st } =>
+    std.algebra.TupleOf { first: ft, second: st } =>
       let s2 = match concrete.children |> first {
         Present { value: c } => unify_template(template: ft, concrete: child_type_node(ch: c), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
@@ -668,14 +638,14 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
   }
 }
 
-fn is_receiver_self(t: AlgebraTypeTemplate) -> Bool {
+fn is_receiver_self(t: std.algebra.AlgebraTypeTemplate) -> Bool {
   match t {
-    ReceiverSelf => true
+    std.algebra.ReceiverSelf => true
     _ => false
   }
 }
 
-fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types: List<Node>, receiver: Node, base_subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+fn build_type_substitution(param_templates: List<std.algebra.AlgebraTypeTemplate>, arg_types: List<v1.std.core.Node>, receiver: v1.std.core.Node, base_subst: Map<String, v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.std.core.Node> {
   let first_is_self = match param_templates |> first {
     Present { value: t } => is_receiver_self(t: t)
     Absent => false
@@ -687,27 +657,27 @@ fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types
   pairs |> fold(init: base_subst, f: (subst, pair) =>
     let arg_type = match arg_types |> enumerate |> filter(ap => ap.first == pair.first) |> map(ap => ap.second) |> first {
       Present { value: a } => a
-      Absent => error_type
+      Absent => v1.std.core.error_type
     }
     unify_template(template: pair.second, concrete: arg_type, receiver: receiver, subst: subst, source_indices: source_indices)
   )
 }
 
-fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Node>, receiver: Node, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn apply_type_substitution(template: std.algebra.AlgebraTypeTemplate, subst: Map<String, v1.std.core.Node>, receiver: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KernelTypeBuild {
   match template {
-    AlgebraTypeVariable { id: var_id } =>
+    std.algebra.AlgebraTypeVariable { id: var_id } =>
       match map_get(subst, var_id) {
         Present { value: resolved } => KernelTypeBuild { ty: resolved, diagnostics: [] }
         Absent => KernelTypeBuild { ty: type_variable_node(id: var_id), diagnostics: [] }
       }
-    ReceiverSelf =>
-      let receiver_name_str = container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))
-      let is_bare = is_container_type(name: receiver_name_str) && (receiver.children |> all(ch =>
+    std.algebra.ReceiverSelf =>
+      let receiver_name_str = container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))
+      let is_bare = std.types.is_container_type(name: receiver_name_str) && (receiver.children |> all(ch =>
         let inner = child_type_node(ch: ch)
-        if inner.inferred != none { is_type_variable(inferred: inner.inferred.value) } else { inner.ident_span == none || !is_kernel_type(name: authored_name_at(source_indices: source_indices, node: inner)) }
+        if inner.inferred != none { is_type_variable(inferred: inner.inferred.value) } else { inner.ident_span == none || !std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: inner)) }
       ))
       if is_bare {
-        let arity = container_expected_arity(name: receiver_name_str)
+        let arity = std.types.container_expected_arity(name: receiver_name_str)
         if arity == Present { value: 2 } {
           match map_get(subst, "__key__") {
             Present { value: key } =>
@@ -725,17 +695,17 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
           }
         } else { KernelTypeBuild { ty: receiver, diagnostics: [] } }
       } else { KernelTypeBuild { ty: receiver, diagnostics: [] } }
-    ReceiverElementOrSelf =>
-      apply_type_substitution(template: ReceiverSelf, subst: subst, receiver: receiver, source_indices: source_indices)
-    ReceiverElement =>
+    std.algebra.ReceiverElementOrSelf =>
+      apply_type_substitution(template: std.algebra.ReceiverSelf, subst: subst, receiver: receiver, source_indices: source_indices)
+    std.algebra.ReceiverElement =>
       match receiver.children |> first {
         Present { value: child } => KernelTypeBuild { ty: child_type_node(ch: child), diagnostics: [] }
         Absent =>
           match map_get(subst, "__element__") {
             Present { value: elem } => KernelTypeBuild { ty: elem, diagnostics: [] }
             Absent =>
-              let rname = container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))
-              match container_param_name(kind_name: rname, index: 0) {
+              let rname = container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))
+              match std.types.container_param_name(kind_name: rname, index: 0) {
                 Present { value: n } => KernelTypeBuild { ty: type_variable_node(id: n), diagnostics: [] }
                 Absent =>
                   KernelTypeBuild {
@@ -745,15 +715,15 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
               }
           }
       }
-    ReceiverKey =>
+    std.algebra.ReceiverKey =>
       match receiver.children |> first {
         Present { value: child } => KernelTypeBuild { ty: child_type_node(ch: child), diagnostics: [] }
         Absent =>
           match map_get(subst, "__key__") {
             Present { value: key } => KernelTypeBuild { ty: key, diagnostics: [] }
             Absent =>
-              let rname = container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))
-              match container_param_name(kind_name: rname, index: 0) {
+              let rname = container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))
+              match std.types.container_param_name(kind_name: rname, index: 0) {
                 Present { value: n } => KernelTypeBuild { ty: type_variable_node(id: n), diagnostics: [] }
                 Absent =>
                   KernelTypeBuild {
@@ -763,15 +733,15 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
               }
           }
       }
-    ReceiverValue =>
+    std.algebra.ReceiverValue =>
       match receiver.children |> skip(1) |> first {
         Present { value: child } => KernelTypeBuild { ty: child_type_node(ch: child), diagnostics: [] }
         Absent =>
           match map_get(subst, "__value__") {
             Present { value: val } => KernelTypeBuild { ty: val, diagnostics: [] }
             Absent =>
-              let rname = container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))
-              match container_param_name(kind_name: rname, index: 1) {
+              let rname = container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))
+              match std.types.container_param_name(kind_name: rname, index: 1) {
                 Present { value: n } => KernelTypeBuild { ty: type_variable_node(id: n), diagnostics: [] }
                 Absent =>
                   KernelTypeBuild {
@@ -781,20 +751,20 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
               }
           }
       }
-    NamedTemplate { name: n } => KernelTypeBuild { ty: nominal_type_ref(name: n), diagnostics: [] }
-    ContainerOf { source: src, element: inner } =>
-      let kind_name = match src { SameAsReceiver => container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))  Named { name: n } => n }
+    std.algebra.NamedTemplate { name: n } => KernelTypeBuild { ty: nominal_type_ref(name: n), diagnostics: [] }
+    std.algebra.ContainerOf { source: src, element: inner } =>
+      let kind_name = match src { std.algebra.SameAsReceiver => container_kind_canonical(name: v1.std.core.authored_name_at(source_indices: source_indices, node: receiver))  std.algebra.Named { name: n } => n }
       let inner_applied = apply_type_substitution(template: inner, subst: subst, receiver: receiver, source_indices: source_indices)
       let built = make_container_type(kind_name: kind_name, element: inner_applied.ty)
       KernelTypeBuild { ty: built.ty, diagnostics: concat(inner_applied.diagnostics, built.diagnostics) }
-    OptionalOf { inner: inner } =>
+    std.algebra.OptionalOf { inner: inner } =>
       let ib = apply_type_substitution(template: inner, subst: subst, receiver: receiver, source_indices: source_indices)
-      KernelTypeBuild { ty: with_optional_cardinality(n: ib.ty), diagnostics: ib.diagnostics }
-    WitnessOf { inner: inner } =>
+      KernelTypeBuild { ty: v1.std.core.with_optional_cardinality(n: ib.ty), diagnostics: ib.diagnostics }
+    std.algebra.WitnessOf { inner: inner } =>
       let ib = apply_type_substitution(template: inner, subst: subst, receiver: receiver, source_indices: source_indices)
       let built = make_container_type(kind_name: "Witness", element: ib.ty)
       KernelTypeBuild { ty: built.ty, diagnostics: concat(ib.diagnostics, built.diagnostics) }
-    TupleOf { first: ft, second: st } =>
+    std.algebra.TupleOf { first: ft, second: st } =>
       let fb = apply_type_substitution(template: ft, subst: subst, receiver: receiver, source_indices: source_indices)
       let sb = apply_type_substitution(template: st, subst: subst, receiver: receiver, source_indices: source_indices)
       KernelTypeBuild { ty: make_tuple_type(first: fb.ty, second: sb.ty), diagnostics: concat(fb.diagnostics, sb.diagnostics) }
@@ -804,33 +774,33 @@ fn apply_type_substitution(template: AlgebraTypeTemplate, subst: Map<String, Nod
       let param_diags = param_bs |> flat_map(b => b.diagnostics)
       let rb = apply_type_substitution(template: r, subst: subst, receiver: receiver, source_indices: source_indices)
       KernelTypeBuild {
-        ty: make_callable_type(func_params: param_nodes |> map(pn => make_param_node(occurrence_identity: OccurrenceSynthetic, name: "_", type_expr: pn, default_value: none, span: no_span(), name_span: no_span())), ret: rb.ty),
+        ty: make_callable_type(func_params: param_nodes |> map(pn => v1.std.core.make_param_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "_", type_expr: pn, default_value: none, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())), ret: rb.ty),
         diagnostics: concat(param_diags, rb.diagnostics)
       }
   }
 }
 
-fn template_return_is_receiver_self(template: AlgebraFieldTemplate) -> Bool {
+fn template_return_is_receiver_self(template: std.algebra.AlgebraFieldTemplate) -> Bool {
   is_receiver_self(t: template.return_type)
 }
 
-fn template_return_has_variables(template: AlgebraFieldTemplate) -> Bool {
+fn template_return_has_variables(template: std.algebra.AlgebraFieldTemplate) -> Bool {
   has_type_variable(t: template.return_type)
 }
 
-fn has_type_variable(t: AlgebraTypeTemplate) -> Bool {
+fn has_type_variable(t: std.algebra.AlgebraTypeTemplate) -> Bool {
   match t {
-    AlgebraTypeVariable { id: _ } => true
-    ContainerOf { source: _, element: inner } => has_type_variable(t: inner)
-    OptionalOf { inner: inner } => has_type_variable(t: inner)
-    WitnessOf { inner: inner } => has_type_variable(t: inner)
-    TupleOf { first: f, second: s } => has_type_variable(t: f) || has_type_variable(t: s)
+    std.algebra.AlgebraTypeVariable { id: _ } => true
+    std.algebra.ContainerOf { source: _, element: inner } => has_type_variable(t: inner)
+    std.algebra.OptionalOf { inner: inner } => has_type_variable(t: inner)
+    std.algebra.WitnessOf { inner: inner } => has_type_variable(t: inner)
+    std.algebra.TupleOf { first: f, second: s } => has_type_variable(t: f) || has_type_variable(t: s)
     CallableOf { params: _, return_type: r } => has_type_variable(t: r)
     _ => false
   }
 }
 
-fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_types: List<Node>, receiver_type: Node, overrides: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn resolve_type_variables_from_template(template: std.algebra.AlgebraFieldTemplate, arg_types: List<v1.std.core.Node>, receiver_type: v1.std.core.Node, overrides: Map<String, v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KernelTypeBuild {
   let subst = build_type_substitution(
     param_templates: template.param_types,
     arg_types: arg_types,
@@ -841,38 +811,38 @@ fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_type
   apply_type_substitution(template: template.return_type, subst: subst, receiver: receiver_type, source_indices: source_indices)
 }
 
-fn callable_inferred(n: Node) -> Node {
+fn callable_inferred(n: v1.std.core.Node) -> v1.std.core.Node {
   let is_callable = n.params |> count > 0
   if is_callable {
     match n.inferred {
-      Present { value: Resolved { node: ret } } =>
-        if (ret.connective == Arrow) { ret } else { make_callable_type(func_params: n.params, ret: ret) }
-      Absent => error_type
-      _ => error_type
+      Present { value: v1.std.core.Resolved { node: ret } } =>
+        if (ret.connective == v1.std.core.Arrow) { ret } else { make_callable_type(func_params: n.params, ret: ret) }
+      Absent => v1.std.core.error_type
+      _ => v1.std.core.error_type
     }
   } else { n }
 }
 
-fn callable_return_type(n: Node) -> Node {
+fn callable_return_type(n: v1.std.core.Node) -> v1.std.core.Node {
   if n.params |> count == 0 {
     match n.inferred {
-      Present { value: Resolved { node: ret } } => ret
-      _ => error_type
+      Present { value: v1.std.core.Resolved { node: ret } } => ret
+      _ => v1.std.core.error_type
     }
   } else {
     match callable_inferred(n: n).inferred {
-      Present { value: Resolved { node: callable } } =>
+      Present { value: v1.std.core.Resolved { node: callable } } =>
         match callable.inferred {
-          Present { value: Resolved { node: ret } } => ret
-          _ => error_type
+          Present { value: v1.std.core.Resolved { node: ret } } => ret
+          _ => v1.std.core.error_type
         }
-      _ => error_type
+      _ => v1.std.core.error_type
     }
   }
 }
 
-fn normalize_access_type_node(n: Node) -> Node {
-  let has_structure = n.connective != NoConnective
+fn normalize_access_type_node(n: v1.std.core.Node) -> v1.std.core.Node {
+  let has_structure = n.connective != v1.std.core.NoConnective
   let unwrapped = if n.type_annotation != none && has_structure {
     n.children |> first
   } else { none }
@@ -882,7 +852,7 @@ fn normalize_access_type_node(n: Node) -> Node {
   }
 }
 
-fn node_type_shape_argument_list(args: List<Node>, source_indices: Map<String, NewlineIndex>) -> String {
+fn node_type_shape_argument_list(args: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   match args |> first {
     Present { value: a } =>
       let head = node_type_shape(n: child_type_node(ch: a), source_indices: source_indices)
@@ -896,15 +866,15 @@ fn node_type_shape_argument_list(args: List<Node>, source_indices: Map<String, N
   }
 }
 
-fn node_type_shape(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let __is_leaf = n.connective == NoConnective && n.children |> count == 0 && n.properties |> count == 0
-  let n_name = authored_name_at(source_indices: source_indices, node: n)
+fn node_type_shape(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  let __is_leaf = n.connective == v1.std.core.NoConnective && n.children |> count == 0 && n.properties |> count == 0
+  let n_name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   if __is_leaf {
     let __is_named_ref = match n.inferred {
-      Present { value: Resolved { node: rt } } =>
-        rt.connective == NoConnective && rt.children |> count == 0
-          && rt.ident_span != none && authored_name_at(source_indices: source_indices, node: rt) != "None"
-          && is_kernel_type(name: authored_name_at(source_indices: source_indices, node: rt)) == false
+      Present { value: v1.std.core.Resolved { node: rt } } =>
+        rt.connective == v1.std.core.NoConnective && rt.children |> count == 0
+          && rt.ident_span != none && v1.std.core.authored_name_at(source_indices: source_indices, node: rt) != "None"
+          && std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: rt)) == false
       _ => false
     }
     if __is_named_ref {
@@ -912,23 +882,23 @@ fn node_type_shape(n: Node, source_indices: Map<String, NewlineIndex>) -> String
     } else {
       concat("Primitive(", n_name, ")")
     }
-  } else if (n.connective == Arrow) {
+  } else if (n.connective == v1.std.core.Arrow) {
     let codomain_shape = match n.inferred {
-      Present { value: Resolved { node: ret } } => node_type_shape(n: ret, source_indices: source_indices)
+      Present { value: v1.std.core.Resolved { node: ret } } => node_type_shape(n: ret, source_indices: source_indices)
       _ => "?"
     }
-    let param_shapes = node_type_shape_argument_list(args: n.params |> map(p => param_node_type_expr(n: p)), source_indices: source_indices)
+    let param_shapes = node_type_shape_argument_list(args: n.params |> map(p => v1.std.core.param_node_type_expr(n: p)), source_indices: source_indices)
     concat("Callable(", param_shapes, "->", codomain_shape, ")")
   } else {
-    let is_product = n.connective == Conj
-    let is_coproduct = n.connective == Disj
+    let is_product = n.connective == v1.std.core.Conj
+    let is_coproduct = n.connective == v1.std.core.Disj
     if is_product {
       if n.ident_span == none { "Product(<anon>)" } else { concat("Product(", n_name, ")") }
     } else if is_coproduct {
       if n.ident_span == none { "Coproduct(<anon>)" } else { concat("Coproduct(", n_name, ")") }
     } else {
       let __is_container = node_is_element_collection(n: n, source_indices: source_indices)
-      let is_optional = n.return_cardinality == CardOptional
+      let is_optional = n.return_cardinality == v1.std.core.CardOptional
       let is_map = node_is_keyed_collection(n: n, source_indices: source_indices)
       if __is_container {
         let elem_shape = match n.children |> first {
@@ -937,7 +907,7 @@ fn node_type_shape(n: Node, source_indices: Map<String, NewlineIndex>) -> String
         }
         concat("Container(", n_name, ",", elem_shape, ")")
       } else if is_optional {
-        let inner_shape = node_type_shape(n: with_required_cardinality(n: n), source_indices: source_indices)
+        let inner_shape = node_type_shape(n: v1.std.core.with_required_cardinality(n: n), source_indices: source_indices)
         concat("Optional(", inner_shape, ")")
       } else if is_map {
         "Map(...)"
@@ -951,84 +921,84 @@ fn node_type_shape(n: Node, source_indices: Map<String, NewlineIndex>) -> String
 }
 
 type TextJudgment
-  = TextJudgedIn { env: TypeEnv }
+  = TextJudgedIn { env: v1.compiler.infer_env.TypeEnv }
   | TextNotAsked { reason: TextNotAskedReason }
 
 type TextNotAskedReason
   = TextNotAskedInVariantFieldSummary
   | TextNotAskedForSyntheticWitnessNodes
 
-fn text_crossing_in_judgment(left: Node, right: Node, text: TextJudgment) -> Bool {
+fn text_crossing_in_judgment(left: v1.std.core.Node, right: v1.std.core.Node, text: TextJudgment) -> Bool {
   match text {
-    TextJudgedIn { env: e } => text_crossing_by_identity(left: left, right: right, env: e)
+    TextJudgedIn { env: e } => v1.compiler.infer_env.text_crossing_by_identity(left: left, right: right, env: e)
     TextNotAsked { reason: _ } => false
   }
 }
 
-fn type_node_is_callable(n: Node) -> Bool {
-  n.connective == Arrow || n.params |> count > 0
+fn type_node_is_callable(n: v1.std.core.Node) -> Bool {
+  n.connective == v1.std.core.Arrow || n.params |> count > 0
 }
 
-fn applied_field_type(field_type: Node) -> Node? {
+fn applied_field_type(field_type: v1.std.core.Node) -> v1.std.core.Node? {
   if type_node_is_callable(n: field_type) {
     match field_type.inferred {
-      Present { value: Resolved { node: codomain } } => Present { value: codomain }
+      Present { value: v1.std.core.Resolved { node: codomain } } => Present { value: codomain }
       _ => none
     }
   } else { Present { value: field_type } }
 }
 
-fn node_declaration_file(n: Node) -> String {
+fn node_declaration_file(n: v1.std.core.Node) -> String {
   match n.ident_span {
     Present { value: sp } => sp.file
     Absent => ""
   }
 }
 
-fn node_declaration_identity(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  type_declaration_identity_key(
+fn node_declaration_identity(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  v1.compiler.type_head_exposure.type_declaration_identity_key(
     decl_file: node_declaration_file(n: n),
-    declared_name: authored_name_at(source_indices: source_indices, node: n))
+    declared_name: v1.std.core.authored_name_at(source_indices: source_indices, node: n))
 }
 
-fn whole_declaration_carried(n: Node) -> DeclarationRef? {
+fn whole_declaration_carried(n: v1.std.core.Node) -> std.decl_ref.DeclarationRef? {
   match n.declaration {
     Present { value: d } =>
       match d.field {
-        WholeDeclaration => Present { value: d }
-        NamedField { field_name: _ } => none
-        TypeParameter { name: _ } => none
+        std.decl_ref.WholeDeclaration => Present { value: d }
+        std.decl_ref.NamedField { field_name: _ } => none
+        std.decl_ref.TypeParameter { name: _ } => none
       }
     Absent => none
   }
 }
 
-fn declaration_carried_through_resolution(n: Node, hops: Int) -> DeclarationRef? {
+fn declaration_carried_through_resolution(n: v1.std.core.Node, hops: Int) -> std.decl_ref.DeclarationRef? {
   match whole_declaration_carried(n: n) {
     Present { value: d } => Present { value: d }
     Absent =>
       if hops <= 0 { none } else {
         match n.inferred {
-          Present { value: Resolved { node: r } } => declaration_carried_through_resolution(n: r, hops: hops - 1)
+          Present { value: v1.std.core.Resolved { node: r } } => declaration_carried_through_resolution(n: r, hops: hops - 1)
           _ => none
         }
       }
   }
 }
 
-fn std_optional_declaration_ref() -> DeclarationRef {
-  decl_ref(module_path: "std.optional", decl_name: "Optional")
+fn std_optional_declaration_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional")
 }
 
-fn declaration_is_std_optional(d: DeclarationRef) -> Bool {
+fn declaration_is_std_optional(d: std.decl_ref.DeclarationRef) -> Bool {
   d == std_optional_declaration_ref()
 }
 
-fn applied_arguments_identical(left_args: List<Node>, right_args: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn applied_arguments_identical(left_args: List<v1.std.core.Node>, right_args: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   arguments_agree_in_lockstep(left_args: left_args, right_args: right_args, agree: (l, r) => applied_argument_types_identical(left: l, right: r, source_indices: source_indices))
 }
 
-fn arguments_agree_in_lockstep(left_args: List<Node>, right_args: List<Node>, agree: fn(Node, Node) -> Bool) -> Bool {
+fn arguments_agree_in_lockstep(left_args: List<v1.std.core.Node>, right_args: List<v1.std.core.Node>, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
   match left_args |> first {
     Present { value: l } =>
       match right_args |> first {
@@ -1041,35 +1011,35 @@ fn arguments_agree_in_lockstep(left_args: List<Node>, right_args: List<Node>, ag
   }
 }
 
-fn applied_argument_types_identical(left: Node, right: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn applied_argument_types_identical(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   left.return_cardinality == right.return_cardinality
     && applied_argument_heads_identical(left: left, right: right, source_indices: source_indices)
     && (left.children |> count) == (right.children |> count)
     && applied_arguments_identical(left_args: left.children, right_args: right.children, source_indices: source_indices)
 }
 
-fn applied_argument_heads_identical(left: Node, right: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn applied_argument_heads_identical(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   if type_node_is_callable(n: left) || type_node_is_callable(n: right) {
     type_node_is_callable(n: left) && type_node_is_callable(n: right)
       && callable_signatures_agree(left: left, right: right, agree: (a, b) => applied_argument_types_identical(left: a, right: b, source_indices: source_indices))
   } else {
     match left.inferred {
-      Present { value: CompilerError { message: _, span: _ } } => false
-      Present { value: TypeVariable { id: left_id } } =>
+      Present { value: v1.std.core.CompilerError { message: _, span: _ } } => false
+      Present { value: v1.std.core.TypeVariable { id: left_id } } =>
         match right.inferred {
-          Present { value: TypeVariable { id: right_id } } =>
+          Present { value: v1.std.core.TypeVariable { id: right_id } } =>
             type_variables_identical_by_owner(left: left, right: right, left_id: left_id, right_id: right_id)
           _ => false
         }
       _ =>
         match right.inferred {
-          Present { value: CompilerError { message: _, span: _ } } => false
-          Present { value: TypeVariable { id: _ } } => false
+          Present { value: v1.std.core.CompilerError { message: _, span: _ } } => false
+          Present { value: v1.std.core.TypeVariable { id: _ } } => false
           _ =>
             match whole_declaration_carried(n: left) {
               Present { value: l } =>
                 match whole_declaration_carried(n: right) {
-                  Present { value: r } => declaration_ref_eq(a: l, b: r)
+                  Present { value: r } => std.decl_ref.declaration_ref_eq(a: l, b: r)
                   Absent => false
                 }
               Absent =>
@@ -1091,11 +1061,11 @@ fn applied_argument_heads_identical(left: Node, right: Node, source_indices: Map
   }
 }
 
-fn type_variables_identical_by_owner(left: Node, right: Node, left_id: String, right_id: String) -> Bool {
+fn type_variables_identical_by_owner(left: v1.std.core.Node, right: v1.std.core.Node, left_id: String, right_id: String) -> Bool {
   match left.declaration {
     Present { value: l } =>
       match right.declaration {
-        Present { value: r } => declaration_ref_eq(a: l, b: r)
+        Present { value: r } => std.decl_ref.declaration_ref_eq(a: l, b: r)
         Absent => false
       }
     Absent =>
@@ -1106,27 +1076,27 @@ fn type_variables_identical_by_owner(left: Node, right: Node, left_id: String, r
   }
 }
 
-fn type_reference_identity_key(n: Node, source_indices: Map<String, NewlineIndex>) -> String? {
+fn type_reference_identity_key(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   let target = match n.inferred {
-    Present { value: Resolved { node: rt } } => rt
+    Present { value: v1.std.core.Resolved { node: rt } } => rt
     _ => n
   }
-  if authored_name_at(source_indices: source_indices, node: target) == "" {
+  if v1.std.core.authored_name_at(source_indices: source_indices, node: target) == "" {
     none
   } else {
     Present { value: node_declaration_identity(n: target, source_indices: source_indices) }
   }
 }
 
-fn optional_instance_at_payload_of(leaf: Node, instance: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  if instance.return_cardinality != Required { false }
+fn optional_instance_at_payload_of(leaf: v1.std.core.Node, instance: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  if instance.return_cardinality != v1.std.core.Required { false }
   else {
     match declaration_carried_through_resolution(n: instance, hops: 3) {
       Present { value: d } =>
         declaration_is_std_optional(d: d)
           && (instance.children |> count) == 1
           && match instance.children |> first {
-            Present { value: ch } => applied_argument_types_identical(left: with_required_cardinality(n: leaf), right: child_type_node(ch: ch), source_indices: source_indices)
+            Present { value: ch } => applied_argument_types_identical(left: v1.std.core.with_required_cardinality(n: leaf), right: child_type_node(ch: ch), source_indices: source_indices)
             Absent => false
           }
       Absent => false
@@ -1134,13 +1104,13 @@ fn optional_instance_at_payload_of(leaf: Node, instance: Node, source_indices: M
   }
 }
 
-fn node_type_compatible(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
-  let left_err = if left.inferred != none { is_compiler_error(inferred: left.inferred.value) } else { false }
-  let right_err = if right.inferred != none { is_compiler_error(inferred: right.inferred.value) } else { false }
+fn node_type_compatible(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
+  let left_err = if left.inferred != none { v1.std.core.is_compiler_error(inferred: left.inferred.value) } else { false }
+  let right_err = if right.inferred != none { v1.std.core.is_compiler_error(inferred: right.inferred.value) } else { false }
   let left_tv = if left.inferred != none { is_type_variable(inferred: left.inferred.value) } else { false }
   let right_tv = if right.inferred != none { is_type_variable(inferred: right.inferred.value) } else { false }
-  let left_opt = left.return_cardinality == CardOptional
-  let right_opt = right.return_cardinality == CardOptional
+  let left_opt = left.return_cardinality == v1.std.core.CardOptional
+  let right_opt = right.return_cardinality == v1.std.core.CardOptional
   let right_is_unit = is_unit_like(n: right)
   let left_is_unit = is_unit_like(n: left)
   if left_err || right_err { true }
@@ -1148,7 +1118,7 @@ fn node_type_compatible(left: Node, right: Node, source_indices: Map<String, New
   else if text_crossing_in_judgment(left: left, right: right, text: text) { false }
   else if left_opt && right_is_unit { true }
   else if left_is_unit && right_opt { true }
-  else if left.connective == Arrow && (right.connective == Arrow) {
+  else if left.connective == v1.std.core.Arrow && (right.connective == v1.std.core.Arrow) {
     callable_signatures_agree(left: left, right: right, agree: (a, b) => node_type_compatible(left: a, right: b, source_indices: source_indices, text: text))
   }
   else {
@@ -1174,10 +1144,10 @@ fn node_type_compatible(left: Node, right: Node, source_indices: Map<String, New
       }
     }
     else if (((canonical_template_name(n: left, source_indices: source_indices) == canonical_template_name(n: right, source_indices: source_indices))
-      && (authored_name_at(source_indices: source_indices, node: left) != authored_name_at(source_indices: source_indices, node: right)))
+      && (v1.std.core.authored_name_at(source_indices: source_indices, node: left) != v1.std.core.authored_name_at(source_indices: source_indices, node: right)))
       && (left.children |> count == 1)) && (right.children |> count == 1)
-      && (is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: left))
-        || is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: right))) {
+      && (is_declared_container_alias_spelling(name: v1.std.core.authored_name_at(source_indices: source_indices, node: left))
+        || is_declared_container_alias_spelling(name: v1.std.core.authored_name_at(source_indices: source_indices, node: right))) {
 
       match left.children |> first {
         Present { value: left_ch } =>
@@ -1193,8 +1163,8 @@ fn node_type_compatible(left: Node, right: Node, source_indices: Map<String, New
       }
     }
     else if left_opt && right_opt {
-      let left_inner = with_required_cardinality(n: left)
-      let right_inner = with_required_cardinality(n: right)
+      let left_inner = v1.std.core.with_required_cardinality(n: left)
+      let right_inner = v1.std.core.with_required_cardinality(n: right)
       let left_inner_is_unit = is_unit_like(n: left_inner)
       let right_inner_is_unit = is_unit_like(n: right_inner)
       if left_inner_is_unit || right_inner_is_unit { true }
@@ -1204,41 +1174,41 @@ fn node_type_compatible(left: Node, right: Node, source_indices: Map<String, New
       || (right_opt && optional_instance_at_payload_of(leaf: right, instance: left, source_indices: source_indices)) { true }
     else if left_opt || right_opt { false }
     else {
-      type_name_compatible(a: authored_name_at(source_indices: source_indices, node: left), b: authored_name_at(source_indices: source_indices, node: right))
+      v1.std.core.type_name_compatible(a: v1.std.core.authored_name_at(source_indices: source_indices, node: left), b: v1.std.core.authored_name_at(source_indices: source_indices, node: right))
         || alias_identity_in_judgment(left: left, right: right, source_indices: source_indices, text: text)
     }
   }
 }
 
-fn alias_identity_in_judgment(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn alias_identity_in_judgment(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   match text {
     TextJudgedIn { env: e } =>
-      alias_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
+      v1.compiler.infer_env.alias_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
         agree: (a, b) => applied_argument_agrees(left: child_type_node(ch: a), right: child_type_node(ch: b), source_indices: source_indices, text: text))
     TextNotAsked { reason: _ } => false
   }
 }
 
-fn alias_names_identity_in_judgment(left: String, right: String, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn alias_names_identity_in_judgment(left: String, right: String, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   match text {
     TextJudgedIn { env: e } =>
-      alias_names_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
+      v1.compiler.infer_env.alias_names_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
         agree: (a, b) => applied_argument_agrees(left: child_type_node(ch: a), right: child_type_node(ch: b), source_indices: source_indices, text: text))
     TextNotAsked { reason: _ } => false
   }
 }
 
-fn applied_argument_opaque_identity(left: Node, right: Node) -> Bool? {
+fn applied_argument_opaque_identity(left: v1.std.core.Node, right: v1.std.core.Node) -> Bool? {
   if left.return_cardinality != right.return_cardinality { return Present { value: false } }
   match left.inferred {
-    Present { value: CompilerError { message: _, span: _ } } => Present { value: false }
-    Present { value: TypeVariable { id: left_id } } =>
+    Present { value: v1.std.core.CompilerError { message: _, span: _ } } => Present { value: false }
+    Present { value: v1.std.core.TypeVariable { id: left_id } } =>
       match right.inferred {
-        Present { value: TypeVariable { id: right_id } } =>
+        Present { value: v1.std.core.TypeVariable { id: right_id } } =>
           match left.declaration {
             Present { value: l } =>
               match right.declaration {
-                Present { value: r } => Present { value: declaration_ref_eq(a: l, b: r) }
+                Present { value: r } => Present { value: std.decl_ref.declaration_ref_eq(a: l, b: r) }
                 Absent => Present { value: false }
               }
             Absent =>
@@ -1251,30 +1221,30 @@ fn applied_argument_opaque_identity(left: Node, right: Node) -> Bool? {
       }
     _ =>
       match right.inferred {
-        Present { value: CompilerError { message: _, span: _ } } => Present { value: false }
-        Present { value: TypeVariable { id: _ } } => Present { value: false }
+        Present { value: v1.std.core.CompilerError { message: _, span: _ } } => Present { value: false }
+        Present { value: v1.std.core.TypeVariable { id: _ } } => Present { value: false }
         _ => none
       }
   }
 }
 
-fn applied_argument_agrees(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn applied_argument_agrees(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   match applied_argument_opaque_identity(left: left, right: right) {
     Present { value: verdict } => verdict
     Absent => applied_argument_declared_agrees(left: left, right: right, source_indices: source_indices, text: text)
   }
 }
 
-fn applied_argument_declared_agrees(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn applied_argument_declared_agrees(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   match text {
     TextJudgedIn { env: e } =>
-      match settled_type(n: left, source_indices: source_indices, env: e, fuel: 16) {
+      match v1.compiler.infer_env.settled_type(n: left, source_indices: source_indices, env: e, fuel: 16) {
         Absent => node_type_compatible(left: left, right: right, source_indices: source_indices, text: text)
         Present { value: _ } =>
-          match settled_type(n: right, source_indices: source_indices, env: e, fuel: 16) {
+          match v1.compiler.infer_env.settled_type(n: right, source_indices: source_indices, env: e, fuel: 16) {
             Absent => node_type_compatible(left: left, right: right, source_indices: source_indices, text: text)
             Present { value: _ } =>
-              alias_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
+              v1.compiler.infer_env.alias_settled_agree(left: left, right: right, source_indices: source_indices, env: e,
                 agree: (a, b) => applied_argument_agrees(left: child_type_node(ch: a), right: child_type_node(ch: b), source_indices: source_indices, text: text))
           }
       }
@@ -1282,11 +1252,11 @@ fn applied_argument_declared_agrees(left: Node, right: Node, source_indices: Map
   }
 }
 
-fn prefer_specific_type(left: Node, right: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+fn prefer_specific_type(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
   let left_is_container = node_is_element_collection(n: left, source_indices: source_indices)
-  let left_is_optional = left.return_cardinality == CardOptional
+  let left_is_optional = left.return_cardinality == v1.std.core.CardOptional
   let left_first_child = left.children |> first
-  let left_norm_name = authored_name_at(source_indices: source_indices, node: left)
+  let left_norm_name = v1.std.core.authored_name_at(source_indices: source_indices, node: left)
   let left_is_unit_inner = if left_is_container {
     match left_first_child {
       Present { value: ch } =>
@@ -1300,27 +1270,27 @@ fn prefer_specific_type(left: Node, right: Node, source_indices: Map<String, New
     left_is_unit
   } else { false }
   let right_is_container = node_is_element_collection(n: right, source_indices: source_indices)
-  let right_is_optional = right.return_cardinality == CardOptional
+  let right_is_optional = right.return_cardinality == v1.std.core.CardOptional
   let same_kind = if left_is_container && right_is_container {
-    left_norm_name == authored_name_at(source_indices: source_indices, node: right)
+    left_norm_name == v1.std.core.authored_name_at(source_indices: source_indices, node: right)
   } else if left_is_optional && right_is_optional {
     true
   } else { false }
   if same_kind && left_is_unit_inner { right }
   else if is_fully_resolved(n: right, source_indices: source_indices) && !is_fully_resolved(n: left, source_indices: source_indices) { right }
-  else if left.connective == NoConnective && left.children |> count == 0
-    && (right.connective != NoConnective || right.children |> count > 0)
-    && type_name_compatible(a: left_norm_name, b: authored_name_at(source_indices: source_indices, node: right)) { right }
+  else if left.connective == v1.std.core.NoConnective && left.children |> count == 0
+    && (right.connective != v1.std.core.NoConnective || right.children |> count > 0)
+    && v1.std.core.type_name_compatible(a: left_norm_name, b: v1.std.core.authored_name_at(source_indices: source_indices, node: right)) { right }
   else { left }
 }
 
-fn node_type_equals(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
-  let left_err = if left.inferred != none { is_compiler_error(inferred: left.inferred.value) } else { false }
-  let right_err = if right.inferred != none { is_compiler_error(inferred: right.inferred.value) } else { false }
+fn node_type_equals(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
+  let left_err = if left.inferred != none { v1.std.core.is_compiler_error(inferred: left.inferred.value) } else { false }
+  let right_err = if right.inferred != none { v1.std.core.is_compiler_error(inferred: right.inferred.value) } else { false }
   let left_tv = if left.inferred != none { is_type_variable(inferred: left.inferred.value) } else { false }
   let right_tv = if right.inferred != none { is_type_variable(inferred: right.inferred.value) } else { false }
-  let left_opt = left.return_cardinality == CardOptional
-  let right_opt = right.return_cardinality == CardOptional
+  let left_opt = left.return_cardinality == v1.std.core.CardOptional
+  let right_opt = right.return_cardinality == v1.std.core.CardOptional
   let right_is_unit_eq = is_unit_like(n: right)
   let left_is_unit_eq = is_unit_like(n: left)
   if left_err || right_err { true }
@@ -1329,29 +1299,29 @@ fn node_type_equals(left: Node, right: Node, source_indices: Map<String, Newline
   else if left_opt && right_is_unit_eq { true }
   else if left_is_unit_eq && right_opt { true }
   else if left_opt && right_opt {
-    node_type_equals_core(left: with_required_cardinality(n: left), right: with_required_cardinality(n: right), source_indices: source_indices, text: text)
+    node_type_equals_core(left: v1.std.core.with_required_cardinality(n: left), right: v1.std.core.with_required_cardinality(n: right), source_indices: source_indices, text: text)
   }
   else {
     node_type_equals_core(left: left, right: right, source_indices: source_indices, text: text)
   }
 }
 
-fn callable_parameters_agree(left: List<Node>, right: List<Node>, agree: fn(Node, Node) -> Bool) -> Bool {
+fn callable_parameters_agree(left: List<v1.std.core.Node>, right: List<v1.std.core.Node>, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
   (left |> count) == (right |> count) && (left |> enumerate |> all(pair =>
-    match list_at_optional(xs: right, index: pair.first) {
+    match std.algebra.list_at_optional(xs: right, index: pair.first) {
       Present { value: other } => agree(pair.second, other)
       Absent => false
     }))
 }
 
-fn callable_signatures_agree(left: Node, right: Node, agree: fn(Node, Node) -> Bool) -> Bool {
+fn callable_signatures_agree(left: v1.std.core.Node, right: v1.std.core.Node, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
   if !callable_parameters_agree(left: left.params, right: right.params, agree: (a, b) =>
-    agree(param_node_type_expr(n: a), param_node_type_expr(n: b))) { false }
+    agree(v1.std.core.param_node_type_expr(n: a), v1.std.core.param_node_type_expr(n: b))) { false }
   else {
     match left.inferred {
-      Present { value: Resolved { node: left_ret } } =>
+      Present { value: v1.std.core.Resolved { node: left_ret } } =>
         match right.inferred {
-          Present { value: Resolved { node: right_ret } } => agree(left_ret, right_ret)
+          Present { value: v1.std.core.Resolved { node: right_ret } } => agree(left_ret, right_ret)
           Absent => false
           _ => false
         }
@@ -1361,7 +1331,7 @@ fn callable_signatures_agree(left: Node, right: Node, agree: fn(Node, Node) -> B
   }
 }
 
-fn applied_head_identity_agrees(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn applied_head_identity_agrees(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   let both_stamped = match left.declaration {
     Present { value: ld } =>
       match right.declaration {
@@ -1375,10 +1345,10 @@ fn applied_head_identity_agrees(left: Node, right: Node, source_indices: Map<Str
     Absent =>
       match text {
         TextJudgedIn { env: e } =>
-          match settled_type(n: left, source_indices: source_indices, env: e, fuel: 16) {
+          match v1.compiler.infer_env.settled_type(n: left, source_indices: source_indices, env: e, fuel: 16) {
             Absent => false
             Present { value: ls } =>
-              match settled_type(n: right, source_indices: source_indices, env: e, fuel: 16) {
+              match v1.compiler.infer_env.settled_type(n: right, source_indices: source_indices, env: e, fuel: 16) {
                 Absent => false
                 Present { value: rs } => ls.head.module_path == rs.head.module_path && ls.head.decl_name == rs.head.decl_name
               }
@@ -1388,27 +1358,27 @@ fn applied_head_identity_agrees(left: Node, right: Node, source_indices: Map<Str
   }
 }
 
-fn node_type_equals_core(left: Node, right: Node, source_indices: Map<String, NewlineIndex>, text: TextJudgment) -> Bool {
+fn node_type_equals_core(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, text: TextJudgment) -> Bool {
   if text_crossing_in_judgment(left: left, right: right, text: text) {
     false
-  } else if left.connective == Arrow || (right.connective == Arrow) {
+  } else if left.connective == v1.std.core.Arrow || (right.connective == v1.std.core.Arrow) {
     left.connective == right.connective
       && callable_signatures_agree(left: left, right: right, agree: (a, b) => node_type_equals(left: a, right: b, source_indices: source_indices, text: text))
   } else {
-  let left_leaf = left.connective == NoConnective && left.children |> count == 0 && left.properties |> count == 0
-  let right_leaf = right.connective == NoConnective && right.children |> count == 0 && right.properties |> count == 0
-  let left_struct = left.connective != NoConnective
-  let right_struct = right.connective != NoConnective
-  let left_applied = left.connective == NoConnective && !left_leaf
-  let right_applied = right.connective == NoConnective && !right_leaf
-  let left_name = authored_name_at(source_indices: source_indices, node: left)
-  let right_name = authored_name_at(source_indices: source_indices, node: right)
+  let left_leaf = left.connective == v1.std.core.NoConnective && left.children |> count == 0 && left.properties |> count == 0
+  let right_leaf = right.connective == v1.std.core.NoConnective && right.children |> count == 0 && right.properties |> count == 0
+  let left_struct = left.connective != v1.std.core.NoConnective
+  let right_struct = right.connective != v1.std.core.NoConnective
+  let left_applied = left.connective == v1.std.core.NoConnective && !left_leaf
+  let right_applied = right.connective == v1.std.core.NoConnective && !right_leaf
+  let left_name = v1.std.core.authored_name_at(source_indices: source_indices, node: left)
+  let right_name = v1.std.core.authored_name_at(source_indices: source_indices, node: right)
   if left_leaf && right_leaf {
-    type_name_compatible(a: left_name, b: right_name)
+    v1.std.core.type_name_compatible(a: left_name, b: right_name)
   }
   else if left_struct && right_struct {
-    if !type_name_compatible(a: left_name, b: right_name) { false }
-    else if (left.connective == Conj) != (right.connective == Conj) { false }
+    if !v1.std.core.type_name_compatible(a: left_name, b: right_name) { false }
+    else if (left.connective == v1.std.core.Conj) != (right.connective == v1.std.core.Conj) { false }
     else if left.children |> count != right.children |> count { false }
     else {
       left.children |> enumerate |> all(pair =>
@@ -1420,10 +1390,10 @@ fn node_type_equals_core(left: Node, right: Node, source_indices: Map<String, Ne
     }
   }
   else if left_leaf && right_struct {
-    type_name_compatible(a: left_name, b: right_name)
+    v1.std.core.type_name_compatible(a: left_name, b: right_name)
   }
   else if left_struct && right_leaf {
-    type_name_compatible(a: left_name, b: right_name)
+    v1.std.core.type_name_compatible(a: left_name, b: right_name)
   }
   else if (left_applied && (right_leaf || right_struct)) || (right_applied && (left_leaf || left_struct)) {
     false
@@ -1489,64 +1459,64 @@ fn node_type_equals_core(left: Node, right: Node, source_indices: Map<String, Ne
   }
 }
 
-fn node_type_deps(n: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn node_type_deps(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let n_is_type_var = if n.inferred != none { is_type_variable(inferred: n.inferred.value) } else { false }
   if n_is_type_var { return [] }
   let __is_named_ref = if n.inferred == none { false }
   else {
     match n.inferred {
-      Present { value: Resolved { node: rt } } =>
-        rt.connective == NoConnective && rt.children |> count == 0
-          && rt.ident_span != none && authored_name_at(source_indices: source_indices, node: rt) != "None"
-          && is_kernel_type(name: authored_name_at(source_indices: source_indices, node: rt)) == false
+      Present { value: v1.std.core.Resolved { node: rt } } =>
+        rt.connective == v1.std.core.NoConnective && rt.children |> count == 0
+          && rt.ident_span != none && v1.std.core.authored_name_at(source_indices: source_indices, node: rt) != "None"
+          && std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: rt)) == false
       _ => false
     }
   }
-  let has_structure = n.connective != NoConnective
-  let n_name = authored_name_at(source_indices: source_indices, node: n)
+  let has_structure = n.connective != v1.std.core.NoConnective
+  let n_name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   if __is_named_ref {
-    match n.inferred { Present { value: Resolved { node: rt } } => [authored_name_at(source_indices: source_indices, node: rt)]  _ => [] }
+    match n.inferred { Present { value: v1.std.core.Resolved { node: rt } } => [v1.std.core.authored_name_at(source_indices: source_indices, node: rt)]  _ => [] }
   } else if has_structure {
     flat_map(n.children, child =>
       match child.inferred {
-        Present { value: Resolved { node: rt } } => node_type_deps(n: rt, source_indices: source_indices)
+        Present { value: v1.std.core.Resolved { node: rt } } => node_type_deps(n: rt, source_indices: source_indices)
         _ => if child.inferred == none { node_type_deps(n: child, source_indices: source_indices) } else { [] }
       }
     )
   } else if n.inferred != none {
-    match n.inferred { Present { value: Resolved { node: rt } } => node_type_deps(n: rt, source_indices: source_indices)  _ => [] }
+    match n.inferred { Present { value: v1.std.core.Resolved { node: rt } } => node_type_deps(n: rt, source_indices: source_indices)  _ => [] }
   } else if n.children |> count > 0 {
     let child_deps = flat_map(n.children, child => node_type_deps(n: child, source_indices: source_indices))
-    if n.ident_span != none && is_kernel_type(name: n_name) == false {
+    if n.ident_span != none && std.types.is_kernel_type(name: n_name) == false {
       concat([n_name], child_deps)
     } else { child_deps }
-  } else if is_kernel_type(name: n_name) || n_name == "None" || n.ident_span == none {
+  } else if std.types.is_kernel_type(name: n_name) || n_name == "None" || n.ident_span == none {
     []
   } else {
     [n_name]
   }
 }
 
-fn infer_literal_node(lit: LiteralValue) -> Node {
+fn infer_literal_node(lit: std.syntax.LiteralValue) -> v1.std.core.Node {
   match lit {
-    LitStr { value: _ } => string_type
-    LitInt { value: _ } => int_type
-    LitFloat { value: _ } => float_type
-    LitBool { value: _ } => bool_type
-    LitNull => with_optional_cardinality(n: unit_type)
+    std.syntax.LitStr { value: _ } => v1.std.core.string_type
+    std.syntax.LitInt { value: _ } => v1.std.core.int_type
+    std.syntax.LitFloat { value: _ } => v1.std.core.float_type
+    std.syntax.LitBool { value: _ } => v1.std.core.bool_type
+    std.syntax.LitNull => v1.std.core.with_optional_cardinality(n: v1.std.core.unit_type)
 
-    LitSymbol { value: _ } => symbol_type
+    std.syntax.LitSymbol { value: _ } => v1.std.core.symbol_type
   }
 }
 
-fn method_receiver_element_node(receiver_type: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+fn method_receiver_element_node(receiver_type: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
   let normed = normalize_access_type_node(n: receiver_type)
   let maybe_element = if node_is_keyed_collection(n: normed, source_indices: source_indices) {
     match normed.children |> skip(1) |> first {
       Present { value: ch } => Present { value: child_type_node(ch: ch) }
       Absent => none
     }
-  } else if normed.connective == NoConnective && normed.children |> count == 1 {
+  } else if normed.connective == v1.std.core.NoConnective && normed.children |> count == 1 {
     match normed.children |> first {
       Present { value: ch } => Present { value: child_type_node(ch: ch) }
       Absent => none
@@ -1560,10 +1530,10 @@ fn method_receiver_element_node(receiver_type: Node, source_indices: Map<String,
   }
 }
 
-fn extract_optional_inner_node(n: Node) -> Node {
-  let is_optional = n.return_cardinality == CardOptional
+fn extract_optional_inner_node(n: v1.std.core.Node) -> v1.std.core.Node {
+  let is_optional = n.return_cardinality == v1.std.core.CardOptional
   if is_optional {
-    with_required_cardinality(n: n)
+    v1.std.core.with_required_cardinality(n: n)
   } else if n.name == "Optional" && n.children |> count == 1 {
     match n.children |> first {
       Present { value: inner } => inner
@@ -1572,48 +1542,48 @@ fn extract_optional_inner_node(n: Node) -> Node {
   } else { n }
 }
 
-fn algebra_field_kind_name(kind: AlgebraFieldKind) -> String {
+fn algebra_field_kind_name(kind: std.syntax.AlgebraFieldKind) -> String {
   match kind {
-    AlgAdd => "add"
-    AlgMul => "mul"
-    AlgReciprocal => "reciprocal"
-    AlgQuotient => "quotient"
-    AlgRemainder => "remainder"
-    AlgCompare => "compare"
-    AlgMeet => "meet"
-    AlgJoin => "join"
+    std.syntax.AlgAdd => "add"
+    std.syntax.AlgMul => "mul"
+    std.syntax.AlgReciprocal => "reciprocal"
+    std.syntax.AlgQuotient => "quotient"
+    std.syntax.AlgRemainder => "remainder"
+    std.syntax.AlgCompare => "compare"
+    std.syntax.AlgMeet => "meet"
+    std.syntax.AlgJoin => "join"
   }
 }
 
-fn binop_algebra_fields(op: BinOp) -> List<AlgebraFieldKind> {
+fn binop_algebra_fields(op: std.syntax.BinOp) -> List<std.syntax.AlgebraFieldKind> {
   match op {
-    Add => [AlgAdd]
-    Sub => [AlgAdd]
-    Mul => [AlgMul]
-    Div => [AlgReciprocal, AlgQuotient]
-    Mod => [AlgRemainder]
-    Eq => [AlgCompare]
-    Ne => [AlgCompare]
-    Lt => [AlgCompare]
-    Gt => [AlgCompare]
-    Le => [AlgCompare]
-    Ge => [AlgCompare]
-    And => [AlgMeet]
-    Or => [AlgJoin]
-    NullCoalesce => []
+    Add => [std.syntax.AlgAdd]
+    Sub => [std.syntax.AlgAdd]
+    Mul => [std.syntax.AlgMul]
+    Div => [std.syntax.AlgReciprocal, std.syntax.AlgQuotient]
+    Mod => [std.syntax.AlgRemainder]
+    std.syntax.Eq => [std.syntax.AlgCompare]
+    std.syntax.Ne => [std.syntax.AlgCompare]
+    std.syntax.Lt => [std.syntax.AlgCompare]
+    std.syntax.Gt => [std.syntax.AlgCompare]
+    std.syntax.Le => [std.syntax.AlgCompare]
+    std.syntax.Ge => [std.syntax.AlgCompare]
+    std.syntax.And => [std.syntax.AlgMeet]
+    std.syntax.Or => [std.syntax.AlgJoin]
+    std.syntax.NullCoalesce => []
   }
 }
 
 type AlgebraFieldMatch {
-  field_kind: AlgebraFieldKind
-  field_node: Node
+  field_kind: std.syntax.AlgebraFieldKind
+  field_node: v1.std.core.Node
 }
 
-fn first_matching_algebra_field(n: Node, candidates: List<AlgebraFieldKind>, source_indices: Map<String, NewlineIndex>) -> AlgebraFieldMatch? {
+fn first_matching_algebra_field(n: v1.std.core.Node, candidates: List<std.syntax.AlgebraFieldKind>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> AlgebraFieldMatch? {
   match candidates |> first {
     Absent => none
     Present { value: kind } =>
-      match find_child_named(n: n, name: algebra_field_kind_name(kind: kind), source_indices: source_indices) {
+      match v1.std.core.find_child_named(n: n, name: algebra_field_kind_name(kind: kind), source_indices: source_indices) {
         Present { value: f } => Present { value: AlgebraFieldMatch { field_kind: kind, field_node: f } }
         Absent => first_matching_algebra_field(n: n, candidates: candidates |> skip(1), source_indices: source_indices)
       }
@@ -1621,8 +1591,8 @@ fn first_matching_algebra_field(n: Node, candidates: List<AlgebraFieldKind>, sou
 }
 
 type BinOpInferred {
-  result_type: Node
-  algebra_field: AlgebraFieldKind?
+  result_type: v1.std.core.Node
+  algebra_field: std.syntax.AlgebraFieldKind?
 }
 
 type ArithmeticRequirement {
@@ -1630,7 +1600,7 @@ type ArithmeticRequirement {
   preserved: List<String>
 }
 
-fn arithmetic_requirement(op: BinOp) -> ArithmeticRequirement? {
+fn arithmetic_requirement(op: std.syntax.BinOp) -> ArithmeticRequirement? {
   match op {
     Add => Present { value: ArithmeticRequirement { field: "add", preserved: ["add"] } }
     Mul => Present { value: ArithmeticRequirement { field: "mul", preserved: ["mul"] } }
@@ -1639,22 +1609,22 @@ fn arithmetic_requirement(op: BinOp) -> ArithmeticRequirement? {
   }
 }
 
-fn unary_arithmetic_requirement(op: UnaryOpKind) -> ArithmeticRequirement? {
+fn unary_arithmetic_requirement(op: v1.std.core.UnaryOpKind) -> ArithmeticRequirement? {
   match op {
-    Neg => Present { value: ArithmeticRequirement { field: "negate", preserved: [] } }
-    Not => none
+    v1.std.core.Neg => Present { value: ArithmeticRequirement { field: "negate", preserved: [] } }
+    v1.std.core.Not => none
   }
 }
 
-fn carrier_defines_field(carrier: DeclarationRef, field: String) -> Bool {
-  algebra_carriers() |> any(c => c.name == carrier.decl_name && (algebra_templates_for_profile(profile: c.profile) |> any(t => t.name == field)))
+fn carrier_defines_field(carrier: std.decl_ref.DeclarationRef, field: String) -> Bool {
+  std.algebra.algebra_carriers() |> any(c => c.name == carrier.decl_name && (std.algebra.algebra_templates_for_profile(profile: c.profile) |> any(t => t.name == field)))
 }
 
-fn carrier_has_algebra(carrier: DeclarationRef) -> Bool {
-  algebra_carriers() |> any(c => c.name == carrier.decl_name)
+fn carrier_has_algebra(carrier: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.algebra_carriers() |> any(c => c.name == carrier.decl_name)
 }
 
-fn operand_carrier_ref(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> DeclarationRef? {
+fn operand_carrier_ref(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
   match operand_carrier_reading_settled(n: n, source_indices: source_indices, env: env, fuel: 16) {
     OperandCarrierNamed { carrier: d } => Present { value: d }
     OperandCarrierUnnamed => none
@@ -1662,7 +1632,7 @@ fn operand_carrier_ref(n: Node, source_indices: Map<String, NewlineIndex>, env: 
   }
 }
 
-fn operand_carrier_chain_unbounded(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Bool {
+fn operand_carrier_chain_unbounded(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> Bool {
   match operand_carrier_reading_settled(n: n, source_indices: source_indices, env: env, fuel: 16) {
     OperandCarrierNamed { carrier: _ } => false
     OperandCarrierUnnamed => false
@@ -1671,37 +1641,37 @@ fn operand_carrier_chain_unbounded(n: Node, source_indices: Map<String, NewlineI
 }
 
 type OperandCarrierReading
-  = OperandCarrierNamed { carrier: DeclarationRef }
+  = OperandCarrierNamed { carrier: std.decl_ref.DeclarationRef }
   | OperandCarrierUnnamed
   | OperandCarrierChainUnbounded
 
-fn operand_carrier_reading_settled(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> OperandCarrierReading {
+fn operand_carrier_reading_settled(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> OperandCarrierReading {
   if fuel <= 0 { return OperandCarrierChainUnbounded }
-  if is_where_refinement_node(n: n) {
+  if v1.compiler.infer_env.is_where_refinement_node(n: n) {
     return match n.children |> first {
       Present { value: base } => operand_carrier_reading_settled(n: base, source_indices: source_indices, env: env, fuel: fuel - 1)
       Absent => OperandCarrierUnnamed
     }
   }
-  match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
+  match v1.compiler.infer_env.type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
     Present { value: d } => if carrier_has_algebra(carrier: d) { OperandCarrierNamed { carrier: d } } else {
-      match alias_rhs_of_declaration(item_ref: d, env: env) {
+      match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: d, env: env) {
         Present { value: rhs } => operand_carrier_reading_settled(n: rhs, source_indices: source_indices, env: env, fuel: fuel - 1)
         Absent =>
-          match parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
+          match v1.compiler.infer_env.parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
             Present { value: pa } => operand_carrier_reading_settled(n: pa.rhs, source_indices: source_indices, env: env, fuel: fuel - 1)
             Absent =>
-              match refinement_rhs_of_declaration(item_ref: d, env: env) {
+              match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: d, env: env) {
                 Present { value: refined } => operand_carrier_reading_settled(n: refined, source_indices: source_indices, env: env, fuel: fuel - 1)
                 Absent => OperandCarrierNamed { carrier: d }
               }
           }
       } }
     Absent =>
-      match kernel_settled_name(n: n, source_indices: source_indices, env: env, fuel: 16) {
+      match v1.compiler.infer_env.kernel_settled_name(n: n, source_indices: source_indices, env: env, fuel: 16) {
         Present { value: kernel } =>
           if kernel != "Int" { OperandCarrierUnnamed } else {
-            match kernel_grounding_rows |> filter(g => match g.extent { UnboundedIntegers => true  _ => false }) |> first {
+            match gunbc.structural_realization_bindings.kernel_grounding_rows |> filter(g => match g.extent { std.integer_interval.UnboundedIntegers => true  _ => false }) |> first {
               Present { value: g } => OperandCarrierNamed { carrier: g.carrier }
               Absent => OperandCarrierUnnamed
             }
@@ -1711,37 +1681,37 @@ fn operand_carrier_reading_settled(n: Node, source_indices: Map<String, NewlineI
   }
 }
 
-fn operand_is_type_variable(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Bool {
-  match type_reference_declaration_reading(n: n, source_indices: source_indices, env: env) {
-    TypeReferenceIsTypeVariable { id: _ } => true
+fn operand_is_type_variable(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  match v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: source_indices, env: env) {
+    v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => true
     _ => false
   }
 }
 
-fn operand_identity_unknown(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Bool {
+fn operand_identity_unknown(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> Bool {
   operand_is_type_variable(n: n, source_indices: source_indices, env: env)
-    || authored_name_at(source_indices: source_indices, node: n) == ""
+    || v1.std.core.authored_name_at(source_indices: source_indices, node: n) == ""
 }
 
-fn operand_is_text(n: Node, env: TypeEnv) -> Bool {
-  match text_representation_by_identity(n: n, env: env) {
-    HostText => true
-    CodePointSequence => true
-    NotText => false
-    TextRepresentationUnidentified => false
+fn operand_is_text(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  match v1.compiler.infer_env.text_representation_by_identity(n: n, env: env) {
+    std.coercion.HostText => true
+    std.coercion.CodePointSequence => true
+    std.coercion.NotText => false
+    std.coercion.TextRepresentationUnidentified => false
   }
 }
 
-fn carrier_reaches_field(carrier: DeclarationRef, requirement: ArithmeticRequirement, rows: List<ConversionPlan>) -> Bool {
+fn carrier_reaches_field(carrier: std.decl_ref.DeclarationRef, requirement: ArithmeticRequirement, rows: List<std.coercion.ConversionPlan>) -> Bool {
   carrier_defines_field(carrier: carrier, field: requirement.field)
-    || (injection_targets(rows: rows, from: carrier, preserved: requirement.preserved) |> any(t => carrier_defines_field(carrier: t, field: requirement.field)))
+    || (std.coercion.injection_targets(rows: rows, from: carrier, preserved: requirement.preserved) |> any(t => carrier_defines_field(carrier: t, field: requirement.field)))
 }
 
-fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: Node, right_type: Node?, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> ArithmeticCarrierSelection? {
+fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: v1.std.core.Node, right_type: v1.std.core.Node?, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> std.coercion.ArithmeticCarrierSelection? {
   let right_is_text = match right_type { Absent => false  Present { value: rt } => operand_is_text(n: rt, env: env) }
   if operand_is_text(n: left_type, env: env) || right_is_text { return none }
   let right_unbounded = match right_type { Absent => false  Present { value: rt } => operand_carrier_chain_unbounded(n: rt, source_indices: source_indices, env: env) }
-  if (operand_carrier_chain_unbounded(n: left_type, source_indices: source_indices, env: env) || right_unbounded) { return Present { value: ArithmeticCarrierUndecided } }
+  if (operand_carrier_chain_unbounded(n: left_type, source_indices: source_indices, env: env) || right_unbounded) { return Present { value: std.coercion.ArithmeticCarrierUndecided } }
   match operand_carrier_ref(n: left_type, source_indices: source_indices, env: env) {
     Absent =>
       match right_type {
@@ -1750,11 +1720,11 @@ fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: N
           match operand_carrier_ref(n: rt, source_indices: source_indices, env: env) {
             Absent => none
             Present { value: r } =>
-              if carrier_reaches_field(carrier: r, requirement: requirement, rows: conversion_plan_rows) && !operand_identity_unknown(n: left_type, source_indices: source_indices, env: env) { Present { value: ArithmeticNoCarrier } } else { none }
+              if carrier_reaches_field(carrier: r, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) && !operand_identity_unknown(n: left_type, source_indices: source_indices, env: env) { Present { value: std.coercion.ArithmeticNoCarrier } } else { none }
           }
       }
     Present { value: left } =>
-      let rows = conversion_plan_rows
+      let rows = gunbc.structural_realization_bindings.conversion_plan_rows
       let right = match right_type {
         Absent => none
         Present { value: rt } => operand_carrier_ref(n: rt, source_indices: source_indices, env: env)
@@ -1763,24 +1733,24 @@ fn arithmetic_carrier_selection(requirement: ArithmeticRequirement, left_type: N
         Absent => false
         Present { value: _ } => match right { Absent => true  Present { value: _ } => false }
       }
-      let right_outside = match right { Absent => false  Present { value: r } => !carrier_reaches_field(carrier: r, requirement: requirement, rows: conversion_plan_rows) }
-      let pair_differs = match right { Absent => false  Present { value: r } => !declaration_ref_eq(a: left, b: r) }
-      let one_outside = match right { Absent => false  Present { value: r } => right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) }
+      let right_outside = match right { Absent => false  Present { value: r } => !carrier_reaches_field(carrier: r, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) }
+      let pair_differs = match right { Absent => false  Present { value: r } => !std.decl_ref.declaration_ref_eq(a: left, b: r) }
+      let one_outside = match right { Absent => false  Present { value: r } => right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) }
       let right_blind = match right_type { Absent => false  Present { value: rt } => operand_identity_unknown(n: rt, source_indices: source_indices, env: env) }
       let pair_concatenates = requirement.field == "add" && carrier_defines_field(carrier: left, field: "append")
-      let same_without_algebra = match right { Absent => false  Present { value: _ } => !pair_differs && !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) && !pair_concatenates }
-      if (right_missing && carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) && !right_blind) || (pair_differs && one_outside) || same_without_algebra { Present { value: ArithmeticNoCarrier } } else if right_missing || right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: conversion_plan_rows) { none } else {
+      let same_without_algebra = match right { Absent => false  Present { value: _ } => !pair_differs && !carrier_reaches_field(carrier: left, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) && !pair_concatenates }
+      if (right_missing && carrier_reaches_field(carrier: left, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) && !right_blind) || (pair_differs && one_outside) || same_without_algebra { Present { value: std.coercion.ArithmeticNoCarrier } } else if right_missing || right_outside || !carrier_reaches_field(carrier: left, requirement: requirement, rows: gunbc.structural_realization_bindings.conversion_plan_rows) { none } else {
         let named = match right { Absent => [left]  Present { value: r } => [left, r] }
-        let candidates = concat(named, named |> flat_map(d => injection_targets(rows: rows, from: d, preserved: requirement.preserved)))
+        let candidates = concat(named, named |> flat_map(d => std.coercion.injection_targets(rows: rows, from: d, preserved: requirement.preserved)))
         let definers = candidates |> filter(d => carrier_defines_field(carrier: d, field: requirement.field))
-        Present { value: select_arithmetic_carrier(rows: rows, left: left, right: right, definers: definers, preserved: requirement.preserved) }
+        Present { value: std.coercion.select_arithmetic_carrier(rows: rows, left: left, right: right, definers: definers, preserved: requirement.preserved) }
       }
   }
 }
 
-fn arithmetic_carrier_type(selected: DeclarationRef, left_type: Node, right_type: Node?, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node {
+fn arithmetic_carrier_type(selected: std.decl_ref.DeclarationRef, left_type: v1.std.core.Node, right_type: v1.std.core.Node?, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
   let left_is = match operand_carrier_ref(n: left_type, source_indices: source_indices, env: env) {
-    Present { value: d } => declaration_ref_eq(a: d, b: selected)
+    Present { value: d } => std.decl_ref.declaration_ref_eq(a: d, b: selected)
     Absent => false
   }
   if left_is { left_type } else {
@@ -1788,7 +1758,7 @@ fn arithmetic_carrier_type(selected: DeclarationRef, left_type: Node, right_type
       Absent => none
       Present { value: rt } =>
         match operand_carrier_ref(n: rt, source_indices: source_indices, env: env) {
-          Present { value: d } => if declaration_ref_eq(a: d, b: selected) { Present { value: rt } } else { none }
+          Present { value: d } => if std.decl_ref.declaration_ref_eq(a: d, b: selected) { Present { value: rt } } else { none }
           Absent => none
         }
     }
@@ -1796,54 +1766,54 @@ fn arithmetic_carrier_type(selected: DeclarationRef, left_type: Node, right_type
   }
 }
 
-fn infer_binop_type_node(op: BinOp, left_type: Node, right_type: Node?, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> BinOpInferred {
+fn infer_binop_type_node(op: std.syntax.BinOp, left_type: v1.std.core.Node, right_type: v1.std.core.Node?, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> BinOpInferred {
   match arithmetic_requirement(op: op) {
     Absent => infer_arithmetic_binop_type_node(op: op, left_type: left_type, source_indices: source_indices)
     Present { value: req } =>
       match arithmetic_carrier_selection(requirement: req, left_type: left_type, right_type: right_type, source_indices: source_indices, env: env) {
-        Present { value: ArithmeticCarrierSelected { carrier: c } } =>
+        Present { value: std.coercion.ArithmeticCarrierSelected { carrier: c } } =>
           infer_arithmetic_binop_type_node(op: op, left_type: arithmetic_carrier_type(selected: c, left_type: left_type, right_type: right_type, source_indices: source_indices, env: env), source_indices: source_indices)
-        Present { value: ArithmeticCarrierAmbiguous { candidates: _ } } => BinOpInferred { result_type: error_type, algebra_field: none }
-        Present { value: ArithmeticNoCarrier } => BinOpInferred { result_type: error_type, algebra_field: none }
-        Present { value: ArithmeticCarrierUndecided } => BinOpInferred { result_type: error_type, algebra_field: none }
+        Present { value: std.coercion.ArithmeticCarrierAmbiguous { candidates: _ } } => BinOpInferred { result_type: v1.std.core.error_type, algebra_field: none }
+        Present { value: std.coercion.ArithmeticNoCarrier } => BinOpInferred { result_type: v1.std.core.error_type, algebra_field: none }
+        Present { value: std.coercion.ArithmeticCarrierUndecided } => BinOpInferred { result_type: v1.std.core.error_type, algebra_field: none }
         Absent => infer_arithmetic_binop_type_node(op: op, left_type: left_type, source_indices: source_indices)
       }
   }
 }
 
-fn infer_neg_type_node(operand_type: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node {
-  match unary_arithmetic_requirement(op: Neg) {
+fn infer_neg_type_node(operand_type: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  match unary_arithmetic_requirement(op: v1.std.core.Neg) {
     Absent => operand_type
     Present { value: requirement } =>
       match arithmetic_carrier_selection(requirement: requirement, left_type: operand_type, right_type: none, source_indices: source_indices, env: env) {
-        Present { value: ArithmeticCarrierSelected { carrier: c } } => arithmetic_carrier_type(selected: c, left_type: operand_type, right_type: none, source_indices: source_indices, env: env)
-        Present { value: ArithmeticCarrierAmbiguous { candidates: _ } } => error_type
-        Present { value: ArithmeticNoCarrier } => error_type
-        Present { value: ArithmeticCarrierUndecided } => error_type
+        Present { value: std.coercion.ArithmeticCarrierSelected { carrier: c } } => arithmetic_carrier_type(selected: c, left_type: operand_type, right_type: none, source_indices: source_indices, env: env)
+        Present { value: std.coercion.ArithmeticCarrierAmbiguous { candidates: _ } } => v1.std.core.error_type
+        Present { value: std.coercion.ArithmeticNoCarrier } => v1.std.core.error_type
+        Present { value: std.coercion.ArithmeticCarrierUndecided } => v1.std.core.error_type
         Absent => operand_type
       }
   }
 }
 
-fn infer_arithmetic_binop_type_node(op: BinOp, left_type: Node, source_indices: Map<String, NewlineIndex>) -> BinOpInferred {
+fn infer_arithmetic_binop_type_node(op: std.syntax.BinOp, left_type: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> BinOpInferred {
   match op {
-    Eq => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Ne => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Lt => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Gt => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Le => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Ge => BinOpInferred { result_type: bool_type, algebra_field: none }
-    And => BinOpInferred { result_type: bool_type, algebra_field: none }
-    Or => BinOpInferred { result_type: bool_type, algebra_field: none }
-    NullCoalesce => BinOpInferred { result_type: extract_optional_inner_node(n: left_type), algebra_field: none }
+    std.syntax.Eq => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Ne => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Lt => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Gt => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Le => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Ge => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.And => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.Or => BinOpInferred { result_type: v1.std.core.bool_type, algebra_field: none }
+    std.syntax.NullCoalesce => BinOpInferred { result_type: extract_optional_inner_node(n: left_type), algebra_field: none }
     _ =>
       let candidates = binop_algebra_fields(op: op)
-      let is_product = left_type.connective == Conj
+      let is_product = left_type.connective == v1.std.core.Conj
       if is_product {
         match first_matching_algebra_field(n: left_type, candidates: candidates, source_indices: source_indices) {
           Present { value: m } =>
             match m.field_node.inferred {
-              Present { value: Resolved { node: rt } } =>
+              Present { value: v1.std.core.Resolved { node: rt } } =>
                 match applied_field_type(field_type: rt) {
                   Present { value: applied } => BinOpInferred { result_type: applied, algebra_field: Present { value: m.field_kind } }
                   Absent => BinOpInferred { result_type: left_type, algebra_field: Present { value: m.field_kind } }
@@ -1856,9 +1826,9 @@ fn infer_arithmetic_binop_type_node(op: BinOp, left_type: Node, source_indices: 
   }
 }
 
-fn for_each_element_type_node(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+fn for_each_element_type_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
   let normed = normalize_access_type_node(n: n)
-  let is_single_child = normed.connective == NoConnective && normed.children |> count == 1
+  let is_single_child = normed.connective == v1.std.core.NoConnective && normed.children |> count == 1
   let extracted = if is_single_child {
     match normed.children |> first {
       Present { value: ch } => Present { value: child_type_node(ch: ch) }
@@ -1868,7 +1838,7 @@ fn for_each_element_type_node(n: Node, source_indices: Map<String, NewlineIndex>
   match extracted {
     Present { value: el } => el
     Absent =>
-      if normed.connective == NoConnective && normed.children |> count == 0 && normed.properties |> count == 0 && authored_name_at(source_indices: source_indices, node: normed) == "String" { string_type }
+      if normed.connective == v1.std.core.NoConnective && normed.children |> count == 0 && normed.properties |> count == 0 && v1.std.core.authored_name_at(source_indices: source_indices, node: normed) == "String" { v1.std.core.string_type }
       else { normed }
   }
 }

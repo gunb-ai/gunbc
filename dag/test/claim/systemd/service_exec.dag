@@ -1,68 +1,60 @@
 module test.claim.systemd.service_exec
 
-import std.types { String, List, Bool }
-import extdeps.systemd.service_exec {
-  ExecLiteral, ExecVariable, ExecWordPart,
-  InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable,
-  ExecCommandLineRendered, ExecCommandLineRefused, exec_command_line,
-  exec_stop_operand_command_line_full_privileges,
-}
-import extdeps.tools.gnu_coreutils { mkdir_create_only_command }
 
-fn record_operand(prefix: String) -> List<ExecWordPart> {
+fn record_operand(prefix: String) -> std.types.List<extdeps.systemd.service_exec.ExecWordPart> {
   [
-    ExecLiteral { text: prefix },
-    ExecVariable { variable: InvocationIdVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ServiceResultVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ExitCodeVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ExitStatusVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: prefix },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.InvocationIdVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ServiceResultVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitCodeVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitStatusVariable },
   ]
 }
 
 test fn the_stop_operand_line_is_unsubstituted_and_reads_the_environment() -> Bool {
-  match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: record_operand(prefix: "/spool/a+")) {
-    ExecCommandLineRendered { line } =>
+  match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: record_operand(prefix: "/spool/a+")) {
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line } =>
       (line as String) == "+:sh -c 'exec \"$@\" \"/spool/a+$INVOCATION_ID+$SERVICE_RESULT+$EXIT_CODE+$EXIT_STATUS\"' sh install -d"
-    ExecCommandLineRefused { reason: _ } => false
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => false
   }
 }
 
 test fn the_stop_operand_refuses_a_literal_that_would_be_read_as_syntax() -> Bool {
-  let dollar = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/$HOME" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
-  let space = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a b" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
-  let percent = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/%n" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
-  let quote = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a'b" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
-  let empty = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: []) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  let dollar = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/$HOME" })]) { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }
+  let space = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/a b" })]) { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }
+  let percent = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/%n" })]) { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }
+  let quote = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/a'b" })]) { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }
+  let empty = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: []) { extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false }
   dollar && space && percent && quote && empty
 }
 
 test fn the_stop_operand_refuses_text_that_would_extend_a_variable_name() -> Bool {
-  let glued = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: ExitCodeVariable }, ExecLiteral { text: "x" }]) {
-    ExecCommandLineRefused { reason: _ } => true
-    ExecCommandLineRendered { line: _ } => false
+  let glued = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/a+" }), (extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitCodeVariable }), (extdeps.systemd.service_exec.ExecLiteral { text: "x" })]) {
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false
   }
-  let separated = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: ExitCodeVariable }, ExecLiteral { text: "+x" }]) {
-    ExecCommandLineRendered { line: _ } => true
-    ExecCommandLineRefused { reason: _ } => false
+  let separated = match extdeps.systemd.service_exec.exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [(extdeps.systemd.service_exec.ExecLiteral { text: "/spool/a+" }), (extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitCodeVariable }), (extdeps.systemd.service_exec.ExecLiteral { text: "+x" })]) {
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => true
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => false
   }
   glued && separated
 }
 
 test fn exec_command_line_refuses_every_expansion() -> Bool {
-  let plain = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+b")) {
-    ExecCommandLineRendered { line } => (line as String) == "mkdir -- /spool/a+b"
-    ExecCommandLineRefused { reason: _ } => false
+  let plain = match extdeps.systemd.service_exec.exec_command_line(command: extdeps.tools.gnu_coreutils.mkdir_create_only_command(path: "/spool/a+b")) {
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line } => (line as String) == "mkdir -- /spool/a+b"
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => false
   }
-  let braced = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+$\{INVOCATION_ID}")) {
-    ExecCommandLineRefused { reason: _ } => true
-    ExecCommandLineRendered { line: _ } => false
+  let braced = match extdeps.systemd.service_exec.exec_command_line(command: extdeps.tools.gnu_coreutils.mkdir_create_only_command(path: "/spool/a+$\{INVOCATION_ID}")) {
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false
   }
-  let bare = match exec_command_line(command: mkdir_create_only_command(path: "/spool/$EXIT_STATUS")) {
-    ExecCommandLineRefused { reason: _ } => true
-    ExecCommandLineRendered { line: _ } => false
+  let bare = match extdeps.systemd.service_exec.exec_command_line(command: extdeps.tools.gnu_coreutils.mkdir_create_only_command(path: "/spool/$EXIT_STATUS")) {
+    extdeps.systemd.service_exec.ExecCommandLineRefused { reason: _ } => true
+    extdeps.systemd.service_exec.ExecCommandLineRendered { line: _ } => false
   }
   plain && braced && bare
 }

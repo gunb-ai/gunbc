@@ -1,148 +1,75 @@
 module test.fixture.boot_delivery_plans
 
-import std.algebra { FreeSemigroup }
-import std.types { List, NonEmptyStr }
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture, UefiArm64 }
-import extdeps.provisioning.network_boot { NativeDhcpBootOptions, UefiPxe }
-import extdeps.crypto.mac { MacKeyId }
-import extdeps.uri { Uri, Https, Tftp }
-import extdeps.toolchain.types { Aarch64, Architecture }
-import extdeps.bmc.redfish_virtual_media { RedfishVirtualMediaLocator, TransferHttps, UnderManager }
-import extdeps.bmc.virtual_media { RedfishVirtualMediaParams, ConfigfsGadgetParams }
-import extdeps.bmc.access_profile { SurfaceRedfishVirtualMedia, RedfishRoute, BmcBootControlRouteObservation, ProfileFromExternalAuthority }
-import extdeps.uri { uri_https }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.network.mac { mac_address }
-import product.placement_supply { SiteIdentity }
-import gunbc.machine_intake.subject {
-  AssemblyManifest,
-  ComponentIdentity,
-  DimmComponent,
-  FirmwareEntry,
-  FirmwareManifest,
-  IntakeAttemptId,
-  MachineIntakeSubject,
-  UnitKey,
-  qualification_subject_of,
-}
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.machine_intake.access { AccessContextProfileLookupNotRun, BootDeliveryTarget, NetworkAddressedTarget, ControllerAddressedTarget, boot_delivery_target_subject }
-import gunbc.network_boot_delivery {
-  ArchitectureChainloader,
-  BootBundleAvailabilityReceipt,
-  ControlledNetworkTrustObservation,
-  DhcpFilenameHint,
-  EstablishedControlledNetwork,
-  FleetBootServiceReceipt,
-  GlobalHttpsEndpointReachable,
-  NetworkBootBootControlReceipt,
-  NetworkBootDeliveryEstablished,
-  NetworkBootDeliveryEstablishment,
-  NetworkBootDeliveryStanding,
-  ObservedClientBootModeReceipt,
-  ObservedDhcpPxeClient,
-  SignedBootManifestIdentity,
-  SignedBootManifestReceipt,
-  SiteAnsweredDhcp,
-  SitePxeEdge,
-  SitePxeEdgeReceipt,
-}
-import gunbc.boot_artifact { BootArtifact, IntakeLinuxEnvironment, IsoImage }
-import gunbc.boot_artifact_delivery {
-  BootControlByFirmwareBootOrder,
-  BootControlRouteOnController,
-  BootDeliveryRefused,
-  DeliveryAccessUnbound,
-  BootDeliveryEligibilityProvenance,
-  BootDeliveryPlan,
-  BootDeliveryPlanned,
-  BootDeliverySolution,
-  BootControlTarget,
-  BootFromNetworkPxe,
-  BootFromRemovableMedia,
-  BootFromUefiHttp,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  SelectedFromNetworkBootEstablishment,
-  SelectedFromProfileIntersection,
-  SelectedFromUefiHttpEvidence,
-  SelectedFromConfigfsQualification,
-  OpenBmcConfigfsUsbGadget,
-  UefiHttpBoot,
-  UefiHttpBootParams,
-}
 
-data unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "BRD-000777" }
+data unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "BRD-000777" }
 
-data assembly: AssemblyManifest = AssemblyManifest {
+data assembly: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-2U-MTC",
-  components: [ComponentIdentity { kind: DimmComponent, slot: "A1", identity: "SPD-A1-777" }],
+  components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "A1", identity: "SPD-A1-777" }],
 }
 
-data firmware_manifest: FirmwareManifest = FirmwareManifest {
-  entries: [FirmwareEntry { component: "bmc", version: "1.2.3" }],
+data firmware_manifest: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
+  entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "1.2.3" }],
   configuration_digests: [],
 }
 
-data attempt_one: IntakeAttemptId = "intake-20260830-0001" as IntakeAttemptId
-data attempt_two: IntakeAttemptId = "intake-20260830-0002" as IntakeAttemptId
+data attempt_one: gunbc.machine_intake.subject.IntakeAttemptId = "intake-20260830-0001" as gunbc.machine_intake.subject.IntakeAttemptId
+data attempt_two: gunbc.machine_intake.subject.IntakeAttemptId = "intake-20260830-0002" as gunbc.machine_intake.subject.IntakeAttemptId
 
-data intake_subject: MachineIntakeSubject = MachineIntakeSubject {
-  subject: qualification_subject_of(unit_key: unit, assembly: assembly, firmware: firmware_manifest),
+data intake_subject: gunbc.machine_intake.subject.MachineIntakeSubject = gunbc.machine_intake.subject.MachineIntakeSubject {
+  subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: unit, assembly: assembly, firmware: firmware_manifest),
   attempt_id: attempt_one,
 }
 
 
-data intake_artifact: BootArtifact = BootArtifact {
-  purpose: IntakeLinuxEnvironment,
-  architecture: Aarch64,
-  digest: content_hash_of_value(value: "intake-linux-aarch64-fixture"),
-  format: IsoImage,
+data intake_artifact: gunbc.boot_artifact.BootArtifact = gunbc.boot_artifact.BootArtifact {
+  purpose: gunbc.boot_artifact.IntakeLinuxEnvironment,
+  architecture: extdeps.toolchain.types.Aarch64,
+  digest: std.content_hash.content_hash_of_value(value: "intake-linux-aarch64-fixture"),
+  format: gunbc.boot_artifact.IsoImage,
   entrypoint: "/EFI/BOOT/BOOTAA64.EFI",
   build_identity: "intake-agent-0.1.0-fixture",
 }
 
 
-data network_target: BootDeliveryTarget = NetworkAddressedTarget {
+data network_target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.NetworkAddressedTarget {
   subject: intake_subject,
-  mac: mac_address(octet1: 2, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 1),
+  mac: extdeps.network.mac.mac_address(octet1: 2, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 1),
 }
 
-fn network_boot_establishment_for(t: BootDeliveryTarget, digest: ContentHash) -> NetworkBootDeliveryEstablishment {
-  network_boot_establishment_observing(t: t, digest: digest, arch: UefiArm64)
+fn network_boot_establishment_for(t: gunbc.machine_intake.access.BootDeliveryTarget, digest: std.content_hash.ContentHash) -> gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment {
+  network_boot_establishment_observing(t: t, digest: digest, arch: extdeps.provisioning.dhcp_client_arch.UefiArm64)
 }
 
-fn network_boot_establishment_observing(t: BootDeliveryTarget, digest: ContentHash, arch: DhcpProcessorArchitecture) -> NetworkBootDeliveryEstablishment {
-  let obs = DeclarationRef {
+fn network_boot_establishment_observing(t: gunbc.machine_intake.access.BootDeliveryTarget, digest: std.content_hash.ContentHash, arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture) -> gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment {
+  let obs = std.decl_ref.DeclarationRef {
     module_path: "test.fixture.boot_delivery_plans",
     decl_name: "network_boot_establishment_for",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
-  let site = "onboarding-segment" as SiteIdentity
-  NetworkBootDeliveryEstablishment {
+  let site = "onboarding-segment" as product.placement_supply.SiteIdentity
+  gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment {
     target: t,
-    fleet: FleetBootServiceReceipt {
-      https_boot_endpoint: Uri { scheme: Https, locator: "boot.example.test/manifest" },
-      origin_custom_domain: Uri { scheme: Https, locator: "boot-origin.example.test" },
-      signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+    fleet: gunbc.network_boot_delivery.FleetBootServiceReceipt {
+      https_boot_endpoint: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot.example.test/manifest" },
+      origin_custom_domain: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot-origin.example.test" },
+      signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
       observation: obs,
       observed_at: 1788000000000,
     },
-    site: SitePxeEdgeReceipt {
-      edge: SitePxeEdge {
+    site: gunbc.network_boot_delivery.SitePxeEdgeReceipt {
+      edge: gunbc.network_boot_delivery.SitePxeEdge {
         site: site,
-        discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-        bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-          architecture: Aarch64,
-          filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
+        discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+        bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+          architecture: extdeps.toolchain.types.Aarch64,
+          filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
           chainloader_digest: digest,
-          tftp_root: Uri { scheme: Tftp, locator: "192.0.2.10/snponly.efi" },
+          tftp_root: extdeps.uri.Uri { scheme: extdeps.uri.Tftp, locator: "192.0.2.10/snponly.efi" },
         }, tail: [] },
-        global_endpoint_reachability: GlobalHttpsEndpointReachable {
-          broker_endpoint: Uri { scheme: Https, locator: "boot.example.test/manifest" },
-          artifact_origin: Uri { scheme: Https, locator: "boot-origin.example.test" },
+        global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable {
+          broker_endpoint: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot.example.test/manifest" },
+          artifact_origin: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot-origin.example.test" },
           observation: obs,
           observed_at: 1788000000000,
         },
@@ -150,28 +77,28 @@ fn network_boot_establishment_observing(t: BootDeliveryTarget, digest: ContentHa
       observation: obs,
       observed_at: 1788000000000,
     },
-    client: ObservedClientBootModeReceipt {
+    client: gunbc.network_boot_delivery.ObservedClientBootModeReceipt {
       target: t,
       site: site,
-      client: ObservedDhcpPxeClient {
+      client: gunbc.network_boot_delivery.ObservedDhcpPxeClient {
         vendor_class: "PXEClient:Arch:00011:UNDI:003016",
         arch: arch,
       },
       observation: obs,
       observed_at: 1788000000000,
     },
-    boot_control: NetworkBootBootControlReceipt {
+    boot_control: gunbc.network_boot_delivery.NetworkBootBootControlReceipt {
       target: t,
       observation: obs,
       observed_at: 1788000000000,
     },
-    manifest: SignedBootManifestReceipt {
-        identity: SignedBootManifestIdentity {
-        target_unit: boot_delivery_target_subject(target: t).subject.unit_key,
-        attempt_id: boot_delivery_target_subject(target: t).attempt_id,
+    manifest: gunbc.network_boot_delivery.SignedBootManifestReceipt {
+        identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
+        target_unit: gunbc.machine_intake.access.boot_delivery_target_subject(target: t).subject.unit_key,
+        attempt_id: gunbc.machine_intake.access.boot_delivery_target_subject(target: t).attempt_id,
         nonce: "nonce-boot-artifact",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: Uri { scheme: Tftp, locator: "192.0.2.10/snponly.efi" } },
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: extdeps.uri.Uri { scheme: extdeps.uri.Tftp, locator: "192.0.2.10/snponly.efi" } },
         chainloader_digest: digest,
         kernel_digest: digest,
         initrd_digest: digest,
@@ -179,89 +106,89 @@ fn network_boot_establishment_observing(t: BootDeliveryTarget, digest: ContentHa
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
-    bundle: BootBundleAvailabilityReceipt {
+    bundle: gunbc.network_boot_delivery.BootBundleAvailabilityReceipt {
       kernel_digest: digest,
       initrd_digest: digest,
       root_digest: digest,
-      served_from: Uri { scheme: Https, locator: "boot-origin.example.test" },
+      served_from: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot-origin.example.test" },
       publication_observation: obs,
       readback_observation: obs,
     },
-    trust: EstablishedControlledNetwork {
-      evidence: ControlledNetworkTrustObservation { site: site, observation: obs, observed_at: 1788000000000 },
+    trust: gunbc.network_boot_delivery.EstablishedControlledNetwork {
+      evidence: gunbc.network_boot_delivery.ControlledNetworkTrustObservation { site: site, observation: obs, observed_at: 1788000000000 },
     },
   }
 }
 
-fn established_network_boot_for(t: BootDeliveryTarget, digest: ContentHash) -> NetworkBootDeliveryStanding {
-  NetworkBootDeliveryEstablished { evidence: network_boot_establishment_for(t: t, digest: digest) }
+fn established_network_boot_for(t: gunbc.machine_intake.access.BootDeliveryTarget, digest: std.content_hash.ContentHash) -> gunbc.network_boot_delivery.NetworkBootDeliveryStanding {
+  gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: network_boot_establishment_for(t: t, digest: digest) }
 }
 
-data pxe_plan: BootDeliveryPlan = BootDeliveryPlan {
+data pxe_plan: gunbc.boot_artifact_delivery.BootDeliveryPlan = gunbc.boot_artifact_delivery.BootDeliveryPlan {
   target: network_target,
   artifact: intake_artifact,
-  delivery: PxeChainBoot { evidence: pxe_establishment },
-  boot_control: BootFromNetworkPxe,
-  boot_control_route: BootControlByFirmwareBootOrder,
-  eligibility: BootDeliveryEligibilityProvenance {
+  delivery: gunbc.boot_artifact_delivery.PxeChainBoot { evidence: pxe_establishment },
+  boot_control: gunbc.boot_artifact_delivery.BootFromNetworkPxe,
+  boot_control_route: gunbc.boot_artifact_delivery.BootControlByFirmwareBootOrder,
+  eligibility: gunbc.boot_artifact_delivery.BootDeliveryEligibilityProvenance {
     profile_provenance: none,
     evidence_manifest: [],
-    selected: SelectedFromNetworkBootEstablishment { establishment: pxe_establishment },
+    selected: gunbc.boot_artifact_delivery.SelectedFromNetworkBootEstablishment { establishment: pxe_establishment },
     considered: [],
   },
 }
 
-data pxe_establishment: NetworkBootDeliveryEstablishment = network_boot_establishment_for(t: network_target, digest: intake_artifact.digest)
+data pxe_establishment: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment = network_boot_establishment_for(t: network_target, digest: intake_artifact.digest)
 
-data controller_target: BootDeliveryTarget = ControllerAddressedTarget {
+data controller_target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget {
   subject: intake_subject,
-  endpoint: BmcControllerEndpoint { host: "192.168.1.60" },
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.60" },
 }
 
-data removable_media_plan: BootDeliveryPlan = BootDeliveryPlan {
+data removable_media_plan: gunbc.boot_artifact_delivery.BootDeliveryPlan = gunbc.boot_artifact_delivery.BootDeliveryPlan {
   target: controller_target,
   artifact: intake_artifact,
-  delivery: RedfishVirtualMediaPull {
-    params: RedfishVirtualMediaParams {
-      media: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-      image: Uri { scheme: Https, locator: "boot-origin.example.test/intake.iso" },
-      transfer_protocol: TransferHttps,
+  delivery: gunbc.boot_artifact_delivery.RedfishVirtualMediaPull {
+    params: extdeps.bmc.virtual_media.RedfishVirtualMediaParams {
+      media: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+      image: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot-origin.example.test/intake.iso" },
+      transfer_protocol: extdeps.bmc.redfish_virtual_media.TransferHttps,
     },
   },
-  boot_control: BootFromRemovableMedia,
-  boot_control_route: BootControlRouteOnController {
-    observation: BmcBootControlRouteObservation {
-      route: RedfishRoute { system_locator: "/redfish/v1/Systems/1", chassis_locator: "/redfish/v1/Chassis/1", manager_locator: "/redfish/v1/Managers/1" },
-      raw_response: content_hash_of_value(value: "boot-control-redfish-fixture"),
+  boot_control: gunbc.boot_artifact_delivery.BootFromRemovableMedia,
+  boot_control_route: gunbc.boot_artifact_delivery.BootControlRouteOnController {
+    observation: extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+      route: extdeps.bmc.access_profile.RedfishRoute { system_locator: "/redfish/v1/Systems/1", chassis_locator: "/redfish/v1/Chassis/1", manager_locator: "/redfish/v1/Managers/1" },
+      raw_response: std.content_hash.content_hash_of_value(value: "boot-control-redfish-fixture"),
       observed_at: 1788000000000,
     },
   },
-  eligibility: BootDeliveryEligibilityProvenance {
-    profile_provenance: Present { value: ProfileFromExternalAuthority { authority: ExternalAuthority { uri: uri_https(locator: "example.invalid/witness-fixture-not-fleet-fact") } } },
+  eligibility: gunbc.boot_artifact_delivery.BootDeliveryEligibilityProvenance {
+    profile_provenance: Present { value: extdeps.bmc.access_profile.ProfileFromExternalAuthority { authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "example.invalid/witness-fixture-not-fleet-fact") } } },
     evidence_manifest: [],
-    selected: SelectedFromProfileIntersection { surface: SurfaceRedfishVirtualMedia },
+    selected: gunbc.boot_artifact_delivery.SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia },
     considered: [],
   },
 }
 
-data pxe_solution: BootDeliverySolution = BootDeliveryPlanned { plan: pxe_plan }
-data removable_media_solution: BootDeliverySolution = BootDeliveryPlanned { plan: removable_media_plan }
+data pxe_solution: gunbc.boot_artifact_delivery.BootDeliverySolution = gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: pxe_plan }
+data removable_media_solution: gunbc.boot_artifact_delivery.BootDeliverySolution = gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: removable_media_plan }
 
-data refused_solution: BootDeliverySolution = BootDeliveryRefused {
-  cause: DeliveryAccessUnbound {
-    standing: AccessContextProfileLookupNotRun { endpoint: BmcControllerEndpoint { host: "192.168.1.60" } },
+data refused_solution: gunbc.boot_artifact_delivery.BootDeliverySolution = gunbc.boot_artifact_delivery.BootDeliveryRefused {
+  cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound {
+    standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.60" } },
   },
 }
 
-fn solution_selecting_control(control: BootControlTarget, client_arch: DhcpProcessorArchitecture?) -> BootDeliverySolution {
+fn solution_selecting_control(control: gunbc.boot_artifact_delivery.BootControlTarget, client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?) -> gunbc.boot_artifact_delivery.BootDeliverySolution {
   match control {
-    BootFromRemovableMedia => removable_media_solution
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => removable_media_solution
     _ => match client_arch {
       Present { value: a } => network_solution_selecting_control(control: control, arch: a)
       Absent => refused_solution
@@ -269,84 +196,84 @@ fn solution_selecting_control(control: BootControlTarget, client_arch: DhcpProce
   }
 }
 
-fn network_solution_selecting_control(control: BootControlTarget, arch: DhcpProcessorArchitecture) -> BootDeliverySolution {
+fn network_solution_selecting_control(control: gunbc.boot_artifact_delivery.BootControlTarget, arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture) -> gunbc.boot_artifact_delivery.BootDeliverySolution {
   let establishment = network_boot_establishment_observing(t: network_target, digest: intake_artifact.digest, arch: arch)
-  let observing_pxe = BootDeliveryPlan {
+  let observing_pxe = gunbc.boot_artifact_delivery.BootDeliveryPlan {
     target: network_target,
     artifact: intake_artifact,
-    delivery: PxeChainBoot { evidence: establishment },
-    boot_control: BootFromNetworkPxe,
-    boot_control_route: BootControlByFirmwareBootOrder,
-    eligibility: BootDeliveryEligibilityProvenance {
+    delivery: gunbc.boot_artifact_delivery.PxeChainBoot { evidence: establishment },
+    boot_control: gunbc.boot_artifact_delivery.BootFromNetworkPxe,
+    boot_control_route: gunbc.boot_artifact_delivery.BootControlByFirmwareBootOrder,
+    eligibility: gunbc.boot_artifact_delivery.BootDeliveryEligibilityProvenance {
       profile_provenance: none,
       evidence_manifest: [],
-      selected: SelectedFromNetworkBootEstablishment { establishment: establishment },
+      selected: gunbc.boot_artifact_delivery.SelectedFromNetworkBootEstablishment { establishment: establishment },
       considered: [],
     },
   }
   match control {
-    BootFromRemovableMedia => removable_media_solution
-    BootFromNetworkPxe => BootDeliveryPlanned { plan: observing_pxe }
-    BootFromUefiHttp =>
-      BootDeliveryPlanned { plan: BootDeliveryPlan {
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => removable_media_solution
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe => gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: observing_pxe }
+    gunbc.boot_artifact_delivery.BootFromUefiHttp =>
+      gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: gunbc.boot_artifact_delivery.BootDeliveryPlan {
         target: observing_pxe.target,
         artifact: observing_pxe.artifact,
         delivery: observing_pxe.delivery,
-        boot_control: BootFromUefiHttp,
+        boot_control: gunbc.boot_artifact_delivery.BootFromUefiHttp,
         boot_control_route: observing_pxe.boot_control_route,
         eligibility: observing_pxe.eligibility,
       } }
   }
 }
 
-fn uefi_http_plan_serving(digest: ContentHash) -> BootDeliveryPlan {
-  BootDeliveryPlan {
+fn uefi_http_plan_serving(digest: std.content_hash.ContentHash) -> gunbc.boot_artifact_delivery.BootDeliveryPlan {
+  gunbc.boot_artifact_delivery.BootDeliveryPlan {
     target: network_target,
     artifact: intake_artifact,
-    delivery: UefiHttpBoot { params: UefiHttpBootParams { image: Uri { scheme: Https, locator: "boot.example.test/image" }, artifact_digest: digest } },
-    boot_control: BootFromUefiHttp,
-    boot_control_route: BootControlByFirmwareBootOrder,
-    eligibility: BootDeliveryEligibilityProvenance {
+    delivery: gunbc.boot_artifact_delivery.UefiHttpBoot { params: gunbc.boot_artifact_delivery.UefiHttpBootParams { image: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot.example.test/image" }, artifact_digest: digest } },
+    boot_control: gunbc.boot_artifact_delivery.BootFromUefiHttp,
+    boot_control_route: gunbc.boot_artifact_delivery.BootControlByFirmwareBootOrder,
+    eligibility: gunbc.boot_artifact_delivery.BootDeliveryEligibilityProvenance {
       profile_provenance: none,
       evidence_manifest: [],
-      selected: SelectedFromUefiHttpEvidence { evidence: [] },
+      selected: gunbc.boot_artifact_delivery.SelectedFromUefiHttpEvidence { evidence: [] },
       considered: [],
     },
   }
 }
 
-fn configfs_plan_without_qualification() -> BootDeliveryPlan {
-  BootDeliveryPlan {
+fn configfs_plan_without_qualification() -> gunbc.boot_artifact_delivery.BootDeliveryPlan {
+  gunbc.boot_artifact_delivery.BootDeliveryPlan {
     target: removable_media_plan.target,
     artifact: intake_artifact,
-    delivery: OpenBmcConfigfsUsbGadget { params: ConfigfsGadgetParams { nbd_server_host: "nbd.example.test" as NonEmptyStr, nbd_port: 10809, export_name: "export0" as NonEmptyStr, nbd_device: "/dev/nbd0" as NonEmptyStr, udc: "udc0" as NonEmptyStr } },
-    boot_control: BootFromRemovableMedia,
+    delivery: gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: extdeps.bmc.virtual_media.ConfigfsGadgetParams { nbd_server_host: "nbd.example.test" as std.types.NonEmptyStr, nbd_port: 10809, export_name: "export0" as std.types.NonEmptyStr, nbd_device: "/dev/nbd0" as std.types.NonEmptyStr, udc: "udc0" as std.types.NonEmptyStr } },
+    boot_control: gunbc.boot_artifact_delivery.BootFromRemovableMedia,
     boot_control_route: removable_media_plan.boot_control_route,
-    eligibility: BootDeliveryEligibilityProvenance {
+    eligibility: gunbc.boot_artifact_delivery.BootDeliveryEligibilityProvenance {
       profile_provenance: removable_media_plan.eligibility.profile_provenance,
       evidence_manifest: [],
-      selected: SelectedFromConfigfsQualification { qualified_by: [] },
+      selected: gunbc.boot_artifact_delivery.SelectedFromConfigfsQualification { qualified_by: [] },
       considered: [],
     },
   }
 }
 
-data incoherent_pxe_solution: BootDeliverySolution = BootDeliveryPlanned {
-  plan: BootDeliveryPlan {
+data incoherent_pxe_solution: gunbc.boot_artifact_delivery.BootDeliverySolution = gunbc.boot_artifact_delivery.BootDeliveryPlanned {
+  plan: gunbc.boot_artifact_delivery.BootDeliveryPlan {
     target: pxe_plan.target,
     artifact: pxe_plan.artifact,
     delivery: pxe_plan.delivery,
-    boot_control: BootFromRemovableMedia,
+    boot_control: gunbc.boot_artifact_delivery.BootFromRemovableMedia,
     boot_control_route: pxe_plan.boot_control_route,
     eligibility: pxe_plan.eligibility,
   }
 }
 
-fn removable_media_solution_for(architecture: Architecture) -> BootDeliverySolution {
-  BootDeliveryPlanned {
-    plan: BootDeliveryPlan {
+fn removable_media_solution_for(architecture: extdeps.toolchain.types.Architecture) -> gunbc.boot_artifact_delivery.BootDeliverySolution {
+  gunbc.boot_artifact_delivery.BootDeliveryPlanned {
+    plan: gunbc.boot_artifact_delivery.BootDeliveryPlan {
       target: removable_media_plan.target,
-      artifact: BootArtifact {
+      artifact: gunbc.boot_artifact.BootArtifact {
         purpose: intake_artifact.purpose,
         architecture: architecture,
         digest: intake_artifact.digest,

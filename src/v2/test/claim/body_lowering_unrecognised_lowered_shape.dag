@@ -56,104 +56,104 @@ fn ulsh_unknown_shape() -> Node {
   )
 }
 
-fn ulsh_unknown_over_transform() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn ulsh_unknown_over_transform() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^ulsh_probe_edge },
-        target: node_synthetic(
-          kind: ComputationNode { behavior: Transform },
-          children: [Edge { label: Positional, target: ulsh_leaf(), declaration: NotADeclaration }]
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^ulsh_probe_edge },
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+          children: [v2.std.node.Edge { label: v2.std.node.Positional, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
-fn ulsh_unsealed_transform() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge { label: Positional, target: ulsh_leaf(), declaration: NotADeclaration }]
+fn ulsh_unsealed_transform() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]
   )
 }
 
-fn ulsh_raw_sequence() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn ulsh_raw_sequence() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^grammar_sequence_left_node_projection }, target: ulsh_leaf(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^grammar_sequence_right_node_projection }, target: ulsh_leaf(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_sequence_left_node_projection }, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_sequence_right_node_projection }, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn ulsh_int_literal_token() -> Optional<Node> {
-  match dag_int_literal_node_from_lexeme(lexeme: "7", occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: lit, diagnostics: _ } => optional_present(value: lit)
-    Rejected { diagnostics: _ } => optional_absent()
+fn ulsh_int_literal_token() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: "7", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: lit, diagnostics: _ } => std.optional.optional_present(value: lit)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn ulsh_refused_unrecognised(o: Outcome<Node>) -> Bool {
+fn ulsh_refused_unrecognised(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match o {
-    Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn ulsh_term_refused(n: Node) -> Bool {
-  match body_term_of(node: n) {
-    Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
-    Accepted { value: _, diagnostics: _ } => false
+fn ulsh_term_refused(n: v2.std.node.Node) -> Bool {
+  match v2.compiler.body_lowering_fold.body_term_of(node: n) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn an_unrecognised_lowered_shape_refuses_at_the_fold() -> Bool {
-  ulsh_refused_unrecognised(o: body_lower_fold(node: ulsh_unknown_shape()))
+  ulsh_refused_unrecognised(o: v2.compiler.body_lowering_fold.body_lower_fold(node: ulsh_unknown_shape()))
 }
 
 test fn the_refusal_is_located_at_the_unrecognised_node() -> Bool {
   let outer = ulsh_unknown_over_transform()
-  match body_lower_fold(node: outer) {
-    Rejected { diagnostics: d } => d.head.at == node_locus(node: outer)
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.compiler.body_lowering_fold.body_lower_fold(node: outer) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.at == v2.std.diagnostic.node_locus(node: outer)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn an_unrecognised_lowered_shape_refuses_at_the_operand_reader() -> Bool {
-  match body_lower_operand_ref_read(node: ulsh_unknown_shape()) {
-    OperandRefRefused { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
-    OperandRefLowered { lowered: _ } => false
-    OperandRefAbsent => false
+  match v2.compiler.body_lowering_fold.body_lower_operand_ref_read(node: ulsh_unknown_shape()) {
+    v2.compiler.body_lowering_fold.OperandRefRefused { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
+    v2.compiler.body_lowering_fold.OperandRefLowered { lowered: _ } => false
+    v2.compiler.body_lowering_fold.OperandRefAbsent => false
   }
 }
 
 test fn an_unsealed_producer_output_refuses_at_the_fold() -> Bool {
-  ulsh_refused_unrecognised(o: body_lower_fold(node: ulsh_unsealed_transform()))
+  ulsh_refused_unrecognised(o: v2.compiler.body_lowering_fold.body_lower_fold(node: ulsh_unsealed_transform()))
 }
 
 test fn a_raw_parse_sequence_is_raw_parse() -> Bool {
-  match body_term_of(node: ulsh_raw_sequence()) {
-    Accepted { value: RawParse { node: _ }, diagnostics: _ } => true
+  match v2.compiler.body_lowering_fold.body_term_of(node: ulsh_raw_sequence()) {
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.RawParse { node: _ }, diagnostics: _ } => true
     _ => false
   }
 }
 
 test fn a_childless_atom_is_a_raw_leaf() -> Bool {
-  match body_term_of(node: ulsh_leaf()) {
-    Accepted { value: RawLeaf { node: _ }, diagnostics: _ } => true
+  match v2.compiler.body_lowering_fold.body_term_of(node: ulsh_leaf()) {
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.RawLeaf { node: _ }, diagnostics: _ } => true
     _ => false
   }
 }
 
 test fn a_parse_minted_literal_token_is_a_raw_leaf() -> Bool {
   match ulsh_int_literal_token() {
-    Absent => false
-    Present { value: lit } =>
-      match body_term_of(node: lit) {
-        Accepted { value: RawLeaf { node: _ }, diagnostics: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: lit } =>
+      match v2.compiler.body_lowering_fold.body_term_of(node: lit) {
+        v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.RawLeaf { node: _ }, diagnostics: _ } => true
         _ => false
       }
   }
@@ -161,34 +161,34 @@ test fn a_parse_minted_literal_token_is_a_raw_leaf() -> Bool {
 
 test fn a_literal_token_carrying_a_foreign_edge_refuses() -> Bool {
   match ulsh_int_literal_token() {
-    Absent => false
-    Present { value: lit } =>
-      ulsh_term_refused(n: node_synthetic(kind: lit.kind, children: [Edge { label: Authored { name: ^ulsh_probe_edge }, target: ulsh_leaf(), declaration: NotADeclaration }]))
+    std.optional.Absent => false
+    std.optional.Present { value: lit } =>
+      ulsh_term_refused(n: v2.std.node.node_synthetic(kind: lit.kind, children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^ulsh_probe_edge }, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]))
   }
 }
 
 data ulsh_route_source: String = "module ulsh_route\n\ndata ulsh_value: Int = ulsh_name\n"
 
-fn ulsh_route_postfix() -> Optional<Node> {
-  match g_tokenize_parse(text: ulsh_route_source, file: ^ulsh_route_file) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } =>
+fn ulsh_route_postfix() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: ulsh_route_source, file: ^ulsh_route_file) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       ulsh_first_emitted(root: tree, production: ^dag_surface_postfix_expr)
   }
 }
 
-fn ulsh_first_emitted(root: Node, production: Symbol) -> Optional<Node> {
-  let own = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => e == production
-    Absent => false
+fn ulsh_first_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => e == production
+    std.optional.Absent => false
   }
   if own {
-    optional_present(value: root)
+    std.optional.optional_present(value: root)
   } else {
-    fold(root.children, init: optional_absent(), f: fn(acc, e) {
+    fold(root.children, init: std.optional.optional_absent(), f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => ulsh_first_emitted(root: e.target, production: production)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => ulsh_first_emitted(root: e.target, production: production)
       }
     })
   }
@@ -196,16 +196,16 @@ fn ulsh_first_emitted(root: Node, production: Symbol) -> Optional<Node> {
 
 test fn a_passed_through_atom_leaves_the_fold_sealed() -> Bool {
   match ulsh_route_postfix() {
-        Absent => false
-        Present { value: postfix } =>
-          match body_lower_fold(node: postfix) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: folded, diagnostics: _ } =>
-              match body_term_of(node: folded) {
-                Accepted { value: Lowered { node: atom, shape: _ }, diagnostics: _ } =>
-                  match node_atom_identity_optional(node: atom) {
-                    Present { value: id } => id == ^ulsh_name
-                    Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: postfix } =>
+          match v2.compiler.body_lowering_fold.body_lower_fold(node: postfix) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } =>
+              match v2.compiler.body_lowering_fold.body_term_of(node: folded) {
+                v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.Lowered { node: atom, shape: _ }, diagnostics: _ } =>
+                  match v2.std.grammar.node_atom_identity_optional(node: atom) {
+                    std.optional.Present { value: id } => id == ^ulsh_name
+                    std.optional.Absent => false
                   }
                 _ => false
               }

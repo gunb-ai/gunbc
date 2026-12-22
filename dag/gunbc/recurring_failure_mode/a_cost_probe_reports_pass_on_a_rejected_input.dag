@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.a_cost_probe_reports_pass_on_a_rejected_input
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_cost_probe_reports_pass_on_a_rejected_input: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_cost_probe_reports_pass_on_a_rejected_input" as NonEmptyStr,
+data a_cost_probe_reports_pass_on_a_rejected_input: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_cost_probe_reports_pass_on_a_rejected_input" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the capability of a cost probe returning a typed sum whose only cost-bearing arm is the accepted path, so a rejected input has no cost to read and its stage and diagnostic are carried instead" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the capability of a cost probe returning a typed sum whose only cost-bearing arm is the accepted path, so a rejected input has no cost to read and its stage and diagnostic are carried instead" } },
 
   receipts: [
     "INVALID STATE: a probe whose witness asserts only that the run completed (`shp(path, stage) != 0 - 99`) over an input that may be Rejected, with the verdict collapsed to an Int code (1 accepted, -1 grammar, -2 tokenize, -3 parse, -4 normalize) and every diagnostics field discarded. The witness passes on every code, so a PASS line certifies that the probe ran, not that the input took the path whose cost is being measured. A rejected input's eval-step count is the cost UP TO WHEREVER IT STOPPED, which is a different quantity from the accepted path's cost and can be lower or, when siblings keep being evaluated under a Rejected accumulator, equal.",

@@ -1,44 +1,20 @@
 module test.claim.runner.runner_microvm_attempt_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_attempt_root_path, fabric_cell_slice_name }
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt, MicroVmCellBinding, VmBoundToOwnedCell, VmUnboundCellNotOwned,
-  bind_owned_attempt,
-  runner_microvm_attempt_dir, runner_microvm_attempt_rootfs_path,
-  runner_microvm_attempt_unit_name,
-  AttemptSegment, AttemptSegmentResult, AttemptSegmentAccepted, AttemptSegmentRefused,
-  AttemptSegmentRefusal, AttemptSegmentEmpty, AttemptSegmentIsRelativeMarker,
-  AttemptSegmentContainsSeparator, attempt_segment,
-  MicroVmAttemptResult, MicroVmAttemptAccepted, MicroVmAttemptRefused, microvm_attempt,
-  runner_microvm_attempt_jail_base,
-}
-import extdeps.systemd.systemd_run { NamedUnitSetting, EmptyCapabilityBoundingSet, LoadCredentialSetting }
-import gunbc.runner.runner_microvm_slot_controller { attempt_mint_binding }
-import gunbc.runner.runner_group_restriction_observation {
-  microvm_shakedown_runner_group_name, microvm_shakedown_selected_workflow,
-}
-import gunbc.runner.runner_jit_mint_binding { JitMintBinding }
-import gunbc.runner.jit_registration_subject { JitRegistrationSubjectProven }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn attempt(i: Nat, id: String) -> MicroVmAttemptResult {
-  microvm_attempt(
-    slot: RunnerSlotIdentity { host: operator_host_srv2, slot_index: i },
+fn attempt(i: std.nat.Nat, id: String) -> gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptResult {
+  gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(
+    slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: i },
     attempt_id: id,
   )
 }
 
 test fn a_guest_is_refused_on_a_cell_that_is_not_owned() -> Bool {
   match attempt(i: 1, id: "a1") {
-    MicroVmAttemptAccepted { attempt: a } =>
-      match bind_owned_attempt(attempt: a, owned: false) {
-        VmUnboundCellNotOwned { cause: c } => string_contains(s: c, pattern: "not owned")
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
+      match gunbc.runner.runner_microvm_attempt.bind_owned_attempt(attempt: a, owned: false) {
+        gunbc.runner.runner_microvm_attempt.VmUnboundCellNotOwned { cause: c } => string_contains(s: c, pattern: "not owned")
         _ => false
       }
     _ => false
@@ -47,16 +23,16 @@ test fn a_guest_is_refused_on_a_cell_that_is_not_owned() -> Bool {
 
 test fn every_guest_path_is_scoped_to_its_own_attempt() -> Bool {
   match attempt(i: 2, id: "first") {
-    MicroVmAttemptAccepted { attempt: a } =>
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
       match attempt(i: 2, id: "second") {
-        MicroVmAttemptAccepted { attempt: b } => {
-          let root = fabric_cell_attempt_root_path(slot: a.slot)
-          string_contains(s: runner_microvm_attempt_dir(attempt: a), pattern: root)
-            && string_contains(s: runner_microvm_attempt_rootfs_path(attempt: a), pattern: runner_microvm_attempt_dir(attempt: a))
-            && runner_microvm_attempt_dir(attempt: a) != runner_microvm_attempt_dir(attempt: b)
-            && runner_microvm_attempt_rootfs_path(attempt: a) != runner_microvm_attempt_rootfs_path(attempt: b)
-            && runner_microvm_attempt_jail_base(attempt: a) != runner_microvm_attempt_jail_base(attempt: b)
-            && string_contains(s: runner_microvm_attempt_jail_base(attempt: a), pattern: runner_microvm_attempt_dir(attempt: a))
+        gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: b } => {
+          let root = gunbc.fabric.fabric_cell_converge.fabric_cell_attempt_root_path(slot: a.slot)
+          string_contains(s: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: a), pattern: root)
+            && string_contains(s: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_rootfs_path(attempt: a), pattern: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: a))
+            && gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: a) != gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: b)
+            && gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_rootfs_path(attempt: a) != gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_rootfs_path(attempt: b)
+            && gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: a) != gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: b)
+            && string_contains(s: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: a), pattern: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: a))
         }
         _ => false
       }
@@ -66,13 +42,13 @@ test fn every_guest_path_is_scoped_to_its_own_attempt() -> Bool {
 
 test fn the_vmm_is_placed_in_the_cells_own_slice() -> Bool {
   match attempt(i: 3, id: "s1") {
-    MicroVmAttemptAccepted { attempt: at } =>
-      match bind_owned_attempt(attempt: at, owned: true) {
-        VmBoundToOwnedCell { attempt: a, rootfs_path: _, vm_config_path: _, unit_name: _, slice_property: sp } =>
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: at } =>
+      match gunbc.runner.runner_microvm_attempt.bind_owned_attempt(attempt: at, owned: true) {
+        gunbc.runner.runner_microvm_attempt.VmBoundToOwnedCell { attempt: a, rootfs_path: _, vm_config_path: _, unit_name: _, slice_property: sp } =>
           match sp {
-            NamedUnitSetting { property: _, value } => (value as String) == fabric_cell_slice_name(slot: a.slot)
-            EmptyCapabilityBoundingSet => false
-            LoadCredentialSetting { identifier: _, source: _ } => false
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: _, value } => (value as String) == gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: a.slot)
+            extdeps.systemd.systemd_run.EmptyCapabilityBoundingSet => false
+            extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: _, source: _ } => false
           }
         _ => false
       }
@@ -82,18 +58,18 @@ test fn the_vmm_is_placed_in_the_cells_own_slice() -> Bool {
 
 test fn attempt_mint_binding_binds_the_shakedown_lane() -> Bool {
   match attempt(i: 9, id: "mint") {
-    MicroVmAttemptAccepted { attempt: a } =>
-      match bind_owned_attempt(attempt: a, owned: true) {
-        VmBoundToOwnedCell { attempt: ba, rootfs_path: rp, vm_config_path: vp, unit_name: un, slice_property: sp } =>
-          match attempt_mint_binding(
-            binding: VmBoundToOwnedCell { attempt: ba, rootfs_path: rp, vm_config_path: vp, unit_name: un, slice_property: sp },
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
+      match gunbc.runner.runner_microvm_attempt.bind_owned_attempt(attempt: a, owned: true) {
+        gunbc.runner.runner_microvm_attempt.VmBoundToOwnedCell { attempt: ba, rootfs_path: rp, vm_config_path: vp, unit_name: un, slice_property: sp } =>
+          match gunbc.runner.runner_microvm_slot_controller.attempt_mint_binding(
+            binding: (gunbc.runner.runner_microvm_attempt.VmBoundToOwnedCell { attempt: ba, rootfs_path: rp, vm_config_path: vp, unit_name: un, slice_property: sp }),
           ) {
-            JitMintBinding { subject, runner_group_name, selected_workflow, signer: _ } =>
-              (runner_group_name as String) == (microvm_shakedown_runner_group_name as String)
-                && (selected_workflow as String) == (microvm_shakedown_selected_workflow() as String)
+            gunbc.runner.runner_jit_mint_binding.JitMintBinding { subject, runner_group_name, selected_workflow, signer: _ } =>
+              (runner_group_name as String) == (gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name as String)
+                && (selected_workflow as String) == (gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow() as String)
                 && match subject {
-                  JitRegistrationSubjectProven { subject: s } =>
-                    (s.workflow as String) == (microvm_shakedown_selected_workflow() as String)
+                  gunbc.runner.jit_registration_subject.JitRegistrationSubjectProven { subject: s } =>
+                    (s.workflow as String) == (gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow() as String)
                       && string_contains(s: s.name.value as String, pattern: "mint")
                   _ => false
                 }
@@ -106,10 +82,10 @@ test fn attempt_mint_binding_binds_the_shakedown_lane() -> Bool {
 
 test fn two_attempts_on_one_slot_get_distinct_unit_names() -> Bool {
   match attempt(i: 4, id: "x") {
-    MicroVmAttemptAccepted { attempt: a } =>
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
       match attempt(i: 4, id: "y") {
-        MicroVmAttemptAccepted { attempt: b } =>
-          (runner_microvm_attempt_unit_name(attempt: a) as String) != (runner_microvm_attempt_unit_name(attempt: b) as String)
+        gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: b } =>
+          (gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: a) as String) != (gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: b) as String)
         _ => false
       }
     _ => false
@@ -117,36 +93,36 @@ test fn two_attempts_on_one_slot_get_distinct_unit_names() -> Bool {
 }
 
 test fn an_attempt_id_that_could_leave_its_own_directory_is_refused() -> Bool {
-  let parent = match attempt_segment(spelling: "..") {
-    AttemptSegmentRefused { refusal: AttemptSegmentIsRelativeMarker { spelling: _ } } => true
+  let parent = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "..") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentIsRelativeMarker { spelling: _ } } => true
     _ => false
   }
-  let here = match attempt_segment(spelling: ".") {
-    AttemptSegmentRefused { refusal: AttemptSegmentIsRelativeMarker { spelling: _ } } => true
+  let here = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: ".") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentIsRelativeMarker { spelling: _ } } => true
     _ => false
   }
-  let traversal = match attempt_segment(spelling: "../shared") {
-    AttemptSegmentRefused { refusal: AttemptSegmentContainsSeparator { spelling: _ } } => true
+  let traversal = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "../shared") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentContainsSeparator { spelling: _ } } => true
     _ => false
   }
-  let alias_value = match attempt_segment(spelling: "a/../b") {
-    AttemptSegmentRefused { refusal: AttemptSegmentContainsSeparator { spelling: _ } } => true
+  let alias_value = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "a/../b") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentContainsSeparator { spelling: _ } } => true
     _ => false
   }
-  let absolute = match attempt_segment(spelling: "/etc") {
-    AttemptSegmentRefused { refusal: AttemptSegmentContainsSeparator { spelling: _ } } => true
+  let absolute = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "/etc") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentContainsSeparator { spelling: _ } } => true
     _ => false
   }
-  let empty = match attempt_segment(spelling: "") {
-    AttemptSegmentRefused { refusal: AttemptSegmentEmpty } => true
+  let empty = match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentRefused { refusal: gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentEmpty } => true
     _ => false
   }
   parent && here && traversal && alias_value && absolute && empty
 }
 
 test fn an_ordinary_attempt_id_is_accepted_unchanged() -> Bool {
-  match attempt_segment(spelling: "34005820900-1") {
-    AttemptSegmentAccepted { segment: seg } => (seg.value as String) == "34005820900-1"
+  match gunbc.runner.runner_microvm_attempt_identity.attempt_segment(spelling: "34005820900-1") {
+    gunbc.runner.runner_microvm_attempt_identity.AttemptSegmentAccepted { segment: seg } => (seg.value as String) == "34005820900-1"
     _ => false
   }
 }

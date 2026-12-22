@@ -1,59 +1,5 @@
 module gunbc.fleet.fleet_converge_plan_revision
 
-import extdeps.github.auth { github_rest }
-import std.types { String, Bool, Int, NonEmptyStr, FilePath, GitRef, CommitSha }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.github.actions_environment { github_output_variable_name, github_sha_variable_name }
-import extdeps.github.workflow_runs
-import extdeps.github.actions_artifacts
-import extdeps.transports.rest { RestAnswered, RestRefused, RestResult }
-import gunbc.repository { gunbc_repository }
-import gunbc.fleet.fleet_converge_descending_main_admit {
-  admit_descending_main,
-  DescendingMainAdmission,
-  DescendingMainAdmitted,
-  DescendingMainNotDescendant,
-  DescendingMainTouchesClosure,
-  DescendingMainClosureAbsent,
-  DescendingMainClosureEmpty,
-  DescendingMainEntryMismatch,
-  DescendingMainPoolRootsMismatch,
-}
-import gunbc.fleet.fleet_plan_apply_ci_step {
-  fleet_converge_plan_cli_entry,
-  fleet_converge_plan_cli_pool_roots,
-}
-import gunbc.actions_run_binding {
-  actions_variable_trimmed,
-  observe_actions_run_binding,
-  ActionsRunBinding,
-  ActionsRunBindingObservation,
-  ActionsRunBound,
-  ActionsRunUnbound,
-  rlm_expected_revision_env_name,
-}
-import gunbc.running_release_identity { release_revision_text_valid }
-import gunbc.live_deploy.apply_receipt { rlm_plan_artifact_hash_env_name }
-import gunbc.auth.dedicated_federation_provision { rest_refusal_text }
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanReceipt,
-  FleetConvergePlanReceiptDecoded,
-  FleetConvergePlanReceiptUnreadable,
-  read_fleet_converge_plan_receipt_at,
-  fleet_converge_plan_receipt_path,
-  fleet_converge_plan_run_id_env_name,
-}
-import gunbc.fleet.fleet_plan_artifact_location {
-  resolve_fleet_converge_plan_artifact_dir,
-  Resolved,
-  EnvAbsent,
-  EnvEmpty,
-}
 
 type PlanRevisionAdmission
   = PlanRevisionAdmitted { revision: String }
@@ -71,9 +17,9 @@ fn admit_plan_revision(
   repository: String,
   default_branch: String,
 ) -> PlanRevisionAdmission {
-  if !release_revision_text_valid(text: receipt_revision) {
+  if !gunbc.running_release_identity.release_revision_text_valid(text: receipt_revision) {
     PlanRevisionMalformed { source: "plan receipt run.run_revision", value: receipt_revision }
-  } else if !release_revision_text_valid(text: github_head_sha) {
+  } else if !gunbc.running_release_identity.release_revision_text_valid(text: github_head_sha) {
     PlanRevisionMalformed { source: "GitHub plan run head_sha", value: github_head_sha }
   } else if receipt_repository != repository {
     PlanRunRepositoryMismatch { receipt: receipt_repository, expected: repository }
@@ -81,8 +27,8 @@ fn admit_plan_revision(
     PlanRevisionReceiptDisagrees { receipt: receipt_revision, github: github_head_sha }
   } else {
     match github_head_branch {
-      Absent => PlanRunNotOnDefaultBranch { observed: "(none)", expected: default_branch }
-      Present { value: branch } =>
+      std.optional.Absent => PlanRunNotOnDefaultBranch { observed: "(none)", expected: default_branch }
+      std.optional.Present { value: branch } =>
         if branch == default_branch {
           PlanRevisionAdmitted { revision: github_head_sha }
         } else {
@@ -125,11 +71,11 @@ fn checkout_head_admission_text(a: CheckoutHeadAdmission) -> String {
 }
 
 fn observe_checkout_head() -> CheckoutHeadAdmission {
-  let head = git.Core.RevParseInRepo(repo: "." as FilePath, target: "HEAD" as GitRef)
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: "." as std.types.FilePath, target: "HEAD" as std.types.GitRef)
   if head.exit_code != 0 {
     CheckoutHeadUnreadable { cause: head.stderr }
   } else {
-    CheckoutHeadAdmitted { revision: trim(s: head.revision) }
+    CheckoutHeadAdmitted { revision: std.algebra.trim(s: head.revision) }
   }
 }
 
@@ -142,23 +88,23 @@ fn admit_checkout_at(expected: String) -> CheckoutHeadAdmission {
 }
 
 fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
-  match resolve_fleet_converge_plan_artifact_dir() {
-    EnvAbsent { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvAbsent: ", env_name], "") }
-    EnvEmpty { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvEmpty: ", env_name], "") }
-    Resolved { dir } =>
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => {
-      let run_id = actions_variable_trimmed(name: fleet_converge_plan_run_id_env_name as NonEmptyStr)
-      match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: run_id)) {
-        RestRefused { refusal } => PlanRunUnreadable { cause: join(["plan run ", run_id, " could not be read: ", rest_refusal_text(o: refusal)], "") }
-        RestAnswered { answer: got } => admit_plan_revision(
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+      let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_run_id_env_name as std.types.NonEmptyStr)
+      match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: run_id)) {
+        extdeps.transports.rest.RestRefused { refusal } => PlanRunUnreadable { cause: join(["plan run ", run_id, " could not be read: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)], "") }
+        extdeps.transports.rest.RestAnswered { answer: got } => admit_plan_revision(
           receipt_repository: receipt.run.repository,
           receipt_revision: receipt.run.run_revision,
           github_head_sha: got.run.head_sha,
           github_head_branch: got.run.head_branch,
-          repository: gunbc_repository.full_name,
-          default_branch: gunbc_repository.default_branch,
+          repository: gunbc.repository.gunbc_repository.full_name,
+          default_branch: gunbc.repository.gunbc_repository.default_branch,
         )
       }
     }
@@ -166,48 +112,48 @@ fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
   }
 }
 
-fn resolve_plan_revision() -> ProcessExit {
+fn resolve_plan_revision() -> std.process.ProcessExit {
   match resolve_plan_revision_admission() {
     PlanRevisionAdmitted { revision: r } => {
-      let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
+      let path = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_output_variable_name as std.types.NonEmptyStr)
       if path == "" {
-        exit_failure(reason: "fleet_converge_plan_revision: GITHUB_OUTPUT is unset; this entry runs only in a fleet-converge job")
+        std.process.exit_failure(reason: "fleet_converge_plan_revision: GITHUB_OUTPUT is unset; this entry runs only in a fleet-converge job")
       } else {
-        let w = Filesystem.Write(path: path, content: join(["revision=", r, "\n"], ""))
-        if w.success { ExitSuccess } else { exit_failure(reason: join(["fleet_converge_plan_revision: could not write the output: ", w.error], "")) }
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join(["revision=", r, "\n"], ""))
+        if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["fleet_converge_plan_revision: could not write the output: ", w.error], "")) }
       }
     }
-    refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: refused)], ""))
+    refused => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: refused)], ""))
   }
 }
 
-fn observe_actions_run_binding_at_checkout() -> ActionsRunBindingObservation {
-  match observe_actions_run_binding() {
-    ActionsRunUnbound { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
-    ActionsRunBound { binding: b } => match observe_checkout_head() {
+fn observe_actions_run_binding_at_checkout() -> gunbc.actions_run_binding.ActionsRunBindingObservation {
+  match gunbc.actions_run_binding.observe_actions_run_binding() {
+    gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d } => gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d }
+    gunbc.actions_run_binding.ActionsRunBound { binding: b } => match observe_checkout_head() {
       CheckoutHeadAdmitted { revision: head } =>
-        if release_revision_text_valid(text: head) {
-          ActionsRunBound {
-            binding: ActionsRunBinding { repository: b.repository, workflow_ref: b.workflow_ref, run_id: b.run_id, run_revision: b.run_revision, execution_revision: head },
+        if gunbc.running_release_identity.release_revision_text_valid(text: head) {
+          gunbc.actions_run_binding.ActionsRunBound {
+            binding: gunbc.actions_run_binding.ActionsRunBinding { repository: b.repository, workflow_ref: b.workflow_ref, run_id: b.run_id, run_revision: b.run_revision, execution_revision: head },
           }
         } else {
-          ActionsRunUnbound { variable: "HEAD", detail: join(["not a 40-digit lower-hex revision: ", head], "") }
+          gunbc.actions_run_binding.ActionsRunUnbound { variable: "HEAD", detail: join(["not a 40-digit lower-hex revision: ", head], "") }
         }
-      refused => ActionsRunUnbound { variable: "HEAD", detail: checkout_head_admission_text(a: refused) }
+      refused => gunbc.actions_run_binding.ActionsRunUnbound { variable: "HEAD", detail: checkout_head_admission_text(a: refused) }
     }
   }
 }
 
-fn verify_checkout_at_plan_revision() -> ProcessExit {
-  match resolve_fleet_converge_plan_artifact_dir() {
-    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
-    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
-    Resolved { dir } =>
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
-      CheckoutHeadAdmitted { revision: _ } => ExitSuccess
-      refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
+fn verify_checkout_at_plan_revision() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
+      CheckoutHeadAdmitted { revision: _ } => std.process.ExitSuccess
+      refused => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
     }
   }
   }
@@ -216,35 +162,35 @@ fn verify_checkout_at_plan_revision() -> ProcessExit {
 fn decide_descending_main_reuse(
   dispatch_tip: String,
   plan_revision: String,
-  plan_receipt: FleetConvergePlanReceipt,
+  plan_receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt,
 ) -> DescendingMainVerdict {
   let mb = git.Inspect.MergeBase(
     repository_path: ".",
-    left: plan_revision as GitRef,
-    right: dispatch_tip as GitRef,
+    left: plan_revision as std.types.GitRef,
+    right: dispatch_tip as std.types.GitRef,
   )
   if !mb.success {
     DescendingMainUnobservable { failure: MergeBaseUnreadable { exit_code: mb.exit_code, stderr: mb.stderr } }
   } else {
-    let diff = git.Core.DiffNameOnlyMerge(
-      base: plan_revision as GitRef,
-      head: dispatch_tip as GitRef,
+    let diff = extdeps.git.git.Core.DiffNameOnlyMerge(
+      base: plan_revision as std.types.GitRef,
+      head: dispatch_tip as std.types.GitRef,
     )
     if !diff.success {
       DescendingMainUnobservable { failure: DiffUnreadable }
     } else {
-      match fleet_converge_plan_cli_entry {
-        Absent => DescendingMainUnobservable { failure: EntryUnderived }
-        Present { value: expected_entry } => match admit_descending_main(
+      match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
+        std.optional.Absent => DescendingMainUnobservable { failure: EntryUnderived }
+        std.optional.Present { value: expected_entry } => match gunbc.fleet.fleet_converge_descending_main_admit.admit_descending_main(
           checkout: dispatch_tip,
           plan_revision: plan_revision,
           merge_base: mb.sha,
           changed_paths: diff.paths,
           source_closure: plan_receipt.source_closure,
           expected_entry_path: expected_entry,
-          expected_pool_roots: fleet_converge_plan_cli_pool_roots,
+          expected_pool_roots: gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots,
         ) {
-          DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+          gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
             DescendingMainReusable { checkout: c, plan_revision: p }
           admission => DescendingMainAdmissionRefused { admission: admission }
         }
@@ -262,7 +208,7 @@ type DescendingMainObservationFailure
 
 type DescendingMainVerdict
   = DescendingMainReusable { checkout: String, plan_revision: String }
-  | DescendingMainAdmissionRefused { admission: DescendingMainAdmission }
+  | DescendingMainAdmissionRefused { admission: gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission }
   | DescendingMainUnobservable { failure: DescendingMainObservationFailure }
 
 fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
@@ -275,77 +221,77 @@ fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
       ReceiptUnreadable { reason: r } =>
         join(["the plan receipt is unreadable: ", r], "")
       MergeBaseUnreadable { exit_code: code, stderr: err } =>
-        join(["git merge-base failed (rc=", int_to_decimal_string(value: code), "): ", err, "; refusing (fail_closed, never widen on a failed read)"], "")
+        join(["git merge-base failed (rc=", std.integer.int_to_decimal_string(value: code), "): ", err, "; refusing (fail_closed, never widen on a failed read)"], "")
       DiffUnreadable =>
         "git diff --name-only failed; refusing (fail_closed, never widen on a silent default)"
       EntryUnderived =>
         "the plan CLI entry module has no storage path under the registered layout roots; refusing (fail_closed, never fabricate an attribution)"
     }
     DescendingMainAdmissionRefused { admission: a } => match a {
-      DescendingMainNotDescendant { checkout: c, plan_revision: p, merge_base: m } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainNotDescendant { checkout: c, plan_revision: p, merge_base: m } =>
         join(["main tip ", c, " is not a descendant of plan revision ", p, " (merge-base=", m, ")"], "")
-      DescendingMainTouchesClosure { checkout: c, plan_revision: p, offending_path: op } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { checkout: c, plan_revision: p, offending_path: op } =>
         join(["diff ", p, "..", c, " touches the plan source closure at ", op], "")
-      DescendingMainClosureAbsent { plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureAbsent { plan_revision: p } =>
         join(["plan receipt at ", p, " carries no source closure; descending-main apply is not admitted for this plan"], "")
-      DescendingMainClosureEmpty { plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureEmpty { plan_revision: p } =>
         join(["plan receipt at ", p, " records an empty source closure; a real import closure is never empty, so the descending-main apply is not admitted"], "")
-      DescendingMainEntryMismatch { expected: e, recorded: r } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainEntryMismatch { expected: e, recorded: r } =>
         join(["plan receipt source closure attributed to '", r, "' but expected '", e, "'"], "")
-      DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
         join(["plan receipt source closure recorded with pool roots '", r, "' but expected '", e, "'"], "")
-      DescendingMainAdmitted { checkout: c, plan_revision: p } =>
+      gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } =>
         join(["main tip ", c, " may reuse the plan made at ", p], "")
     }
   }
 }
 
-fn verify_descending_main_at_plan_revision() -> ProcessExit {
-  match resolve_fleet_converge_plan_artifact_dir() {
-    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
-    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
-    Resolved { dir } =>
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
-    FleetConvergePlanReceiptUnreadable { reason: r } =>
-      exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+fn verify_descending_main_at_plan_revision() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } =>
+      std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let plan_rev = receipt.run.run_revision
       match admit_checkout_at(expected: plan_rev) {
         CheckoutHeadUnreadable { cause: c } =>
-          exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
+          std.process.exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
         CheckoutHeadAdmitted { revision: _ } => match dispatch_tip_revision() {
-          Absent => exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
-          Present { value: dispatch_tip } =>
+          std.optional.Absent => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
+          std.optional.Present { value: dispatch_tip } =>
             if dispatch_tip == plan_rev {
-              ExitSuccess
+              std.process.ExitSuccess
             } else {
               match decide_descending_main_reuse(
                 dispatch_tip: dispatch_tip,
                 plan_revision: plan_rev,
                 plan_receipt: receipt,
               ) {
-                DescendingMainReusable { checkout: _, plan_revision: _ } => ExitSuccess
+                DescendingMainReusable { checkout: _, plan_revision: _ } => std.process.ExitSuccess
                 refused =>
-                  exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: refused)], ""))
+                  std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: refused)], ""))
               }
             }
         }
         not_the_plan_tree =>
-          exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: not_the_plan_tree)], ""))
+          std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: not_the_plan_tree)], ""))
       }
     }
   }
   }
 }
 
-fn dispatch_tip_revision() -> Optional<String> {
-  let raw = actions_variable_trimmed(name: github_sha_variable_name as NonEmptyStr)
+fn dispatch_tip_revision() -> std.optional.Optional<String> {
+  let raw = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
   if raw == "" {
-    Absent
-  } else if release_revision_text_valid(text: raw) {
-    Present { value: raw }
+    std.optional.Absent
+  } else if gunbc.running_release_identity.release_revision_text_valid(text: raw) {
+    std.optional.Present { value: raw }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -370,7 +316,7 @@ type RunPointerAdmission
 fn run_pointer_admission_text(a: RunPointerAdmission) -> String {
   match a {
     RunPointerAdmitted { run_id: r, head_sha: s, artifact_name: a_name, artifact_id: id } =>
-      join(["run pointer ", r, " admitted: ", fleet_converge_workflow_path, " at ", s, " carries ", a_name, " (artifact id ", int_to_decimal_string(value: id), ")"], "")
+      join(["run pointer ", r, " admitted: ", fleet_converge_workflow_path, " at ", s, " carries ", a_name, " (artifact id ", std.integer.int_to_decimal_string(value: id), ")"], "")
     RunPointerMalformed { value: v } =>
       join(["run pointer is malformed: '", v, "' is not a workflow run id (decimal digits)"], "")
     RunPointerRunRefused { run_id: r, cause: c } =>
@@ -393,46 +339,46 @@ fn run_pointer_admission_text(a: RunPointerAdmission) -> String {
 }
 
 fn run_pointer_text_ok(text: String) -> Bool {
-  match github_workflow_run_id_from_wire_text(text: text) {
-    Absent => false
-    Present { value: _ } => true
+  match extdeps.github.workflow_runs.github_workflow_run_id_from_wire_text(text: text) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn run_pointer_wire_label(value: Optional<String>) -> String {
+fn run_pointer_wire_label(value: std.optional.Optional<String>) -> String {
   match value {
-    Present { value: v } => v
-    Absent => "(absent)"
+    std.optional.Present { value: v } => v
+    std.optional.Absent => "(absent)"
   }
 }
 
 fn admit_run_pointer(
   pointer: String,
-  run_result: RestResult<WorkflowRun>,
-  artifacts_result: RestResult<ActionsArtifactList>,
+  run_result: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>,
+  artifacts_result: extdeps.transports.rest.RestResult<extdeps.github.actions_artifacts.ActionsArtifactList>,
   default_branch: String,
   artifact_name: String,
 ) -> RunPointerAdmission {
   match run_result {
-    RestRefused { refusal: refusal } => RunPointerRunRefused { run_id: pointer, cause: rest_refusal_text(o: refusal) }
-    RestAnswered { answer: run } =>
+    extdeps.transports.rest.RestRefused { refusal: refusal } => RunPointerRunRefused { run_id: pointer, cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: run } =>
       if run_pointer_wire_label(run.path) != fleet_converge_workflow_path {
         RunPointerWrongWorkflow { run_id: pointer, observed_path: run_pointer_wire_label(run.path) }
       } else if run.event != "workflow_dispatch" {
         RunPointerWrongEvent { run_id: pointer, observed_event: run.event }
       } else {
         match run.status {
-          Completed =>
+          extdeps.github.workflow_runs.Completed =>
             match run.conclusion {
-              Absent => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: run.status), conclusion: "(none)" }
-              Present { value: Success } =>
+              std.optional.Absent => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: run.status), conclusion: "(none)" }
+              std.optional.Present { value: extdeps.github.workflow_runs.Success } =>
                 match artifacts_result {
-                  RestRefused { refusal: refusal } => RunPointerArtifactsRefused { run_id: pointer, cause: rest_refusal_text(o: refusal) }
-                  RestAnswered { answer: listed } => {
+                  extdeps.transports.rest.RestRefused { refusal: refusal } => RunPointerArtifactsRefused { run_id: pointer, cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) }
+                  extdeps.transports.rest.RestAnswered { answer: listed } => {
                     let matching = filter(listed.artifacts, a => a.name == artifact_name)
                     match matching.first() {
-                      Absent => RunPointerArtifactAbsent { run_id: pointer, artifact: artifact_name }
-                      Present { value: artifact } =>
+                      std.optional.Absent => RunPointerArtifactAbsent { run_id: pointer, artifact: artifact_name }
+                      std.optional.Present { value: artifact } =>
                         if artifact.expired {
                           RunPointerArtifactExpired { run_id: pointer, artifact: artifact_name }
                         } else if run_pointer_wire_label(run.head_branch) != default_branch {
@@ -443,9 +389,9 @@ fn admit_run_pointer(
                     }
                   }
                 }
-              Present { value: c } => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: run.status), conclusion: workflow_run_conclusion_wire_label(conclusion: c) }
+              std.optional.Present { value: c } => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: run.status), conclusion: extdeps.github.workflow_runs.workflow_run_conclusion_wire_label(conclusion: c) }
             }
-          s => RunPointerIncomplete { run_id: pointer, status: workflow_run_status_wire_label(status: s), conclusion: "(not concluded)" }
+          s => RunPointerIncomplete { run_id: pointer, status: extdeps.github.workflow_runs.workflow_run_status_wire_label(status: s), conclusion: "(not concluded)" }
         }
       }
   }
@@ -455,37 +401,37 @@ fn read_run_pointer_admission(pointer: String, artifact_name: String) -> RunPoin
   if !run_pointer_text_ok(text: pointer) {
     RunPointerMalformed { value: pointer }
   } else {
-    let run_result = match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: pointer)) {
-      RestAnswered { answer: answered } => RestAnswered { answer: answered.run }
-      RestRefused { refusal: refusal } => RestRefused { refusal: refusal }
+    let run_result = match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: pointer)) {
+      extdeps.transports.rest.RestAnswered { answer: answered } => extdeps.transports.rest.RestAnswered { answer: answered.run }
+      extdeps.transports.rest.RestRefused { refusal: refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     }
-    let artifacts_result = match github_rest(call: token => github.Artifacts.ListWorkflowRunArtifacts(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: pointer)) {
-      RestAnswered { answer: answered } => RestAnswered { answer: answered.result }
-      RestRefused { refusal: refusal } => RestRefused { refusal: refusal }
+    let artifacts_result = match extdeps.github.auth.github_rest(call: token => extdeps.github.actions_artifacts.github.Artifacts.ListWorkflowRunArtifacts(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: pointer)) {
+      extdeps.transports.rest.RestAnswered { answer: answered } => extdeps.transports.rest.RestAnswered { answer: answered.result }
+      extdeps.transports.rest.RestRefused { refusal: refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     }
     admit_run_pointer(
       pointer: pointer,
       run_result: run_result,
       artifacts_result: artifacts_result,
-      default_branch: gunbc_repository.default_branch,
+      default_branch: gunbc.repository.gunbc_repository.default_branch,
       artifact_name: artifact_name,
     )
   }
 }
 
-fn admit_run_pointer_step(pointer_env: String, artifact_name: String) -> ProcessExit {
-  let verdict = read_run_pointer_admission(pointer: actions_variable_trimmed(name: pointer_env as NonEmptyStr), artifact_name: artifact_name)
+fn admit_run_pointer_step(pointer_env: String, artifact_name: String) -> std.process.ProcessExit {
+  let verdict = read_run_pointer_admission(pointer: gunbc.actions_run_binding.actions_variable_trimmed(name: pointer_env as std.types.NonEmptyStr), artifact_name: artifact_name)
   match verdict {
-    RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => ExitSuccess
-    _ => exit_failure(reason: run_pointer_admission_text(a: verdict))
+    RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: run_pointer_admission_text(a: verdict))
   }
 }
 
-fn admit_plan_run_pointer() -> ProcessExit {
+fn admit_plan_run_pointer() -> std.process.ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_plan_pointer_env_name, artifact_name: gunbc_fleet_converge_plan_artifact_name)
 }
 
-fn admit_apply_run_pointer() -> ProcessExit {
+fn admit_apply_run_pointer() -> std.process.ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_apply_pointer_env_name, artifact_name: gunbc_fleet_converge_apply_receipt_artifact_name)
 }
 
@@ -493,21 +439,21 @@ fn dashboard_deploy_dispatch_input_admission_text(failure: String) -> String {
   join(["dashboard_deploy dispatch input refused: ", failure, " -- fix the dispatch inputs and re-dispatch"], "")
 }
 
-fn admit_dashboard_deploy_dispatch_inputs() -> ProcessExit {
-  let revision = actions_variable_trimmed(name: rlm_expected_revision_env_name as NonEmptyStr)
-  let plan_hash = actions_variable_trimmed(name: rlm_plan_artifact_hash_env_name as NonEmptyStr)
-  let plan_pointer = actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr)
-  let apply_pointer = actions_variable_trimmed(name: fleet_converge_apply_pointer_env_name as NonEmptyStr)
-  if !release_revision_text_valid(text: revision) {
-    exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join(["expected_revision '", revision, "' is not a revision the release can be built from"], "")))
+fn admit_dashboard_deploy_dispatch_inputs() -> std.process.ProcessExit {
+  let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.actions_run_binding.rlm_expected_revision_env_name as std.types.NonEmptyStr)
+  let plan_hash = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name as std.types.NonEmptyStr)
+  let plan_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as std.types.NonEmptyStr)
+  let apply_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_apply_pointer_env_name as std.types.NonEmptyStr)
+  if !gunbc.running_release_identity.release_revision_text_valid(text: revision) {
+    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join(["expected_revision '", revision, "' is not a revision the release can be built from"], "")))
   } else if plan_hash == "" {
-    exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join([rlm_plan_artifact_hash_env_name, " is empty; the transaction cites the plan artifact by hash and will refuse without it"], "")))
+    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join([gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name, " is empty; the transaction cites the plan artifact by hash and will refuse without it"], "")))
   } else if !run_pointer_text_ok(text: plan_pointer) {
-    exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: plan_pointer }))
+    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: plan_pointer }))
   } else if !run_pointer_text_ok(text: apply_pointer) {
-    exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: apply_pointer }))
+    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: apply_pointer }))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 

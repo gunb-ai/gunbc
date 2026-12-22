@@ -1,172 +1,93 @@
 module test.claim.scm.scm_object_table_json_witness
 
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import std.algebra { length }
-import v2.std.node { Node, Edge, Symbol, Authored, Conj, Atom, TypeNode, node_synthetic, AdmitCallersEdge, StructuralLabel, CoreMarker }
-import extdeps.languages.json.emit { json_object, json_kv, json_array, json_string, json_null, JsonValue }
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectStore,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  SemanticNodeTarget,
-  StoredEdge,
-  node_target_of,
-  node_target_locator,
-  empty_store,
-  store_node,
-  store_authored_source,
-  object_id_eq,
-  store_object_count,
-  insert_from_structure,
-  SourceStoreOutcome,
-  SourceStored,
-  SourceLocatorCollision,
-  AuthoredSourceContent,
-  AuthoredSourceEmpty,
-  AuthoredSourceText,
-  CorpusManifestEntry,
-  store_corpus_manifest,
-  CorpusManifestStored,
-  CorpusManifestLocatorCollision,
-  CorpusManifestDuplicatePath,
-  authored_source_target_of,
-  find_authored_source_record,
-  AuthoredSourceFound,
-  AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode,
-  AuthoredSourceIsCorpusManifest,
-  find_corpus_manifest_record,
-  CorpusManifestFound,
-  CorpusManifestAbsent,
-  CorpusManifestIsSemanticNode,
-  CorpusManifestIsAuthoredSource,
-  StoreAdmission,
-  store_admission_store,
-  stored_edge_label_of,
-  ScmObject,
-}
-import gunbc.scm.object_table_json {
-  ObjectTableDecodeRefusal,
-  ObjectTableMemberReadRefused,
-  ObjectTableUnexpectedMember,
-  ObjectTableTargetReferenceRefused,
-  ObjectTableEntryRefused,
-  NodeEntryMemberReadRefused,
-  NodeEntryUnexpectedMember,
-  NodeEntryTargetReferenceRefused,
-  NodeEntryUnknownKindTag,
-  NodeEntryUnknownConnectiveTag,
-  NodeEntryUnknownBehaviorTag,
-  NodeEntryUnknownLabelTag,
-  ObjectTableEdgeTargetUnresolved,
-  ObjectTableEdgeTargetIsAuthoredSource,
-  ObjectTableEdgeTargetIsCorpusManifest,
-  ObjectTableManifestPathEmpty,
-  ObjectTableManifestDuplicatePath,
-  ObjectTableManifestSourceUnresolved,
-  ObjectTableManifestSourceIsSemanticNode,
-  ObjectTableManifestSourceIsCorpusManifest,
-  ObjectTableObjectCollision,
-  DecodeAcc,
-  EncodeAcc,
-  encode_object_table,
-  decode_object_table,
-  object_table_load_standing,
-}
-import gunbc.scm.load_standing {
-  LoadStanding, LoadRequirementAtWrongKind,
-}
-import gunbc.scm.supersession { standing_permission_refusal }
 
-fn ot_cause_tag(acc: DecodeAcc) -> String {
+fn ot_cause_tag(acc: gunbc.scm.object_table_json.DecodeAcc) -> String {
   match acc.refusal {
     Absent => "decoded"
     Present { value: c } =>
       match c {
-        ObjectTableMemberReadRefused { cause: _ } => "member_read"
-        ObjectTableUnexpectedMember { context: _, key: _ } => "unexpected_member"
-        ObjectTableTargetReferenceRefused { cause: _ } => "target_reference"
-        ObjectTableEntryRefused { cause: e } =>
+        gunbc.scm.object_table_json.ObjectTableMemberReadRefused { cause: _ } => "member_read"
+        gunbc.scm.object_table_json.ObjectTableUnexpectedMember { context: _, key: _ } => "unexpected_member"
+        gunbc.scm.object_table_json.ObjectTableTargetReferenceRefused { cause: _ } => "target_reference"
+        gunbc.scm.object_table_json.ObjectTableEntryRefused { cause: e } =>
           match e {
-            NodeEntryMemberReadRefused { cause: _ } => "member_read"
-            NodeEntryUnexpectedMember { context: _, key: _ } => "unexpected_member"
-            NodeEntryTargetReferenceRefused { cause: _ } => "target_reference"
-            NodeEntryUnknownKindTag { found: _ } => "kind"
-            NodeEntryUnknownConnectiveTag { found: _ } => "connective"
-            NodeEntryUnknownBehaviorTag { found: _ } => "behavior"
-            NodeEntryUnknownLabelTag { found: _ } => "label"
+            gunbc.scm.object_table_json.NodeEntryMemberReadRefused { cause: _ } => "member_read"
+            gunbc.scm.object_table_json.NodeEntryUnexpectedMember { context: _, key: _ } => "unexpected_member"
+            gunbc.scm.object_table_json.NodeEntryTargetReferenceRefused { cause: _ } => "target_reference"
+            gunbc.scm.object_table_json.NodeEntryUnknownKindTag { found: _ } => "kind"
+            gunbc.scm.object_table_json.NodeEntryUnknownConnectiveTag { found: _ } => "connective"
+            gunbc.scm.object_table_json.NodeEntryUnknownBehaviorTag { found: _ } => "behavior"
+            gunbc.scm.object_table_json.NodeEntryUnknownLabelTag { found: _ } => "label"
           }
-        ObjectTableEdgeTargetUnresolved { reference: _ } => "edge_target"
-        ObjectTableEdgeTargetIsAuthoredSource { reference: _ } => "edge_target_source"
-        ObjectTableEdgeTargetIsCorpusManifest { reference: _ } => "edge_target_manifest"
-        ObjectTableManifestPathEmpty => "manifest_path_empty"
-        ObjectTableManifestDuplicatePath { path: _ } => "manifest_duplicate_path"
-        ObjectTableManifestSourceUnresolved { reference: _ } => "manifest_source"
-        ObjectTableManifestSourceIsSemanticNode { reference: _ } => "manifest_source_node"
-        ObjectTableManifestSourceIsCorpusManifest { reference: _ } => "manifest_source_manifest"
-        ObjectTableObjectCollision { identity: _ } => "collision"
+        gunbc.scm.object_table_json.ObjectTableEdgeTargetUnresolved { reference: _ } => "edge_target"
+        gunbc.scm.object_table_json.ObjectTableEdgeTargetIsAuthoredSource { reference: _ } => "edge_target_source"
+        gunbc.scm.object_table_json.ObjectTableEdgeTargetIsCorpusManifest { reference: _ } => "edge_target_manifest"
+        gunbc.scm.object_table_json.ObjectTableManifestPathEmpty => "manifest_path_empty"
+        gunbc.scm.object_table_json.ObjectTableManifestDuplicatePath { path: _ } => "manifest_duplicate_path"
+        gunbc.scm.object_table_json.ObjectTableManifestSourceUnresolved { reference: _ } => "manifest_source"
+        gunbc.scm.object_table_json.ObjectTableManifestSourceIsSemanticNode { reference: _ } => "manifest_source_node"
+        gunbc.scm.object_table_json.ObjectTableManifestSourceIsCorpusManifest { reference: _ } => "manifest_source_manifest"
+        gunbc.scm.object_table_json.ObjectTableObjectCollision { identity: _ } => "collision"
       }
   }
 }
 
-fn ot_decoded(entries: List<JsonValue>) -> DecodeAcc {
-  decode_object_table(object_values: entries)
+fn ot_decoded(entries: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.scm.object_table_json.DecodeAcc {
+  gunbc.scm.object_table_json.decode_object_table(object_values: entries)
 }
 
-fn ot_admitted_store(admission: StoreAdmission) -> ObjectStore {
-  store_admission_store(admission: admission)
+fn ot_admitted_store(admission: gunbc.scm.object_store.StoreAdmission) -> gunbc.scm.object_store.ObjectStore {
+  gunbc.scm.object_store.store_admission_store(admission: admission)
 }
 
-fn ot_tag_of(entries: List<JsonValue>) -> String {
+fn ot_tag_of(entries: std.types.List<extdeps.languages.json.emit.JsonValue>) -> String {
   ot_cause_tag(acc: ot_decoded(entries: entries))
 }
 
-fn ot_source_entry(text: String) -> JsonValue {
-  json_object(members: [json_kv(key: "source", value: json_string(s: text))])
+fn ot_source_entry(text: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: text))])
 }
 
-fn ot_empty_node_entry() -> JsonValue {
-  json_object(
+fn ot_empty_node_entry() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(key: "children", value: json_array(elements: [])),
+      extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
     ]
   )
 }
 
-fn ot_node_over_position(at: String) -> JsonValue {
-  json_object(
+fn ot_node_over_position(at: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "label", value: json_string(s: "named")),
-                json_kv(key: "name", value: json_string(s: "only_child")),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "named")),
+                extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: "only_child")),
+                extdeps.languages.json.emit.json_kv(
                   key: "target",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: at))]),
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at))]),
                 ),
               ]
             )
@@ -177,19 +98,19 @@ fn ot_node_over_position(at: String) -> JsonValue {
   )
 }
 
-fn ot_manifest_entry(path: String, at: String) -> JsonValue {
-  json_object(
+fn ot_manifest_entry(path: String, at: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "manifest",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "path", value: json_string(s: path)),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+                extdeps.languages.json.emit.json_kv(
                   key: "source",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: at))]),
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at))]),
                 ),
               ]
             )
@@ -200,28 +121,28 @@ fn ot_manifest_entry(path: String, at: String) -> JsonValue {
   )
 }
 
-fn ot_manifest_pair(path_a: String, at_a: String, path_b: String, at_b: String) -> JsonValue {
-  json_object(
+fn ot_manifest_pair(path_a: String, at_a: String, path_b: String, at_b: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "manifest",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "path", value: json_string(s: path_a)),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path_a)),
+                extdeps.languages.json.emit.json_kv(
                   key: "source",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: at_a))]),
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at_a))]),
                 ),
               ]
             ),
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "path", value: json_string(s: path_b)),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path_b)),
+                extdeps.languages.json.emit.json_kv(
                   key: "source",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: at_b))]),
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at_b))]),
                 ),
               ]
             ),
@@ -234,17 +155,17 @@ fn ot_manifest_pair(path_a: String, at_a: String, path_b: String, at_b: String) 
 
 test fn ot_a_null_source_is_a_wrong_shaped_source() -> Bool {
   ot_tag_of(
-    entries: [json_object(members: [json_kv(key: "source", value: json_null())])]
+    entries: [extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_null())])]
   ) == "member_read"
 }
 
 test fn ot_a_duplicated_source_refuses() -> Bool {
   ot_tag_of(
     entries: [
-      json_object(
+      extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "source", value: json_string(s: "one")),
-          json_kv(key: "source", value: json_string(s: "two")),
+          extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: "one")),
+          extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: "two")),
         ]
       )
     ]
@@ -254,19 +175,19 @@ test fn ot_a_duplicated_source_refuses() -> Bool {
 test fn ot_an_entry_carrying_both_shapes_refuses() -> Bool {
   ot_tag_of(
     entries: [
-      json_object(
+      extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "source", value: json_string(s: "text")),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: "text")),
+          extdeps.languages.json.emit.json_kv(
             key: "kind",
-            value: json_object(
+            value: extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "kind", value: json_string(s: "type")),
-                json_kv(key: "connective", value: json_string(s: "conj")),
+                extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
               ]
             )
           ),
-          json_kv(key: "children", value: json_array(elements: [])),
+          extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
         ]
       )
     ]
@@ -341,27 +262,27 @@ test fn ot_an_ordinary_manifest_entry_decodes() -> Bool {
   ) == "decoded"
 }
 
-type OtRoundTrip { store: ObjectStore, empty_locator: ObjectId, text_locator: ObjectId, ok: Bool }
+type OtRoundTrip { store: gunbc.scm.object_store.ObjectStore, empty_locator: gunbc.scm.object_store.ObjectId, text_locator: gunbc.scm.object_store.ObjectId, ok: Bool }
 
-fn ot_fallback_id() -> ObjectId {
-  match store_node(
-    store: empty_store(),
-    n: node_synthetic(kind: TypeNode { connective: Atom { identity: ^ot_fallback } }, children: []),
+fn ot_fallback_id() -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_node(
+    store: gunbc.scm.object_store.empty_store(),
+    n: v2.std.node.node_synthetic(kind: (v2.std.node.TypeNode { connective: (v2.std.node.Atom { identity: ^ot_fallback }) }), children: []),
   ) {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i
   }
 }
 
 fn ot_two_source_store() -> OtRoundTrip {
-  match store_authored_source(store: empty_store(), text: "") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
-      OtRoundTrip { store: empty_store(), empty_locator: ot_fallback_id(), text_locator: ot_fallback_id(), ok: false }
-    SourceStored { store: with_empty, source: empty_ref } =>
-      match store_authored_source(store: with_empty, text: "a \"quoted\" file\n") {
-        SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
-          OtRoundTrip { store: empty_store(), empty_locator: ot_fallback_id(), text_locator: ot_fallback_id(), ok: false }
-        SourceStored { store: both, source: text_ref } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+      OtRoundTrip { store: gunbc.scm.object_store.empty_store(), empty_locator: ot_fallback_id(), text_locator: ot_fallback_id(), ok: false }
+    gunbc.scm.object_store.SourceStored { store: with_empty, source: empty_ref } =>
+      match gunbc.scm.object_store.store_authored_source(store: with_empty, text: "a \"quoted\" file\n") {
+        gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+          OtRoundTrip { store: gunbc.scm.object_store.empty_store(), empty_locator: ot_fallback_id(), text_locator: ot_fallback_id(), ok: false }
+        gunbc.scm.object_store.SourceStored { store: both, source: text_ref } =>
           OtRoundTrip {
             store: both,
             empty_locator: empty_ref.locator,
@@ -372,25 +293,25 @@ fn ot_two_source_store() -> OtRoundTrip {
   }
 }
 
-fn ot_reencoded(store: ObjectStore) -> DecodeAcc {
-  decode_object_table(object_values: encode_object_table(store: store).objects)
+fn ot_reencoded(store: gunbc.scm.object_store.ObjectStore) -> gunbc.scm.object_table_json.DecodeAcc {
+  gunbc.scm.object_table_json.decode_object_table(object_values: gunbc.scm.object_table_json.encode_object_table(store: store).objects)
 }
 
-fn ot_content_at(store: ObjectStore, locator: ObjectId) -> AuthoredSourceContent? {
-  match find_authored_source_record(store: store, identity: locator) {
-    AuthoredSourceFound(record) => Present { value: record.content }
-    AuthoredSourceAbsent { identity: _ } => none
-    AuthoredSourceIsSemanticNode { identity: _ } => none
-    AuthoredSourceIsCorpusManifest { identity: _ } => none
+fn ot_content_at(store: gunbc.scm.object_store.ObjectStore, locator: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.AuthoredSourceContent? {
+  match gunbc.scm.object_store.find_authored_source_record(store: store, identity: locator) {
+    gunbc.scm.object_store.AuthoredSourceFound(record) => Present { value: record.content }
+    gunbc.scm.object_store.AuthoredSourceAbsent { identity: _ } => none
+    gunbc.scm.object_store.AuthoredSourceIsSemanticNode { identity: _ } => none
+    gunbc.scm.object_store.AuthoredSourceIsCorpusManifest { identity: _ } => none
   }
 }
 
 test fn ot_the_two_authored_arms_stay_distinct() -> Bool {
   let fx = ot_two_source_store()
   fx.ok
-    && !object_id_eq(left: fx.empty_locator, right: fx.text_locator)
+    && !gunbc.scm.object_store.object_id_eq(left: fx.empty_locator, right: fx.text_locator)
     && match ot_reencoded(store: fx.store) {
-      DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
+      gunbc.scm.object_table_json.DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
         match refusal {
           Present { value: _ } => false
           Absent =>
@@ -401,12 +322,12 @@ test fn ot_the_two_authored_arms_stay_distinct() -> Bool {
                   Absent => false
                   Present { value: text_content } =>
                     match empty_content {
-                      AuthoredSourceEmpty =>
+                      gunbc.scm.object_store.AuthoredSourceEmpty =>
                         match text_content {
-                          AuthoredSourceText(_) => true
-                          AuthoredSourceEmpty => false
+                          gunbc.scm.object_store.AuthoredSourceText(_) => true
+                          gunbc.scm.object_store.AuthoredSourceEmpty => false
                         }
-                      AuthoredSourceText(_) => false
+                      gunbc.scm.object_store.AuthoredSourceText(_) => false
                     }
                 }
             }
@@ -418,17 +339,17 @@ test fn ot_an_authored_source_keeps_its_derived_identity() -> Bool {
   let fx = ot_two_source_store()
   fx.ok
     && match ot_reencoded(store: fx.store) {
-      DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
+      gunbc.scm.object_table_json.DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
         match refusal {
           Present { value: _ } => false
           Absent =>
-            (store_object_count(store: ot_admitted_store(admission: back)) == store_object_count(store: fx.store))
+            (gunbc.scm.object_store.store_object_count(store: ot_admitted_store(admission: back)) == gunbc.scm.object_store.store_object_count(store: fx.store))
               && match ot_content_at(store: ot_admitted_store(admission: back), locator: fx.text_locator) {
                 Absent => false
                 Present { value: c } =>
                   match c {
-                    AuthoredSourceText(text) => (text as String) == "a \"quoted\" file\n"
-                    AuthoredSourceEmpty => false
+                    gunbc.scm.object_store.AuthoredSourceText(text) => (text as String) == "a \"quoted\" file\n"
+                    gunbc.scm.object_store.AuthoredSourceEmpty => false
                   }
               }
         }
@@ -436,39 +357,39 @@ test fn ot_an_authored_source_keeps_its_derived_identity() -> Bool {
 }
 
 test fn ot_a_manifest_survives_the_table() -> Bool {
-  match store_authored_source(store: empty_store(), text: "the manifested file\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
-    SourceStored { store: with_file, source: file } =>
-      match store_corpus_manifest(
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "the manifested file\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: with_file,
         entries: [
-          CorpusManifestEntry {
-            path: "witness/only.dag" as NonEmptyStr,
-            source: authored_source_target_of(reference: file),
-          },
+          (gunbc.scm.object_store.CorpusManifestEntry {
+            path: "witness/only.dag" as std.types.NonEmptyStr,
+            source: gunbc.scm.object_store.authored_source_target_of(reference: file),
+          }),
         ],
       ) {
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
-        CorpusManifestDuplicatePath { path: _ } => false
-        CorpusManifestStored { store: with_manifest, manifest: manifest } =>
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => false
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => false
+        gunbc.scm.object_store.CorpusManifestStored { store: with_manifest, manifest: manifest } =>
           match ot_reencoded(store: with_manifest) {
-            DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
+            gunbc.scm.object_table_json.DecodeAcc { admission: back, positions: _, next: _, refusal: refusal } =>
               match refusal {
                 Present { value: _ } => false
                 Absent =>
-                  match find_corpus_manifest_record(store: ot_admitted_store(admission: back), identity: manifest.locator) {
-                    CorpusManifestAbsent { identity: _ } => false
-                    CorpusManifestIsSemanticNode { identity: _ } => false
-                    CorpusManifestIsAuthoredSource { identity: _ } => false
-                    CorpusManifestFound(record) =>
-                      (length(xs: record.entries) == 1)
+                  match gunbc.scm.object_store.find_corpus_manifest_record(store: ot_admitted_store(admission: back), identity: manifest.locator) {
+                    gunbc.scm.object_store.CorpusManifestAbsent { identity: _ } => false
+                    gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: _ } => false
+                    gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: _ } => false
+                    gunbc.scm.object_store.CorpusManifestFound(record) =>
+                      (std.algebra.length(xs: record.entries) == 1)
                         && fold(
                           record.entries,
                           init: false,
                           f: fn(seen, e) {
                             seen
                               || (((e.path as String) == "witness/only.dag")
-                                && object_id_eq(left: e.source.locator, right: file.locator))
+                                && gunbc.scm.object_store.object_id_eq(left: e.source.locator, right: file.locator))
                           }
                         )
                   }
@@ -479,13 +400,13 @@ test fn ot_a_manifest_survives_the_table() -> Bool {
 }
 
 
-fn ot_wrong_kind_barred(entries: List<JsonValue>) -> Bool {
+fn ot_wrong_kind_barred(entries: std.types.List<extdeps.languages.json.emit.JsonValue>) -> Bool {
   match ot_decoded(entries: entries).refusal {
     Absent => false
     Present { value: c } =>
-      match object_table_load_standing(cause: c) {
-        LoadRequirementAtWrongKind =>
-          match standing_permission_refusal(standing: LoadRequirementAtWrongKind) {
+      match gunbc.scm.object_table_json.object_table_load_standing(cause: c) {
+        gunbc.scm.load_standing.LoadRequirementAtWrongKind =>
+          match gunbc.scm.supersession.standing_permission_refusal(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind) {
             Present { value: _ } => true
             Absent => false
           }
@@ -520,8 +441,8 @@ test fn ot_an_unresolved_manifest_source_is_not_a_wrong_kind_requirement() -> Bo
   ot_wrong_kind_barred(entries: [ot_manifest_entry(path: "witness/only.dag", at: "9")]) == false
 }
 
-fn ot_empty_manifest_entry() -> JsonValue {
-  json_object(members: [json_kv(key: "manifest", value: json_array(elements: []))])
+fn ot_empty_manifest_entry() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "manifest", value: extdeps.languages.json.emit.json_array(elements: []))])
 }
 
 test fn ot_a_contained_manifest_source_at_a_manifest_stands_as_a_wrong_kind_requirement() -> Bool {
@@ -531,11 +452,11 @@ test fn ot_a_contained_manifest_source_at_a_manifest_stands_as_a_wrong_kind_requ
     Absent => false
     Present { value: cause } =>
       match cause {
-        ObjectTableManifestSourceIsCorpusManifest { reference: reference } =>
+        gunbc.scm.object_table_json.ObjectTableManifestSourceIsCorpusManifest { reference: reference } =>
           (reference == "0")
-            && match object_table_load_standing(cause: cause) {
-              LoadRequirementAtWrongKind =>
-                match standing_permission_refusal(standing: LoadRequirementAtWrongKind) {
+            && match gunbc.scm.object_table_json.object_table_load_standing(cause: cause) {
+              gunbc.scm.load_standing.LoadRequirementAtWrongKind =>
+                match gunbc.scm.supersession.standing_permission_refusal(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind) {
                   Present { value: _ } => true
                   Absent => false
                 }
@@ -546,31 +467,31 @@ test fn ot_a_contained_manifest_source_at_a_manifest_stands_as_a_wrong_kind_requ
   }
 }
 
-fn ot_admit_edge_entry(marker: String) -> JsonValue {
-  json_object(
+fn ot_admit_edge_entry(marker: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         ),
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "label", value: json_string(s: "structural_core")),
-                json_kv(key: "marker", value: json_string(s: marker)),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "structural_core")),
+                extdeps.languages.json.emit.json_kv(key: "marker", value: extdeps.languages.json.emit.json_string(s: marker)),
+                extdeps.languages.json.emit.json_kv(
                   key: "target",
-                  value: json_object(
+                  value: extdeps.languages.json.emit.json_object(
                     members: [
-                      json_kv(key: "uncontained", value: json_string(s: "aabbccdd00112233"))
+                      extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: "aabbccdd00112233"))
                     ]
                   ),
                 ),
@@ -585,7 +506,7 @@ fn ot_admit_edge_entry(marker: String) -> JsonValue {
 
 test fn ot_the_admit_callers_edge_marker_decodes_to_itself() -> Bool {
   match ot_decoded(entries: [ot_admit_edge_entry(marker: "core_admit_callers_edge")]) {
-    DecodeAcc { refusal: Absent, admission } =>
+    gunbc.scm.object_table_json.DecodeAcc { refusal: Absent, admission } =>
       match ot_admitted_store(admission: admission).objects {
         Empty => false
         Cons { head: first, tail: _ } =>
@@ -594,13 +515,13 @@ test fn ot_the_admit_callers_edge_marker_decodes_to_itself() -> Bool {
               match record.children {
                 Empty => false
                 Cons { head: edge, tail: _ } =>
-                  stored_edge_label_of(e: edge)
-                    == StructuralLabel { label: CoreMarker { marker: AdmitCallersEdge } }
+                  gunbc.scm.object_store.stored_edge_label_of(e: edge)
+                    == v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.AdmitCallersEdge } }
               }
             _ => false
           }
       }
-    DecodeAcc { refusal: Present { value: _ }, admission: _ } => false
+    gunbc.scm.object_table_json.DecodeAcc { refusal: Present { value: _ }, admission: _ } => false
   }
 }
 

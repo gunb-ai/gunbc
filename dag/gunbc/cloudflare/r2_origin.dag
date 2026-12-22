@@ -1,55 +1,35 @@
 module gunbc.cloudflare.r2_origin
 
-import std.types { String, NonEmptyStr, List, brand }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.allocation_roster { allocated_value }
-import extdeps.securities { Securities }
-import extdeps.vendor { Vendor }
-import extdeps.vendor.cloudflare { cloudflare }
-import extdeps.cloudflare.r2 { R2Jurisdiction, R2JurisdictionDefault, R2BucketLocation, r2_location_enam }
-import extdeps.cloudflare.r2_lifecycle { R2LifecycleRule, R2DeleteObjectsAfterAge, R2AbortMultipartUploadsAfterAge, R2BucketWide, R2Prefix }
-import std.measure { second_count }
-import extdeps.object_storage { ObjectPutPrecondition, PutIfAbsent, PutUnconditional }
-import gunbc.fabric.fabric_blob_placement { fabric_cache_blob_prefix, fabric_cache_release }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  FleetOnce,
-  NoDischargeSiteModeled,
-}
 
-type CloudflareAccountId = NonEmptyStr where brand("CloudflareAccountId")
+type CloudflareAccountId = std.types.NonEmptyStr where brand("CloudflareAccountId")
 
 type FleetCloudflareAccountStanding
   = CloudflareAccountAllocated {
-      company: Vendor<Securities>
+      company: extdeps.vendor.Vendor<extdeps.securities.Securities>
       account_id: CloudflareAccountId
     }
   | CloudflareAccountUnallocated {
-      company: Vendor<Securities>
-      intervention: HumanIntervention
+      company: extdeps.vendor.Vendor<extdeps.securities.Securities>
+      intervention: std.human_intervention.HumanIntervention
     }
 
 data cloudflare_account_allocation_intervention_identity: String = "cloudflare-account-allocation"
 
-fn cloudflare_account_allocation_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: cloudflare_account_allocation_intervention_identity as HumanInterventionIdentity,
-    frequency: FleetOnce,
-    subject: "the fleet's Cloudflare account" as NonEmptyStr,
-    instruction: "Create the Cloudflare account that will own this fleet's R2 storage, billed to the LLC, then record its 32-hex account id as the CloudflareAccountAllocated arm of fleet_cloudflare_account_standing. The id is issued by Cloudflare and cannot be derived here; until it is recorded every mint refuses rather than addressing a guessed account." as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled
+fn cloudflare_account_allocation_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: cloudflare_account_allocation_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
+    subject: "the fleet's Cloudflare account" as std.types.NonEmptyStr,
+    instruction: "Create the Cloudflare account that will own this fleet's R2 storage, billed to the LLC, then record its 32-hex account id as the CloudflareAccountAllocated arm of fleet_cloudflare_account_standing. The id is issued by Cloudflare and cannot be derived here; until it is recorded every mint refuses rather than addressing a guessed account." as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled
   }
 }
 
-data fleet_cloudflare_account_id: NonEmptyStr = "5f71db675ad3e94c16a3d5c159d16298"
+data fleet_cloudflare_account_id: std.types.NonEmptyStr = "5f71db675ad3e94c16a3d5c159d16298"
 
 fn fleet_cloudflare_account_standing() -> FleetCloudflareAccountStanding {
   CloudflareAccountAllocated {
-    company: cloudflare,
+    company: extdeps.vendor.cloudflare.cloudflare,
     account_id: fleet_cloudflare_account_id as CloudflareAccountId
   }
 }
@@ -62,21 +42,21 @@ type OriginAdmission
 
 type OriginCredentialStanding
   = OriginCredentialPinned {
-      access_key_id: NonEmptyStr
-      token_value: SecretRef
+      access_key_id: std.types.NonEmptyStr
+      token_value: extdeps.cloud.gcp.secret_ref.SecretRef
     }
   | OriginCredentialUnminted {
-      mint_entry: DeclarationRef
-      secret_id: NonEmptyStr
+      mint_entry: std.decl_ref.DeclarationRef
+      secret_id: std.types.NonEmptyStr
     }
   | OriginCredentialMintEntryUnbuilt {
-      secret_id: NonEmptyStr
+      secret_id: std.types.NonEmptyStr
     }
 
 type R2OriginBucket {
-  bucket_name: NonEmptyStr
-  jurisdiction: R2Jurisdiction
-  location_hint: R2BucketLocation?
+  bucket_name: std.types.NonEmptyStr
+  jurisdiction: extdeps.cloudflare.r2.R2Jurisdiction
+  location_hint: extdeps.cloudflare.r2.R2BucketLocation?
   purpose: BucketPurpose
   read_credential: OriginCredentialStanding
   write_credential: OriginCredentialStanding
@@ -90,8 +70,8 @@ type BucketPurpose
 
 type R2BucketAllocation {
   purpose: BucketPurpose
-  bucket_name: NonEmptyStr
-  location_hint: R2BucketLocation?
+  bucket_name: std.types.NonEmptyStr
+  location_hint: extdeps.cloudflare.r2.R2BucketLocation?
 }
 
 fn bucket_purpose_key(purpose: BucketPurpose) -> String {
@@ -112,8 +92,8 @@ fn bucket_purpose_admission(purpose: BucketPurpose) -> OriginAdmission {
   }
 }
 
-fn origin_admission_put_precondition(admission: OriginAdmission) -> ObjectPutPrecondition {
-  if origin_admission_is_create_only(admission: admission) { PutIfAbsent } else { PutUnconditional }
+fn origin_admission_put_precondition(admission: OriginAdmission) -> extdeps.object_storage.ObjectPutPrecondition {
+  if origin_admission_is_create_only(admission: admission) { extdeps.object_storage.PutIfAbsent } else { extdeps.object_storage.PutUnconditional }
 }
 
 fn origin_admission_is_create_only(admission: OriginAdmission) -> Bool {
@@ -134,7 +114,7 @@ fn bucket_purpose_admits_public_read(purpose: BucketPurpose) -> Bool {
   }
 }
 
-data gunbc_fleet_r2_bucket_allocations: List<R2BucketAllocation> = [
+data gunbc_fleet_r2_bucket_allocations: std.types.List<R2BucketAllocation> = [
   R2BucketAllocation {
     purpose: FabricDurableOrigin {},
     bucket_name: "gunbai-fabric-origin",
@@ -153,12 +133,12 @@ data gunbc_fleet_r2_bucket_allocations: List<R2BucketAllocation> = [
   R2BucketAllocation {
     purpose: FabricWorkspace {},
     bucket_name: "gunbai-fabric-workspace",
-    location_hint: Present { value: r2_location_enam },
+    location_hint: Present { value: extdeps.cloudflare.r2.r2_location_enam },
   },
 ]
 
 fn allocated_bucket(purpose: BucketPurpose) -> R2BucketAllocation? {
-  allocated_value(
+  std.allocation_roster.allocated_value(
     rows: gunbc_fleet_r2_bucket_allocations,
     wanted: bucket_purpose_key(purpose: purpose),
     primary: row => bucket_purpose_key(purpose: row.purpose),
@@ -167,26 +147,26 @@ fn allocated_bucket(purpose: BucketPurpose) -> R2BucketAllocation? {
   )
 }
 
-fn allocated_bucket_name(purpose: BucketPurpose) -> NonEmptyStr? {
+fn allocated_bucket_name(purpose: BucketPurpose) -> std.types.NonEmptyStr? {
   match allocated_bucket(purpose: purpose) {
     Absent => none
     Present { value: row } => Present { value: row.bucket_name }
   }
 }
 
-data fabric_durable_origin_read_secret_id: NonEmptyStr = "cloudflare-r2-origin-read-token"
+data fabric_durable_origin_read_secret_id: std.types.NonEmptyStr = "cloudflare-r2-origin-read-token"
 
-data fabric_durable_origin_read_secret_version: NonEmptyStr = "1"
+data fabric_durable_origin_read_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_durable_origin_read_access_key_id: NonEmptyStr = "3f43e1c7f8fbcfc97139cb5d9dc4e984"
+data fabric_durable_origin_read_access_key_id: std.types.NonEmptyStr = "3f43e1c7f8fbcfc97139cb5d9dc4e984"
 
-data fabric_durable_origin_write_secret_id: NonEmptyStr = "cloudflare-r2-origin-write-token"
+data fabric_durable_origin_write_secret_id: std.types.NonEmptyStr = "cloudflare-r2-origin-write-token"
 
-data fabric_durable_origin_write_secret_version: NonEmptyStr = "1"
+data fabric_durable_origin_write_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_durable_origin_write_access_key_id: NonEmptyStr = "f70d656b5e9d20044c3c16ff4d75736e"
+data fabric_durable_origin_write_access_key_id: std.types.NonEmptyStr = "f70d656b5e9d20044c3c16ff4d75736e"
 
-fn origin_credential_secret_id(credential: OriginCredentialStanding) -> NonEmptyStr {
+fn origin_credential_secret_id(credential: OriginCredentialStanding) -> std.types.NonEmptyStr {
   match credential {
     OriginCredentialPinned { access_key_id: _, token_value: locus } => locus.secret
     OriginCredentialUnminted { mint_entry: _, secret_id: secret_id } => secret_id
@@ -205,20 +185,20 @@ fn fabric_durable_origin_standing() -> R2OriginStanding {
       R2OriginAllocated {
         bucket: R2OriginBucket {
           bucket_name: row.bucket_name,
-          jurisdiction: R2JurisdictionDefault,
+          jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
           location_hint: row.location_hint,
           purpose: FabricDurableOrigin {},
           read_credential: OriginCredentialPinned {
             access_key_id: fabric_durable_origin_read_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_durable_origin_read_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_durable_origin_read_secret_id),
               version: fabric_durable_origin_read_secret_version,
             ),
           },
           write_credential: OriginCredentialPinned {
             access_key_id: fabric_durable_origin_write_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_durable_origin_write_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_durable_origin_write_secret_id),
               version: fabric_durable_origin_write_secret_version,
             ),
           },
@@ -228,21 +208,21 @@ fn fabric_durable_origin_standing() -> R2OriginStanding {
 }
 
 type BootstrapCustodyStanding
-  = BootstrapCustodyPinned { locus: SecretRef }
-  | BootstrapCustodyUnrecorded { intervention: HumanIntervention }
+  = BootstrapCustodyPinned { locus: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | BootstrapCustodyUnrecorded { intervention: std.human_intervention.HumanIntervention }
 
-data cloudflare_bootstrap_custody_secret_id: NonEmptyStr = "cloudflare-account-api-token-bootstrap"
+data cloudflare_bootstrap_custody_secret_id: std.types.NonEmptyStr = "cloudflare-account-api-token-bootstrap"
 
 data cloudflare_bootstrap_custody_intervention_identity: String = "cloudflare-bootstrap-token-custody"
 
-fn cloudflare_bootstrap_custody_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: cloudflare_bootstrap_custody_intervention_identity as HumanInterventionIdentity,
-    frequency: FleetOnce,
+fn cloudflare_bootstrap_custody_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: cloudflare_bootstrap_custody_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: join(
       ["custody of the Cloudflare bootstrap token at ", cloudflare_bootstrap_custody_secret_id as String],
       ""
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
     instruction: join(
       [
         "Provision the dashboard-acquired bootstrap token into the fleet secrets project as ",
@@ -250,27 +230,27 @@ fn cloudflare_bootstrap_custody_intervention() -> HumanIntervention {
         ", then record the exact version it landed at as the BootstrapCustodyPinned arm of fleet_cloudflare_bootstrap_custody. The version is pinned rather than read as latest because Secret Manager is strongly consistent for exactly one sequence -- add a version, then access THAT version -- and latest is a moving target the fetch cannot verify it was answered about."
       ],
       ""
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled
   }
 }
 
-data cloudflare_bootstrap_custody_version: NonEmptyStr = "1"
+data cloudflare_bootstrap_custody_version: std.types.NonEmptyStr = "1"
 
 fn fleet_cloudflare_bootstrap_custody() -> BootstrapCustodyStanding {
   BootstrapCustodyPinned {
-    locus: SecretRef {
-      project: fleet_secrets_gcp_project,
+    locus: extdeps.cloud.gcp.secret_ref.SecretRef {
+      project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
       secret: cloudflare_bootstrap_custody_secret_id,
       version: cloudflare_bootstrap_custody_version,
-      hash_state: HashPending,
+      hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
     }
   }
 }
 
-data fabric_boot_origin_read_secret_id: NonEmptyStr = "cloudflare-r2-boot-origin-read-token"
+data fabric_boot_origin_read_secret_id: std.types.NonEmptyStr = "cloudflare-r2-boot-origin-read-token"
 
-data fabric_boot_origin_write_secret_id: NonEmptyStr = "cloudflare-r2-boot-origin-write-token"
+data fabric_boot_origin_write_secret_id: std.types.NonEmptyStr = "cloudflare-r2-boot-origin-write-token"
 
 fn fabric_boot_origin_standing() -> R2OriginStanding {
   match allocated_bucket(purpose: FabricBootOrigin {}) {
@@ -279,15 +259,15 @@ fn fabric_boot_origin_standing() -> R2OriginStanding {
       R2OriginAllocated {
         bucket: R2OriginBucket {
           bucket_name: row.bucket_name,
-          jurisdiction: R2JurisdictionDefault,
+          jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
           location_hint: row.location_hint,
           purpose: FabricBootOrigin {},
           read_credential: OriginCredentialUnminted {
-            mint_entry: decl_ref(module_path: "gunbc.cloudflare.r2_token_mint_run", decl_name: "run_boot_object_read"),
+            mint_entry: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_token_mint_run", decl_name: "run_boot_object_read"),
             secret_id: fabric_boot_origin_read_secret_id,
           },
           write_credential: OriginCredentialUnminted {
-            mint_entry: decl_ref(module_path: "gunbc.cloudflare.r2_token_mint_run", decl_name: "run_boot_object_write"),
+            mint_entry: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_token_mint_run", decl_name: "run_boot_object_write"),
             secret_id: fabric_boot_origin_write_secret_id,
           },
         }
@@ -304,43 +284,43 @@ fn bucket_purpose_origin_standing(purpose: BucketPurpose) -> R2OriginStanding {
   }
 }
 
-fn r2_default_multipart_abort_rule() -> R2LifecycleRule {
-  R2LifecycleRule {
+fn r2_default_multipart_abort_rule() -> extdeps.cloudflare.r2_lifecycle.R2LifecycleRule {
+  extdeps.cloudflare.r2_lifecycle.R2LifecycleRule {
     id: "Default Multipart Abort Rule",
     enabled: true,
-    scope: R2BucketWide,
-    transition: R2AbortMultipartUploadsAfterAge { max_age_seconds: 604800 },
+    scope: extdeps.cloudflare.r2_lifecycle.R2BucketWide,
+    transition: extdeps.cloudflare.r2_lifecycle.R2AbortMultipartUploadsAfterAge { max_age_seconds: 604800 },
   }
 }
 
-fn bucket_purpose_lifecycle_rules(purpose: BucketPurpose) -> List<R2LifecycleRule> {
+fn bucket_purpose_lifecycle_rules(purpose: BucketPurpose) -> std.types.List<extdeps.cloudflare.r2_lifecycle.R2LifecycleRule> {
   match purpose {
     FabricDurableOrigin {} => []
     FabricBootOrigin {} => []
     FabricWorkspace {} => []
     FabricCacheBlobs {} => [
-      R2LifecycleRule {
+      extdeps.cloudflare.r2_lifecycle.R2LifecycleRule {
         id: "fabric-cache-blobs-release",
         enabled: true,
-        scope: R2Prefix { prefix: fabric_cache_blob_prefix as NonEmptyStr },
-        transition: R2DeleteObjectsAfterAge { max_age_seconds: second_count(s: fabric_cache_release()) },
+        scope: extdeps.cloudflare.r2_lifecycle.R2Prefix { prefix: gunbc.fabric.fabric_blob_placement.fabric_cache_blob_prefix as std.types.NonEmptyStr },
+        transition: extdeps.cloudflare.r2_lifecycle.R2DeleteObjectsAfterAge { max_age_seconds: std.measure.second_count(s: gunbc.fabric.fabric_blob_placement.fabric_cache_release()) },
       },
       r2_default_multipart_abort_rule(),
     ]
   }
 }
 
-data fabric_cache_blobs_read_secret_id: NonEmptyStr = "cloudflare-r2-cache-blobs-read-token"
+data fabric_cache_blobs_read_secret_id: std.types.NonEmptyStr = "cloudflare-r2-cache-blobs-read-token"
 
-data fabric_cache_blobs_write_secret_id: NonEmptyStr = "cloudflare-r2-cache-blobs-write-token"
+data fabric_cache_blobs_write_secret_id: std.types.NonEmptyStr = "cloudflare-r2-cache-blobs-write-token"
 
-data fabric_cache_blobs_read_secret_version: NonEmptyStr = "1"
+data fabric_cache_blobs_read_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_cache_blobs_read_access_key_id: NonEmptyStr = "93e354504deedd9ea78d2346027bd912"
+data fabric_cache_blobs_read_access_key_id: std.types.NonEmptyStr = "93e354504deedd9ea78d2346027bd912"
 
-data fabric_cache_blobs_write_secret_version: NonEmptyStr = "1"
+data fabric_cache_blobs_write_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_cache_blobs_write_access_key_id: NonEmptyStr = "69d7b8f9a0748ee85dc0908bd84f76a6"
+data fabric_cache_blobs_write_access_key_id: std.types.NonEmptyStr = "69d7b8f9a0748ee85dc0908bd84f76a6"
 
 fn fabric_cache_blobs_standing() -> R2OriginStanding {
   match allocated_bucket(purpose: FabricCacheBlobs {}) {
@@ -349,20 +329,20 @@ fn fabric_cache_blobs_standing() -> R2OriginStanding {
       R2OriginAllocated {
         bucket: R2OriginBucket {
           bucket_name: row.bucket_name,
-          jurisdiction: R2JurisdictionDefault,
+          jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
           location_hint: row.location_hint,
           purpose: FabricCacheBlobs {},
           read_credential: OriginCredentialPinned {
             access_key_id: fabric_cache_blobs_read_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_cache_blobs_read_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_cache_blobs_read_secret_id),
               version: fabric_cache_blobs_read_secret_version,
             ),
           },
           write_credential: OriginCredentialPinned {
             access_key_id: fabric_cache_blobs_write_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_cache_blobs_write_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_cache_blobs_write_secret_id),
               version: fabric_cache_blobs_write_secret_version,
             ),
           },
@@ -371,17 +351,17 @@ fn fabric_cache_blobs_standing() -> R2OriginStanding {
   }
 }
 
-data fabric_workspace_read_secret_id: NonEmptyStr = "cloudflare-r2-workspace-read-token"
+data fabric_workspace_read_secret_id: std.types.NonEmptyStr = "cloudflare-r2-workspace-read-token"
 
-data fabric_workspace_write_secret_id: NonEmptyStr = "cloudflare-r2-workspace-write-token"
+data fabric_workspace_write_secret_id: std.types.NonEmptyStr = "cloudflare-r2-workspace-write-token"
 
-data fabric_workspace_read_secret_version: NonEmptyStr = "1"
+data fabric_workspace_read_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_workspace_read_access_key_id: NonEmptyStr = "e20cbd2a4ea865923de90edae08e4625"
+data fabric_workspace_read_access_key_id: std.types.NonEmptyStr = "e20cbd2a4ea865923de90edae08e4625"
 
-data fabric_workspace_write_secret_version: NonEmptyStr = "1"
+data fabric_workspace_write_secret_version: std.types.NonEmptyStr = "1"
 
-data fabric_workspace_write_access_key_id: NonEmptyStr = "6a9344d903c39cb7be832c930fa2c6a2"
+data fabric_workspace_write_access_key_id: std.types.NonEmptyStr = "6a9344d903c39cb7be832c930fa2c6a2"
 
 fn fabric_workspace_standing() -> R2OriginStanding {
   match allocated_bucket(purpose: FabricWorkspace {}) {
@@ -390,20 +370,20 @@ fn fabric_workspace_standing() -> R2OriginStanding {
       R2OriginAllocated {
         bucket: R2OriginBucket {
           bucket_name: row.bucket_name,
-          jurisdiction: R2JurisdictionDefault,
+          jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
           location_hint: row.location_hint,
           purpose: FabricWorkspace {},
           read_credential: OriginCredentialPinned {
             access_key_id: fabric_workspace_read_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_workspace_read_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_workspace_read_secret_id),
               version: fabric_workspace_read_secret_version,
             ),
           },
           write_credential: OriginCredentialPinned {
             access_key_id: fabric_workspace_write_access_key_id,
-            token_value: secret_ref_pin_version(
-              ref: fleet_secret_ref(secret_id: fabric_workspace_write_secret_id),
+            token_value: gunbc.secret_provision.secret_ref_pin_version(
+              ref: gunbc.secret_provision.fleet_secret_ref(secret_id: fabric_workspace_write_secret_id),
               version: fabric_workspace_write_secret_version,
             ),
           },
@@ -412,17 +392,17 @@ fn fabric_workspace_standing() -> R2OriginStanding {
   }
 }
 
-data cloudflare_r2_bucket_admin_secret_id: NonEmptyStr = "cloudflare-r2-bucket-admin-token"
+data cloudflare_r2_bucket_admin_secret_id: std.types.NonEmptyStr = "cloudflare-r2-bucket-admin-token"
 
-data cloudflare_r2_bucket_admin_secret_version: NonEmptyStr = "1"
+data cloudflare_r2_bucket_admin_secret_version: std.types.NonEmptyStr = "1"
 
-data cloudflare_r2_bucket_admin_access_key_id: NonEmptyStr = "6f287fdeeffcfd409f7a8f2450fa2d4f"
+data cloudflare_r2_bucket_admin_access_key_id: std.types.NonEmptyStr = "6f287fdeeffcfd409f7a8f2450fa2d4f"
 
 fn fleet_r2_bucket_admin_credential() -> OriginCredentialStanding {
   OriginCredentialPinned {
     access_key_id: cloudflare_r2_bucket_admin_access_key_id,
-    token_value: secret_ref_pin_version(
-      ref: fleet_secret_ref(secret_id: cloudflare_r2_bucket_admin_secret_id),
+    token_value: gunbc.secret_provision.secret_ref_pin_version(
+      ref: gunbc.secret_provision.fleet_secret_ref(secret_id: cloudflare_r2_bucket_admin_secret_id),
       version: cloudflare_r2_bucket_admin_secret_version,
     ),
   }

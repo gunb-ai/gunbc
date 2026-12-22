@@ -1,44 +1,22 @@
 module test.claim.spark.spark_capability_observation_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.content_hash { ContentHash, content_hash_of_value }
-import product.host_identity { HostIdentity }
-import gunbc.readback_independence { ProbeEffectOnSubject, ProbeInert, ProbeMayEstablish, ProbeAnswersWithoutSubject, ProbeEffectUnknown }
-import gunbc.spark.capability_observation {
-  SparkCapabilitySubject,
-  SparkCapabilityObservation,
-  SparkServingCapability,
-  AcceleratorAccessible,
-  UserManagerAvailable,
-  LingerEnabled,
-  ManagedExecutorReachable,
-  CapabilityObservationOutcome,
-  CapabilityPresent,
-  CapabilityAbsent,
-  CapabilityObservationRefused,
-  CapabilityUnobserved,
-  admitted_capability_outcome,
-  observation_for,
-  user_manager_over_ssh_probe_effect,
-  linger_probe_effect,
+
+fn cred() -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: "fleet-key" as std.types.NonEmptyStr)
 }
 
-fn cred() -> ContentHash {
-  content_hash_of_value(value: "fleet-key" as NonEmptyStr)
-}
-
-fn subject(host: String, principal: String) -> SparkCapabilitySubject {
-  SparkCapabilitySubject { host: host as HostIdentity, principal: principal as NonEmptyStr }
+fn subject(host: String, principal: String) -> gunbc.spark.capability_observation.SparkCapabilitySubject {
+  gunbc.spark.capability_observation.SparkCapabilitySubject { host: host as product.host_identity.HostIdentity, principal: principal as std.types.NonEmptyStr }
 }
 
 fn observation(
   host: String,
   principal: String,
-  capability: SparkServingCapability,
-  outcome: CapabilityObservationOutcome,
-  effect: ProbeEffectOnSubject,
-) -> SparkCapabilityObservation {
-  SparkCapabilityObservation {
+  capability: gunbc.spark.capability_observation.SparkServingCapability,
+  outcome: gunbc.spark.capability_observation.CapabilityObservationOutcome,
+  effect: gunbc.readback_independence.ProbeEffectOnSubject,
+) -> gunbc.spark.capability_observation.SparkCapabilityObservation {
+  gunbc.spark.capability_observation.SparkCapabilityObservation {
     subject: subject(host: host, principal: principal),
     capability: capability,
     outcome: outcome,
@@ -50,89 +28,89 @@ fn observation(
 test fn w_evidence_from_one_principal_does_not_answer_for_another() -> Bool {
   let observations = [
     observation(
-      host: "srv5", principal: "briansrls", capability: AcceleratorAccessible,
-      outcome: CapabilityPresent { evidence: "nvidia-smi listed GB10" as NonEmptyStr },
-      effect: ProbeInert,
+      host: "srv5", principal: "briansrls", capability: gunbc.spark.capability_observation.AcceleratorAccessible,
+      outcome: gunbc.spark.capability_observation.CapabilityPresent { evidence: "nvidia-smi listed GB10" as std.types.NonEmptyStr },
+      effect: gunbc.readback_independence.ProbeInert,
     ),
   ]
-  match observation_for(
-    observations: observations, host: "srv5" as HostIdentity,
-    principal: "gunbc-automation" as NonEmptyStr, capability: AcceleratorAccessible,
+  match gunbc.spark.capability_observation.observation_for(
+    observations: observations, host: "srv5" as product.host_identity.HostIdentity,
+    principal: "gunbc-automation" as std.types.NonEmptyStr, capability: gunbc.spark.capability_observation.AcceleratorAccessible,
   ) {
-    CapabilityUnobserved => true
-    CapabilityPresent { evidence: _ } => false
-    CapabilityAbsent { evidence: _ } => false
-    CapabilityObservationRefused { first: _, more: _ } => false
+    gunbc.spark.capability_observation.CapabilityUnobserved => true
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => false
   }
 }
 
 test fn w_the_exact_principal_gets_its_own_answer() -> Bool {
   let observations = [
     observation(
-      host: "srv5", principal: "gunbc-automation", capability: AcceleratorAccessible,
-      outcome: CapabilityPresent { evidence: "nvidia-smi listed GB10" as NonEmptyStr },
-      effect: ProbeInert,
+      host: "srv5", principal: "gunbc-automation", capability: gunbc.spark.capability_observation.AcceleratorAccessible,
+      outcome: gunbc.spark.capability_observation.CapabilityPresent { evidence: "nvidia-smi listed GB10" as std.types.NonEmptyStr },
+      effect: gunbc.readback_independence.ProbeInert,
     ),
   ]
-  match observation_for(
-    observations: observations, host: "srv5" as HostIdentity,
-    principal: "gunbc-automation" as NonEmptyStr, capability: AcceleratorAccessible,
+  match gunbc.spark.capability_observation.observation_for(
+    observations: observations, host: "srv5" as product.host_identity.HostIdentity,
+    principal: "gunbc-automation" as std.types.NonEmptyStr, capability: gunbc.spark.capability_observation.AcceleratorAccessible,
   ) {
-    CapabilityPresent { evidence: _ } => true
-    CapabilityUnobserved => false
-    CapabilityAbsent { evidence: _ } => false
-    CapabilityObservationRefused { first: _, more: _ } => false
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => true
+    gunbc.spark.capability_observation.CapabilityUnobserved => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => false
   }
 }
 
 test fn w_a_probe_that_may_have_established_the_subject_is_not_evidence() -> Bool {
-  match admitted_capability_outcome(observation: observation(
-    host: "srv5", principal: "gunbc-automation", capability: UserManagerAvailable,
-    outcome: CapabilityPresent { evidence: "systemd --user is running" as NonEmptyStr },
-    effect: user_manager_over_ssh_probe_effect,
+  match gunbc.spark.capability_observation.admitted_capability_outcome(observation: observation(
+    host: "srv5", principal: "gunbc-automation", capability: gunbc.spark.capability_observation.UserManagerAvailable,
+    outcome: (gunbc.spark.capability_observation.CapabilityPresent { evidence: "systemd --user is running" as std.types.NonEmptyStr }),
+    effect: gunbc.spark.capability_observation.user_manager_over_ssh_probe_effect,
   )) {
-    CapabilityObservationRefused { first: _, more: _ } => true
-    CapabilityPresent { evidence: _ } => false
-    CapabilityAbsent { evidence: _ } => false
-    CapabilityUnobserved => false
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => true
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityUnobserved => false
   }
 }
 
 test fn w_an_inert_probe_of_durable_state_is_evidence() -> Bool {
-  match admitted_capability_outcome(observation: observation(
-    host: "srv5", principal: "gunbc-automation", capability: LingerEnabled,
-    outcome: CapabilityPresent { evidence: "loginctl show-user reported Linger=yes" as NonEmptyStr },
-    effect: linger_probe_effect,
+  match gunbc.spark.capability_observation.admitted_capability_outcome(observation: observation(
+    host: "srv5", principal: "gunbc-automation", capability: gunbc.spark.capability_observation.LingerEnabled,
+    outcome: (gunbc.spark.capability_observation.CapabilityPresent { evidence: "loginctl show-user reported Linger=yes" as std.types.NonEmptyStr }),
+    effect: gunbc.spark.capability_observation.linger_probe_effect,
   )) {
-    CapabilityPresent { evidence: _ } => true
-    CapabilityObservationRefused { first: _, more: _ } => false
-    CapabilityAbsent { evidence: _ } => false
-    CapabilityUnobserved => false
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => true
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityUnobserved => false
   }
 }
 
 test fn w_an_absence_survives_a_self_establishing_probe() -> Bool {
-  match admitted_capability_outcome(observation: observation(
-    host: "srv5", principal: "gunbc-automation", capability: ManagedExecutorReachable,
-    outcome: CapabilityAbsent { evidence: "no such account" as NonEmptyStr },
-    effect: user_manager_over_ssh_probe_effect,
+  match gunbc.spark.capability_observation.admitted_capability_outcome(observation: observation(
+    host: "srv5", principal: "gunbc-automation", capability: gunbc.spark.capability_observation.ManagedExecutorReachable,
+    outcome: (gunbc.spark.capability_observation.CapabilityAbsent { evidence: "no such account" as std.types.NonEmptyStr }),
+    effect: gunbc.spark.capability_observation.user_manager_over_ssh_probe_effect,
   )) {
-    CapabilityAbsent { evidence: _ } => true
-    CapabilityObservationRefused { first: _, more: _ } => false
-    CapabilityPresent { evidence: _ } => false
-    CapabilityUnobserved => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => true
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => false
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityUnobserved => false
   }
 }
 
 test fn red_control_unclassified_probe_effect_refuses() -> Bool {
-  match admitted_capability_outcome(observation: observation(
-    host: "srv5", principal: "gunbc-automation", capability: AcceleratorAccessible,
-    outcome: CapabilityPresent { evidence: "looked fine" as NonEmptyStr },
-    effect: ProbeEffectUnknown { reason: "nobody classified this probe" as NonEmptyStr },
+  match gunbc.spark.capability_observation.admitted_capability_outcome(observation: observation(
+    host: "srv5", principal: "gunbc-automation", capability: gunbc.spark.capability_observation.AcceleratorAccessible,
+    outcome: (gunbc.spark.capability_observation.CapabilityPresent { evidence: "looked fine" as std.types.NonEmptyStr }),
+    effect: (gunbc.readback_independence.ProbeEffectUnknown { reason: "nobody classified this probe" as std.types.NonEmptyStr }),
   )) {
-    CapabilityObservationRefused { first: _, more: _ } => true
-    CapabilityPresent { evidence: _ } => false
-    CapabilityAbsent { evidence: _ } => false
-    CapabilityUnobserved => false
+    gunbc.spark.capability_observation.CapabilityObservationRefused { first: _, more: _ } => true
+    gunbc.spark.capability_observation.CapabilityPresent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityAbsent { evidence: _ } => false
+    gunbc.spark.capability_observation.CapabilityUnobserved => false
   }
 }

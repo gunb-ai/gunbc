@@ -1,63 +1,54 @@
 module test.claim.interval_difference_constraints_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.integer { Int }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.interval_difference_constraints {
-  DifferenceBound, NodeInterval, DifferenceSystemSolved, DifferenceSystemRefused,
-  DifferenceNodeUndeclared, DifferenceNodeDeclaredTwice, DifferenceDatumUndeclared, DifferenceNodeUnreached, DifferenceBoundsContradict,
-  solve_difference_system, solved_interval,
+
+fn bound(low: std.types.NonEmptyStr, high: std.types.NonEmptyStr, d: Int, w: std.nat.Nat) -> std.interval_difference_constraints.DifferenceBound {
+  std.interval_difference_constraints.DifferenceBound { low_node: low, high_node: high, difference: d, half_width: w }
 }
 
-fn bound(low: NonEmptyStr, high: NonEmptyStr, d: Int, w: Nat) -> DifferenceBound {
-  DifferenceBound { low_node: low, high_node: high, difference: d, half_width: w }
-}
-
-fn at(ivs: List<NodeInterval>, n: NonEmptyStr, low: Int, high: Int) -> Bool {
-  match solved_interval(intervals: ivs, node: n) { Present { value: i } => i.low == low && i.high == high Absent => false }
+fn at(ivs: std.types.List<std.interval_difference_constraints.NodeInterval>, n: std.types.NonEmptyStr, low: Int, high: Int) -> Bool {
+  match std.interval_difference_constraints.solved_interval(intervals: ivs, node: n) { std.optional.Present { value: i } => i.low == low && i.high == high std.optional.Absent => false }
 }
 
 test fn a_closing_reading_tightens_both_paths() -> Bool {
-  match solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 10, w: 1), bound(low: "b", high: "c", d: 10, w: 1), bound(low: "a", high: "c", d: 21, w: 0)]) {
-    DifferenceSystemRefused { cause: _ } => false
-    DifferenceSystemSolved { intervals: ivs } => at(ivs: ivs, n: "a", low: 0, high: 0) && at(ivs: ivs, n: "b", low: 10, high: 11) && at(ivs: ivs, n: "c", low: 21, high: 21)
+  match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 10, w: 1), bound(low: "b", high: "c", d: 10, w: 1), bound(low: "a", high: "c", d: 21, w: 0)]) {
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: _ } => false
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: ivs } => at(ivs: ivs, n: "a", low: 0, high: 0) && at(ivs: ivs, n: "b", low: 10, high: 11) && at(ivs: ivs, n: "c", low: 21, high: 21)
   }
 }
 
 test fn readings_that_cannot_close_refuse() -> Bool {
-  match solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 10, w: 1), bound(low: "b", high: "c", d: 10, w: 1), bound(low: "a", high: "c", d: 30, w: 1)]) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceBoundsContradict { bound: _ } => true _ => false }
+  match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 10, w: 1), bound(low: "b", high: "c", d: 10, w: 1), bound(low: "a", high: "c", d: 30, w: 1)]) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceBoundsContradict { bound: _ } => true _ => false }
   }
 }
 
 test fn an_unconnected_node_is_unreached_not_guessed() -> Bool {
-  match solve_difference_system(datum: "a", nodes: ["a", "b", "d"], bounds: [bound(low: "a", high: "b", d: 10, w: 1)]) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceNodeUnreached { node: n } => n == "d" _ => false }
+  match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a", "b", "d"], bounds: [bound(low: "a", high: "b", d: 10, w: 1)]) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceNodeUnreached { node: n } => n == "d" _ => false }
   }
 }
 
 test fn malformed_systems_refuse_at_their_cause() -> Bool {
-  let undeclared = match solve_difference_system(datum: "a", nodes: ["a"], bounds: [bound(low: "a", high: "z", d: 1, w: 0)]) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceNodeUndeclared { node: n } => n == "z" _ => false }
+  let undeclared = match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a"], bounds: [bound(low: "a", high: "z", d: 1, w: 0)]) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceNodeUndeclared { node: n } => n == "z" _ => false }
   }
-  let twice = match solve_difference_system(datum: "a", nodes: ["a", "a"], bounds: []) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceNodeDeclaredTwice { node: n } => n == "a" _ => false }
+  let twice = match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a", "a"], bounds: []) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceNodeDeclaredTwice { node: n } => n == "a" _ => false }
   }
-  let no_datum = match solve_difference_system(datum: "q", nodes: ["a"], bounds: []) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceDatumUndeclared { datum: d } => d == "q" _ => false }
+  let no_datum = match std.interval_difference_constraints.solve_difference_system(datum: "q", nodes: ["a"], bounds: []) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceDatumUndeclared { datum: d } => d == "q" _ => false }
   }
   undeclared && twice && no_datum
 }
 
 test fn a_contradiction_that_only_narrows_each_pass_is_caught_by_the_check_pass() -> Bool {
-  match solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 0, w: 100), bound(low: "b", high: "c", d: 1, w: 0), bound(low: "c", high: "b", d: 0, w: 0)]) {
-    DifferenceSystemSolved { intervals: _ } => false
-    DifferenceSystemRefused { cause: c } => match c { DifferenceBoundsContradict { bound: _ } => true _ => false }
+  match std.interval_difference_constraints.solve_difference_system(datum: "a", nodes: ["a", "b", "c"], bounds: [bound(low: "a", high: "b", d: 0, w: 100), bound(low: "b", high: "c", d: 1, w: 0), bound(low: "c", high: "b", d: 0, w: 0)]) {
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: _ } => false
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => match c { std.interval_difference_constraints.DifferenceBoundsContradict { bound: _ } => true _ => false }
   }
 }

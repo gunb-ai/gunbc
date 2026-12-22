@@ -1,49 +1,9 @@
 module gunbc.host.build_cache_daemon_ensure
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Optional, Present }
-import extdeps.crypto.hash { Digest }
-import extdeps.cache.sccache {
-  sccache_installed_binary_path,
-  sccache_misconfigured_log_fragments,
-  sccache_release_0_15_0,
-  sccache_stats_query_command,
-}
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd.systemctl { systemctl_daemon_reload_command, systemctl_enable_argv, systemctl_restart_argv }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.tools.gnu_coreutils { coreutils_install_file_argv, dd_overwrite_path_command, rm_force_command }
-import gunbc.build_cache.build_cache_instance { BuildCacheInstance, BuildCacheServerPlacement }
-import gunbc.build_cache.build_cache_provision_verdict {
-  BuildCacheDaemonObservation,
-  DaemonMisconfigured,
-  DaemonStatsOk,
-  DaemonUnresponsive,
-}
-import gunbc.build_cache.build_cache_unit { build_cache_unit_system_path, build_cache_unit_text }
-import gunbc.shell_command_text { shell_command_text_of_argv }
-import gunbc.host.verified_binary_install {
-  VerifiedBinaryInstallParams,
-  VerifiedBinaryInstallPresence,
-  VerifiedBinaryInstallPlan,
-  verified_binary_install_admission,
-  verified_binary_install_admitted_plan,
-  verified_binary_install_destination_present,
-  verified_binary_install_destination_present_command,
-  verified_binary_install_fetch_step,
-  verified_binary_install_install_steps,
-  VerifiedBinaryInstallRefusal,
-  Unverifiable,
-  DigestMismatch,
-  verified_binary_install_refusal_message,
-  verified_binary_install_verify_line,
-  verified_binary_install_verify_step,
-}
-import gunbc.host.sccache_verified_install { sccache_verified_install_params }
 
 data build_cache_unit_stage_suffix: String = ".gunbc-stage"
 
-data build_cache_unit_file_mode: NonEmptyStr = "0644" as NonEmptyStr
+data build_cache_unit_file_mode: std.types.NonEmptyStr = "0644" as std.types.NonEmptyStr
 
 data build_cache_misconfigured_marker: String = "observe=misconfigured"
 
@@ -68,11 +28,11 @@ type BuildCacheEnsureKind =
 
 type BuildCacheEnsureOp {
   kind: BuildCacheEnsureKind,
-  argv: ArgvCommand,
+  argv: extdeps.exec.command.ArgvCommand,
   unit_bytes_on_stdin: Bool,
 }
 
-type BuildCacheDaemonEnsurePlan = EnsureOps { ops: List<BuildCacheEnsureOp> } | BuildCachePlanRefused { reason: String }
+type BuildCacheDaemonEnsurePlan = EnsureOps { ops: std.types.List<BuildCacheEnsureOp> } | BuildCachePlanRefused { reason: String }
 
 type BuildCacheEnsureExecuted
   = EnsureSkipped
@@ -80,16 +40,16 @@ type BuildCacheEnsureExecuted
   | EnsureCompleted
   | EnsureFailed { op: BuildCacheEnsureOp, observed: BuildCacheHostRunObserved }
   | EnsureTransportBlocked { op: BuildCacheEnsureOp, reason: String }
-  | EnsureDigestRefused { op: BuildCacheEnsureOp, refusal: VerifiedBinaryInstallRefusal }
+  | EnsureDigestRefused { op: BuildCacheEnsureOp, refusal: gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal }
 
 type BuildCacheEnsureLegVerdict = LegPassed | LegStopped { executed: BuildCacheEnsureExecuted }
 
 type BuildCacheEnsureRun =
-  | Runs { legs: List<BuildCacheEnsureOp> }
+  | Runs { legs: std.types.List<BuildCacheEnsureOp> }
   | RefusedBeforeInstall {
-      legs: List<BuildCacheEnsureOp>,
+      legs: std.types.List<BuildCacheEnsureOp>,
       op: BuildCacheEnsureOp,
-      refusal: VerifiedBinaryInstallRefusal,
+      refusal: gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal,
     }
 
 fn build_cache_ensure_leg_verdict(op: BuildCacheEnsureOp, observed: BuildCacheHostRunObserved) -> BuildCacheEnsureLegVerdict {
@@ -100,9 +60,9 @@ fn build_cache_ensure_leg_verdict(op: BuildCacheEnsureOp, observed: BuildCacheHo
   }
 }
 
-type BuildCacheGateScan { legs: List<BuildCacheEnsureOp>, at_gate: Bool }
+type BuildCacheGateScan { legs: std.types.List<BuildCacheEnsureOp>, at_gate: Bool }
 
-fn build_cache_gate_scan(ops: List<BuildCacheEnsureOp>) -> BuildCacheGateScan {
+fn build_cache_gate_scan(ops: std.types.List<BuildCacheEnsureOp>) -> BuildCacheGateScan {
   fold(
     ops,
     init: BuildCacheGateScan { legs: [], at_gate: false },
@@ -117,11 +77,11 @@ fn build_cache_gate_scan(ops: List<BuildCacheEnsureOp>) -> BuildCacheGateScan {
   )
 }
 
-fn build_cache_ensure_gate_prefix(ops: List<BuildCacheEnsureOp>) -> List<BuildCacheEnsureOp> {
+fn build_cache_ensure_gate_prefix(ops: std.types.List<BuildCacheEnsureOp>) -> std.types.List<BuildCacheEnsureOp> {
   build_cache_gate_scan(ops: ops).legs
 }
 
-fn build_cache_plan_gate_op(ops: List<BuildCacheEnsureOp>) -> Optional<BuildCacheEnsureOp> {
+fn build_cache_plan_gate_op(ops: std.types.List<BuildCacheEnsureOp>) -> std.optional.Optional<BuildCacheEnsureOp> {
   let scan = build_cache_gate_scan(ops: ops)
   fold(
     scan.legs,
@@ -131,50 +91,50 @@ fn build_cache_plan_gate_op(ops: List<BuildCacheEnsureOp>) -> Optional<BuildCach
         none
       } else {
         match acc {
-          Present { value: seen } => Present { value: seen }
-          Absent => if op.kind == ReadDigest { Present { value: op } } else { none }
+          std.optional.Present { value: seen } => std.optional.Present { value: seen }
+          std.optional.Absent => if op.kind == ReadDigest { std.optional.Present { value: op } } else { none }
         }
       },
   )
 }
 
-fn build_cache_digest_line_is_admitted(digest: Digest, observed_sha256sum_line: Optional<String>) -> Bool {
+fn build_cache_digest_line_is_admitted(digest: extdeps.crypto.hash.Digest, observed_sha256sum_line: std.optional.Optional<String>) -> Bool {
   match observed_sha256sum_line {
-    Absent => false
-    Present { value: line } =>
-      match verified_binary_install_admission(expected: digest, observed_sha256sum_line: line) {
+    std.optional.Absent => false
+    std.optional.Present { value: line } =>
+      match gunbc.host.verified_binary_install.verified_binary_install_admission(expected: digest, observed_sha256sum_line: line) {
         Verified { observed: _ } => true
         Refused { refusal: _ } => false
       }
   }
 }
 
-fn build_cache_digest_refusal(digest: Digest, observed_sha256sum_line: String) -> Optional<VerifiedBinaryInstallRefusal> {
-  match verified_binary_install_admission(expected: digest, observed_sha256sum_line: observed_sha256sum_line) {
+fn build_cache_digest_refusal(digest: extdeps.crypto.hash.Digest, observed_sha256sum_line: String) -> std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal> {
+  match gunbc.host.verified_binary_install.verified_binary_install_admission(expected: digest, observed_sha256sum_line: observed_sha256sum_line) {
     Verified { observed: _ } => none
-    Refused { refusal: refusal } => Present { value: refusal }
+    Refused { refusal: refusal } => std.optional.Present { value: refusal }
   }
 }
 
 fn build_cache_ensure_run(
-  ops: List<BuildCacheEnsureOp>,
-  digest: Digest,
-  observed_digest_line: Optional<String>,
+  ops: std.types.List<BuildCacheEnsureOp>,
+  digest: extdeps.crypto.hash.Digest,
+  observed_digest_line: std.optional.Optional<String>,
 ) -> BuildCacheEnsureRun {
   let gate = build_cache_plan_gate_op(ops: ops)
   let prefix = build_cache_ensure_gate_prefix(ops: ops)
   match gate {
-    Absent => Runs { legs: ops }
-    Present { value: gate_op } =>
+    std.optional.Absent => Runs { legs: ops }
+    std.optional.Present { value: gate_op } =>
       if build_cache_digest_line_is_admitted(digest: digest, observed_sha256sum_line: observed_digest_line) {
         Runs { legs: ops }
       } else {
         match observed_digest_line {
-          Absent => Runs { legs: prefix }
-          Present { value: line } =>
+          std.optional.Absent => Runs { legs: prefix }
+          std.optional.Present { value: line } =>
             match build_cache_digest_refusal(digest: digest, observed_sha256sum_line: line) {
-              Absent => Runs { legs: ops }
-              Present { value: why } =>
+              std.optional.Absent => Runs { legs: ops }
+              std.optional.Present { value: why } =>
                 RefusedBeforeInstall { legs: prefix, op: gate_op, refusal: why }
             }
         }
@@ -182,16 +142,16 @@ fn build_cache_ensure_run(
   }
 }
 
-fn build_cache_ensure_run_legs(run: BuildCacheEnsureRun) -> List<BuildCacheEnsureOp> {
+fn build_cache_ensure_run_legs(run: BuildCacheEnsureRun) -> std.types.List<BuildCacheEnsureOp> {
   match run {
     Runs { legs: legs } => legs
     RefusedBeforeInstall { legs: legs, op: _, refusal: _ } => legs
   }
 }
 
-type BuildCacheEnsureFold { executed: BuildCacheEnsureExecuted, digest_line: Optional<String> }
+type BuildCacheEnsureFold { executed: BuildCacheEnsureExecuted, digest_line: std.optional.Optional<String> }
 
-fn build_cache_ensure_fold_digest_line(fold_state: BuildCacheEnsureFold) -> Optional<String> {
+fn build_cache_ensure_fold_digest_line(fold_state: BuildCacheEnsureFold) -> std.optional.Optional<String> {
   fold_state.digest_line
 }
 
@@ -206,9 +166,9 @@ fn build_cache_ensure_fold_is_progressing(fold_state: BuildCacheEnsureFold) -> B
   }
 }
 
-type BuildCacheRemainderScan { index: Int, remaining: List<BuildCacheEnsureOp> }
+type BuildCacheRemainderScan { index: Int, remaining: std.types.List<BuildCacheEnsureOp> }
 
-fn build_cache_plan_remainder(all: List<BuildCacheEnsureOp>, already_run: Int) -> List<BuildCacheEnsureOp> {
+fn build_cache_plan_remainder(all: std.types.List<BuildCacheEnsureOp>, already_run: Int) -> std.types.List<BuildCacheEnsureOp> {
   fold(
     all,
     init: BuildCacheRemainderScan { index: 0, remaining: [] },
@@ -221,20 +181,20 @@ fn build_cache_plan_remainder(all: List<BuildCacheEnsureOp>, already_run: Int) -
   ).remaining
 }
 
-type BuildCacheFragmentProbe { first: Optional<String>, second: Optional<String> }
+type BuildCacheFragmentProbe { first: std.optional.Optional<String>, second: std.optional.Optional<String> }
 
 fn build_cache_fragment_probe() -> BuildCacheFragmentProbe {
   fold(
-    sccache_misconfigured_log_fragments,
+    extdeps.cache.sccache.sccache_misconfigured_log_fragments,
     init: BuildCacheFragmentProbe { first: none, second: none },
     f: (acc, frag) =>
       match acc.first {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           match acc.second {
-            Present { value: _ } => acc
-            Absent => BuildCacheFragmentProbe { first: acc.first, second: Present { value: frag } }
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => BuildCacheFragmentProbe { first: acc.first, second: std.optional.Present { value: frag } }
           }
-        Absent => BuildCacheFragmentProbe { first: Present { value: frag }, second: none }
+        std.optional.Absent => BuildCacheFragmentProbe { first: std.optional.Present { value: frag }, second: none }
       },
   )
 }
@@ -243,13 +203,13 @@ fn build_cache_two_fragment_capture(first: String, second: String) -> String {
   join(["something ", first, " then ", second], "")
 }
 
-fn build_cache_plan_legs_of_kind(ops: List<BuildCacheEnsureOp>, kind: BuildCacheEnsureKind) -> List<BuildCacheEnsureOp> {
+fn build_cache_plan_legs_of_kind(ops: std.types.List<BuildCacheEnsureOp>, kind: BuildCacheEnsureKind) -> std.types.List<BuildCacheEnsureOp> {
   fold(ops, init: [], f: (acc, op) => if op.kind == kind { append(acc, items: [op]) } else { acc })
 }
 
 fn build_cache_observe_observed(
   presence: BuildCacheHostRunOutcome,
-  stats: Optional<BuildCacheHostRunOutcome>,
+  stats: std.optional.Optional<BuildCacheHostRunOutcome>,
 ) -> BuildCacheObserve {
   match presence {
     CouldNotRun { phase: p, reason: r } => ObserveReadBlocked { phase: p, reason: r }
@@ -258,8 +218,8 @@ fn build_cache_observe_observed(
         ObserveAbsent
       } else {
         match stats {
-          Absent => ObserveReadBlocked { phase: "the stats query", reason: "the stats query was never run, and a phase that did not happen is not a phase that answered" }
-          Present { value: st } =>
+          std.optional.Absent => ObserveReadBlocked { phase: "the stats query", reason: "the stats query was never run, and a phase that did not happen is not a phase that answered" }
+          std.optional.Present { value: st } =>
             match st {
           CouldNotRun { phase: p2, reason: r2 } => ObserveReadBlocked { phase: p2, reason: r2 }
           Ran { observed: s } =>
@@ -267,9 +227,9 @@ fn build_cache_observe_observed(
               ObserveStatsOk { stats: build_cache_merged_capture(observed: s) }
             } else {
               match build_cache_matched_stats_fragment(capture: build_cache_merged_capture(observed: s)) {
-                Present { value: frag } =>
+                std.optional.Present { value: frag } =>
                   ObserveMisconfigured { matched_fragment: frag, stats: build_cache_merged_capture(observed: s) }
-                Absent => ObserveUnresponsive { detail: build_cache_merged_capture(observed: s) }
+                std.optional.Absent => ObserveUnresponsive { detail: build_cache_merged_capture(observed: s) }
               }
             }
           }
@@ -282,14 +242,14 @@ fn build_cache_merged_capture(observed: BuildCacheHostRunObserved) -> String {
   concat(observed.stdout, observed.stderr)
 }
 
-fn build_cache_matched_stats_fragment(capture: String) -> Optional<String> {
+fn build_cache_matched_stats_fragment(capture: String) -> std.optional.Optional<String> {
   fold(
-    sccache_misconfigured_log_fragments,
-    init: Absent,
+    extdeps.cache.sccache.sccache_misconfigured_log_fragments,
+    init: std.optional.Absent,
     f: (acc, frag) => match acc {
-      Present { value: _ } => acc
-      Absent => match string_contains(s: capture, pattern: frag) {
-        true => Present { value: frag }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match string_contains(s: capture, pattern: frag) {
+        true => std.optional.Present { value: frag }
         false => acc
       }
     },
@@ -306,66 +266,66 @@ fn build_cache_ensure_is_needed(observe: BuildCacheObserve) -> Bool {
   }
 }
 
-fn build_cache_daemon_presence_command(p: VerifiedBinaryInstallParams) -> ArgvCommand {
-  verified_binary_install_destination_present_command(p: p)
+fn build_cache_daemon_presence_command(p: gunbc.host.verified_binary_install.VerifiedBinaryInstallParams) -> extdeps.exec.command.ArgvCommand {
+  gunbc.host.verified_binary_install.verified_binary_install_destination_present_command(p: p)
 }
 
 fn build_cache_binary_presence_of(
   observe: BuildCacheObserve,
-  p: VerifiedBinaryInstallParams,
-) -> Optional<VerifiedBinaryInstallPresence> {
+  p: gunbc.host.verified_binary_install.VerifiedBinaryInstallParams,
+) -> std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence> {
   match observe {
     ObserveAbsent =>
-      Present { value: verified_binary_install_destination_present(p: p, test_executable_exit: 1) }
+      std.optional.Present { value: gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 1) }
     ObserveStatsOk { stats: _ } =>
-      Present { value: verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
+      std.optional.Present { value: gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
     ObserveMisconfigured { matched_fragment: _, stats: _ } =>
-      Present { value: verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
+      std.optional.Present { value: gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
     ObserveUnresponsive { detail: _ } =>
-      Present { value: verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
-    ObserveReadBlocked { phase: _, reason: _ } => Absent
+      std.optional.Present { value: gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 0) }
+    ObserveReadBlocked { phase: _, reason: _ } => std.optional.Absent
   }
 }
 
-fn build_cache_sccache_install_params(arch_token: NonEmptyStr, digest: Digest) -> VerifiedBinaryInstallParams {
-  sccache_verified_install_params(rel: sccache_release_0_15_0, arch: arch_token, digest: digest)
+fn build_cache_sccache_install_params(arch_token: std.types.NonEmptyStr, digest: extdeps.crypto.hash.Digest) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+  gunbc.host.sccache_verified_install.sccache_verified_install_params(rel: extdeps.cache.sccache.sccache_release_0_15_0, arch: arch_token, digest: digest)
 }
 
-fn build_cache_daemon_stats_command() -> ArgvCommand {
-  sccache_stats_query_command(binary: sccache_installed_binary_path)
+fn build_cache_daemon_stats_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.cache.sccache.sccache_stats_query_command(binary: extdeps.cache.sccache.sccache_installed_binary_path)
 }
 
-fn build_cache_unit_staged_path(instance: BuildCacheInstance) -> String {
-  concat(build_cache_unit_system_path(instance: instance), build_cache_unit_stage_suffix)
+fn build_cache_unit_staged_path(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> String {
+  concat(gunbc.build_cache.build_cache_unit.build_cache_unit_system_path(instance: instance), build_cache_unit_stage_suffix)
 }
 
-fn build_cache_unit_bytes(instance: BuildCacheInstance) -> String {
-  build_cache_unit_text(instance: instance)
+fn build_cache_unit_bytes(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> String {
+  gunbc.build_cache.build_cache_unit.build_cache_unit_text(instance: instance)
 }
 
-fn build_cache_install_is_derivable(install: Optional<VerifiedBinaryInstallPresence>) -> Bool {
+fn build_cache_install_is_derivable(install: std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence>) -> Bool {
   match install {
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       match v {
         InstallNeeded { dest_path: _ } => true
         AlreadyInstalled { dest_path: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn build_cache_plan_is_plannable(install: Optional<VerifiedBinaryInstallPresence>) -> Bool {
+fn build_cache_plan_is_plannable(install: std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence>) -> Bool {
   match install {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn build_cache_daemon_ensure_plan(
-  instance: BuildCacheInstance,
-  arch_token: NonEmptyStr,
-  digest: Digest,
-  install: Optional<VerifiedBinaryInstallPresence>,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  arch_token: std.types.NonEmptyStr,
+  digest: extdeps.crypto.hash.Digest,
+  install: std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence>,
 ) -> BuildCacheDaemonEnsurePlan {
   if string_contains(s: instance.intended_unit as String, pattern: "/") {
     BuildCachePlanRefused {
@@ -377,26 +337,26 @@ fn build_cache_daemon_ensure_plan(
     }
   } else {
     let staged = build_cache_unit_staged_path(instance: instance)
-    let dest = build_cache_unit_system_path(instance: instance)
+    let dest = gunbc.build_cache.build_cache_unit.build_cache_unit_system_path(instance: instance)
     let install_legs =
       if build_cache_install_is_derivable(install: install) {
-        let params = sccache_verified_install_params(rel: sccache_release_0_15_0, arch: arch_token, digest: digest)
+        let params = gunbc.host.sccache_verified_install.sccache_verified_install_params(rel: extdeps.cache.sccache.sccache_release_0_15_0, arch: arch_token, digest: digest)
         let preflight = [
           BuildCacheEnsureOp {
             kind: FetchArchive,
-            argv: verified_binary_install_fetch_step(p: params),
+            argv: gunbc.host.verified_binary_install.verified_binary_install_fetch_step(p: params),
             unit_bytes_on_stdin: false,
           },
           BuildCacheEnsureOp {
             kind: ReadDigest,
-            argv: verified_binary_install_verify_step(p: params),
+            argv: gunbc.host.verified_binary_install.verified_binary_install_verify_step(p: params),
             unit_bytes_on_stdin: false,
           },
         ]
         append(
           preflight,
           items: map(
-            verified_binary_install_install_steps(p: params),
+            gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: params),
             step => BuildCacheEnsureOp { kind: InstallStep, argv: step, unit_bytes_on_stdin: false },
           ),
         )
@@ -409,29 +369,29 @@ fn build_cache_daemon_ensure_plan(
         items: [
           BuildCacheEnsureOp {
             kind: UnitStep,
-            argv: sudo_elevate_command(command: argv_words(command: dd_overwrite_path_command(path: staged))),
+            argv: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.dd_overwrite_path_command(path: staged))),
             unit_bytes_on_stdin: true,
           },
           BuildCacheEnsureOp {
             kind: UnitStep,
-            argv: sudo_elevate_command(
-              command: coreutils_install_file_argv(mode: build_cache_unit_file_mode, source: staged, dest: dest),
+            argv: extdeps.sudo.elevation.sudo_elevate_command(
+              command: extdeps.tools.gnu_coreutils.coreutils_install_file_argv(mode: build_cache_unit_file_mode, source: staged, dest: dest),
             ),
             unit_bytes_on_stdin: false,
           },
           BuildCacheEnsureOp {
             kind: UnitStep,
-            argv: systemctl_daemon_reload_command(),
+            argv: extdeps.systemd.systemctl.systemctl_daemon_reload_command(),
             unit_bytes_on_stdin: false,
           },
           BuildCacheEnsureOp {
             kind: UnitStep,
-            argv: sudo_elevate_command(command: systemctl_enable_argv(unit: instance.intended_unit)),
+            argv: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: instance.intended_unit)),
             unit_bytes_on_stdin: false,
           },
           BuildCacheEnsureOp {
             kind: UnitStep,
-            argv: sudo_elevate_command(command: systemctl_restart_argv(unit: instance.intended_unit)),
+            argv: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: instance.intended_unit)),
             unit_bytes_on_stdin: false,
           },
         ],
@@ -440,23 +400,23 @@ fn build_cache_daemon_ensure_plan(
   }
 }
 
-fn build_cache_unit_stage_discard_command(instance: BuildCacheInstance) -> ArgvCommand {
-  sudo_elevate_command(
-    command: argv_words(command: rm_force_command(path: build_cache_unit_staged_path(instance: instance))),
+fn build_cache_unit_stage_discard_command(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(
+    command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: build_cache_unit_staged_path(instance: instance))),
   )
 }
 
 fn build_cache_daemon_ensure_observation(
   observe: BuildCacheObserve,
-  ensure: Optional<BuildCacheEnsureExecuted>,
-  read_back: Optional<BuildCacheHostRunOutcome>,
-  placement: BuildCacheServerPlacement,
-) -> BuildCacheDaemonObservation {
+  ensure: std.optional.Optional<BuildCacheEnsureExecuted>,
+  read_back: std.optional.Optional<BuildCacheHostRunOutcome>,
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
+) -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
   match observe {
     ObserveReadBlocked { phase: p, reason: r } =>
-      DaemonUnresponsive { detail: build_cache_blocked_detail(phase: p, reason: r) as NonEmptyStr }
+      gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_blocked_detail(phase: p, reason: r) as std.types.NonEmptyStr }
     ObserveMisconfigured { matched_fragment: _, stats: s } =>
-      DaemonMisconfigured { matched_fragment: build_cache_misconfigured_marker, detail: s as NonEmptyStr }
+      gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: build_cache_misconfigured_marker, detail: s as std.types.NonEmptyStr }
     ObserveStatsOk { stats: _ } =>
       build_cache_ensure_executed_observation(ensure: ensure, read_back: read_back, placement: placement)
     ObserveUnresponsive { detail: _ } =>
@@ -466,37 +426,37 @@ fn build_cache_daemon_ensure_observation(
 }
 
 fn build_cache_ensure_executed_observation(
-  ensure: Optional<BuildCacheEnsureExecuted>,
-  read_back: Optional<BuildCacheHostRunOutcome>,
-  placement: BuildCacheServerPlacement,
-) -> BuildCacheDaemonObservation {
+  ensure: std.optional.Optional<BuildCacheEnsureExecuted>,
+  read_back: std.optional.Optional<BuildCacheHostRunOutcome>,
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
+) -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
   match ensure {
-    Absent => build_cache_missing_phase_observation(phase: "the ensure")
-    Present { value: e } =>
+    std.optional.Absent => build_cache_missing_phase_observation(phase: "the ensure")
+    std.optional.Present { value: e } =>
       match read_back {
-        Absent => build_cache_missing_phase_observation(phase: "the post-ensure read-back")
-        Present { value: rb } =>
+        std.optional.Absent => build_cache_missing_phase_observation(phase: "the post-ensure read-back")
+        std.optional.Present { value: rb } =>
           match e {
             EnsureSkipped =>
               build_cache_missing_phase_observation(phase: "the ensure, which was skipped on a path that reached the read-back")
             EnsurePlanRefused { reason: r } =>
-              DaemonUnresponsive {
-                detail: join(["the build-cache ensure refused before running anything: ", r], "") as NonEmptyStr,
+              gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive {
+                detail: join(["the build-cache ensure refused before running anything: ", r], "") as std.types.NonEmptyStr,
               }
             EnsureFailed { op: o, observed: f } =>
-              DaemonUnresponsive { detail: build_cache_failure_detail(op: o, observed: f) as NonEmptyStr }
+              gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_failure_detail(op: o, observed: f) as std.types.NonEmptyStr }
             EnsureTransportBlocked { op: o, reason: r } =>
-              DaemonUnresponsive { detail: build_cache_op_blocked_detail(op: o, reason: r) as NonEmptyStr }
+              gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_op_blocked_detail(op: o, reason: r) as std.types.NonEmptyStr }
             EnsureDigestRefused { op: o, refusal: why } =>
-              DaemonUnresponsive { detail: build_cache_digest_refusal_detail(op: o, refusal: why) as NonEmptyStr }
+              gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_digest_refusal_detail(op: o, refusal: why) as std.types.NonEmptyStr }
             EnsureCompleted => build_cache_read_back_observation(read_back: rb, placement: placement)
           }
       }
   }
 }
 
-fn build_cache_missing_phase_observation(phase: String) -> BuildCacheDaemonObservation {
-  DaemonUnresponsive {
+fn build_cache_missing_phase_observation(phase: String) -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
+  gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive {
     detail: join(
       [
         "the build-cache ensure cannot report an outcome: ",
@@ -504,7 +464,7 @@ fn build_cache_missing_phase_observation(phase: String) -> BuildCacheDaemonObser
         " was not run, and an absent phase is never read as a silent success",
       ],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -512,7 +472,7 @@ fn build_cache_op_blocked_detail(op: BuildCacheEnsureOp, reason: String) -> Stri
   join(
     [
       "the build-cache ensure could not run ",
-      shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+      gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: op.argv)),
       " on the host: ",
       reason,
     ],
@@ -522,16 +482,16 @@ fn build_cache_op_blocked_detail(op: BuildCacheEnsureOp, reason: String) -> Stri
 
 fn build_cache_read_back_observation(
   read_back: BuildCacheHostRunOutcome,
-  placement: BuildCacheServerPlacement,
-) -> BuildCacheDaemonObservation {
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
+) -> gunbc.build_cache.build_cache_provision_verdict.BuildCacheDaemonObservation {
   match read_back {
     CouldNotRun { phase: p, reason: r } =>
-      DaemonUnresponsive { detail: build_cache_blocked_detail(phase: p, reason: r) as NonEmptyStr }
+      gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_blocked_detail(phase: p, reason: r) as std.types.NonEmptyStr }
     Ran { observed: o } =>
       if o.exit_code == 0 {
-        DaemonStatsOk { stats_line: build_cache_merged_capture(observed: o), placement: placement }
+        gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: build_cache_merged_capture(observed: o), placement: placement }
       } else {
-        DaemonUnresponsive { detail: build_cache_exit_detail(observed: o) as NonEmptyStr }
+        gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: build_cache_exit_detail(observed: o) as std.types.NonEmptyStr }
       }
   }
 }
@@ -545,41 +505,41 @@ fn build_cache_failure_detail(op: BuildCacheEnsureOp, observed: BuildCacheHostRu
     [
       build_cache_exit_detail(observed: observed),
       "; the first operation that failed was ",
-      shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+      gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: op.argv)),
     ],
     "",
   )
 }
 
-fn build_cache_digest_refusal_detail(op: BuildCacheEnsureOp, refusal: VerifiedBinaryInstallRefusal) -> String {
+fn build_cache_digest_refusal_detail(op: BuildCacheEnsureOp, refusal: gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal) -> String {
   match refusal {
-    Unverifiable { observed_line: line } =>
+    gunbc.host.verified_binary_install.Unverifiable { observed_line: line } =>
       join(
         [
           "the build-cache ensure refused to install: ",
-          verified_binary_install_refusal_message(refusal: refusal),
+          gunbc.host.verified_binary_install.verified_binary_install_refusal_message(refusal: refusal),
           "; the sha256sum line read from the download was quoted verbatim above because a malformed line ",
           "is itself the evidence; the verification step was ",
-          shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+          gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: op.argv)),
           ", and nothing was extracted, moved into ",
-          sccache_installed_binary_path,
+          extdeps.cache.sccache.sccache_installed_binary_path,
           ", or made executable",
         ],
         "",
       )
-    DigestMismatch { observed: observed, expected: expected } =>
+    gunbc.host.verified_binary_install.DigestMismatch { observed: observed, expected: expected } =>
       join(
         [
           "the build-cache ensure refused to install: ",
-          verified_binary_install_refusal_message(refusal: refusal),
+          gunbc.host.verified_binary_install.verified_binary_install_refusal_message(refusal: refusal),
           "; the pinned release digest is ",
           expected.hex as String,
           " and the download reported ",
           observed.hex as String,
           "; the verification step was ",
-          shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+          gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: op.argv)),
           ", and nothing was extracted, moved into ",
-          sccache_installed_binary_path,
+          extdeps.cache.sccache.sccache_installed_binary_path,
           ", or made executable",
         ],
         "",
@@ -588,11 +548,11 @@ fn build_cache_digest_refusal_detail(op: BuildCacheEnsureOp, refusal: VerifiedBi
       join(
         [
           "the build-cache ensure refused to install: ",
-          verified_binary_install_refusal_message(refusal: refusal),
+          gunbc.host.verified_binary_install.verified_binary_install_refusal_message(refusal: refusal),
           "; the install plan was ",
-          shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+          gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: op.argv)),
           ", and nothing was fetched, extracted, moved into ",
-          sccache_installed_binary_path,
+          extdeps.cache.sccache.sccache_installed_binary_path,
           ", or made executable",
         ],
         "",
