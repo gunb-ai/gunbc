@@ -2,7 +2,7 @@ module v2.std.node
 
 import v2.std.compilers.lowered_shape { LoweredShape }
 import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_snoc_item, collection_concat_shape, collection_count_shape, collection_map_shape, list_sort_by_key }
+import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_snoc_item, length, list_at_optional, collection_concat_shape, collection_count_shape, collection_map_shape, list_sort_by_key }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.occurrence_identity {
   NodeOccurrenceIdentity,
@@ -157,6 +157,7 @@ type CoreEdgeLabel
   | BodyTermLoweredEdge { seal: BodyTermLoweredSeal }
   | MatchArmScopeExitEdge
   | ConstantMemberEdge
+  | PendingOwnerReferenceEdge
 
 type BodyTermLoweredSeal sole_constructor {
   shape: LoweredShape,
@@ -233,6 +234,7 @@ fn core_edge_labels() -> List<CoreEdgeLabel> {
     MapLiteralEntriesEdge,
     MatchArmScopeExitEdge,
     ConstantMemberEdge,
+    PendingOwnerReferenceEdge,
   ]
 }
 
@@ -270,6 +272,7 @@ fn core_edge_label_canonical_symbol(marker: CoreEdgeLabel) -> Symbol {
     BodyTermLoweredEdge { seal: _ } => ^core_body_term_lowered_edge
     MatchArmScopeExitEdge => ^core_match_arm_scope_exit_edge
     ConstantMemberEdge => ^core_constant_member_edge
+    PendingOwnerReferenceEdge => ^core_pending_owner_reference_edge
   }
 }
 type EdgeDeclaration = DeclaresAt { occurrence: NodeOccurrenceIdentity } | NotADeclaration
@@ -2743,4 +2746,104 @@ fn algebra_empty_conj() -> Node {
   Node { kind: TypeNode { connective: Conj }, children: [],
  occurrence_id: OccurrenceSynthetic
 }
+}
+
+type PendingOwnerSite
+  = ArmNameSite
+  | NestedConstructorSite
+
+fn pending_owner_site_atom(site: PendingOwnerSite) -> Node {
+  match site {
+    ArmNameSite => node_synthetic(kind: TypeNode { connective: Atom { identity: ^pending_owner_arm_name_site } }, children: [])
+    NestedConstructorSite => node_synthetic(kind: TypeNode { connective: Atom { identity: ^pending_owner_nested_constructor_site } }, children: [])
+  }
+}
+
+fn pending_owner_reference_node(site: PendingOwnerSite, authored: Symbol, occurrence_id: NodeOccurrenceIdentity) -> Node {
+  node_with_occurrence_id(
+    kind: TypeNode { connective: Conj },
+    children: [
+      core_edge(
+        marker: PendingOwnerReferenceEdge,
+        target: node_synthetic(
+          kind: TypeNode { connective: Conj },
+          children: [
+            Edge { label: Positional, target: pending_owner_site_atom(site: site), declaration: NotADeclaration },
+            Edge { label: Positional, target: node_synthetic(kind: TypeNode { connective: Atom { identity: authored } }, children: []), declaration: NotADeclaration }
+          ]
+        )
+      )
+    ],
+    occurrence_id: occurrence_id
+  )
+}
+
+fn pending_owner_marker_target(node: Node) -> Optional<Node> {
+  match node.kind {
+    TypeNode { connective: Conj } =>
+      fold(node.children, init: optional_absent(), f: fn(acc, e) {
+        match acc {
+          Present { value: _ } => acc
+          Absent =>
+            if edge_is_core(e: e, marker: PendingOwnerReferenceEdge) {
+              optional_present(value: e.target)
+            } else {
+              optional_absent()
+            }
+        }
+      })
+    TypeNode { connective: _ } => optional_absent()
+    ComputationNode { behavior: _ } => optional_absent()
+  }
+}
+
+fn pending_owner_reference_site_optional(node: Node) -> Optional<PendingOwnerSite> {
+  match pending_owner_marker_target(node: node) {
+    Absent => optional_absent()
+    Present { value: marker } =>
+      if length(xs: marker.children) != 2 then
+        optional_absent()
+      else
+        match list_at_optional(xs: marker.children, index: 0) {
+          Present { value: Edge { label: _, target: site_atom, declaration: _ } } =>
+            match site_atom.kind {
+              TypeNode { connective: Atom { identity: ^pending_owner_arm_name_site } } =>
+                match pending_owner_reference_authored(node: node) {
+                  Present { value: _ } => optional_present(value: ArmNameSite)
+                  Absent => optional_absent()
+                }
+              TypeNode { connective: Atom { identity: ^pending_owner_nested_constructor_site } } =>
+                match pending_owner_reference_authored(node: node) {
+                  Present { value: _ } => optional_present(value: NestedConstructorSite)
+                  Absent => optional_absent()
+                }
+              TypeNode { connective: _ } => optional_absent()
+              ComputationNode { behavior: _ } => optional_absent()
+            }
+          Absent => optional_absent()
+        }
+  }
+}
+
+fn pending_owner_reference_authored(node: Node) -> Optional<Symbol> {
+  match pending_owner_marker_target(node: node) {
+    Absent => optional_absent()
+    Present { value: marker } =>
+      match list_at_optional(xs: marker.children, index: 1) {
+        Present { value: Edge { label: _, target: authored_atom, declaration: _ } } =>
+          match authored_atom.kind {
+            TypeNode { connective: Atom { identity: authored } } => optional_present(value: authored)
+            TypeNode { connective: _ } => optional_absent()
+            ComputationNode { behavior: _ } => optional_absent()
+          }
+        Absent => optional_absent()
+      }
+  }
+}
+
+fn pending_owner_reference_optional(node: Node) -> Bool {
+  match pending_owner_reference_site_optional(node: node) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }

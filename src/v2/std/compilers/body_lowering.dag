@@ -500,7 +500,12 @@ fn match_arm_view(arm: Node) -> Outcome<MatchArmView> {
                 if edge_is_core(e: p, marker: MatchArmPatternEdge) && edge_is_core(e: b, marker: MatchArmBodyEdge) {
                   match operand_slot_of(n: b.target) {
                     ResidueOperand { node: r } => view_refusal(reason: ^body_view_operand_residue, at: r)
-                    WholeOperand { node: body } => outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
+                    WholeOperand { node: body } =>
+                      if v2.std.node.pending_owner_reference_optional(node: p.target) {
+                        view_refusal(reason: ^body_view_pending_owner_reference_unadmitted, at: p.target)
+                      } else {
+                        outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
+                      }
                   }
                 } else {
                   view_refusal(reason: ^body_view_match_arm_malformed, at: arm)

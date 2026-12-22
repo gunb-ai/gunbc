@@ -3491,6 +3491,90 @@ fn infer_match_frontier(node: Node, cd: Diagnostics, advisories: Diagnostics) ->
   }
 }
 
+fn infer_scrutinee_variant_path(coproduct: InferMatchCoproduct, authored: Symbol) -> Optional<QualifiedName> {
+  match infer_match_variant_payload(variants: coproduct.variants, tag: authored) {
+    Absent => optional_absent()
+    Present { value: _ } => optional_present(value: v2.std.qualified_name.qualified_name_snoc(qn: coproduct.path, segment: authored))
+  }
+}
+
+fn infer_pending_owner_not_a_variant_diagnostic(arm: Node, authored: Symbol) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_reason_pending_owner_reference_not_a_variant,
+    at: node_locus(node: arm),
+    correction: Unavailable { reason: UserInputBoundary }
+  }
+}
+
+fn infer_pending_owner_undecided_diagnostic(arm: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_reason_pending_owner_reference_undecided,
+    at: node_locus(node: arm),
+    correction: Unavailable { reason: UserInputBoundary }
+  }
+}
+
+fn infer_arm_pattern_replaced_edges(edges: List<Edge>, pat: Node) -> List<Edge> {
+  fold(edges, init: Empty, f: fn(acc, e) {
+    list_snoc_item(
+      xs: acc,
+      item: if edge_is_core(e: e, marker: MatchArmPatternEdge) {
+        Edge { label: e.label, target: pat, declaration: e.declaration }
+      } else {
+        e
+      }
+    )
+  })
+}
+
+fn infer_admit_pending_owner_arm(arm: Node, coproduct: InferMatchCoproduct) -> Outcome<Node> {
+  match find_core_child(root: arm, marker: MatchArmPatternEdge) {
+    Rejected { diagnostics: _ } => outcome_accepted(value: arm)
+    Accepted { value: pat, diagnostics: _ } =>
+      if !v2.std.node.pending_owner_reference_optional(node: pat) {
+        outcome_accepted(value: arm)
+      } else {
+        match v2.std.node.pending_owner_reference_site_optional(node: pat) {
+          Present { value: v2.std.node.NestedConstructorSite } =>
+            outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+          Present { value: v2.std.node.ArmNameSite } =>
+            match v2.std.node.pending_owner_reference_authored(node: pat) {
+              Absent => outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+              Present { value: authored } =>
+                match infer_scrutinee_variant_path(coproduct: coproduct, authored: authored) {
+                  Absent => outcome_rejected(infer_pending_owner_not_a_variant_diagnostic(arm: arm, authored: authored))
+                  Present { value: path } =>
+                    outcome_accepted(
+                      value: node_rebuild(
+                        n: arm,
+                        children: infer_arm_pattern_replaced_edges(
+                          edges: arm.children,
+                          pat: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: OccurrenceSynthetic)
+                        )
+                      )
+                    )
+                }
+            }
+          Absent => outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+        }
+      }
+  }
+}
+
+fn infer_admit_pending_owner_arms(arms: List<Node>, coproduct: InferMatchCoproduct) -> Outcome<List<Node>> {
+  fold(arms, init: outcome_accepted(value: Empty), f: fn(acc, arm) {
+    match acc {
+      Rejected { diagnostics: r } => Rejected { diagnostics: r }
+      Accepted { value: xs, diagnostics: d } =>
+        match infer_admit_pending_owner_arm(arm: arm, coproduct: coproduct) {
+          Rejected { diagnostics: r } => Rejected { diagnostics: diagnostics_merge(outer: d, inner: r) }
+          Accepted { value: admitted, diagnostics: ad } =>
+            Accepted { value: list_snoc_item(xs: xs, item: admitted), diagnostics: diagnostics_merge(outer: d, inner: ad) }
+        }
+    }
+  })
+}
+
 fn infer_match_coproduct_rows(
   node: Node,
   arms: List<Node>,
@@ -3502,7 +3586,10 @@ fn infer_match_coproduct_rows(
   expected: Optional<Node>,
   rigid_binders: List<Symbol>
 ) -> Outcome<InferredFacts> {
-  match fold(arms, init: Accepted { value: Empty, diagnostics: None }, f: fn(acc, arm) {
+  bind_outcome(
+    o: infer_admit_pending_owner_arms(arms: arms, coproduct: coproduct),
+    f: fn(admitted_arms) {
+  match fold(admitted_arms, init: Accepted { value: Empty, diagnostics: None }, f: fn(acc, arm) {
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
       Accepted { value: rows, diagnostics: d } =>
@@ -3559,6 +3646,8 @@ fn infer_match_coproduct_rows(
       }
       }
   }
+  }
+  )
 }
 
 fn infer_coproduct_catch_all_binder_widening_over_a_nullary(

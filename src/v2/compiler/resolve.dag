@@ -2631,17 +2631,70 @@ fn resolve_sole_declared_payload_path(ctx: ResolveContext, paths: List<Qualified
   }
 }
 
-fn resolve_pattern_node_walk(ctx: ResolveContext, pat: Node) -> ResolveNodeWalk {
+fn resolve_pattern_node_walk(ctx: ResolveContext, pat: Node, defer_unbound: Optional<v2.std.node.PendingOwnerSite>) -> ResolveNodeWalk {
   if is_wildcard_pattern(pattern: pat) {
     ResolveWalkAccepted { value: pat, diagnostics: None, bindings: [], dependencies: [] }
   } else {
     match construct_tag_optional(n: pat) {
-      Absent => resolve_node_walk(ctx: ctx, n: pat)
+      Absent =>
+        match resolve_pattern_unbound_bare_atom_pending(ctx: ctx, pat: pat, site: defer_unbound) {
+          Present { value: deferred } => deferred
+          Absent => resolve_node_walk(ctx: ctx, n: pat)
+        }
       Present { value: reference } =>
         resolve_construct_walk(ctx: ctx, n: pat, reference: reference, field: fn(e, _) {
-          resolve_pattern_node_walk(ctx: ctx, pat: e.target)
+          resolve_pattern_node_walk(
+            ctx: ctx,
+            pat: e.target,
+            defer_unbound: nested_owner_site(defer_unbound: defer_unbound)
+          )
         })
     }
+  }
+}
+
+fn nested_owner_site(defer_unbound: Optional<v2.std.node.PendingOwnerSite>) -> Optional<v2.std.node.PendingOwnerSite> {
+  match defer_unbound {
+    Present { value: _ } => optional_present(value: v2.std.node.NestedConstructorSite)
+    Absent => optional_absent()
+  }
+}
+
+fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: Node, site: Optional<v2.std.node.PendingOwnerSite>) -> Optional<ResolveNodeWalk> {
+  match site {
+    Absent => optional_absent()
+    Present { value: pending_site } =>
+      match pat.kind {
+        TypeNode { connective: Atom { identity: authored } } =>
+          if length(xs: pat.children) != 0 then
+            optional_absent()
+          else
+            match resolve_node_walk(ctx: ctx, n: pat) {
+              ResolveWalkRefused { first: NonEmptyDiagnostics { head: Diagnostic { reason: ^resolve_reason_unbound_symbol, at: _, correction: _ }, tail: _ }, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
+                optional_present(
+                  value: ResolveWalkAccepted {
+                    value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: OccurrenceSynthetic),
+                    diagnostics: None,
+                    bindings: [],
+                    dependencies: []
+                  }
+                )
+              _ => optional_absent()
+            }
+        TypeNode { connective: _ } => optional_absent()
+        ComputationNode { behavior: _ } => optional_absent()
+      }
+  }
+}
+
+fn resolve_pattern_atom_defers_to_scrutinee(ctx: ResolveContext, pat: Node) -> Bool {
+  match resolve_pattern_unbound_bare_atom_pending(
+    ctx: ctx,
+    pat: pat,
+    site: optional_present(value: v2.std.node.ArmNameSite)
+  ) {
+    Present { value: _ } => true
+    Absent => false
   }
 }
 
@@ -3265,7 +3318,7 @@ fn resolve_match_arm_walk(ctx: ResolveContext, arm: Node) -> ResolveNodeWalk {
           resolve_catch_all_binder_read_gate(
             ctx: ctx,
             pat: pat,
-            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty()))
+            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat) then frame_binders_empty() else resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty()))
           )
       }
       }
@@ -3327,8 +3380,10 @@ fn resolve_candidate_is_value(ctx: ResolveContext, candidate: LexicalBindingCand
 fn resolve_catch_all_binder_read_gate(ctx: ResolveContext, pat: Node, walk: ResolveNodeWalk) -> ResolveNodeWalk {
   match walk {
     ResolveWalkRefused { first: _first, rest: _, observation: _, partial: _, partial_dependencies: _ } => walk
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: bindings, dependencies: _ } =>
-      if any(xs: pattern_binders(ctx: ctx, pat: pat), predicate: fn(c) {
+    ResolveWalkAccepted { value: resolved_pat, diagnostics: _, bindings: bindings, dependencies: _ } =>
+      if v2.std.node.pending_owner_reference_optional(node: resolved_pat) {
+        walk
+      } else if any(xs: pattern_binders(ctx: ctx, pat: pat), predicate: fn(c) {
         match c.site {
           ArmPatternBinderSite => !resolve_binder_site_read(site: c.atom.occurrence_id, bindings: bindings)
           FieldBinderSite { pattern: _pattern, field: _ } => false
@@ -3382,7 +3437,11 @@ fn resolve_match_arm_admitted(ctx: ResolveContext, arm: Node, pat: Node, fb: Fra
       w: acc,
       e: e,
       r: if edge_is_core(e: e, marker: MatchArmPatternEdge) {
-        resolve_pattern_node_walk(ctx: arm_ctx, pat: e.target)
+        resolve_pattern_node_walk(
+          ctx: arm_ctx,
+          pat: e.target,
+          defer_unbound: optional_present(value: v2.std.node.ArmNameSite)
+        )
       } else if bind_carries_arm_scope_exit(n: e.target) {
         resolve_arm_scope_exit_bind(arm_ctx: arm_ctx, outer_ctx: ctx, n: e.target)
       } else {
