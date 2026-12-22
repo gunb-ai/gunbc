@@ -1,6 +1,6 @@
 module gunbc.http_ingress
 
-import std.types { Int, List, String, Bool, NonEmptyStr, CommitSha }
+import std.types { Int, List, String, Bool, NonEmptyStr, CommitSha, FilePath }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, declaration_ref_eq }
 import std.measure { ByteSize, byte_size_count, Millisecond, millisecond, millisecond_count }
@@ -100,6 +100,39 @@ type HttpIngressBinding {
   cpu_limit: Millisecond
   wall_limit: Millisecond
   answered_before_evaluation: List<HttpIngressPreEvaluationRoute>
+  probe_instance_root: FilePath?
+}
+
+fn http_ingress_probe_root_text(b: HttpIngressBinding) -> String {
+  match b.probe_instance_root {
+    Present { value: root } => root as String
+    Absent => "the fact plan refused this boot: no probe instance root was bound"
+  }
+}
+
+fn http_ingress_binds_probe_root(b: HttpIngressBinding) -> Bool {
+  match b.probe_instance_root {
+    Present { value: root } => (root as String) != ""
+    Absent => false
+  }
+}
+
+fn http_ingress_admission_with_probe_root(admission: HttpIngressAdmission, root: FilePath) -> HttpIngressAdmission {
+  match admission {
+    HttpIngressRefused { reason: r } => HttpIngressRefused { reason: r }
+    HttpIngressBound { binding: b } => HttpIngressBound { binding: HttpIngressBinding {
+      handler: b.handler,
+      listener: b.listener,
+      release_revision: b.release_revision,
+      head_limit: b.head_limit,
+      body_limit: b.body_limit,
+      read_timeout: b.read_timeout,
+      cpu_limit: b.cpu_limit,
+      wall_limit: b.wall_limit,
+      answered_before_evaluation: b.answered_before_evaluation,
+      probe_instance_root: Present { value: root },
+    } }
+  }
 }
 
 type HttpIngressAdmission
@@ -139,6 +172,7 @@ fn http_ingress_binding(
                 cpu_limit: cpu,
                 wall_limit: wall,
                 answered_before_evaluation: [],
+                probe_instance_root: none,
               } }
             }
         }
@@ -201,10 +235,12 @@ type HttpIngressRequestFact
   | IngressFactReleaseRevision
   | IngressFactPeerUser
   | IngressFactRequestHeaders
+  | IngressFactProbeInstanceRoot
 
 data http_ingress_request_facts: List<HttpIngressRequestFact> = [
   IngressFactMethod, IngressFactPath, IngressFactBody, IngressFactTailscaleIdentity,
   IngressFactAuthorization, IngressFactReleaseRevision, IngressFactPeerUser, IngressFactRequestHeaders,
+  IngressFactProbeInstanceRoot,
 ]
 
 fn http_ingress_fact_name(f: HttpIngressRequestFact) -> String {
@@ -217,6 +253,7 @@ fn http_ingress_fact_name(f: HttpIngressRequestFact) -> String {
     IngressFactReleaseRevision => "release_revision"
     IngressFactPeerUser => "peer_user"
     IngressFactRequestHeaders => "request_headers"
+    IngressFactProbeInstanceRoot => "probe_instance_root"
   }
 }
 
@@ -245,6 +282,12 @@ fn http_ingress_plan_from(b: HttpIngressBinding, declared: List<String>, acc: Li
                 http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
               } else {
                 HttpIngressFactsRefused { reason: "handler declares `peer_user`, but only a unix-socket listener attests a peer" }
+              }
+            IngressFactProbeInstanceRoot =>
+              if http_ingress_binds_probe_root(b: b) {
+                http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
+              } else {
+                HttpIngressFactsRefused { reason: "handler declares `probe_instance_root`, but this boot bound no probe instance root; the production admit never carries one" }
               }
             _ => http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
           }
@@ -302,6 +345,7 @@ fn http_ingress_answering_before_evaluation(admission: HttpIngressAdmission, rou
           cpu_limit: b.cpu_limit,
           wall_limit: b.wall_limit,
           answered_before_evaluation: concat(b.answered_before_evaluation, routes),
+          probe_instance_root: b.probe_instance_root,
         } }
       }
   }
@@ -386,6 +430,7 @@ fn http_ingress_argument(f: HttpIngressRequestFact, b: HttpIngressBinding, head:
     IngressFactReleaseRevision => HttpIngressTextArgument { name: name, value: b.release_revision as String }
     IngressFactPeerUser => HttpIngressTextArgument { name: name, value: peer_user }
     IngressFactRequestHeaders => HttpIngressHeadersArgument { name: name, value: http_ingress_request_headers(head: head) }
+    IngressFactProbeInstanceRoot => HttpIngressTextArgument { name: name, value: http_ingress_probe_root_text(b: b) }
   }
 }
 
