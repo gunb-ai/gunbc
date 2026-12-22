@@ -1,22 +1,20 @@
 module test.claim.long.where_refinement_enforcement_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_advisory_rows,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-
+import std.types { Int }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
+  cmp_eq,
   inline_fixture_module,
+  measure_occurrences,
+  row_count,
   row_refused,
   row_with_emitted_text,
+  rows_all,
+  selector_classes,
+  severity_advisory,
+  severity_blocking,
   single_module_fixture
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -147,14 +145,6 @@ fn w_depth2_wrong_base_type_data_init_red() -> RunnerFixtureManifest {
 
 fn w_depth2_wrong_base_type_data_init_green() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module whereref_depth2_data_init_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ndata d: S2 = \"ok\"\n"))
-}
-
-fn depth_wrong_base_type_mismatch_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
 }
 
 fn w_wrong_kind_literal_int_pred_data_init_red() -> RunnerFixtureManifest {
@@ -291,25 +281,49 @@ test data where_refinement_depth2_wrong_base_type_data_init_refuses: CompileFixt
 test data where_refinement_depth2_wrong_base_type_data_init_accepts: CompileFixtureRow =
   row_with_emitted_text(w_depth2_wrong_base_type_data_init_green(), "src/whereref_depth2_data_init_green.rs", [], [])
 
-test fn where_refinement_depth2_wrong_base_type_record_field_pins_type_mismatch_cause() -> Bool {
-  depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_wrong_base_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype Box { s: S2 }\ndata b: Box = Box { s: 0 }\n") == 1
-  && depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_wrong_base_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype Box { s: S2 }\ndata b: Box = Box { s: \"ok\" }\n") == 0
+fn type_mismatch_blocking_row(source: String) -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(content: source)),
+    selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()),
+    cmp_eq(),
+    1,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn where_refinement_depth3_wrong_base_type_record_field_pins_type_mismatch_cause() -> Bool {
-  depth_wrong_base_type_mismatch_count(source: "module whereref_depth3_wrong_base_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype S3 = S2 where brand(\"S3\")\ntype Box { s: S3 }\ndata b: Box = Box { s: 0 }\n") == 1
-  && depth_wrong_base_type_mismatch_count(source: "module whereref_depth3_wrong_base_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype S3 = S2 where brand(\"S3\")\ntype Box { s: S3 }\ndata b: Box = Box { s: \"ok\" }\n") == 0
+fn type_mismatch_absent_row(source: String) -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(content: source)),
+    selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()),
+    cmp_eq(),
+    0,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn where_refinement_depth2_wrong_base_type_call_arg_pins_type_mismatch_cause() -> Bool {
-  depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_callarg_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\nfn takes(x: S2) -> Bool { true }\nfn bad() -> Bool { takes(x: 0) }\n") == 1
-  && depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_callarg_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\nfn takes(x: S2) -> Bool { true }\nfn ok() -> Bool { takes(x: \"hello\") }\n") == 0
-}
+test data where_refinement_depth2_wrong_base_type_record_field_pins_type_mismatch_cause: CompileFixtureRow =
+  rows_all(rows: [
+    type_mismatch_blocking_row(source: "module whereref_depth2_wrong_base_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype Box { s: S2 }\ndata b: Box = Box { s: 0 }\n"),
+    type_mismatch_absent_row(source: "module whereref_depth2_wrong_base_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype Box { s: S2 }\ndata b: Box = Box { s: \"ok\" }\n"),
+  ])
 
-test fn where_refinement_depth2_wrong_base_type_data_init_pins_type_mismatch_cause() -> Bool {
-  depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_data_init_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ndata d: S2 = 0\n") == 1
-  && depth_wrong_base_type_mismatch_count(source: "module whereref_depth2_data_init_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ndata d: S2 = \"ok\"\n") == 0
-}
+test data where_refinement_depth3_wrong_base_type_record_field_pins_type_mismatch_cause: CompileFixtureRow =
+  rows_all(rows: [
+    type_mismatch_blocking_row(source: "module whereref_depth3_wrong_base_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype S3 = S2 where brand(\"S3\")\ntype Box { s: S3 }\ndata b: Box = Box { s: 0 }\n"),
+    type_mismatch_absent_row(source: "module whereref_depth3_wrong_base_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ntype S3 = S2 where brand(\"S3\")\ntype Box { s: S3 }\ndata b: Box = Box { s: \"ok\" }\n"),
+  ])
+
+test data where_refinement_depth2_wrong_base_type_call_arg_pins_type_mismatch_cause: CompileFixtureRow =
+  rows_all(rows: [
+    type_mismatch_blocking_row(source: "module whereref_depth2_callarg_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\nfn takes(x: S2) -> Bool { true }\nfn bad() -> Bool { takes(x: 0) }\n"),
+    type_mismatch_absent_row(source: "module whereref_depth2_callarg_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\nfn takes(x: S2) -> Bool { true }\nfn ok() -> Bool { takes(x: \"hello\") }\n"),
+  ])
+
+test data where_refinement_depth2_wrong_base_type_data_init_pins_type_mismatch_cause: CompileFixtureRow =
+  rows_all(rows: [
+    type_mismatch_blocking_row(source: "module whereref_depth2_data_init_red\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ndata d: S2 = 0\n"),
+    type_mismatch_absent_row(source: "module whereref_depth2_data_init_green\ntype S1 = String where string_non_empty\ntype S2 = S1 where brand(\"S2\")\ndata d: S2 = \"ok\"\n"),
+  ])
 
 test data where_refinement_wrong_kind_literal_int_pred_data_init_refuses: CompileFixtureRow =
   row_refused(w_wrong_kind_literal_int_pred_data_init_red(), "src/whereref_wrongkind_int_pred_red.rs")
@@ -329,35 +343,33 @@ test data where_refinement_wrong_kind_literal_direct_return_refuses: CompileFixt
 test data where_refinement_wrong_kind_literal_direct_return_accepts: CompileFixtureRow =
   row_with_emitted_text(w_wrong_kind_literal_direct_return_green(), "src/whereref_wrongkind_return_green.rs", [], [])
 
-fn where_refinement_advisory_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(
-        rows: census_advisory_rows(
-          rows: census_rows_of_class(rows: rows, wanted: "WhereRefinementUnenforced")
-        )
-      )
-    CensusNotRunnable { cause: _ } => -1
-  }
+fn where_refinement_advisory_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(content: source)),
+    selector_classes(classes: ["WhereRefinementUnenforced"], severity: severity_advisory()),
+    cmp_eq(),
+    k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn where_refinement_lower_hex_40_implies_non_empty_credits_evidence() -> Bool {
-  where_refinement_advisory_count(
-    source: "module whereref_minlen_implies\nimport std.types { NonEmptyStr }\ntype Sha1Hex = String where lower_hex_40\nfn f(h: Sha1Hex) -> NonEmptyStr { h as NonEmptyStr }\n"
-  ) == 0
-}
+test data where_refinement_lower_hex_40_implies_non_empty_credits_evidence: CompileFixtureRow =
+  where_refinement_advisory_row(
+    source: "module whereref_minlen_implies\nimport std.types { NonEmptyStr }\ntype Sha1Hex = String where lower_hex_40\nfn f(h: Sha1Hex) -> NonEmptyStr { h as NonEmptyStr }\n",
+    k: 0,
+  )
 
-test fn where_refinement_bare_string_at_non_empty_stays_advisory() -> Bool {
-  where_refinement_advisory_count(
-    source: "module whereref_minlen_bare\nimport std.types { NonEmptyStr }\nfn f(s: String) -> NonEmptyStr { s as NonEmptyStr }\n"
-  ) == 1
-}
+test data where_refinement_bare_string_at_non_empty_stays_advisory: CompileFixtureRow =
+  where_refinement_advisory_row(
+    source: "module whereref_minlen_bare\nimport std.types { NonEmptyStr }\nfn f(s: String) -> NonEmptyStr { s as NonEmptyStr }\n",
+    k: 1,
+  )
 
-test fn where_refinement_exact_length_predicate_is_not_a_min_length_demander() -> Bool {
-  where_refinement_advisory_count(
-    source: "module whereref_minlen_failopen_control\ntype Hex128 = String where lower_hex_128\ntype Hex64 = String where lower_hex_64\nfn f(h: Hex128) -> Hex64 { h as Hex64 }\n"
-  ) == 1
-}
+test data where_refinement_exact_length_predicate_is_not_a_min_length_demander: CompileFixtureRow =
+  where_refinement_advisory_row(
+    source: "module whereref_minlen_failopen_control\ntype Hex128 = String where lower_hex_128\ntype Hex64 = String where lower_hex_64\nfn f(h: Hex128) -> Hex64 { h as Hex64 }\n",
+    k: 1,
+  )
 
 test data where_refinement_min_length_implication_does_not_relax_literal_refusal: CompileFixtureRow =
   row_refused(w_non_empty_string_cast_literal_red(), "src/whereref_nonempty_cast_red.rs")
