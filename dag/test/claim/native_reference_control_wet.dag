@@ -1,0 +1,115 @@
+module test.claim.native_reference_control_wet
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.algebra { Cons, Empty, FreeSemigroup, string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessObservation, ProcessRan, ProcessNotSpawned, process_observation }
+import gunbc.command_runner { run_shell_command_observe_outcome }
+import v2.cli.reference_check { reference_check_holds_head, reference_check_refused_head }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
+data check_references_verb: String = "check-references"
+data source_root_flag: String = "--source-root"
+data live_dag_root: String = "dag"
+data live_v2_root: String = "src/v2"
+data holds_root: String = "fixtures/annotation_reference_holds/dag"
+data refused_root: String = "fixtures/annotation_reference_refused/dag"
+data holds_count_line: String = "6 marked reference(s), 6 resolved"
+data refused_count_line: String = "6 marked reference(s), 1 resolved"
+data admitted_exit: Int = 0
+data door_refusal_exit: Int = 1
+data not_spawned_exit: Int = 127
+data finding_no_such_declaration: String = "#gunbc.annotation_reference_home::NoSuchDeclaration: no such declaration"
+data finding_no_such_field: String = "#gunbc.annotation_reference_home::AnnotationReferenceHome::no_such_field: the declaration has no such field"
+data finding_module_not_read: String = "#gunbc.annotation_reference_no_such_module::Anything: cited module not read:"
+data finding_contested: String = "#gunbc.annotation_reference_contested::AnnotationReferenceTwin: contested between"
+data finding_type_parameter: String = "#gunbc.annotation_reference_home::AnnotationReferenceBox::<T>: UnsupportedTarget"
+data finding_malformed_coordinate: String = "#gunbc.annotation_reference_home: malformed coordinate"
+data planted_absent_finding: String = "#gunbc.annotation_reference_home::PlantedDeclarationThatDoesNotExist: no such finding"
+
+fn door_program() -> ProgramIdentity = uncataloged_program(invocation: door_binary as NonEmptyStr)
+
+fn check_references_argv(root: String) -> ArgvCommand {
+  argv_command(
+    program: door_program(),
+    arguments: [check_references_verb, source_root_flag, root]
+  )
+}
+
+fn live_roots_argv() -> ArgvCommand {
+  argv_command(
+    program: door_program(),
+    arguments: [check_references_verb, source_root_flag, live_dag_root, source_root_flag, live_v2_root]
+  )
+}
+
+fn door_run(argv: ArgvCommand) -> ProcessObservation {
+  match run_shell_command_observe_outcome(command: argv, transport: LocalExec) {
+    ProcessRan { observation: observation } => observation
+    ProcessNotSpawned { program: _, cause: _ } =>
+      process_observation(exit_code: not_spawned_exit, stdout: "", stderr: "the built door did not spawn")
+  }
+}
+
+fn live_roots_run() -> ProcessObservation = door_run(argv: live_roots_argv())
+
+fn holds_run() -> ProcessObservation = door_run(argv: check_references_argv(root: holds_root))
+
+fn refused_run() -> ProcessObservation = door_run(argv: check_references_argv(root: refused_root))
+
+test fn the_live_governed_roots_resolve_every_marked_reference() -> Bool {
+  let run = live_roots_run()
+  run.exit_code == admitted_exit
+    && run.stdout.starts_with(prefix: reference_check_holds_head())
+    && string_contains(s: run.stdout, pattern: " marked reference(s), ")
+}
+
+test fn the_holding_fixture_resolves_every_marker() -> Bool {
+  let run = holds_run()
+  run.exit_code == admitted_exit
+    && run.stdout.starts_with(prefix: reference_check_holds_head())
+    && string_contains(s: run.stdout, pattern: holds_count_line)
+}
+
+test fn the_refusing_fixture_resolves_only_its_one_good_marker() -> Bool {
+  let run = refused_run()
+  run.exit_code == door_refusal_exit
+    && run.stdout.starts_with(prefix: reference_check_refused_head())
+    && string_contains(s: run.stdout, pattern: refused_count_line)
+}
+
+test fn a_missing_declaration_is_reported_at_its_marker_by_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_no_such_declaration)
+}
+
+test fn a_missing_field_is_reported_as_a_field_by_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_no_such_field)
+}
+
+test fn an_unread_module_carries_the_readers_cause_on_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_module_not_read)
+}
+
+test fn a_contested_name_is_never_a_silent_pick_on_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_contested)
+}
+
+test fn a_type_parameter_is_unsupported_not_a_missing_field_on_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_type_parameter)
+}
+
+test fn a_malformed_coordinate_is_reported_on_the_built_door() -> Bool {
+  string_contains(s: refused_run().stdout, pattern: finding_malformed_coordinate)
+}
+
+test fn a_planted_finding_is_not_accepted_and_a_refusal_is_never_a_hold() -> Bool {
+  let refused = refused_run()
+  let holds = holds_run()
+  !string_contains(s: refused.stdout, pattern: planted_absent_finding)
+    && !holds.stdout.starts_with(prefix: reference_check_refused_head())
+    && !refused.stdout.starts_with(prefix: reference_check_holds_head())
+    && refused.exit_code != holds.exit_code
+}
