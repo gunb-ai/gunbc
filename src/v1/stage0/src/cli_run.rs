@@ -12771,13 +12771,7 @@ fn load_entry_from_binary_slice(
 > {
     let resolve_started = std::time::Instant::now();
     let session = EntrySession::per_entry(source_roots);
-    let scope = resolved_program_store::binary_slice_scope(
-        crate::closure_identity::carried_compiler_identity(),
-        source_roots,
-        &session.admission_identity(),
-        entry_file,
-        functions,
-    );
+    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
     if let Some(root) = resolved_program_store_root {
         match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
             resolved_program_store::Lookup::Hit {
@@ -12859,6 +12853,52 @@ fn load_entry_from_binary_slice(
             Err(refusal)
         }
         Err(refusal) => Err(refusal),
+    }
+}
+
+/// The scope axis of a program [`load_entry_from_binary_slice`] stores and looks up: one derivation,
+/// so a readback after a preparation asks for exactly the key a later dispatch will.
+fn binary_slice_program_scope(
+    session: &EntrySession<'_>,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+) -> resolved_program_store::ProgramScope {
+    resolved_program_store::binary_slice_scope(
+        crate::closure_identity::carried_compiler_identity(),
+        source_roots,
+        &session.admission_identity(),
+        entry_file,
+        functions,
+    )
+}
+
+/// The key of the program stored for this slice and entry, read back through the same addressed
+/// lookup a dispatch uses. A miss, a corrupt entry or a denied read is the refusal it names, never a
+/// key: a preparation reports ready only for a program the next run will load.
+fn binary_slice_stored_key(
+    root: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+) -> Result<String, String> {
+    let session = EntrySession::per_entry(source_roots);
+    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
+        resolved_program_store::Lookup::Hit { key, .. } => Ok(key),
+        resolved_program_store::Lookup::Miss => Err(format!(
+            "no program is stored in {} for {entry_file} under closure {} after the resolve: its \
+             commit did not land",
+            root.display(),
+            slice.closure
+        )),
+        resolved_program_store::Lookup::Corrupt { entry, cause } => {
+            Err(stored_entry_refusal(&entry, &cause).to_string())
+        }
+        resolved_program_store::Lookup::Denied(mismatch) => {
+            Err(LoadEntryRefusal::WrongAccount(mismatch).to_string())
+        }
     }
 }
 

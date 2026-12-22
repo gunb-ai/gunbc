@@ -40,6 +40,26 @@ fn gunbc_client_host_member_path(staging: String) -> String {
   join([staging, "/", gunbc.host.gunbc_client_install.gunbc_client_archive_member as String], "")
 }
 
+fn gunbc_client_host_store_path(staging: String) -> String {
+  join([staging, "/", gunbc.host.gunbc_client_install.gunbc_client_store_member as String], "")
+}
+
+data gunbc_client_store_mode: std.types.NonEmptyStr = "u=rwX,go=rX"
+
+fn gunbc_client_elevated_argv(command: extdeps.exec.command.ArgvCommand) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: command)))
+}
+
+fn gunbc_client_store_install_argvs(staging: String) -> std.types.List<std.types.List<String>> {
+  let installed = gunbc.host.gunbc_client_install.gunbc_client_store_install_path as String
+  [
+    gunbc_client_elevated_argv(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: installed)),
+    gunbc_client_elevated_argv(command: extdeps.tools.gnu_coreutils.cp_recursive_command(source: gunbc_client_host_store_path(staging: staging), destination: installed)),
+    gunbc_client_elevated_argv(command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: gunbc_client_store_mode, path: installed)),
+    extdeps.exec.command.argv_words(command: extdeps.tools.diffutils.diff_recursive_brief_command(left: gunbc_client_host_store_path(staging: staging), right: installed)),
+  ]
+}
+
 fn gunbc_client_staging_argv() -> std.types.List<String> {
   extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: gunbc_client_host_staging_template))
 }
@@ -179,7 +199,7 @@ fn gunbc_client_install_planned(host: String, target: gunbc.fleet.fleet_known_ho
           match gunbc_client_sha256_of(leg: member) {
             std.optional.Absent => gunbc_client_refused(host: host, stages: extracted.stages, stage: "staged member sha256", cause: gunbc_client_leg_text(leg: member))
             std.optional.Present { value: member_hex } => {
-              let moved = gunbc_client_steps(target: target, context: context, steps: concat(rest |> map(c => extdeps.exec.command.argv_words(command: c)), [gunbc_client_install_chown_argv()]), stages: concat(extracted.stages, [concat("held staged member sha256:", member_hex)]), host: host, digest_hex: archive_hex)
+              let moved = gunbc_client_steps(target: target, context: context, steps: concat(gunbc_client_store_install_argvs(staging: staging), concat(rest |> map(c => extdeps.exec.command.argv_words(command: c)), [gunbc_client_install_chown_argv()])), stages: concat(extracted.stages, [concat("held staged member sha256:", member_hex)]), host: host, digest_hex: archive_hex)
               match moved.outcome {
                 GunbcClientInstallRefused { stage: _, cause: _ } => moved
                 GunbcClientInstalled { digest_hex: _ } => gunbc_client_install_readback(host: host, target: target, context: context, stages: moved.stages, member_hex: member_hex, archive_hex: archive_hex, revision: revision)
