@@ -1,0 +1,100 @@
+module std.retention
+
+import std.types { Bool, Int }
+import std.decl_ref { DeclarationRef }
+import std.measure { ByteSize, Second }
+
+type CapacityValue<T>
+  = ExactLimit { value: T }
+  | RuntimeDerivedLimit { authority: DeclarationRef }
+  | EffectiveLimitUnobserved
+
+type CapacityLimit
+  = ByteCapacity { limit: CapacityValue<ByteSize> }
+  | EntryCountCapacity { limit: CapacityValue<Int> }
+
+type ReplacementStrategy = LeastRecentlyUsed | ProviderNativeReplacement
+
+type AtCapacityDisposition
+  = RefuseNewStore
+  | ReplaceExisting { strategy: ReplacementStrategy }
+  | AtCapacityUnobserved
+
+type CapacityPolicy
+  = CapacityUnbounded
+  | CapacityBounded { limit: CapacityLimit, at_capacity: AtCapacityDisposition }
+  | CapacityUnobserved
+
+type ReleasePolicy
+  = ReleasedAtOwnerScopeExit
+  | ReleasedNever
+  | ReleasedManually
+  | ReleasedAfterInterval { after_write: Second }
+  | ReleasedAfterIdle { idle: Second }
+
+type Retention {
+  release_policy: ReleasePolicy
+  capacity: CapacityPolicy
+}
+
+fn retention_has_capacity_bound(r: Retention) -> Bool {
+  capacity_is_bounded(c: r.capacity)
+}
+
+fn capacity_is_bounded(c: CapacityPolicy) -> Bool {
+  match c {
+    CapacityUnbounded => false
+    CapacityBounded { limit: _, at_capacity: _ } => true
+    CapacityUnobserved => false
+  }
+}
+
+fn retention_has_exact_byte_bound(r: Retention) -> Bool {
+  match r.capacity {
+    CapacityUnbounded => false
+    CapacityUnobserved => false
+    CapacityBounded { limit: l, at_capacity: _ } => capacity_limit_exact_bytes_present(l: l)
+  }
+}
+
+fn capacity_limit_exact_bytes_present(l: CapacityLimit) -> Bool {
+  match l {
+    EntryCountCapacity { limit: _ } => false
+    ByteCapacity { limit: v } => match v {
+      ExactLimit { value: _ } => true
+      RuntimeDerivedLimit { authority: _ } => false
+      EffectiveLimitUnobserved => false
+    }
+  }
+}
+
+type RetentionRefusalReason = RetentionUnbounded | RetentionUnobserved
+
+type RetentionAdmission
+  = RetentionAdmitted
+  | RetentionRefused { reason: RetentionRefusalReason }
+
+fn retention_admission(r: Retention) -> RetentionAdmission {
+  match r.release_policy {
+    ReleasedAtOwnerScopeExit => RetentionAdmitted
+    ReleasedNever => capacity_admission(c: r.capacity)
+    ReleasedManually => capacity_admission(c: r.capacity)
+    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
+    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
+  }
+}
+
+fn capacity_admission(c: CapacityPolicy) -> RetentionAdmission {
+  match c {
+    CapacityUnbounded => RetentionRefused { reason: RetentionUnbounded }
+    CapacityBounded { limit: _, at_capacity: _ } => RetentionAdmitted
+    CapacityUnobserved => RetentionRefused { reason: RetentionUnobserved }
+  }
+}
+
+fn retention_is_admitted(r: Retention) -> Bool {
+  match retention_admission(r: r) {
+    RetentionAdmitted => true
+    RetentionRefused { reason: _ } => false
+  }
+}
