@@ -8217,15 +8217,24 @@ fn infer_variant_arm_construct(
   }
 }
 
-fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConstructRead {
+fn infer_record_construct_read(
+  node: Node,
+  expected: Optional<Node>,
+  resolved: ResolvedTree
+) -> InferConstructRead {
   match construct_tag_optional(n: node) {
     Present { value: reference } =>
       infer_construct_read_of_reference(reference: reference, resolved: resolved)
     Absent =>
       match infer_variant_arm_application_optional(node: node, bindings: resolved.symbol_index) {
-        Absent => ConstructNotARecord
         Present { value: arm_use } =>
           infer_construct_read_of_reference(reference: arm_use.reference, resolved: resolved)
+        Absent =>
+          match expected {
+            Present { value: position_type } =>
+              infer_construct_read_of_reference(reference: position_type, resolved: resolved)
+            Absent => ConstructNotARecord
+          }
       }
   }
 }
@@ -9059,7 +9068,7 @@ fn infer_gather_settled_unannotated_row(
   resolved: ResolvedTree,
 ) -> InferGatherFoldAcc {
       if infer_gather_acc_awaits_product_row(node: acc.node, entries: merged_entries) {
-        match infer_record_construct_read(node: acc.node, resolved: resolved) {
+        match infer_record_construct_read(node: acc.node, expected: acc.declared_position_expected, resolved: resolved) {
           ConstructIsRecord { construct: construct } =>
             infer_gather_record_construct_row_on_entries(
               node: acc.node,
@@ -9425,11 +9434,12 @@ fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: Inf
               LabeledChild => infer_frame_inherited(frame: frame)
             }
           ComputationNode { behavior: Branch } => infer_branch_arm_callback_frame(frame: infer_branch_arm_child_frame(slot: slot, frame: frame), callback: edge.target)
-          ComputationNode { behavior: _ } => infer_frame_inherited(frame: frame)
+          ComputationNode { behavior: _ } => infer_arm_payload_child_frame(parent: parent, frame: frame, slot: slot, resolved: resolved)
           TypeNode { connective: _ } => infer_frame_inherited(frame: frame)
         }
       }
-    Authored { name: _ } => infer_frame_inherited(frame: frame)
+    Authored { name: field } =>
+      infer_construct_field_child_frame(parent: parent, frame: frame, field: field, resolved: resolved)
     StructuralLabel { label: _ } => infer_arrow_body_child_frame(parent: parent, frame: frame, edge: edge)
   }
   }
@@ -9447,6 +9457,142 @@ fn infer_application_actual_is_callback(application: Node, edge: Edge) -> Bool {
   }
 }
 
+fn infer_construct_field_declared_type(pairs: List<InhabitanceFormalArg>, field: Symbol) -> Optional<Node> {
+  match fold(pairs, init: Absent, f: fn(acc, pair) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if pair.formal.parameter_identity == field {
+          Present { value: pair.formal.declared }
+        } else {
+          Absent
+        }
+    }
+  }) {
+    Present { value: declared } => Present { value: declared }
+    Absent => Absent
+  }
+}
+
+fn infer_arm_payload_child_frame(parent: Node, frame: InferFrame, slot: ChildSlot, resolved: ResolvedTree) -> InferFrame {
+  match slot.ordinal {
+    PositionalOrdinal { index: i } =>
+      if i == 0 {
+        infer_frame_inherited(frame: frame)
+      } else {
+        match infer_record_construct_read(node: parent, expected: frame.declared_position_expected, resolved: resolved) {
+          ConstructIsVariantArm { construct: construct } =>
+            infer_declared_member_child_frame(
+              frame: frame,
+              parent: parent,
+              reference: construct.record,
+              formals: construct.formals,
+              type_params: construct.type_params,
+              field: optional_absent(),
+              ordinal: optional_present(value: i - 1),
+              resolved: resolved
+            )
+          ConstructIsRecord { construct: _ } => infer_frame_inherited(frame: frame)
+          ConstructVariantArmIdentityUnavailable => infer_frame_inherited(frame: frame)
+          ConstructVariantArmIdentityContested { claimants: _ } => infer_frame_inherited(frame: frame)
+          ConstructVariantArmBodyUnavailable => infer_frame_inherited(frame: frame)
+          ConstructNotARecord => infer_frame_inherited(frame: frame)
+        }
+      }
+    LabeledChild => infer_frame_inherited(frame: frame)
+  }
+}
+
+fn infer_declared_member_child_frame(
+  frame: InferFrame,
+  parent: Node,
+  reference: Node,
+  formals: InferRecordFormals,
+  type_params: List<Symbol>,
+  field: Optional<Symbol>,
+  ordinal: Optional<Int>,
+  resolved: ResolvedTree
+) -> InferFrame {
+  if length(xs: type_params) != 0 {
+    infer_frame_inherited(frame: frame)
+  } else {
+    match field {
+      Present { value: name } =>
+        match infer_record_field_binding(node: parent, record: reference, formals: formals, bindings: resolved.symbol_index) {
+          RecordFieldsBound { pairs: pairs } =>
+            match infer_construct_field_declared_type(pairs: pairs, field: name) {
+              Present { value: declared } =>
+                infer_frame_with_declared_position_expected(frame: frame, expected: Present { value: declared })
+              Absent => infer_frame_inherited(frame: frame)
+            }
+          RecordFieldsRefused { diagnostic: _ } => infer_frame_inherited(frame: frame)
+          RecordPayloadUnread => infer_frame_inherited(frame: frame)
+        }
+      Absent =>
+        match ordinal {
+          Present { value: position } =>
+            match infer_formals_from_domain(domain: infer_record_formals_payload(formals: formals)) {
+              Absent => infer_frame_inherited(frame: frame)
+              Present { value: declared_formals } =>
+                match infer_inhabitance_formal_at(xs: declared_formals, index: position) {
+                  Present { value: formal } =>
+                    infer_frame_with_declared_position_expected(frame: frame, expected: Present { value: formal.declared })
+                  Absent => infer_frame_inherited(frame: frame)
+                }
+            }
+          Absent => infer_frame_inherited(frame: frame)
+        }
+    }
+  }
+}
+
+fn infer_inhabitance_formal_at(xs: List<InhabitanceFormal>, index: Int) -> Optional<InhabitanceFormal> {
+  if index < 0 {
+    Absent
+  } else {
+    match xs {
+      Empty => Absent
+      Cons { head: head, tail: tail } =>
+        if index == 0 {
+          Present { value: head }
+        } else {
+          infer_inhabitance_formal_at(xs: tail, index: index - 1)
+        }
+    }
+  }
+}
+
+fn infer_construct_field_child_frame(parent: Node, frame: InferFrame, field: Symbol, resolved: ResolvedTree) -> InferFrame {
+  match infer_record_construct_read(node: parent, expected: frame.declared_position_expected, resolved: resolved) {
+    ConstructIsRecord { construct: record } =>
+      infer_declared_member_child_frame(
+        frame: frame,
+        parent: parent,
+        reference: record.record,
+        formals: record.formals,
+        type_params: record.type_params,
+        field: optional_present(value: field),
+        ordinal: optional_absent(),
+        resolved: resolved
+      )
+    ConstructIsVariantArm { construct: arm } =>
+      infer_declared_member_child_frame(
+        frame: frame,
+        parent: parent,
+        reference: arm.record,
+        formals: arm.formals,
+        type_params: arm.type_params,
+        field: optional_present(value: field),
+        ordinal: optional_absent(),
+        resolved: resolved
+      )
+    ConstructNotARecord => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmBodyUnavailable => infer_frame_inherited(frame: frame)
+    ConstructVariantArmIdentityContested { claimants: _ } => infer_frame_inherited(frame: frame)
+  }
+}
+
 fn infer_construct_field_is_callback(construct: Node, edge: Edge) -> Bool {
   match construct_tag_optional(n: construct) {
     Absent => false
@@ -9455,7 +9601,7 @@ fn infer_construct_field_is_callback(construct: Node, edge: Edge) -> Bool {
 }
 
 fn infer_construct_callback_frame(construct: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
-  match infer_record_construct_read(node: construct, resolved: resolved) {
+  match infer_record_construct_read(node: construct, expected: frame.declared_position_expected, resolved: resolved) {
     ConstructIsRecord { construct: record } =>
       match infer_record_field_binding(node: construct, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
         RecordFieldsBound { pairs: pairs } =>
@@ -11362,7 +11508,7 @@ fn infer_sole_constructor_node_diags(
         }
     }
   } else {
-    match infer_record_construct_read(node: node, resolved: tree) {
+    match infer_record_construct_read(node: node, expected: Absent, resolved: tree) {
       ConstructIsRecord { construct: construct } =>
         infer_sole_constructor_path_diags(
           at: node,

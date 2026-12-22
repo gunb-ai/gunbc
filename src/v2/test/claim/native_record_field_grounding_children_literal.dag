@@ -1,0 +1,41 @@
+module v2.test.claim.native_record_field_grounding_children_literal
+
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
+import std.types { List }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Edge, Node, NodeKind, TypeNode }
+import v2.std.compilers.target_model {
+  canonical_operation_op_add,
+  target_operator_realization_catalog_lookup,
+  target_operator_realizations_catalog_node,
+}
+
+fn fixture_kind() -> NodeKind {
+  TypeNode { connective: Atom { identity: ^native_record_field_grounding_not_a_row } }
+}
+
+fn fixture_children() -> List<Edge> {
+  []
+}
+
+fn fixture_occurrence() -> NodeOccurrenceIdentity {
+  OccurrenceSynthetic
+}
+
+fn fixture_row_node() -> Node {
+  Node {
+    kind: fixture_kind(),
+    children: [],
+    occurrence_id: fixture_occurrence()
+  }
+}
+
+test fn nested_literal_field_through_the_producer_reaches_a_verdict() -> Bool {
+  match target_operator_realization_catalog_lookup(
+    catalog: target_operator_realizations_catalog_node(rows: [fixture_row_node()]),
+    canonical_op: canonical_operation_op_add()
+  ) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: _ } => true
+  }
+}

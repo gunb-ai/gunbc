@@ -1,0 +1,30 @@
+module v2.test.claim.native_record_field_grounding_holder_record_parameter
+
+import std.algebra { length }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
+import std.types { List }
+import v2.std.node { Atom, Edge, NodeKind, TypeNode }
+
+type ShapeHolder {
+  kind: NodeKind
+  children: List<Edge>
+  occurrence_id: NodeOccurrenceIdentity
+}
+
+fn fixture_kind() -> NodeKind {
+  TypeNode { connective: Atom { identity: ^nrfg_axis_c_atom } }
+}
+
+fn read_kind_through(holder: ShapeHolder) -> Bool {
+  length(xs: holder.children) == 0
+}
+
+test fn holder_field_read_through_record_parameter() -> Bool {
+  read_kind_through(
+    holder: ShapeHolder {
+      kind: fixture_kind(),
+      children: [],
+      occurrence_id: OccurrenceSynthetic
+    }
+  )
+}

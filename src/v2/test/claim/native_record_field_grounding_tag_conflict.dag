@@ -1,0 +1,22 @@
+module v2.test.claim.native_record_field_grounding_tag_conflict
+
+import v2.std.node { Symbol, symbol_eq }
+
+type GuardTagA {
+  payload: Symbol
+}
+
+type GuardTagB {
+  payload: Symbol
+}
+
+type GuardHolder {
+  slot: GuardTagB
+}
+
+test fn tag_a_literal_at_b_position_refuses() -> Bool {
+  let holder = GuardHolder {
+    slot: GuardTagA { payload: ^nrfg_guard_payload }
+  }
+  symbol_eq(a: holder.slot.payload, b: ^nrfg_guard_payload)
+}

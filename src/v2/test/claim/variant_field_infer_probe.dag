@@ -184,7 +184,7 @@ fn vfp_construct_read_decode(resolved: ResolvedTree) -> Symbol {
   match vfp_find_construction(n: resolved.root) {
     Absent => ^vfp_read_subject_absent
     Present { value: node } =>
-      match infer_record_construct_read(node: node, resolved: resolved) {
+      match infer_record_construct_read(node: node, expected: Absent, resolved: resolved) {
         ConstructIsRecord { construct: _ } => ^vfp_read_record
         ConstructIsVariantArm { construct: c } =>
           match qualified_name_last_segment(qn: c.arm_path) {
@@ -203,7 +203,7 @@ fn vfp_construct_read_carrier_decode(resolved: ResolvedTree) -> Symbol {
   match vfp_find_construction(n: resolved.root) {
     Absent => ^vfp_read_subject_absent
     Present { value: node } =>
-      match infer_record_construct_read(node: node, resolved: resolved) {
+      match infer_record_construct_read(node: node, expected: Absent, resolved: resolved) {
         ConstructIsRecord { construct: _ } => ^vfp_read_record
         ConstructIsVariantArm { construct: c } =>
           match qualified_name_last_segment(qn: c.variant_path) {
