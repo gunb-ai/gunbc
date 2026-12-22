@@ -12,7 +12,8 @@
 //! refusal (E0308 at the emitted v2_compiler_reference_conservation.rs:375).
 //!
 //! MEASURED MATRIX (runner, linux/amd64 16CPU/64GB, GUNBC_NATIVE_PRODUCT_REUSE=fresh,
-//! SHA 2040046d44a, `gunbc run --claim-run` — the production resolve+infer route):
+//! SHA 2040046d44a, the production resolve+infer route as the CLI spelled it then,
+//! `gunbc run --claim-run` — the route these arms observe, now reached in-process):
 //! - ACCEPTED (invalid state): field-isomorphic value at a GENERIC call formal of a
 //!   monomorphic container field (the reference_conservation shape, real
 //!   `std.algebra.list_snoc_item` + imported `ByteRange`); the same shape with a
@@ -39,18 +40,26 @@
 //!
 //! HAND-WRITTEN-RUST RECEIPT (ctrl review policy; reviews 83758/83778/83935
 //! advisories). DEFERRAL, naming a lane and a tracking row: this file is a
-//! ROUTE harness, not seed behavior -- it shells the production `gunbc`
-//! (`CARGO_BIN_EXE_gunbc run --claim-run`) so the judgment is observed at the
-//! CLI route rather than in-process. Seed `.dag` cannot express spawning the
-//! real binary, so no deleted scaffold could replace it and a seed census of
-//! this file is not meaningful; the before/after census it asks for IS the
-//! arm roster measured here (main: mismatch arms RED `3 passed; 2 failed`;
-//! head: `8 passed; 0 failed`), and it is tracked by the RFM row named above,
-//! in the v1 stage0 test lane (same route idiom as scoped_run_observation.rs,
-//! the pre-existing production-CLI-route test in this directory).
+//! ROUTE harness, not seed behavior -- it observes the `gunbc run` EXECUTION ROUTE
+//! IN-PROCESS, at `cli_run::load_entry_for_functions`: "gunbc run ... and every bootstrap
+//! operation row reach evaluation through here and nowhere else, so there is one resolve for
+//! executing a function, not one per verb" (src/v1/stage0/src/cli_run.rs:12358). Why there and not
+//! on the `test` verb: the judgment these arms pin is the resolve+infer verdict on the fixture's call
+//! argument, and since #18488 tightened the `test` verb's route classification, a fixture module that
+//! is neither `//test/claim/...` nor `//v2/...` is classified as a registry operand and the route
+//! refuses the corpus option on that route outright ("--source-root is a claim-route option; an
+//! instrument subject is one registry binding, run by its own producer"). These fixtures are not
+//! instruments and not claims, so the claim route was never where this verdict lived; the stale
+//! `CARGO_BIN_EXE_gunbc run --claim-run` wording this receipt carried, and the `test` argv the code
+//! had drifted to, are both replaced by what the harness now does. The two observables an assertion
+//! reads are the route's own: `LoadEntryRefusal::exit_status` (the code the `gunbc run` verb exits
+//! with) and that refusal's `Display`, which is the text the verb writes. Seed `.dag` cannot express
+//! a fixture written at run time, so no deleted scaffold could replace this file and a seed census of
+//! it is not meaningful; the before/after census it asks for IS the arm roster measured here (main:
+//! mismatch arms RED `3 passed; 2 failed`; head: `8 passed; 0 failed`), and it is tracked by the RFM
+//! row named above, in the v1 stage0 test lane.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static FIXTURE_ID: AtomicUsize = AtomicUsize::new(0);
@@ -118,6 +127,15 @@ fn field_isomorphic_sibling_at_generic_slot_refuses_naming_both_declarations() {
         "a ByteRange (v2.std.diagnostic Extent variant) at FreeMonoid<RefusalRange> \
          must not be accepted; the run exited {} with stderr:\n{stderr}",
         output.status,
+    );
+    // THE REFUSAL IS THE RESOLVE'S OWN: the execution route answers with
+    // `LoadEntryRefusal::exit_status`, and `Resolve` is 1. An accept here would be 0, and a
+    // store/account refusal would be 2 -- neither is this arm's verdict.
+    assert_eq!(
+        output.status.code(),
+        1,
+        "the refusal must be the resolve's, which the run verb exits with 1; got {}",
+        output.status
     );
     // Measured cause (post-fix): "value does not inhabit its declared type at the
     // direct call argument for parameter 'item' [RefusedProductCoproductHeadMismatch]:
@@ -214,6 +232,15 @@ fn local_record_sibling_at_local_generic_slot_refuses_naming_both_declarations()
          locally declared snoc<T> must not be accepted; the run exited {} with stderr:\n{stderr}",
         output.status,
     );
+    // THE REFUSAL IS THE RESOLVE'S OWN: the execution route answers with
+    // `LoadEntryRefusal::exit_status`, and `Resolve` is 1. An accept here would be 0, and a
+    // store/account refusal would be 2 -- neither is this arm's verdict.
+    assert_eq!(
+        output.status.code(),
+        1,
+        "the refusal must be the resolve's, which the run verb exits with 1; got {}",
+        output.status
+    );
     assert!(
         stderr.contains("does not inhabit its declared type")
             && stderr.contains("RefusalRange")
@@ -278,6 +305,15 @@ fn direct_record_sibling_at_direct_slot_still_refuses() {
         !output.status.success(),
         "the direct-slot guard must keep refusing, got exit {}:\n{stderr}",
         output.status,
+    );
+    // THE REFUSAL IS THE RESOLVE'S OWN: the execution route answers with
+    // `LoadEntryRefusal::exit_status`, and `Resolve` is 1. An accept here would be 0, and a
+    // store/account refusal would be 2 -- neither is this arm's verdict.
+    assert_eq!(
+        output.status.code(),
+        1,
+        "the refusal must be the resolve's, which the run verb exits with 1; got {}",
+        output.status
     );
     assert!(
         stderr.contains("does not inhabit its declared type")
@@ -412,27 +448,75 @@ fn arm_at_second_slot_sharing_a_coproduct_constrained_type_variable_is_accepted(
     );
 }
 
-fn run_fixture(root: &Path, entry: &Path, function: &str) -> std::process::Output {
-    // Derive the label from the entry path relative to the fixture root.
+/// What one arm observes: the run route's own verdict on its own entry closure.
+struct RouteObservation {
+    status: RouteStatus,
+    /// The text the `gunbc run` verb writes for this refusal: `LoadEntryRefusal`'s `Display`, which
+    /// renders `Resolve(cause).message()` -- the located typed cause the assertions read.
+    stderr: Vec<u8>,
+}
+
+/// The exit code of one execution-route load. `LoadEntryRefusal::exit_status` is the route's own
+/// answer (`Resolve` is 1); a load that settled is 0, which is what the accept arms assert.
+struct RouteStatus(i32);
+
+impl RouteStatus {
+    fn success(&self) -> bool {
+        self.0 == 0
+    }
+
+    fn code(&self) -> i32 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for RouteStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "exit {}", self.0)
+    }
+}
+
+fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
+    // THE ONE EXECUTION ROUTE, IN-PROCESS -- the same call `gunbc run` makes, with the three roots
+    // this batch reads said out loud: the fixture root (a directory this test creates after the
+    // checkout was pinned, so neither corpus root the CLI defaults to, `dag` and `src/v2`, contains
+    // it), plus those two. The entry is the arm's own file, relative to the roots, and `functions`
+    // is the designation the arm executes, so the resolve's `ReachableFrom` scope seeds on that
+    // declaration and nothing else -- refusal is per entry closure, which is why each arm is its own
+    // file. The mode is Hermetic spelled directly: it is what the measured matrix ran under (the
+    // unspelled claim default of the `gunbc run --claim-run` shape), it asks nothing of a host, and
+    // none of these verdicts can depend on it -- if one did, this line would be where it showed.
     let rel = entry
         .strip_prefix(root)
         .expect("entry under fixture root")
         .to_string_lossy()
         .trim_end_matches(".dag")
         .to_string();
-    let label = format!("//{rel}:{function}");
-    Command::new(env!("CARGO_BIN_EXE_gunbc"))
-        .current_dir(repo_root())
-        .args([
-            "test",
-            "--source-root",
-            root.to_string_lossy().as_ref(),
-            "--source-root",
-            "dag",
-            "--source-root",
-            "src/v2",
-            &label,
-        ])
-        .output()
-        .expect("invoke production gunbc on the nominal-admission fixture")
+    // STAND WHERE THE CLI STANDS. The route admits its paths against the checkout root it derives
+    // from the process working directory, which the `gunbc run` binary is launched at and a cargo
+    // test is not. Every arm writes the same value, so the shared process-global is written with one
+    // value -- the idiom `claim_route_unreadable_source.rs` uses for the same reason.
+    std::env::set_current_dir(repo_root()).expect("stand at the checkout root");
+    let roots = vec![
+        root.to_string_lossy().into_owned(),
+        "dag".to_string(),
+        "src/v2".to_string(),
+    ];
+    match v1_compiler::cli_run::load_entry_for_functions(
+        &v1_compiler::cli_run::EntrySession::per_entry(&roots),
+        v1_compiler::cli_run::ProgramEntry::Path(&rel),
+        &[function],
+        v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
+        None,
+        None,
+    ) {
+        Ok(_) => RouteObservation {
+            status: RouteStatus(0),
+            stderr: Vec::new(),
+        },
+        Err(refusal) => RouteObservation {
+            status: RouteStatus(refusal.exit_status()),
+            stderr: refusal.to_string().into_bytes(),
+        },
+    }
 }
