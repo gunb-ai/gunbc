@@ -1,94 +1,54 @@
 module v2.std.runtime
 
-import std.types { List, Map }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Unavailable,
-  node_locus,
-  outcome_rejected
-}
-import std.algebra { fold_list }
-import v2.std.machine { Byte }
-import v2.std.model_core { ModelCore, PrimitiveOperationRef, ResourceAccess }
-import v2.std.node { node_equal_ignoring_provenance,
-  Atom,
-  Behavior,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  node_synthetic,
-  symbol_eq,
-  Bind,
-  Branch,
-  Loop,
-  Match,
-  Transform,
-  Value,
-  fold_list_node,
-  algebra_empty_conj,
-  NotADeclaration
-}
 
 type RuntimeIdentity {
-  identity: Symbol
+  identity: v2.std.node.Symbol
 }
 
 type RuntimeFieldValue {
-  field: Symbol
+  field: v2.std.node.Symbol
   value: RuntimeValue
 }
 
 type EnvironmentBindingKey {
-  identity: Symbol
+  identity: v2.std.node.Symbol
 }
 
-fn environment_binding_key_for_symbol(sym: Symbol) -> EnvironmentBindingKey {
+fn environment_binding_key_for_symbol(sym: v2.std.node.Symbol) -> EnvironmentBindingKey {
   EnvironmentBindingKey {
     identity: sym
   }
 }
 
 type EvaluationEnvironment {
-  bindings: Map<EnvironmentBindingKey, RuntimeValue>
+  bindings: std.types.Map<EnvironmentBindingKey, RuntimeValue>
 }
 
 type RuntimePrimitiveValue {
-  primitive_type: Node
-  bytes: List<Byte>
+  primitive_type: v2.std.node.Node
+  bytes: std.types.List<std.bit.Byte>
 }
 
 type RuntimeAggregateValue {
-  aggregate_type: Node
-  fields: List<RuntimeFieldValue>
+  aggregate_type: v2.std.node.Node
+  fields: std.types.List<RuntimeFieldValue>
 }
 
 type RuntimeReferenceValue {
-  reference_type: Node
+  reference_type: v2.std.node.Node
   identity: RuntimeIdentity
-  referent_type: Node
+  referent_type: v2.std.node.Node
 }
 
 type RuntimeClosureValue {
-  arrow_type: Node
-  arrow: Node
+  arrow_type: v2.std.node.Node
+  arrow: v2.std.node.Node
   environment: EvaluationEnvironment
 }
 
 type RuntimeUnitValue {
-  unit_type: Node
+  unit_type: v2.std.node.Node
 }
 
 type RuntimeValue
@@ -99,13 +59,13 @@ type RuntimeValue
   | RuntimeUnit { value: RuntimeUnitValue }
 
 type RuntimeOutcome
-  = Panic { panic_classification: Symbol }
+  = Panic { panic_classification: v2.std.node.Symbol }
   | Wrap
-  | CheckedReturn { wrapped_value: Node }
-  | ExceptionRaise { exception_node: Node }
+  | CheckedReturn { wrapped_value: v2.std.node.Node }
+  | ExceptionRaise { exception_node: v2.std.node.Node }
 
 type RuntimeValueNodeProjection
-  = RuntimeValueNodeProjected { node: Node }
+  = RuntimeValueNodeProjected { node: v2.std.node.Node }
   | RuntimeValueNodeUnrepresentable
 
 type IdentityEvidence
@@ -119,7 +79,7 @@ fn identity_evidence_equal(evidence: IdentityEvidence) -> Bool {
   }
 }
 
-fn runtime_value_resolved_type(value: RuntimeValue) -> Node {
+fn runtime_value_resolved_type(value: RuntimeValue) -> v2.std.node.Node {
   match value {
     RuntimePrimitive { value: p } => p.primitive_type
     RuntimeAggregate { value: a } => a.aggregate_type
@@ -129,36 +89,36 @@ fn runtime_value_resolved_type(value: RuntimeValue) -> Node {
   }
 }
 
-fn runtime_value_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn runtime_value_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn runtime_value_conj_node(children: List<Edge>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: children)
+fn runtime_value_conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children)
 }
 
-fn runtime_value_symbol_atom(sym: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: sym } },
+fn runtime_value_symbol_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
     children: []
   )
 }
 
-fn runtime_bit_node_projection(bit: Bool) -> Node {
+fn runtime_bit_node_projection(bit: Bool) -> v2.std.node.Node {
   match bit {
     true => runtime_value_symbol_atom(sym: ^runtime_bit_true_tag)
     false => runtime_value_symbol_atom(sym: ^runtime_bit_false_tag)
   }
 }
 
-fn runtime_bits_list_node(bits: List<Bool>) -> Node {
-  fold_list_node(
+fn runtime_bits_list_node(bits: std.types.List<Bool>) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
     xs: bits,
     item_node: fn(bit) { runtime_bit_node_projection(bit: bit) }
   )
 }
 
-fn runtime_byte_node_projection(byte: Byte) -> Node {
+fn runtime_byte_node_projection(byte: std.bit.Byte) -> v2.std.node.Node {
   runtime_value_conj_node(children: [
     runtime_value_named_edge(
       name: ^runtime_byte_bits_node_projection,
@@ -167,8 +127,8 @@ fn runtime_byte_node_projection(byte: Byte) -> Node {
   ])
 }
 
-fn runtime_bytes_list_node(bytes: List<Byte>) -> Node {
-  fold_list_node(
+fn runtime_bytes_list_node(bytes: std.types.List<std.bit.Byte>) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
     xs: bytes,
     item_node: fn(byte) { runtime_byte_node_projection(byte: byte) }
   )
@@ -218,9 +178,9 @@ type RuntimeFieldSelection
 
 fn runtime_field_value_matching(
   field_value: RuntimeFieldValue,
-  name: Symbol
+  name: v2.std.node.Symbol
 ) -> RuntimeFieldSelection {
-  if symbol_eq(a: field_value.field, b: name) {
+  if v2.std.node.symbol_eq(a: field_value.field, b: name) {
     RuntimeFieldFound { value: field_value.value }
   } else {
     RuntimeFieldMissing
@@ -228,10 +188,10 @@ fn runtime_field_value_matching(
 }
 
 fn runtime_aggregate_field_selection(
-  fields: List<RuntimeFieldValue>,
-  name: Symbol
+  fields: std.types.List<RuntimeFieldValue>,
+  name: v2.std.node.Symbol
 ) -> RuntimeFieldSelection {
-  fold_list(
+  std.algebra.fold_list(
     xs: fields,
     empty: RuntimeFieldMissing,
     cons: fn(acc, field_value) {
@@ -243,10 +203,10 @@ fn runtime_aggregate_field_selection(
   )
 }
 
-fn runtime_fields_list_node(fields: List<RuntimeFieldValue>) -> RuntimeValueNodeProjection {
-  fold_list(
+fn runtime_fields_list_node(fields: std.types.List<RuntimeFieldValue>) -> RuntimeValueNodeProjection {
+  std.algebra.fold_list(
     xs: fields,
-    empty: RuntimeValueNodeProjected { node: algebra_empty_conj() },
+    empty: RuntimeValueNodeProjected { node: v2.std.node.algebra_empty_conj() },
     cons: fn(acc, field_value) {
       match acc {
         RuntimeValueNodeProjected { node: tail_node } =>
@@ -306,17 +266,17 @@ fn runtime_value_node_projection(value: RuntimeValue) -> RuntimeValueNodeProject
 type RuntimeValueEquality
   = RuntimeValuesEqual
   | RuntimeValuesDiffer
-  | RuntimeValueEqualityUnavailable { reason: Symbol }
+  | RuntimeValueEqualityUnavailable { reason: v2.std.node.Symbol }
 
-data runtime_closure_equality_unavailable: Symbol = ^runtime_closure_equality_unavailable
-data runtime_value_structural_projection_unavailable: Symbol = ^runtime_value_structural_projection_unavailable
+data runtime_closure_equality_unavailable: v2.std.node.Symbol = ^runtime_closure_equality_unavailable
+data runtime_value_structural_projection_unavailable: v2.std.node.Symbol = ^runtime_value_structural_projection_unavailable
 
 fn runtime_value_projected_equality(a: RuntimeValue, b: RuntimeValue) -> RuntimeValueEquality {
   match runtime_value_node_projection(value: a) {
     RuntimeValueNodeProjected { node: na } =>
       match runtime_value_node_projection(value: b) {
         RuntimeValueNodeProjected { node: nb } =>
-          if node_equal_ignoring_provenance(a: na, b: nb) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
+          if v2.std.node.node_equal_ignoring_provenance(a: na, b: nb) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
         RuntimeValueNodeUnrepresentable => RuntimeValuesDiffer
       }
     RuntimeValueNodeUnrepresentable =>
@@ -361,7 +321,7 @@ fn runtime_value_equality(a: RuntimeValue, b: RuntimeValue) -> RuntimeValueEqual
     RuntimeUnit { value: ua } =>
       match b {
         RuntimeUnit { value: ub } =>
-          if node_equal_ignoring_provenance(a: ua.unit_type, b: ub.unit_type) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
+          if v2.std.node.node_equal_ignoring_provenance(a: ua.unit_type, b: ub.unit_type) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
         RuntimePrimitive { value: _ } => RuntimeValuesDiffer
         RuntimeAggregate { value: _ } => RuntimeValuesDiffer
         RuntimeReference { value: _ } => RuntimeValuesDiffer
@@ -373,38 +333,38 @@ fn runtime_value_equality(a: RuntimeValue, b: RuntimeValue) -> RuntimeValueEqual
 }
 
 type ValueRepresentationModel {
-  represent_literal: fn(Node, EvaluationEnvironment) -> Outcome<RuntimeValue>
-  represent_result: fn(RuntimeValue) -> Outcome<RuntimeValue>
+  represent_literal: fn(v2.std.node.Node, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<RuntimeValue>
+  represent_result: fn(RuntimeValue) -> v2.std.diagnostic.Outcome<RuntimeValue>
 }
 
 type EvaluationFrame {
-  current: Node
+  current: v2.std.node.Node
   environment: EvaluationEnvironment
 }
 
 type EvaluationCall {
-  callee: Node
-  arguments: List<RuntimeValue>
+  callee: v2.std.node.Node
+  arguments: std.types.List<RuntimeValue>
 }
 
 type ControlTransfer
   = Continue { value: RuntimeValue }
   | Return { value: RuntimeValue }
-  | Raise { diagnostic: Diagnostic }
+  | Raise { diagnostic: v2.std.diagnostic.Diagnostic }
   | Suspend { continuation: EvaluationFrame }
 
 type AllocationSemantics {
-  allocate: fn(RuntimeValue) -> Outcome<RuntimeValue>
+  allocate: fn(RuntimeValue) -> v2.std.diagnostic.Outcome<RuntimeValue>
 }
 
 type CallSemantics {
-  call: fn(EvaluationCall, EvaluationFrame) -> Outcome<ControlTransfer>
-  return_value: fn(RuntimeValue, EvaluationFrame) -> Outcome<ControlTransfer>
+  call: fn(EvaluationCall, EvaluationFrame) -> v2.std.diagnostic.Outcome<ControlTransfer>
+  return_value: fn(RuntimeValue, EvaluationFrame) -> v2.std.diagnostic.Outcome<ControlTransfer>
 }
 
 type ControlSemantics {
-  transfer: fn(ControlTransfer, EvaluationFrame) -> Outcome<EvaluationFrame>
-  terminal_value: fn(ControlTransfer, EvaluationFrame) -> Outcome<RuntimeValue>
+  transfer: fn(ControlTransfer, EvaluationFrame) -> v2.std.diagnostic.Outcome<EvaluationFrame>
+  terminal_value: fn(ControlTransfer, EvaluationFrame) -> v2.std.diagnostic.Outcome<RuntimeValue>
 }
 
 type ExecutionSemantics {
@@ -414,33 +374,33 @@ type ExecutionSemantics {
 }
 
 type ValueInterpreter {
-  allocate_literal: fn(Node, EvaluationEnvironment) -> Outcome<RuntimeValue>
-  identity: Symbol
+  allocate_literal: fn(v2.std.node.Node, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<RuntimeValue>
+  identity: v2.std.node.Symbol
 }
 
 type TransformInterpreter {
-  call_primitive: fn(Node, List<RuntimeValue>, EvaluationEnvironment) -> Outcome<RuntimeValue>
-  identity: Symbol
+  call_primitive: fn(v2.std.node.Node, std.types.List<RuntimeValue>, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<RuntimeValue>
+  identity: v2.std.node.Symbol
 }
 
 type BranchInterpreter {
-  choose_branch: fn(Node, RuntimeValue, EvaluationEnvironment) -> Outcome<Optional<Node>>
-  identity: Symbol
+  choose_branch: fn(v2.std.node.Node, RuntimeValue, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>>
+  identity: v2.std.node.Symbol
 }
 
 type LoopInterpreter {
-  step_loop: fn(Node, EvaluationEnvironment) -> Outcome<ControlTransfer>
-  identity: Symbol
+  step_loop: fn(v2.std.node.Node, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<ControlTransfer>
+  identity: v2.std.node.Symbol
 }
 
 type BindInterpreter {
-  bind_value: fn(EnvironmentBindingKey, RuntimeValue, EvaluationEnvironment) -> Outcome<EvaluationEnvironment>
-  identity: Symbol
+  bind_value: fn(EnvironmentBindingKey, RuntimeValue, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<EvaluationEnvironment>
+  identity: v2.std.node.Symbol
 }
 
 type MatchInterpreter {
-  choose_arm: fn(Node, RuntimeValue, EvaluationEnvironment) -> Outcome<Node>
-  identity: Symbol
+  choose_arm: fn(v2.std.node.Node, RuntimeValue, EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.node.Node>
+  identity: v2.std.node.Symbol
 }
 
 type InterpretationAlgebra {
@@ -453,12 +413,12 @@ type InterpretationAlgebra {
 }
 
 type InterpretationStructureWitness {
-  allocate_literal: Symbol,
-  call_primitive: Symbol,
-  choose_branch: Symbol,
-  step_loop: Symbol,
-  bind_value: Symbol,
-  choose_arm: Symbol
+  allocate_literal: v2.std.node.Symbol,
+  call_primitive: v2.std.node.Symbol,
+  choose_branch: v2.std.node.Symbol,
+  step_loop: v2.std.node.Symbol,
+  bind_value: v2.std.node.Symbol,
+  choose_arm: v2.std.node.Symbol
 }
 
 fn interpretation_algebra_slot_identities_equal(a: InterpretationAlgebra, b: InterpretationAlgebra) -> Bool {
@@ -480,37 +440,37 @@ type RuntimeBehaviorInterpreter
 
 fn interpretation_behavior_dispatch(
   interpretation: InterpretationAlgebra,
-  behavior: Behavior
+  behavior: v2.std.node.Behavior
 ) -> RuntimeBehaviorInterpreter {
   match behavior {
-    Value => ValueRuntimeInterpreter { interpreter: interpretation.value }
-    Transform => TransformRuntimeInterpreter { interpreter: interpretation.transform }
-    Branch => BranchRuntimeInterpreter { interpreter: interpretation.branch }
-    Loop => LoopRuntimeInterpreter { interpreter: interpretation.loop }
-    Bind => BindRuntimeInterpreter { interpreter: interpretation.bind }
-    Match => MatchRuntimeInterpreter { interpreter: interpretation.match }
+    v2.std.node.Value => ValueRuntimeInterpreter { interpreter: interpretation.value }
+    v2.std.node.Transform => TransformRuntimeInterpreter { interpreter: interpretation.transform }
+    v2.std.node.Branch => BranchRuntimeInterpreter { interpreter: interpretation.branch }
+    v2.std.node.Loop => LoopRuntimeInterpreter { interpreter: interpretation.loop }
+    v2.std.node.Bind => BindRuntimeInterpreter { interpreter: interpretation.bind }
+    v2.std.node.Match => MatchRuntimeInterpreter { interpreter: interpretation.match }
   }
 }
 
-data runtime_match_unimplemented: Symbol = ^runtime_match_unimplemented
+data runtime_match_unimplemented: v2.std.node.Symbol = ^runtime_match_unimplemented
 
 fn runtime_reject_match_arm(
-  node: Node,
+  node: v2.std.node.Node,
   _value: RuntimeValue,
   _env: EvaluationEnvironment
-) -> Outcome<Node> {
-  outcome_rejected(
-    Diagnostic {
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_rejected(
+    v2.std.diagnostic.Diagnostic {
       reason: runtime_match_unimplemented,
-      at: node_locus(node: node),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.node_locus(node: node),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
 type BoundaryAllowance {
-  operation: PrimitiveOperationRef
-  resource: ResourceAccess
+  operation: v2.std.model_core.PrimitiveOperationRef
+  resource: v2.std.model_core.ResourceAccess
   allowed: Bool
 }
 
@@ -528,13 +488,13 @@ type OperationCallKind
 
 type OperationCall {
   kind: OperationCallKind
-  operation: PrimitiveOperationRef
-  arguments: List<RuntimeValue>
+  operation: v2.std.model_core.PrimitiveOperationRef
+  arguments: std.types.List<RuntimeValue>
   continuation: EvaluationFrame
 }
 
 type EffectHandler {
-  handle: fn(OperationCall) -> Outcome<RuntimeValue>
+  handle: fn(OperationCall) -> v2.std.diagnostic.Outcome<RuntimeValue>
 }
 
 type EffectHandlerBinding {
@@ -551,9 +511,9 @@ fn effect_handler_for_kind(binding: EffectHandlerBinding, kind: OperationCallKin
 
 type EffectReceipt {
   request: OperationCall
-  result: Outcome<RuntimeValue>
+  result: v2.std.diagnostic.Outcome<RuntimeValue>
 }
 
 type EffectReceiptLog {
-  entries: List<EffectReceipt>
+  entries: std.types.List<EffectReceipt>
 }

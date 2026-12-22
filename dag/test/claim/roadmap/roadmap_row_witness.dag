@@ -1,14 +1,7 @@
 module test.claim.roadmap.roadmap_row_witness
 
-import gunbc.roadmap.roadmap_style { roadmap_css, roadmap_rules }
-import gunbc.design.material { serialize_rules }
-import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_roadmap_page, fx_multi_parent_ids }
-import gunbc.roadmap.roadmap_component {
-  dispatch_reserved_width, workflow_controls_class,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn expected_taskbar_block() -> String {
   ".taskbar { position: relative; display: flex; align-items: center; min-height: var(--h-taskbar); background: var(--surface); border: var(--border-1) solid var(--border); border-radius: var(--radius-surface); overflow: hidden }"
@@ -23,13 +16,13 @@ fn expected_taskbar_face_block() -> String {
 fn expected_row_actuator_block() -> String {
   join([
     ".taskbar .dispatch-btn { font-size: var(--text-11); min-height: var(--h-row); padding: var(--space-0) var(--space-8); margin-left: var(--space-0); max-width: ",
-    dispatch_reserved_width(),
+    gunbc.roadmap.roadmap_component.dispatch_reserved_width(),
     "; overflow: hidden; white-space: nowrap }",
   ], "")
 }
 
 test fn roadmap_row_grid_structure_holds() -> Bool {
-  let rules = serialize_rules(rules: roadmap_rules())
+  let rules = gunbc.design.material.serialize_rules(rules: gunbc.roadmap.roadmap_style.roadmap_rules())
   string_contains(s: rules, pattern: expected_taskbar_block())
     && string_contains(s: rules, pattern: expected_taskbar_face_block())
     && !string_contains(s: rules, pattern: ".node-head")
@@ -45,7 +38,7 @@ fn actuator_block_derived(block: String) -> Bool {
 }
 
 test fn roadmap_row_actuator_scale_derived_not_set() -> Bool {
-  return string_contains(s: roadmap_css(), pattern: expected_row_actuator_block())
+  return string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: expected_row_actuator_block())
     && actuator_block_derived(block: expected_row_actuator_block())
 }
 

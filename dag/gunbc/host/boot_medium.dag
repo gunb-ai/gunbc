@@ -1,62 +1,52 @@
 module gunbc.host.boot_medium
 
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.provisioning.ubuntu_install_media { noble_numbat_2404_3_live_server_arm64, ubuntu_install_media_filename }
-import gunbc.host.host_name_resolution { fleet_lan_name }
-import gunbc.hostname_allocation { fleet_machine_srv2 }
-import extdeps.network.endpoint { socket_address, host_by_name }
-import extdeps.dns.domain_name { HostName, DomainName, PartiallyQualified }
-import extdeps.ssh.known_hosts { openssh_standard_port }
-import gunbc.fleet.fleet_posix_accounts { fleet_automation_user }
-import gunbc.fleet.fleet_known_hosts_anchor { SshTarget, ssh_target_wire }
-import gunbc.machine_intake.boot_image_export_ownership { boot_image_export_ownership_requirement }
 
 type BootImageExport {
-  target: SshTarget
-  dir: NonEmptyStr
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget
+  dir: std.types.NonEmptyStr
 }
 
 data bmc_boot_image_export: BootImageExport = BootImageExport {
-  target: SshTarget {
-    address: socket_address(
-      host: host_by_name(name: HostName { name: DomainName { labels: [fleet_lan_name(machine: fleet_machine_srv2)] }, qualification: PartiallyQualified }),
-      port: openssh_standard_port,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+    address: extdeps.network.endpoint.socket_address(
+      host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: [gunbc.host.host_name_resolution.fleet_lan_name(machine: gunbc.hostname_allocation.fleet_machine_srv2)] }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
+      port: extdeps.ssh.known_hosts.openssh_standard_port,
     ),
-    principal: fleet_automation_user.name,
+    principal: gunbc.fleet.fleet_posix_accounts.fleet_automation_user.name,
   },
-  dir: boot_image_export_ownership_requirement.export_path,
+  dir: gunbc.machine_intake.boot_image_export_ownership.boot_image_export_ownership_requirement.export_path,
 }
 
 type BootMediumTerminal
-  = BootMediumNoTerminal { reason: NonEmptyStr }
-  | BootMediumVolumeLabel { label: NonEmptyStr }
-  | BootMediumRunnerHostUp { label: NonEmptyStr }
+  = BootMediumNoTerminal { reason: std.types.NonEmptyStr }
+  | BootMediumVolumeLabel { label: std.types.NonEmptyStr }
+  | BootMediumRunnerHostUp { label: std.types.NonEmptyStr }
 
 type BootMedium {
-  image_name: NonEmptyStr
-  digest: NonEmptyStr
+  image_name: std.types.NonEmptyStr
+  digest: std.types.NonEmptyStr
   export: BootImageExport
   terminal: BootMediumTerminal
 }
 
 fn boot_image_export_eq(a: BootImageExport, b: BootImageExport) -> Bool {
   (a.dir as String) == (b.dir as String)
-    && (ssh_target_wire(target: a.target) as String) == (ssh_target_wire(target: b.target) as String)
+    && (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: a.target) as String) == (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: b.target) as String)
     && (a.target.principal as String) == (b.target.principal as String)
 }
 
 data stock_installer_boot_medium: BootMedium = BootMedium {
-  image_name: ubuntu_install_media_filename(artifact: noble_numbat_2404_3_live_server_arm64),
-  digest: noble_numbat_2404_3_live_server_arm64.content_sha256 as NonEmptyStr,
+  image_name: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64),
+  digest: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64.content_sha256 as std.types.NonEmptyStr,
   export: bmc_boot_image_export,
   terminal: BootMediumNoTerminal { reason: "the stock installer carries no program that prints a terminal" },
 }
 
 type BootMediumReadback
   = BootMediumReadbackHeld
-  | BootMediumReadbackDigestDiffers { image_name: NonEmptyStr, expected: NonEmptyStr, observed: NonEmptyStr }
+  | BootMediumReadbackDigestDiffers { image_name: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
-fn boot_medium_readback(medium: BootMedium, observed: NonEmptyStr) -> BootMediumReadback {
+fn boot_medium_readback(medium: BootMedium, observed: std.types.NonEmptyStr) -> BootMediumReadback {
   if (observed as String) == (medium.digest as String) {
     BootMediumReadbackHeld
   } else {

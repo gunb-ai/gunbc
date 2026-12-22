@@ -1,27 +1,21 @@
 module extdeps.board_soc
 
-import std.types { List }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.cpu.types { SoCFamily, soc_family_architecture }
-import extdeps.external_authority { FactCitation }
-import extdeps.toolchain.types { Architecture }
 
 type BoardSocEdge {
-  board: BoardAuthorityRef
-  soc_families: FreeSemigroup<SoCFamily>
-  citations: List<FactCitation>
+  board: extdeps.board_authority.BoardAuthorityRef
+  soc_families: std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily>
+  citations: std.types.List<extdeps.external_authority.FactCitation>
 }
 
 type BoardSocArchitectureStanding =
-  Established { architecture: Architecture }
+  Established { architecture: extdeps.toolchain.types.Architecture }
   | Unestablished
 
 fn board_soc_architecture(edge: BoardSocEdge) -> BoardSocArchitectureStanding {
-  let lead_arch = soc_family_architecture(family: edge.soc_families.head)
+  let lead_arch = extdeps.cpu.types.soc_family_architecture(family: edge.soc_families.head)
   let every_family_agrees = all(
-    non_empty_to_list(xs: edge.soc_families),
-    f => soc_family_architecture(family: f) == lead_arch,
+    std.algebra.non_empty_to_list(xs: edge.soc_families),
+    f => extdeps.cpu.types.soc_family_architecture(family: f) == lead_arch,
   )
   match lead_arch {
     Present { value: arch } => if every_family_agrees { Established { architecture: arch } } else { Unestablished }

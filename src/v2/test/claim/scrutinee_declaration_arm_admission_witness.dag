@@ -1,49 +1,5 @@
 module v2.test.claim.scrutinee_declaration_arm_admission_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { Cons, Empty }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present, optional_is_absent }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostics,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  diagnostics_fatal_reason
-}
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.std.node {
-  ArmNameSite,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Match,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  Node,
-  NotADeclaration,
-  Positional,
-  Symbol,
-  TypeNode,
-  core_edge,
-  node_synthetic,
-  pending_owner_reference_node,
-  symbol_intern_lexeme,
-  symbol_lexeme
-}
-import v2.std.compilers.body_lowering { match_view }
-import v2.std.cardinality { structural_node_size_dimension }
-
 data sdaw_owner_source: String = "module sdaw_owner\n\ntype Direction = Up { code: Int } | Down { code: Int }\n\ntype Signal = Sideways { code: Int }\n\nfn make() -> Direction {\n  Up { code: 1 }\n}\n"
 
 data sdaw_entry_parameter: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up { code } => code\n    Down { code } => 0\n  }\n}\n"
@@ -62,101 +18,101 @@ data sdaw_entry_non_variant: String = "module sdaw_entry\n\nfn classify(d: sdaw_
 
 data sdaw_binder_program: String = "module sdaw_binder\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => 0\n  }\n}\n"
 
-fn sdaw_artifact(lexeme: String, file_path: String) -> Artifact {
-  Artifact {
-    kind: SourceFile,
-    id: symbol_intern_lexeme(lexeme: lexeme),
+fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
+  v2.std.artifact.Artifact {
+    kind: v2.std.artifact.SourceFile,
+    id: sym,
     file_path: file_path
   }
 }
 
-fn sdaw_witness(src: String, lexeme: String, file_path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
-    artifact: sdaw_artifact(lexeme: lexeme, file_path: file_path),
+fn sdaw_witness(src: String, sym: v2.std.node.Symbol, file_path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: sdaw_artifact(sym: sym, file_path: file_path),
     compilation_unit: ^scrutinee_declaration_arm_admission_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn sdaw_ingest(entry: String) -> List<DagSourceReadWitness> {
-  Cons {
-    head: sdaw_witness(src: entry, lexeme: "sdaw_entry_artifact", file_path: "src/v2/pilot/sdaw_entry_pilot.dag"),
-    tail: Cons {
-      head: sdaw_witness(src: sdaw_owner_source, lexeme: "sdaw_owner_artifact", file_path: "src/v2/pilot/sdaw_owner_pilot.dag"),
-      tail: Empty
+fn sdaw_ingest(entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.Cons {
+    head: sdaw_witness(src: entry, sym: ^sdaw_entry_artifact, file_path: "src/v2/pilot/sdaw_entry_pilot.dag"),
+    tail: std.algebra.Cons {
+      head: sdaw_witness(src: sdaw_owner_source, sym: ^sdaw_owner_artifact, file_path: "src/v2/pilot/sdaw_owner_pilot.dag"),
+      tail: std.algebra.Empty
     }
   }
 }
 
-fn sdaw_resolves(entry: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
+fn sdaw_resolves(entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: sdaw_ingest(entry: entry),
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^sdaw_entry, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^sdaw_entry, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn sdaw_resolves_binder() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: sdaw_witness(src: sdaw_binder_program, lexeme: "sdaw_binder_artifact", file_path: "src/v2/pilot/sdaw_binder_pilot.dag"),
-      tail: Empty
+fn sdaw_resolves_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: sdaw_witness(src: sdaw_binder_program, sym: ^sdaw_binder_artifact, file_path: "src/v2/pilot/sdaw_binder_pilot.dag"),
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^sdaw_binder, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^sdaw_binder, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn sdaw_admits(entry: String) -> Bool {
   match sdaw_resolves(entry: entry) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn sdaw_binder_admits() -> Bool {
   match sdaw_resolves_binder() {
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn sdaw_verdict_reason(entry: String) -> Optional<Symbol> {
+fn sdaw_verdict_reason(entry: String) -> std.optional.Optional<v2.std.node.Symbol> {
   match sdaw_resolves(entry: entry) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => optional_absent()
-        Rejected { diagnostics: d } => optional_present(value: diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
       }
-    Rejected { diagnostics: d } => optional_present(value: diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
   }
 }
 
-fn sdaw_pending_match_site() -> Node {
-  let pending = pending_owner_reference_node(site: ArmNameSite, authored: symbol_intern_lexeme(lexeme: "Up"), occurrence_id: OccurrenceSynthetic)
-  let body = node_synthetic(kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: "zero") } }, children: [])
-  let arm = node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn sdaw_pending_match_site() -> v2.std.node.Node {
+  let pending = v2.std.node.pending_owner_reference_node(site: v2.std.node.ArmNameSite, authored: v2.std.node.symbol_intern_lexeme(lexeme: "Up"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let body = v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "zero") } }, children: [])
+  let arm = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      core_edge(marker: MatchArmPatternEdge, target: pending),
-      core_edge(marker: MatchArmBodyEdge, target: body)
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pending),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: body)
     ]
   )
-  let scrutinee = node_synthetic(kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: "d") } }, children: [])
-  node_synthetic(
-    kind: ComputationNode { behavior: Match },
+  let scrutinee = v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "d") } }, children: [])
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
     children: [
-      Edge { label: Positional, target: scrutinee, declaration: NotADeclaration },
-      Edge { label: Positional, target: arm, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: scrutinee, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: arm, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
@@ -191,18 +147,18 @@ test fn sdaw_control_same_module_binder_arms_still_admit() -> Bool {
 
 test fn sdaw_control_non_variant_bare_arm_refuses_not_a_variant() -> Bool {
   match sdaw_verdict_reason(entry: sdaw_entry_non_variant) {
-    Present { value: r } => r == ^infer_reason_pending_owner_reference_not_a_variant
-    Absent => false
+    std.optional.Present { value: r } => r == ^infer_reason_pending_owner_reference_not_a_variant
+    std.optional.Absent => false
   }
 }
 
 test fn sdaw_control_pending_surviving_infer_refuses_at_lowering() -> Bool {
-  match match_view(site: sdaw_pending_match_site()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^body_view_pending_owner_reference_unadmitted
+  match v2.std.compilers.body_lowering.match_view(site: sdaw_pending_match_site()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_view_pending_owner_reference_unadmitted
   }
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
-  symbol_lexeme(sym: structural_node_size_dimension().measured) == "cardinality_structural_node_size"
+  v2.std.node.symbol_lexeme(sym: v2.std.cardinality.structural_node_size_dimension().measured) == "cardinality_structural_node_size"
 }

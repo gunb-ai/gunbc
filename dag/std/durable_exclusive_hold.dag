@@ -1,34 +1,20 @@
 module std.durable_exclusive_hold
 
-import std.types { NonEmptyStr, String, Bool, brand }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set {
-  CasGeneration, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
-  CasUnreadableSlot,
-}
-import std.durable_fence {
-  Fence, FenceScope, FenceResource, fence_identity_verdict, fence_generation_verdict,
-  FenceGenerationStale,
-}
-import std.scoped_authorization {
-  AuthorizationDecision, AuthorizationPermitted, AuthorizationRefused,
-  AuthorizationRefusalCause, OperatorGrant,
-}
 
-type DurableHoldOwnerRef = NonEmptyStr where brand("DurableHoldOwnerRef")
+type DurableHoldOwnerRef = std.types.NonEmptyStr where brand("DurableHoldOwnerRef")
 
-type DurableHoldReleaseRef = NonEmptyStr where brand("DurableHoldReleaseRef")
+type DurableHoldReleaseRef = std.types.NonEmptyStr where brand("DurableHoldReleaseRef")
 
 fn durable_hold_owner_equal(left: DurableHoldOwnerRef, right: DurableHoldOwnerRef) -> Bool {
   (left as String) == (right as String)
 }
 
-fn hold_fence_scope() -> FenceScope { "std.durable_exclusive_hold" as FenceScope }
+fn hold_fence_scope() -> std.durable_fence.FenceScope { "std.durable_exclusive_hold" as std.durable_fence.FenceScope }
 
-fn hold_fence_of(hold: DurableHoldRef, generation: CasGeneration) -> Fence {
-  Fence {
+fn hold_fence_of(hold: DurableHoldRef, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_fence.Fence {
+  std.durable_fence.Fence {
     counter_scope: hold_fence_scope(),
-    resource: (hold as NonEmptyStr) as FenceResource,
+    resource: (hold as std.types.NonEmptyStr) as std.durable_fence.FenceResource,
     generation: generation,
   }
 }
@@ -39,25 +25,25 @@ type DurableHoldState
 
 type DurableHoldObservation
   = HoldSlotAbsent
-  | HoldSlotFree { generation: CasGeneration, released_by: DurableHoldReleaseRef }
-  | HoldSlotHeld { generation: CasGeneration, owner: DurableHoldOwnerRef }
-  | HoldSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
-  | HoldObservationUnavailable { cause: CasUnreadableSlot }
+  | HoldSlotFree { generation: std.durable_compare_and_set.CasGeneration, released_by: DurableHoldReleaseRef }
+  | HoldSlotHeld { generation: std.durable_compare_and_set.CasGeneration, owner: DurableHoldOwnerRef }
+  | HoldSlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | HoldObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 type DurableHoldAcquireRefusal
-  = HoldAcquireOccupied { generation: CasGeneration, holder: DurableHoldOwnerRef }
-  | HoldAcquireSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
-  | HoldAcquireObservationUnavailable { cause: CasUnreadableSlot }
+  = HoldAcquireOccupied { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef }
+  | HoldAcquireSlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | HoldAcquireObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 type DurableHoldAcquireAssessment
-  = HoldAcquireEligible { expected: CasExpectation }
+  = HoldAcquireEligible { expected: std.durable_compare_and_set.CasExpectation }
   | HoldAcquireRefused { refusal: DurableHoldAcquireRefusal }
 
 fn durable_hold_acquire_assess(observed: DurableHoldObservation) -> DurableHoldAcquireAssessment {
   match observed {
-    HoldSlotAbsent => HoldAcquireEligible { expected: ExpectSlotAbsent }
+    HoldSlotAbsent => HoldAcquireEligible { expected: std.durable_compare_and_set.ExpectSlotAbsent }
     HoldSlotFree { generation: g, released_by: _ } =>
-      HoldAcquireEligible { expected: ExpectSlotGeneration { generation: g } }
+      HoldAcquireEligible { expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: g } }
     HoldSlotHeld { generation: g, owner: holder } =>
       HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: g, holder: holder } }
     HoldSlotUndecodable { generation: g, detail: d } =>
@@ -69,22 +55,22 @@ fn durable_hold_acquire_assess(observed: DurableHoldObservation) -> DurableHoldA
 
 type DurableHoldReleaseRefusal
   = HoldReleaseSlotAbsent
-  | HoldReleaseAlreadyFree { generation: CasGeneration, released_by: DurableHoldReleaseRef }
-  | HoldReleaseHeldByAnotherOwner { generation: CasGeneration, holder: DurableHoldOwnerRef }
-  | HoldReleasePresentedForAnotherHold { presented: FenceResource, current: FenceResource }
-  | HoldReleaseAgainstAnotherGeneration { acquired: CasGeneration, observed: CasGeneration }
-  | HoldReleaseSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
-  | HoldReleaseObservationUnavailable { cause: CasUnreadableSlot }
+  | HoldReleaseAlreadyFree { generation: std.durable_compare_and_set.CasGeneration, released_by: DurableHoldReleaseRef }
+  | HoldReleaseHeldByAnotherOwner { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef }
+  | HoldReleasePresentedForAnotherHold { presented: std.durable_fence.FenceResource, current: std.durable_fence.FenceResource }
+  | HoldReleaseAgainstAnotherGeneration { acquired: std.durable_compare_and_set.CasGeneration, observed: std.durable_compare_and_set.CasGeneration }
+  | HoldReleaseSlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | HoldReleaseObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 type DurableHoldReleaseAssessment
-  = HoldReleaseEligible { generation: CasGeneration }
+  = HoldReleaseEligible { generation: std.durable_compare_and_set.CasGeneration }
   | HoldReleaseRefused { refusal: DurableHoldReleaseRefusal }
 
 fn durable_hold_release_assess(
   observed: DurableHoldObservation,
   hold: DurableHoldRef,
   owner: DurableHoldOwnerRef,
-  presented: Fence,
+  presented: std.durable_fence.Fence,
 ) -> DurableHoldReleaseAssessment {
   match observed {
     HoldSlotAbsent => HoldReleaseRefused { refusal: HoldReleaseSlotAbsent }
@@ -97,15 +83,15 @@ fn durable_hold_release_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: owner) {
         HoldReleaseRefused { refusal: HoldReleaseHeldByAnotherOwner { generation: g, holder: holder } }
-      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
-        Present { value: _ } => true
-        Absent => false
+      } else if match std.durable_fence.fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       } {
         HoldReleaseRefused {
-          refusal: HoldReleasePresentedForAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
+          refusal: HoldReleasePresentedForAnotherHold { presented: presented.resource, current: (hold as std.types.NonEmptyStr) as std.durable_fence.FenceResource },
         }
-      } else if match fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
-        FenceGenerationStale { presented: _, current: _ } => true
+      } else if match std.durable_fence.fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        std.durable_fence.FenceGenerationStale { presented: _, current: _ } => true
         _ => false
       } {
         HoldReleaseRefused {
@@ -118,29 +104,29 @@ fn durable_hold_release_assess(
 }
 
 type DurableHoldHolderLiveness
-  = HolderObservedLive { evidence: NonEmptyStr }
-  | HolderObservedDead { evidence: NonEmptyStr }
-  | HolderLivenessUnobservable { cause: NonEmptyStr }
+  = HolderObservedLive { evidence: std.types.NonEmptyStr }
+  | HolderObservedDead { evidence: std.types.NonEmptyStr }
+  | HolderLivenessUnobservable { cause: std.types.NonEmptyStr }
 
 type DurableHoldHolderReport {
   hold: DurableHoldRef
   holder: DurableHoldOwnerRef
-  generation: CasGeneration
+  generation: std.durable_compare_and_set.CasGeneration
   liveness: DurableHoldHolderLiveness
 }
 
 type DurableHoldRecoveryRefusal
   = HoldRecoveryNothingHeld
-  | HoldRecoveryHolderLive { generation: CasGeneration, holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | HoldRecoveryHolderUnobservable { generation: CasGeneration, holder: DurableHoldOwnerRef, cause: NonEmptyStr }
-  | HoldRecoverySlotMoved { reported: CasGeneration, observed: CasGeneration }
+  | HoldRecoveryHolderLive { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | HoldRecoveryHolderUnobservable { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef, cause: std.types.NonEmptyStr }
+  | HoldRecoverySlotMoved { reported: std.durable_compare_and_set.CasGeneration, observed: std.durable_compare_and_set.CasGeneration }
   | HoldRecoveryReportForAnotherHolder { holder: DurableHoldOwnerRef, reported: DurableHoldOwnerRef }
-  | HoldRecoveryReportAboutAnotherHold { presented: FenceResource, current: FenceResource }
-  | HoldRecoverySlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
-  | HoldRecoveryObservationUnavailable { cause: CasUnreadableSlot }
+  | HoldRecoveryReportAboutAnotherHold { presented: std.durable_fence.FenceResource, current: std.durable_fence.FenceResource }
+  | HoldRecoverySlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | HoldRecoveryObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 type DurableHoldRecoveryAssessment
-  = HoldRecoveryEligible { generation: CasGeneration, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
+  = HoldRecoveryEligible { generation: std.durable_compare_and_set.CasGeneration, dead_holder: DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
   | HoldRecoveryRefused { refusal: DurableHoldRecoveryRefusal }
 
 fn durable_hold_recovery_assess(
@@ -159,15 +145,15 @@ fn durable_hold_recovery_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: report.holder) {
         HoldRecoveryRefused { refusal: HoldRecoveryReportForAnotherHolder { holder: holder, reported: report.holder } }
-      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
-        Present { value: _ } => true
-        Absent => false
+      } else if match std.durable_fence.fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       } {
         HoldRecoveryRefused {
-          refusal: HoldRecoveryReportAboutAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
+          refusal: HoldRecoveryReportAboutAnotherHold { presented: presented.resource, current: (hold as std.types.NonEmptyStr) as std.durable_fence.FenceResource },
         }
-      } else if match fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
-        FenceGenerationStale { presented: _, current: _ } => true
+      } else if match std.durable_fence.fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        std.durable_fence.FenceGenerationStale { presented: _, current: _ } => true
         _ => false
       } {
         HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: report.generation, observed: g } }
@@ -185,7 +171,7 @@ fn durable_hold_recovery_assess(
 }
 
 
-type DurableHoldRef = NonEmptyStr where brand("DurableHoldRef")
+type DurableHoldRef = std.types.NonEmptyStr where brand("DurableHoldRef")
 
 fn durable_hold_ref_equal(left: DurableHoldRef, right: DurableHoldRef) -> Bool {
   (left as String) == (right as String)
@@ -194,13 +180,13 @@ fn durable_hold_ref_equal(left: DurableHoldRef, right: DurableHoldRef) -> Bool {
 type DurableHoldSubject {
   hold: DurableHoldRef
   holder: DurableHoldOwnerRef
-  generation: CasGeneration
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
 type DurableHoldSectionCompletion<Observation>
   = SectionObservedComplete { observation: Observation }
   | SectionObservedIncomplete { observation: Observation }
-  | SectionCompletionUnobservable { cause: NonEmptyStr }
+  | SectionCompletionUnobservable { cause: std.types.NonEmptyStr }
 
 type DurableHoldCompletionReport<Observation> {
   hold: DurableHoldSubject
@@ -209,51 +195,51 @@ type DurableHoldCompletionReport<Observation> {
 
 type DurableHoldNonHolderRelease<Observation>
   = ReleasedOnEvidence { evidence: DurableHoldCompletionReport<Observation> }
-  | ReleasedByOperator { authorization: AuthorizationDecision<DurableHoldSubject> }
+  | ReleasedByOperator { authorization: std.scoped_authorization.AuthorizationDecision<DurableHoldSubject> }
 
 type DurableHoldNonHolderReleaseRefusal<Observation>
   = NonHolderReleaseNothingHeld
   | NonHolderReleaseForAnotherHold { hold: DurableHoldRef, subject: DurableHoldRef }
   | NonHolderReleaseForAnotherHolder { holder: DurableHoldOwnerRef, subject: DurableHoldOwnerRef }
-  | NonHolderReleaseSlotMoved { subject: CasGeneration, observed: CasGeneration }
-  | NonHolderReleaseSectionIncomplete { generation: CasGeneration, holder: DurableHoldOwnerRef, observation: Observation }
-  | NonHolderReleaseCompletionUnobservable { generation: CasGeneration, holder: DurableHoldOwnerRef, cause: NonEmptyStr }
-  | NonHolderReleaseNotAuthorized { generation: CasGeneration, holder: DurableHoldOwnerRef, cause: AuthorizationRefusalCause }
-  | NonHolderReleaseSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
-  | NonHolderReleaseObservationUnavailable { cause: CasUnreadableSlot }
+  | NonHolderReleaseSlotMoved { subject: std.durable_compare_and_set.CasGeneration, observed: std.durable_compare_and_set.CasGeneration }
+  | NonHolderReleaseSectionIncomplete { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef, observation: Observation }
+  | NonHolderReleaseCompletionUnobservable { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef, cause: std.types.NonEmptyStr }
+  | NonHolderReleaseNotAuthorized { generation: std.durable_compare_and_set.CasGeneration, holder: DurableHoldOwnerRef, cause: std.scoped_authorization.AuthorizationRefusalCause }
+  | NonHolderReleaseSlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
+  | NonHolderReleaseObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 type DurableHoldNonHolderReleaseBasis<Observation>
   = NonHolderReleasedOnEvidence { observation: Observation }
-  | NonHolderReleasedByOperator { grant: OperatorGrant<DurableHoldSubject> }
+  | NonHolderReleasedByOperator { grant: std.scoped_authorization.OperatorGrant<DurableHoldSubject> }
 
 type DurableHoldNonHolderReleaseAssessment<Observation>
-  = NonHolderReleaseEligible { generation: CasGeneration, released_holder: DurableHoldOwnerRef, basis: DurableHoldNonHolderReleaseBasis<Observation> }
+  = NonHolderReleaseEligible { generation: std.durable_compare_and_set.CasGeneration, released_holder: DurableHoldOwnerRef, basis: DurableHoldNonHolderReleaseBasis<Observation> }
   | NonHolderReleaseRefused { refusal: DurableHoldNonHolderReleaseRefusal<Observation> }
 
 fn durable_hold_nonholder_subject_refusal<Observation>(
   hold: DurableHoldRef,
-  generation: CasGeneration,
+  generation: std.durable_compare_and_set.CasGeneration,
   holder: DurableHoldOwnerRef,
   subject: DurableHoldSubject,
 ) -> DurableHoldNonHolderReleaseRefusal<Observation>? {
-  if match fence_identity_verdict(
+  if match std.durable_fence.fence_identity_verdict(
     current: hold_fence_of(hold: hold, generation: generation),
     presented: hold_fence_of(hold: subject.hold, generation: subject.generation),
   ) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   } {
-    Present { value: NonHolderReleaseForAnotherHold { hold: hold, subject: subject.hold } }
+    std.optional.Present { value: NonHolderReleaseForAnotherHold { hold: hold, subject: subject.hold } }
   } else if !durable_hold_owner_equal(left: holder, right: subject.holder) {
-    Present { value: NonHolderReleaseForAnotherHolder { holder: holder, subject: subject.holder } }
-  } else if match fence_generation_verdict(
+    std.optional.Present { value: NonHolderReleaseForAnotherHolder { holder: holder, subject: subject.holder } }
+  } else if match std.durable_fence.fence_generation_verdict(
     current: hold_fence_of(hold: hold, generation: generation),
     presented: hold_fence_of(hold: subject.hold, generation: subject.generation),
   ) {
-    FenceGenerationStale { presented: _, current: _ } => true
+    std.durable_fence.FenceGenerationStale { presented: _, current: _ } => true
     _ => false
   } {
-    Present { value: NonHolderReleaseSlotMoved { subject: subject.generation, observed: generation } }
+    std.optional.Present { value: NonHolderReleaseSlotMoved { subject: subject.generation, observed: generation } }
   } else {
     none
   }
@@ -261,13 +247,13 @@ fn durable_hold_nonholder_subject_refusal<Observation>(
 
 fn durable_hold_release_on_evidence_assess<Observation>(
   hold: DurableHoldRef,
-  generation: CasGeneration,
+  generation: std.durable_compare_and_set.CasGeneration,
   holder: DurableHoldOwnerRef,
   report: DurableHoldCompletionReport<Observation>,
 ) -> DurableHoldNonHolderReleaseAssessment<Observation> {
   match durable_hold_nonholder_subject_refusal(hold: hold, generation: generation, holder: holder, subject: report.hold) {
-    Present { value: r } => NonHolderReleaseRefused { refusal: r }
-    Absent =>
+    std.optional.Present { value: r } => NonHolderReleaseRefused { refusal: r }
+    std.optional.Absent =>
       match report.completion {
         SectionObservedIncomplete { observation: o } =>
           NonHolderReleaseRefused { refusal: NonHolderReleaseSectionIncomplete { generation: generation, holder: holder, observation: o } }
@@ -281,17 +267,17 @@ fn durable_hold_release_on_evidence_assess<Observation>(
 
 fn durable_hold_release_by_operator_assess<Observation>(
   hold: DurableHoldRef,
-  generation: CasGeneration,
+  generation: std.durable_compare_and_set.CasGeneration,
   holder: DurableHoldOwnerRef,
-  authorization: AuthorizationDecision<DurableHoldSubject>,
+  authorization: std.scoped_authorization.AuthorizationDecision<DurableHoldSubject>,
 ) -> DurableHoldNonHolderReleaseAssessment<Observation> {
   match authorization {
-    AuthorizationRefused { cause: c } =>
+    std.scoped_authorization.AuthorizationRefused { cause: c } =>
       NonHolderReleaseRefused { refusal: NonHolderReleaseNotAuthorized { generation: generation, holder: holder, cause: c } }
-    AuthorizationPermitted { grant: grant } =>
+    std.scoped_authorization.AuthorizationPermitted { grant: grant } =>
       match durable_hold_nonholder_subject_refusal(hold: hold, generation: generation, holder: holder, subject: grant.subject) {
-        Present { value: r } => NonHolderReleaseRefused { refusal: r }
-        Absent =>
+        std.optional.Present { value: r } => NonHolderReleaseRefused { refusal: r }
+        std.optional.Absent =>
           NonHolderReleaseEligible { generation: generation, released_holder: holder, basis: NonHolderReleasedByOperator { grant: grant } }
       }
   }

@@ -1,43 +1,6 @@
 module gunbc.instruments.self_host_logic_behavioral_transport
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.rust.cargo { cargo_default_release_dir, cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import std.integer { Int }
-import v2.compiler.self_host.promotion_admission {
-  BehavioralComparisonObservation,
-  BehavioralCorpus,
-  BehaviorAgrees,
-  BehaviorDiverges,
-  BuildFailed,
-  BuildGreen,
-  FaultCaught,
-  FaultNotCaught,
-  ObservationPresent,
-  ObservationUnavailable,
-  BehavioralReceiptStanding,
-  behavioral_receipt_standing
-}
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, SubjectEvidence }
-import gunbc.instruments.emitted_crate_harness_manifest {
-  derive_harness_manifest_in_place,
-  harness_manifest_derived,
-  WitnessBinTarget,
-  SeedAbsent
-}
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_ensure_built_typed,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusal
-}
 
 data slb_logic_source_rel: String = "dag/std/logic.dag"
 
@@ -45,7 +8,7 @@ data slb_seed_mirror_rel: String = "src/v1/stage0/src/std_logic.rs"
 
 data slb_driver_main_source: String = "use v1_compiled::std_logic as emitted;\n#[allow(unused_imports)]\nuse v1_compiled::\{v1_rt, NonEmptyBTreeSet, NonEmptyVec};\n#[allow(unused_imports, dead_code)]\nmod seed_std_logic;\nuse self::seed_std_logic as seed;\n\nfn eq(e: emitted::Classical, s: seed::Classical) -> bool {\n    matches!(\n        (e, s),\n        (emitted::Classical::True, seed::Classical::True)\n            | (emitted::Classical::False, seed::Classical::False)\n    )\n}\n\nfn main() {\n    let inject_fault = std::env::args().any(|a| a == \"--inject-fault\");\n    let vals = [emitted::Classical::True, emitted::Classical::False];\n    let svals = [seed::Classical::True, seed::Classical::False];\n    let mut all_pass = true;\n    let mut cases = 0;\n\n    for i in 0..2 {\n        let call_on = if inject_fault && i == 0 { vals[1] } else { vals[i] };\n        let er = emitted::classical_not(call_on);\n        let sr = seed::classical_not(svals[i]);\n        let ok = eq(er, sr);\n        println!(\"not({:?}) emitted={:?} seed={:?} eq={}\", vals[i], er, sr, ok);\n        all_pass = all_pass && ok;\n        cases += 1;\n    }\n\n    for i in 0..2 {\n        for j in 0..2 {\n            let er = emitted::classical_and(vals[i], vals[j]);\n            let sr = seed::classical_and(svals[i], svals[j]);\n            let ok = eq(er, sr);\n            println!(\"and({:?},{:?}) emitted={:?} seed={:?} eq={}\", vals[i], vals[j], er, sr, ok);\n            all_pass = all_pass && ok;\n            cases += 1;\n\n            let er2 = emitted::classical_or(vals[i], vals[j]);\n            let sr2 = seed::classical_or(svals[i], svals[j]);\n            let ok2 = eq(er2, sr2);\n            println!(\"or({:?},{:?}) emitted={:?} seed={:?} eq={}\", vals[i], vals[j], er2, sr2, ok2);\n            all_pass = all_pass && ok2;\n            cases += 1;\n        }\n    }\n\n    println!(\"SELF_HOST_LOGIC_CASES_COMPARED: {}\", cases);\n\n    if all_pass {\n        println!(\"SELF_HOST_LOGIC_BEHAVIORAL_RECEIPT: PASS\");\n        std::process::exit(0);\n    } else {\n        println!(\"SELF_HOST_LOGIC_BEHAVIORAL_RECEIPT: FAIL\");\n        std::process::exit(1);\n    }\n}\n"
 
-data slb_scaffold_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: slb_driver_main_source — the hand-written Rust equivalence-comparison driver (imports emitted v1_compiled::std_logic and, as the seed oracle, the committed stage0 mirror src/v1/stage0/src/std_logic.rs copied in as a driver module -- no seed-crate build; walks the Classical truth table, --inject-fault RED control) as a String carrier. The driver-crate manifest is no longer authored here: it is derived from the emitted Cargo.toml by gunbc.instruments.emitted_crate_harness_manifest. This is the meta-harness scaffold for the weak self-host receipt, not a forked emit path: the module content under test (dag/std/logic.dag) is read live and emitted by the real gunbc binary; only the seed-vs-emitted oracle around it is authored by hand. Static config/driver strings handed to typed host ops (not modeled-emit-fn output spliced through string ops). DISSOLVES WHEN a modeled self-host behavioral-equivalence harness producer emits the comparison driver (parallel to emit_host_transport's typed-op migration) — retire this string carrier then.")
+data slb_scaffold_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: slb_driver_main_source — the hand-written Rust equivalence-comparison driver (imports emitted v1_compiled::std_logic and, as the seed oracle, the committed stage0 mirror src/v1/stage0/src/std_logic.rs copied in as a driver module -- no seed-crate build; walks the Classical truth table, --inject-fault RED control) as a String carrier. The driver-crate manifest is no longer authored here: it is derived from the emitted Cargo.toml by gunbc.instruments.emitted_crate_harness_manifest. This is the meta-harness scaffold for the weak self-host receipt, not a forked emit path: the module content under test (dag/std/logic.dag) is read live and emitted by the real gunbc binary; only the seed-vs-emitted oracle around it is authored by hand. Static config/driver strings handed to typed host ops (not modeled-emit-fn output spliced through string ops). DISSOLVES WHEN a modeled self-host behavioral-equivalence harness producer emits the comparison driver (parallel to emit_host_transport's typed-op migration) — retire this string carrier then.")
 
 data slb_receipt_pass_marker: String = "SELF_HOST_LOGIC_BEHAVIORAL_RECEIPT: PASS"
 
@@ -59,8 +22,8 @@ fn slb_cases_marker() -> String {
   concat("SELF_HOST_LOGIC_CASES_COMPARED: ", to_string(slb_corpus_cases))
 }
 
-fn slb_corpus() -> BehavioralCorpus {
-  BehavioralCorpus {
+fn slb_corpus() -> v2.compiler.self_host.promotion_admission.BehavioralCorpus {
+  v2.compiler.self_host.promotion_admission.BehavioralCorpus {
     identity: slb_corpus_identity,
     expected_cases: slb_corpus_cases
   }
@@ -70,19 +33,19 @@ fn slb_repo_path(root: String, rel: String) -> String {
   concat(root, concat("/", rel))
 }
 
-fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComparisonObservation {
-  let logic_read = Filesystem.Read(path: slb_repo_path(root: root, rel: slb_logic_source_rel))
-  let seed_mirror_read = Filesystem.Read(path: slb_repo_path(root: root, rel: slb_seed_mirror_rel))
+fn slb_comparison_observation(root: String, gunbc_bin: String) -> v2.compiler.self_host.promotion_admission.BehavioralComparisonObservation {
+  let logic_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: slb_repo_path(root: root, rel: slb_logic_source_rel))
+  let seed_mirror_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: slb_repo_path(root: root, rel: slb_seed_mirror_rel))
 
-  let stage_root = shell.Mkdir.Parents(path: concat(cargo_default_target_dir(build_root: root), "/wet-stage"))
-  let scratch_src = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/wet-stage/logic-XXXXXX")
+  let stage_root = extdeps.shell.shell.Mkdir.Parents(path: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage"))
+  let scratch_src = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage/logic-XXXXXX")
   )
-  let scratch_src_std = shell.Mkdir.Parents(path: concat(scratch_src.path, "/std"))
-  let logic_written = Filesystem.Write(path: concat(scratch_src.path, "/std/logic.dag"), content: logic_read.content)
+  let scratch_src_std = extdeps.shell.shell.Mkdir.Parents(path: concat(scratch_src.path, "/std"))
+  let logic_written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(scratch_src.path, "/std/logic.dag"), content: logic_read.content)
 
-  let out_dir = shell.Mktemp.Dir()
-  let emit = gunbc.WitnessBin.Run(
+  let out_dir = extdeps.shell.shell.Mktemp.Dir()
+  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: gunbc_bin,
     args: [
@@ -95,40 +58,40 @@ fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComp
     ]
   )
 
-  let manifest = derive_harness_manifest_in_place(crate_dir: out_dir.path, target: WitnessBinTarget, linkage: SeedAbsent)
-  let main_rs = Filesystem.Write(path: concat(out_dir.path, "/src/main.rs"), content: slb_driver_main_source)
-  let seed_mirror_written = Filesystem.Write(path: concat(out_dir.path, "/src/seed_std_logic.rs"), content: seed_mirror_read.content)
+  let manifest = gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(crate_dir: out_dir.path, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent)
+  let main_rs = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out_dir.path, "/src/main.rs"), content: slb_driver_main_source)
+  let seed_mirror_written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out_dir.path, "/src/seed_std_logic.rs"), content: seed_mirror_read.content)
 
-  let build = cargo.Build.BuildManifest(
+  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
     workdir: out_dir.path,
     manifest_path: concat(out_dir.path, "/Cargo.toml"),
-    target_dir: cargo_default_target_dir(build_root: out_dir.path),
+    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out_dir.path),
     extra_args: ["--release"]
   )
 
-  let witness_bin_path = concat(cargo_default_release_dir(build_root: out_dir.path), "/witness")
-  let pass_run = gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
-  let fault_run = gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path, args: ["--inject-fault"])
+  let witness_bin_path = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: out_dir.path), "/witness")
+  let pass_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
+  let fault_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path, args: ["--inject-fault"])
 
-  let cleanup_src = shell.Remove.RecursiveForce(path: scratch_src.path)
-  let cleanup_out = shell.Remove.RecursiveForce(path: out_dir.path)
+  let cleanup_src = extdeps.shell.shell.Remove.RecursiveForce(path: scratch_src.path)
+  let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out_dir.path)
 
   let staged = logic_read.success
     && stage_root.success
     && scratch_src.success && scratch_src_std.success && logic_written.success
     && out_dir.success && emit.success
-    && harness_manifest_derived(derivation: manifest) && main_rs.success
+    && gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(derivation: manifest) && main_rs.success
     && seed_mirror_read.success && seed_mirror_written.success
     && cleanup_src.success && cleanup_out.success
 
   let ran = staged && build.success
 
   let build_verdict = if !staged {
-    ObservationUnavailable { cause: ^slb_stage_incomplete }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_stage_incomplete }
   } else if build.success {
-    ObservationPresent { value: BuildGreen }
+    v2.compiler.self_host.promotion_admission.ObservationPresent { value: v2.compiler.self_host.promotion_admission.BuildGreen }
   } else {
-    ObservationPresent { value: BuildFailed { cause: ^slb_driver_build_failed } }
+    v2.compiler.self_host.promotion_admission.ObservationPresent { value: v2.compiler.self_host.promotion_admission.BuildFailed { cause: ^slb_driver_build_failed } }
   }
 
   let compared_declared_corpus = string_contains(
@@ -136,32 +99,32 @@ fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComp
     pattern: slb_cases_marker()
   )
   let equivalence_verdict = if !ran {
-    ObservationUnavailable { cause: ^slb_comparison_did_not_run }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_comparison_did_not_run }
   } else if !compared_declared_corpus {
-    ObservationUnavailable { cause: ^slb_comparison_population_unreported }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_comparison_population_unreported }
   } else if pass_run.success
     && string_contains(s: pass_run.stdout, pattern: slb_receipt_pass_marker) {
-    ObservationPresent { value: BehaviorAgrees }
+    v2.compiler.self_host.promotion_admission.ObservationPresent { value: v2.compiler.self_host.promotion_admission.BehaviorAgrees }
   } else if string_contains(s: pass_run.stdout, pattern: slb_receipt_fail_marker) {
-    ObservationPresent { value: BehaviorDiverges { at_case: pass_run.stdout } }
+    v2.compiler.self_host.promotion_admission.ObservationPresent { value: v2.compiler.self_host.promotion_admission.BehaviorDiverges { at_case: pass_run.stdout } }
   } else {
-    ObservationUnavailable { cause: ^slb_comparison_unreported }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_comparison_unreported }
   }
 
   let fault_verdict = if !ran {
-    ObservationUnavailable { cause: ^slb_fault_run_did_not_run }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_fault_run_did_not_run }
   } else if fault_run.success {
-    ObservationPresent {
-      value: FaultNotCaught { at_case: "planted fault run exited zero" }
+    v2.compiler.self_host.promotion_admission.ObservationPresent {
+      value: v2.compiler.self_host.promotion_admission.FaultNotCaught { at_case: "planted fault run exited zero" }
     }
   } else if string_contains(s: fault_run.stdout, pattern: slb_cases_marker())
     && string_contains(s: fault_run.stdout, pattern: slb_receipt_fail_marker) {
-    ObservationPresent { value: FaultCaught }
+    v2.compiler.self_host.promotion_admission.ObservationPresent { value: v2.compiler.self_host.promotion_admission.FaultCaught }
   } else {
-    ObservationUnavailable { cause: ^slb_fault_run_unreported }
+    v2.compiler.self_host.promotion_admission.ObservationUnavailable { cause: ^slb_fault_run_unreported }
   }
 
-  BehavioralComparisonObservation {
+  v2.compiler.self_host.promotion_admission.BehavioralComparisonObservation {
     corpus: slb_corpus(),
     cases_compared: slb_corpus_cases,
     build: build_verdict,
@@ -170,14 +133,14 @@ fn slb_comparison_observation(root: String, gunbc_bin: String) -> BehavioralComp
   }
 }
 
-fn slb_behavioral_receipt_standing() -> SubjectEvidence<WitnessBinRefusal, BehavioralReceiptStanding> {
-  let root = git.Inspect.Toplevel()
-  match witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: gunbc_bin } =>
-      EvidenceSubjectCompleted {
-        outcome: behavioral_receipt_standing(o: slb_comparison_observation(root: root.path, gunbc_bin: gunbc_bin))
+fn slb_behavioral_receipt_standing() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, v2.compiler.self_host.promotion_admission.BehavioralReceiptStanding> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: gunbc_bin } =>
+      v2.std.subject_evidence.EvidenceSubjectCompleted {
+        outcome: v2.compiler.self_host.promotion_admission.behavioral_receipt_standing(o: slb_comparison_observation(root: root.path, gunbc_bin: gunbc_bin))
       }
   }
 }

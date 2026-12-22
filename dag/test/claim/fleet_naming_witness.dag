@@ -1,207 +1,26 @@
 module test.claim.fleet_naming_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, Port, String }
-import std.algebra { list_append, string_contains }
-import v2.extdeps.file_system { Filesystem }
-import extdeps.filesystem.filesystem_io {
-  FilesystemExactPathAbsent,
-  FilesystemExactPathKindUnrecognized,
-  FilesystemExactPathRead,
-  FilesystemExactPathUnreadable,
-  filesystem_exact_read,
-}
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import std.measure { second }
-import std.error_primitives { Err, Ok, Result }
-import std.optional { Absent, Optional, Present }
-import gunbc.hostname_allocation {
-  DrawnHumanName,
-  FirstLast,
-  FirstMiddleLast,
-  FirstOnly,
-  HostnameAllocation,
-  HumanName,
-  HumanNameDrawExhausted,
-  HumanNameDrawRefused,
-  HumanNameDrawn,
-  LegacyHostname,
-  allocated_canonical_hostname,
-  allocation_selector_forms,
-  draw_human_name,
-  fleet_machine_registry,
-}
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_mtjade1,
-  operator_host_srv1,
-  operator_host_6967b0,
-  operator_host_f1a125,
-  operator_host_8d4987,
-  operator_host_3598aa,
-  operator_host_5b57b9,
-}
-import gunbc.fleet.fleet_enrollment {
-  CiRunnerParticipation,
-  InferenceServingParticipation,
-  participation_list_contains,
-}
-import gunbc.fleet.fleet_overlay {
-  overlay_frontier_rows_do_not_dissolve_on_their_own_subject,
-  AttachmentSelection,
-  Named,
-  ProviderHasNotAnswered,
-  BindingForAnotherSubject,
-  BindingIncarnationHasEnded,
-  BindingIncarnationIsAnotherMachine,
-  BindingNeedsALabel,
-  FleetOverlayAttachment,
-  ManagedOverlay,
-  OverlayMemberBinding,
-  OverlayRealization,
-  OverlayEvidenceConfusion,
-  OverlayRefusal,
-  RealizationUnnamed,
-  RoleNotEnrolled,
-  SiteLan,
-  AttachmentStoodInForRoute,
-  RouteStoodInForGrant,
-  HostKeyStoodInForPrincipal,
-  managed_overlay_attachments,
-  declared_roles,
-  fleet_overlay_attachment,
-  fleet_overlay_frontier_is_well_formed,
-  fleet_overlay_provider_identity_frontier,
-  overlay_member_binding,
-  overlay_member_evidence_is_citable
-}
-import gunbc.fleet.owned_host_incarnation {
-  Decommissioned,
-  FleetIntakeAdmitted,
-  IncarnationOrigin,
-  IncarnationOwnership,
-  IncarnationRefusal,
-  IntakeNeedsEstablishedBoundary,
-  LabelNotThisSlot,
-  Ongoing,
-  OwnedHostIncarnation,
-  OwnedHostIncarnationId,
-  PreexistingFleetMember,
-  RebuildInPlace,
-  FleetOwnedAsset,
-  owned_host_incarnation_eq,
-  owned_incarnation_boundary_agrees,
-  incarnation_boundary_arm,
-  incarnation_receipt_key,
-  incarnation_is_ongoing,
-  incarnation_realization,
-  member_label_belongs_to,
-  own_host_incarnation,
-}
-import gunbc.fleet.fleet_naming {
-  FleetNamingRefusal,
-  LabelFormUnusable,
-  LegacyRowNeedsMigration,
-  MemberSourceUnallocated,
-  ProviderEndpoint,
-  fleet_member_label,
-  fleet_member_selector_form_is_accepted,
-  fleet_member_selector_forms,
-  fleet_slot_is_allocated,
-  linux_hostname,
-  provider_endpoint,
-  provider_endpoint_text,
-}
-import gunbc.fleet.fleet_endpoint {
-  transport_gap_frontier_names_the_identity_it_gates,
-  deployment_risk_seam_does_not_dissolve_on_its_own_subject,
-  service_endpoint_https_url,
-  AdministerMember,
-  ApprovalBroker,
-  DeploymentRiskApi,
-  FabricStorageShare,
-  LiveDeployHealth,
-  WorkspaceGateway,
-  UrlFormAbsent,
-  fleet_endpoint_transport_frontier,
-  service_role_publishes_url,
-  fleet_endpoint_authority_frontier,
-  fleet_endpoint_deployment_risk_frontier,
-  CiConvergence,
-  DirectLane,
-  ExternalConsumer,
-  Fabric,
-  FleetDns,
-  FleetServiceRole,
-  ForSession,
-  ForWindow,
-  GrantToAnother,
-  JustificationMissing,
-  LiteralAddress,
-  NtfyNotifier,
-  ObserveStatus,
-  OutOfBand,
-  ProviderNameserver,
-  ReachTarget,
-  ServiceEndpointAuthority,
-  ServiceEndpointIdentity,
-  ServiceEndpointRefusal,
-  ServiceOnMember,
-  WindowNotPositive,
-  authority_gap_frontier_names_this_gate,
-  deployment_risk_seam_names_the_binding_table,
-  fleet_endpoint_authority_frontier_is_well_formed,
-  fleet_endpoint_frontier_is_well_formed,
-  reach_demand,
-  reach_duration_is_meaningful,
-  reach_intent_is_administrative,
-  service_endpoint_authority_is_supported,
-  service_endpoint_address,
-  service_endpoint_identity,
-  service_endpoint_identity_eq
-}
-import gunbc.fleet.fleet_naming_policy {
-  CanonicalOnly,
-  ShortenedFormsPermitted,
-  legacy_labels_may_stay,
-  select_fleet_naming_policy,
-  selector_form_is_accepted,
-}
-import extdeps.network.endpoint { NetworkHost, HostByName, HostByAddress, render_uri_host }
-import extdeps.dns.domain_name { host_name_eq }
-import product.host_identity { HostIdentity }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.dissolution { BoundDissolution, UnboundDissolution, dissolution_trigger_ref }
-import std.decl_ref { DeclarationRef, decl_ref }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_lexeme }
-import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
 
-data p2_drawn_slots: List<HostIdentity> = [
-  operator_host_mtjade1,
-  operator_host_5b57b9,
-  operator_host_6967b0,
-  operator_host_f1a125,
-  operator_host_8d4987,
+data p2_drawn_slots: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_mtjade1,
+  gunbc.fleet.fleet_host_identity.operator_host_5b57b9,
+  gunbc.fleet.fleet_host_identity.operator_host_6967b0,
+  gunbc.fleet.fleet_host_identity.operator_host_f1a125,
+  gunbc.fleet.fleet_host_identity.operator_host_8d4987,
 ]
 
 test fn witness_every_p2_draw_reproduces_from_its_recorded_ticket() -> Bool {
   p2_drawn_slots.all(slot => match row_for(slot: slot) {
-    Absent => false
-    Present { value: row } => match row.name {
-      LegacyHostname { label: _ } => false
-      DrawnHumanName { name: recorded, draw: d } => match draw_human_name(
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.name {
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => false
+      gunbc.hostname_allocation.DrawnHumanName { name: recorded, draw: d } => match gunbc.hostname_allocation.draw_human_name(
         draw: d,
         existing: prior_rows_excluding(slot: slot),
       ) {
-        HumanNameDrawn { name: drawn } => same_human_name(a: drawn, b: recorded)
-        HumanNameDrawExhausted { taken_forms: _ } => false
-        HumanNameDrawRefused { reason: _ } => false
+        gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => same_human_name(a: drawn, b: recorded)
+        gunbc.hostname_allocation.HumanNameDrawExhausted { taken_forms: _ } => false
+        gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
       }
     }
   })
@@ -209,151 +28,151 @@ test fn witness_every_p2_draw_reproduces_from_its_recorded_ticket() -> Bool {
 
 test fn witness_all_five_p2_rows_carry_a_draw() -> Bool {
   p2_drawn_slots.all(slot => match row_for(slot: slot) {
-    Absent => false
-    Present { value: row } => match row.name {
-      DrawnHumanName { name: _, draw: _ } => true
-      LegacyHostname { label: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.name {
+      gunbc.hostname_allocation.DrawnHumanName { name: _, draw: _ } => true
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => false
     }
   })
 }
 
 test fn witness_roster_holds_the_five_claimed_rows_and_each_named_host_once() -> Bool {
-  p2_drawn_slots.all(slot => count_matching(rows: fleet_machine_registry, slot: slot) == 1)
-    && fleet_machine_registry.all(row => count_matching(rows: fleet_machine_registry, slot: row.fleet_slot) == 1)
-    && p2_drawn_slots.all(slot => fleet_slot_is_allocated(slot: slot, roster: fleet_machine_registry))
+  p2_drawn_slots.all(slot => count_matching(rows: gunbc.hostname_allocation.fleet_machine_registry, slot: slot) == 1)
+    && gunbc.hostname_allocation.fleet_machine_registry.all(row => count_matching(rows: gunbc.hostname_allocation.fleet_machine_registry, slot: row.fleet_slot) == 1)
+    && p2_drawn_slots.all(slot => gunbc.fleet.fleet_naming.fleet_slot_is_allocated(slot: slot, roster: gunbc.hostname_allocation.fleet_machine_registry))
     && (match row_for(slot: operator_host_183527) {
-      Absent => false
-      Present { value: unmanaged } =>
-        fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: fleet_machine_registry)
-          && !fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: [])
+      std.optional.Absent => false
+      std.optional.Present { value: unmanaged } =>
+        gunbc.fleet.fleet_naming.fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: gunbc.hostname_allocation.fleet_machine_registry)
+          && !gunbc.fleet.fleet_naming.fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: [])
     })
-    && (match row_for(slot: operator_host_5b57b9) {
-      Absent => false
-      Present { value: row } => match fleet_member_selector_forms(allocation: row).first() {
-        Absent => false
-        Present { value: first_form } =>
+    && (match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+      std.optional.Absent => false
+      std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_selector_forms(allocation: row).first() {
+        std.optional.Absent => false
+        std.optional.Present { value: first_form } =>
           (first_form as String) == (row.fleet_slot as String)
-            && fleet_member_selector_forms(allocation: row).count()
-              == allocation_selector_forms(allocation: row).count()
+            && gunbc.fleet.fleet_naming.fleet_member_selector_forms(allocation: row).count()
+              == gunbc.hostname_allocation.allocation_selector_forms(allocation: row).count()
       }
     })
 }
 
 test fn witness_canonical_names_are_unique_across_the_roster() -> Bool {
-  fleet_machine_registry.all(a => count_by_canonical(rows: fleet_machine_registry, row: a) == 1)
+  gunbc.hostname_allocation.fleet_machine_registry.all(a => count_by_canonical(rows: gunbc.hostname_allocation.fleet_machine_registry, row: a) == 1)
 }
 
 test fn witness_policy_label_matches_recorded_canonical_name() -> Bool {
-  fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
-    Err { value: r } => legacy_row_under_a_staying_policy(allocation: a, refusal: r)
-    Ok { value: l } => (l.label as String) == (allocated_canonical_hostname(allocation: a) as String)
+  gunbc.hostname_allocation.fleet_machine_registry.all(a => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: a) {
+    std.error_primitives.Err { value: r } => legacy_row_under_a_staying_policy(allocation: a, refusal: r)
+    std.error_primitives.Ok { value: l } => (l.label as String) == (gunbc.hostname_allocation.allocated_canonical_hostname(allocation: a) as String)
   })
 }
 
 test fn witness_machine_name_is_the_member_label() -> Bool {
-  fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
-    Err { value: _ } => true
-    Ok { value: l } => match linux_hostname(allocation: a) {
-      Err { value: _ } => false
-      Ok { value: m } =>
+  gunbc.hostname_allocation.fleet_machine_registry.all(a => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: a) {
+    std.error_primitives.Err { value: _ } => true
+    std.error_primitives.Ok { value: l } => match gunbc.fleet.fleet_naming.linux_hostname(allocation: a) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: m } =>
         (m.label as String) == (l.label as String) && m.source.fleet_slot == l.source.fleet_slot
     }
   })
 }
 
 test fn witness_no_provider_endpoint_without_a_member_label() -> Bool {
-  fleet_machine_registry.all(a => match fleet_member_label(allocation: a) {
-    Err { value: _ } => match provider_endpoint(allocation: a) {
-      Ok { value: _ } => false
-      Err { value: _ } => true
+  gunbc.hostname_allocation.fleet_machine_registry.all(a => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: a) {
+    std.error_primitives.Err { value: _ } => match gunbc.fleet.fleet_naming.provider_endpoint(allocation: a) {
+      std.error_primitives.Ok { value: _ } => false
+      std.error_primitives.Err { value: _ } => true
     }
-    Ok { value: _ } => match provider_endpoint(allocation: a) {
-      Err { value: _ } => false
-      Ok { value: e } => e.source.fleet_slot == a.fleet_slot
+    std.error_primitives.Ok { value: _ } => match gunbc.fleet.fleet_naming.provider_endpoint(allocation: a) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: e } => e.source.fleet_slot == a.fleet_slot
     }
   })
 }
 
 test fn witness_provider_endpoint_carries_the_member_it_was_built_from() -> Bool {
   p2_drawn_slots.all(slot => match member_endpoint_for(slot: slot) {
-    Ok { value: e } => (provider_endpoint_text(endpoint: e) as String) != "" && e.source.fleet_slot == slot
-    Err { value: _ } => false
+    std.error_primitives.Ok { value: e } => (gunbc.fleet.fleet_naming.provider_endpoint_text(endpoint: e) as String) != "" && e.source.fleet_slot == slot
+    std.error_primitives.Err { value: _ } => false
   })
 }
 
 test fn witness_ambiguous_selector_forms_are_refused() -> Bool {
-  selector_form_is_accepted(permission: ShortenedFormsPermitted, matches: 1)
-    && !selector_form_is_accepted(permission: ShortenedFormsPermitted, matches: 0)
-    && !selector_form_is_accepted(permission: ShortenedFormsPermitted, matches: 2)
-    && !selector_form_is_accepted(permission: CanonicalOnly, matches: 1)
-    && fleet_member_selector_form_is_accepted(matches: 1)
-    && !fleet_member_selector_form_is_accepted(matches: 3)
+  gunbc.fleet.fleet_naming_policy.selector_form_is_accepted(permission: gunbc.fleet.fleet_naming_policy.ShortenedFormsPermitted, matches: 1)
+    && !gunbc.fleet.fleet_naming_policy.selector_form_is_accepted(permission: gunbc.fleet.fleet_naming_policy.ShortenedFormsPermitted, matches: 0)
+    && !gunbc.fleet.fleet_naming_policy.selector_form_is_accepted(permission: gunbc.fleet.fleet_naming_policy.ShortenedFormsPermitted, matches: 2)
+    && !gunbc.fleet.fleet_naming_policy.selector_form_is_accepted(permission: gunbc.fleet.fleet_naming_policy.CanonicalOnly, matches: 1)
+    && gunbc.fleet.fleet_naming.fleet_member_selector_form_is_accepted(matches: 1)
+    && !gunbc.fleet.fleet_naming.fleet_member_selector_form_is_accepted(matches: 3)
 }
 
 test fn witness_literal_address_is_not_a_service_endpoint() -> Bool {
-  !service_endpoint_authority_is_supported(authority: LiteralAddress)
-    && service_endpoint_authority_is_supported(authority: FleetDns)
-    && service_endpoint_authority_is_supported(authority: ProviderNameserver)
-    && match member_endpoint_for(slot: operator_host_5b57b9) {
-      Err { value: _ } => false
-      Ok { value: m } => match service_endpoint_identity(
-        authority: LiteralAddress,
-        service: NtfyNotifier,
+  !gunbc.fleet.fleet_endpoint.service_endpoint_authority_is_supported(authority: gunbc.fleet.fleet_endpoint.LiteralAddress)
+    && gunbc.fleet.fleet_endpoint.service_endpoint_authority_is_supported(authority: gunbc.fleet.fleet_endpoint.FleetDns)
+    && gunbc.fleet.fleet_endpoint.service_endpoint_authority_is_supported(authority: gunbc.fleet.fleet_endpoint.ProviderNameserver)
+    && match member_endpoint_for(slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: m } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+        authority: gunbc.fleet.fleet_endpoint.LiteralAddress,
+        service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
         member: m,
         port: ntfy_port(),
       ) {
-        Ok { value: _ } => false
-        Err { value: _ } => true
+        std.error_primitives.Ok { value: _ } => false
+        std.error_primitives.Err { value: _ } => true
       }
     }
 }
 
 test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
-  match member_endpoint_for(slot: operator_host_5b57b9) {
-    Err { value: _ } => false
-    Ok { value: member } => match member_endpoint_for(slot: operator_host_6967b0) {
-      Err { value: _ } => false
-      Ok { value: other_member } => match service_endpoint_identity(
-        authority: ProviderNameserver,
-        service: NtfyNotifier,
+  match member_endpoint_for(slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: member } => match member_endpoint_for(slot: gunbc.fleet.fleet_host_identity.operator_host_6967b0) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: other_member } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+        authority: gunbc.fleet.fleet_endpoint.ProviderNameserver,
+        service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
         member: member,
         port: ntfy_port(),
       ) {
-        Err { value: _ } => false
-        Ok { value: provider } => match service_endpoint_identity(
-          authority: FleetDns,
-          service: NtfyNotifier,
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: provider } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+          authority: gunbc.fleet.fleet_endpoint.FleetDns,
+          service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
           member: member,
           port: ntfy_port(),
         ) {
-          Err { value: _ } => false
-          Ok { value: fleet_dns } => match service_endpoint_identity(
-            authority: ProviderNameserver,
-            service: NtfyNotifier,
+          std.error_primitives.Err { value: _ } => false
+          std.error_primitives.Ok { value: fleet_dns } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+            authority: gunbc.fleet.fleet_endpoint.ProviderNameserver,
+            service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
             member: member,
             port: other_port(),
           ) {
-            Err { value: _ } => false
-            Ok { value: other_port } => match service_endpoint_identity(
-              authority: ProviderNameserver,
-              service: NtfyNotifier,
+            std.error_primitives.Err { value: _ } => false
+            std.error_primitives.Ok { value: other_port } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+              authority: gunbc.fleet.fleet_endpoint.ProviderNameserver,
+              service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
               member: other_member,
               port: ntfy_port(),
             ) {
-              Err { value: _ } => false
-              Ok { value: another_member } => match service_endpoint_identity(
-                authority: ProviderNameserver,
-                service: NtfyNotifier,
+              std.error_primitives.Err { value: _ } => false
+              std.error_primitives.Ok { value: another_member } => match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+                authority: gunbc.fleet.fleet_endpoint.ProviderNameserver,
+                service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
                 member: member,
                 port: ntfy_port(),
               ) {
-                Err { value: _ } => false
-                Ok { value: again } =>
-                  service_endpoint_identity_eq(a: provider, b: again)
-                    && !service_endpoint_identity_eq(a: provider, b: fleet_dns)
+                std.error_primitives.Err { value: _ } => false
+                std.error_primitives.Ok { value: again } =>
+                  gunbc.fleet.fleet_endpoint.service_endpoint_identity_eq(a: provider, b: again)
+                    && !gunbc.fleet.fleet_endpoint.service_endpoint_identity_eq(a: provider, b: fleet_dns)
                     && provider.authority != fleet_dns.authority
-                    && !service_endpoint_identity_eq(a: provider, b: other_port)
-                    && !service_endpoint_identity_eq(a: provider, b: another_member)
+                    && !gunbc.fleet.fleet_endpoint.service_endpoint_identity_eq(a: provider, b: other_port)
+                    && !gunbc.fleet.fleet_endpoint.service_endpoint_identity_eq(a: provider, b: another_member)
               }
             }
           }
@@ -365,153 +184,153 @@ test fn witness_endpoint_equality_asks_who_answers_as_well_as_where() -> Bool {
 
 test fn witness_reach_demand_refuses_an_unstated_reason_and_an_empty_window() -> Bool {
   match reach_target_fixture() {
-    Absent => false
-    Present { value: target } =>
-      match reach_demand(
-        requester: CiConvergence,
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      match gunbc.fleet.fleet_endpoint.reach_demand(
+        requester: gunbc.fleet.fleet_endpoint.CiConvergence,
         target: target,
-        transport: Fabric,
-        intent: ObserveStatus,
-        duration: ForSession,
-        justification: "the converge reads a member's status" as NonEmptyStr,
+        transport: gunbc.fleet.fleet_endpoint.Fabric,
+        intent: gunbc.fleet.fleet_endpoint.ObserveStatus,
+        duration: gunbc.fleet.fleet_endpoint.ForSession,
+        justification: "the converge reads a member's status" as std.types.NonEmptyStr,
       ) {
-        Ok { value: _ } => true
-        Err { value: _ } => false
+        std.error_primitives.Ok { value: _ } => true
+        std.error_primitives.Err { value: _ } => false
       }
-        && match reach_demand(
-          requester: ExternalConsumer,
+        && match gunbc.fleet.fleet_endpoint.reach_demand(
+          requester: gunbc.fleet.fleet_endpoint.ExternalConsumer,
           target: target,
-          transport: OutOfBand,
-          intent: ObserveStatus,
-          duration: ForWindow { window: second(count: 0) },
-          justification: "the status census reads a member" as NonEmptyStr,
+          transport: gunbc.fleet.fleet_endpoint.OutOfBand,
+          intent: gunbc.fleet.fleet_endpoint.ObserveStatus,
+          duration: (gunbc.fleet.fleet_endpoint.ForWindow { window: std.measure.second(count: 0) }),
+          justification: "the status census reads a member" as std.types.NonEmptyStr,
         ) {
-          Ok { value: _ } => false
-          Err { value: WindowNotPositive { requester: r, target: t } } =>
-            r == ExternalConsumer && t == target
-          Err { value: _ } => false
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: gunbc.fleet.fleet_endpoint.WindowNotPositive { requester: r, target: t } } =>
+            r == gunbc.fleet.fleet_endpoint.ExternalConsumer && t == target
+          std.error_primitives.Err { value: _ } => false
         }
-        && match reach_demand(
-          requester: CiConvergence,
+        && match gunbc.fleet.fleet_endpoint.reach_demand(
+          requester: gunbc.fleet.fleet_endpoint.CiConvergence,
           target: target,
-          transport: Fabric,
-          intent: ObserveStatus,
-          duration: ForSession,
-          justification: "   " as NonEmptyStr,
+          transport: gunbc.fleet.fleet_endpoint.Fabric,
+          intent: gunbc.fleet.fleet_endpoint.ObserveStatus,
+          duration: gunbc.fleet.fleet_endpoint.ForSession,
+          justification: "   " as std.types.NonEmptyStr,
         ) {
-          Ok { value: _ } => false
-          Err { value: JustificationMissing { requester: r, target: t, cause: _ } } =>
-            r == CiConvergence && t == target
-          Err { value: _ } => false
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: gunbc.fleet.fleet_endpoint.JustificationMissing { requester: r, target: t, cause: _ } } =>
+            r == gunbc.fleet.fleet_endpoint.CiConvergence && t == target
+          std.error_primitives.Err { value: _ } => false
         }
-        && reach_duration_is_meaningful(duration: ForWindow { window: second(count: 1) })
-        && reach_duration_is_meaningful(duration: ForSession)
-        && !reach_duration_is_meaningful(duration: ForWindow { window: second(count: 0) })
+        && gunbc.fleet.fleet_endpoint.reach_duration_is_meaningful(duration: gunbc.fleet.fleet_endpoint.ForWindow { window: std.measure.second(count: 1) })
+        && gunbc.fleet.fleet_endpoint.reach_duration_is_meaningful(duration: gunbc.fleet.fleet_endpoint.ForSession)
+        && !gunbc.fleet.fleet_endpoint.reach_duration_is_meaningful(duration: gunbc.fleet.fleet_endpoint.ForWindow { window: std.measure.second(count: 0) })
   }
 }
 
 test fn witness_a_well_formed_reach_demand_is_admitted() -> Bool {
   match reach_target_fixture() {
-    Absent => false
-    Present { value: target } => match reach_demand(
-      requester: CiConvergence,
+    std.optional.Absent => false
+    std.optional.Present { value: target } => match gunbc.fleet.fleet_endpoint.reach_demand(
+      requester: gunbc.fleet.fleet_endpoint.CiConvergence,
       target: target,
-      transport: DirectLane,
+      transport: gunbc.fleet.fleet_endpoint.DirectLane,
       intent: ReachService,
-      duration: ForWindow { window: second(count: 900) },
-      justification: "the runner needs one member's status endpoint for one session" as NonEmptyStr,
+      duration: (gunbc.fleet.fleet_endpoint.ForWindow { window: std.measure.second(count: 900) }),
+      justification: "the runner needs one member's status endpoint for one session" as std.types.NonEmptyStr,
     ) {
-      Ok { value: d } =>
+      std.error_primitives.Ok { value: d } =>
         (d.justification as String) == "the runner needs one member's status endpoint for one session"
-      Err { value: _ } => false
+      std.error_primitives.Err { value: _ } => false
     }
   }
 }
 
 test fn witness_administrative_intents_are_distinguishable() -> Bool {
-  !reach_intent_is_administrative(intent: ObserveStatus)
-    && !reach_intent_is_administrative(intent: ReachService)
-    && reach_intent_is_administrative(intent: AdministerMember)
-    && reach_intent_is_administrative(intent: GrantToAnother { intent: AdministerMember })
-    && !reach_intent_is_administrative(intent: GrantToAnother { intent: ReachService })
+  !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.ObserveStatus)
+    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: ReachService)
+    && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.AdministerMember)
+    && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: gunbc.fleet.fleet_endpoint.AdministerMember })
+    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: ReachService })
 }
 
 test fn witness_reach_demand_is_provider_neutral() -> Bool {
   match reach_target_fixture() {
-    Absent => false
-    Present { value: target } =>
-      match reach_demand(
-        requester: CiConvergence,
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      match gunbc.fleet.fleet_endpoint.reach_demand(
+        requester: gunbc.fleet.fleet_endpoint.CiConvergence,
         target: target,
-        transport: DirectLane,
+        transport: gunbc.fleet.fleet_endpoint.DirectLane,
         intent: ReachService,
-        duration: ForSession,
-        justification: "the converge needs the member's status endpoint" as NonEmptyStr,
+        duration: gunbc.fleet.fleet_endpoint.ForSession,
+        justification: "the converge needs the member's status endpoint" as std.types.NonEmptyStr,
       ) {
-        Ok { value: _ } => true
-        Err { value: _ } => false
+        std.error_primitives.Ok { value: _ } => true
+        std.error_primitives.Err { value: _ } => false
       }
-        && match reach_demand(
-          requester: CiConvergence,
+        && match gunbc.fleet.fleet_endpoint.reach_demand(
+          requester: gunbc.fleet.fleet_endpoint.CiConvergence,
           target: target,
-          transport: Fabric,
+          transport: gunbc.fleet.fleet_endpoint.Fabric,
           intent: ReachService,
-          duration: ForSession,
-          justification: "the converge needs the member's status endpoint" as NonEmptyStr,
+          duration: gunbc.fleet.fleet_endpoint.ForSession,
+          justification: "the converge needs the member's status endpoint" as std.types.NonEmptyStr,
         ) {
-          Ok { value: _ } => true
-          Err { value: _ } => false
+          std.error_primitives.Ok { value: _ } => true
+          std.error_primitives.Err { value: _ } => false
         }
   }
 }
 
 test fn witness_deployment_risk_seam_is_a_declared_frontier() -> Bool {
-  fleet_endpoint_frontier_is_well_formed()
-    && deployment_risk_seam_names_the_binding_table()
+  gunbc.fleet.fleet_endpoint.fleet_endpoint_frontier_is_well_formed()
+    && gunbc.fleet.fleet_endpoint.deployment_risk_seam_names_the_binding_table()
 }
 
 test fn witness_endpoint_authority_gap_is_a_declared_frontier() -> Bool {
-  fleet_endpoint_authority_frontier_is_well_formed()
-    && authority_gap_frontier_names_this_gate()
-    && !service_endpoint_authority_is_supported(authority: LiteralAddress)
-    && service_endpoint_authority_is_supported(authority: FleetDns)
+  gunbc.fleet.fleet_endpoint.fleet_endpoint_authority_frontier_is_well_formed()
+    && gunbc.fleet.fleet_endpoint.authority_gap_frontier_names_this_gate()
+    && !gunbc.fleet.fleet_endpoint.service_endpoint_authority_is_supported(authority: gunbc.fleet.fleet_endpoint.LiteralAddress)
+    && gunbc.fleet.fleet_endpoint.service_endpoint_authority_is_supported(authority: gunbc.fleet.fleet_endpoint.FleetDns)
 }
 
 test fn witness_overlay_binding_records_a_desired_label_not_a_route() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: row } => match fleet_member_label(allocation: row) {
-      Err { value: _ } => false
-      Ok { value: label } => match binding_for_srv1() {
-        Err { value: _ } => false
-        Ok { value: binding } =>
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: label } => match binding_for_srv1() {
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: binding } =>
           (binding.desired_label.label as String) == (label.label as String)
             && binding.subject == row.fleet_slot
             && binding.attachment.subject == row.fleet_slot
-            && binding.desired_roles.count() == declared_roles(subject: row.fleet_slot).count()
-            && participation_list_contains(ps: binding.desired_roles, wanted: CiRunnerParticipation)
-            && overlay_member_evidence_is_citable(binding: binding)
+            && binding.desired_roles.count() == gunbc.fleet.fleet_overlay.declared_roles(subject: row.fleet_slot).count()
+            && gunbc.fleet.fleet_enrollment.participation_list_contains(ps: binding.desired_roles, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
+            && gunbc.fleet.fleet_overlay.overlay_member_evidence_is_citable(binding: binding)
       }
     }
   }
 }
 
 test fn witness_binding_for_another_member_refuses() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match row_for(slot: operator_host_3598aa) {
-      Absent => false
-      Present { value: other } => match attachment_of(subject: srv1.fleet_slot) {
-        Absent => false
-        Present { value: attachment } => match overlay_member_binding(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+      std.optional.Absent => false
+      std.optional.Present { value: other } => match attachment_of(subject: srv1.fleet_slot) {
+        std.optional.Absent => false
+        std.optional.Present { value: attachment } => match gunbc.fleet.fleet_overlay.overlay_member_binding(
           attachment: attachment,
           allocation: other,
-          incarnation: Absent,
-          desired_roles: declared_roles(subject: srv1.fleet_slot),
+          incarnation: std.optional.Absent,
+          desired_roles: gunbc.fleet.fleet_overlay.declared_roles(subject: srv1.fleet_slot),
         ) {
-          Ok { value: _ } => false
-          Err { value: r } => match r {
-            BindingForAnotherSubject { subject: s, kind: _ } => s == srv1.fleet_slot
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: r } => match r {
+            gunbc.fleet.fleet_overlay.BindingForAnotherSubject { subject: s, kind: _ } => s == srv1.fleet_slot
             _ => false
           }
         }
@@ -521,19 +340,19 @@ test fn witness_binding_for_another_member_refuses() -> Bool {
 }
 
 test fn witness_undeclared_role_refuses_a_binding() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
-      Absent => false
-      Present { value: attachment } => match overlay_member_binding(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
+      std.optional.Absent => false
+      std.optional.Present { value: attachment } => match gunbc.fleet.fleet_overlay.overlay_member_binding(
         attachment: attachment,
         allocation: srv1,
-        incarnation: Absent,
-        desired_roles: [InferenceServingParticipation],
+        incarnation: std.optional.Absent,
+        desired_roles: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation],
       ) {
-        Ok { value: _ } => false
-        Err { value: r } => match r {
-          RoleNotEnrolled { subject: s, role: _ } => s == srv1.fleet_slot
+        std.error_primitives.Ok { value: _ } => false
+        std.error_primitives.Err { value: r } => match r {
+          gunbc.fleet.fleet_overlay.RoleNotEnrolled { subject: s, role: _ } => s == srv1.fleet_slot
           _ => false
         }
       }
@@ -542,22 +361,22 @@ test fn witness_undeclared_role_refuses_a_binding() -> Bool {
 }
 
 test fn witness_overlay_frontier_rows_are_well_formed() -> Bool {
-  fleet_overlay_frontier_is_well_formed()
-    && fleet_overlay_provider_identity_frontier.count() == 3
+  gunbc.fleet.fleet_overlay.fleet_overlay_frontier_is_well_formed()
+    && gunbc.fleet.fleet_overlay.fleet_overlay_provider_identity_frontier.count() == 3
 }
 
 test fn witness_unnamed_attachment_refuses() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match fleet_overlay_attachment(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,
-      realization: Named { realization: ("   " as OverlayRealization) },
-      kind: ManagedOverlay,
+      realization: (gunbc.fleet.fleet_overlay.Named { realization: ("   " as gunbc.fleet.fleet_overlay.OverlayRealization) }),
+      kind: gunbc.fleet.fleet_overlay.ManagedOverlay,
       selection: srv1_selection(),
     ) {
-      Ok { value: _ } => false
-      Err { value: r } => match r {
-        RealizationUnnamed { subject: s, kind: _ } => s == srv1.fleet_slot
+      std.error_primitives.Ok { value: _ } => false
+      std.error_primitives.Err { value: r } => match r {
+        gunbc.fleet.fleet_overlay.RealizationUnnamed { subject: s, kind: _ } => s == srv1.fleet_slot
         _ => false
       }
     }
@@ -566,21 +385,21 @@ test fn witness_unnamed_attachment_refuses() -> Bool {
 
 test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
   match incarnation_of_srv1() {
-    Err { value: _ } => false
-    Ok { value: i } => match i.boundary {
-      Present { value: _ } => false
-      Absent =>
-        i.slot == (operator_host_srv1 as HostIdentity)
-          && incarnation_is_ongoing(incarnation: i)
-          && (incarnation_realization(incarnation: i) as String) == "fleet-record"
-          && (match row_for(slot: operator_host_srv1) {
-            Absent => false
-            Present { value: row } =>
-              match fleet_member_label(allocation: row) {
-                Err { value: _ } => false
-                Ok { value: issued } =>
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: i } => match i.boundary {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent =>
+        i.slot == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
+          && gunbc.fleet.owned_host_incarnation.incarnation_is_ongoing(incarnation: i)
+          && (gunbc.fleet.owned_host_incarnation.incarnation_realization(incarnation: i) as String) == "fleet-record"
+          && (match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
+                std.error_primitives.Err { value: _ } => false
+                std.error_primitives.Ok { value: issued } =>
                   (i.label.label as String) == (issued.label as String)
-                    && member_label_belongs_to(allocation: row, label: i.label)
+                    && gunbc.fleet.owned_host_incarnation.member_label_belongs_to(allocation: row, label: i.label)
                     && row.fleet_slot == i.allocation.fleet_slot
               }
           })
@@ -589,22 +408,22 @@ test fn witness_incarnation_extends_the_boundary_it_is_handed() -> Bool {
 }
 
 test fn witness_intake_without_a_boundary_refuses() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: row } => match fleet_member_label(allocation: row) {
-      Err { value: _ } => false
-      Ok { value: label } => match own_host_incarnation(
-        id: "p2-witness-intake-no-receipt" as OwnedHostIncarnationId,
-        slot: operator_host_srv1,
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: label } => match gunbc.fleet.owned_host_incarnation.own_host_incarnation(
+        id: "p2-witness-intake-no-receipt" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
+        slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         ownership: fleet_owned_asset(),
-        origin: FleetIntakeAdmitted { receipt: absent_receipt() },
+        origin: (gunbc.fleet.owned_host_incarnation.FleetIntakeAdmitted { receipt: absent_receipt() }),
         allocation: row,
         label: label,
-        termination: Ongoing,
+        termination: gunbc.fleet.owned_host_incarnation.Ongoing,
       ) {
-        Ok { value: _ } => false
-        Err { value: r } => match r {
-          IntakeNeedsEstablishedBoundary { slot: s } => s == (operator_host_srv1 as HostIdentity)
+        std.error_primitives.Ok { value: _ } => false
+        std.error_primitives.Err { value: r } => match r {
+          gunbc.fleet.owned_host_incarnation.IntakeNeedsEstablishedBoundary { slot: s } => s == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
           _ => false
         }
       }
@@ -613,24 +432,24 @@ test fn witness_intake_without_a_boundary_refuses() -> Bool {
 }
 
 test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match row_for(slot: operator_host_3598aa) {
-      Absent => false
-      Present { value: other } => match fleet_member_label(allocation: other) {
-        Err { value: _ } => false
-        Ok { value: foreign_label } => match own_host_incarnation(
-          id: "p2-witness-borrowed-label" as OwnedHostIncarnationId,
-          slot: operator_host_srv1,
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+      std.optional.Absent => false
+      std.optional.Present { value: other } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: other) {
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: foreign_label } => match gunbc.fleet.owned_host_incarnation.own_host_incarnation(
+          id: "p2-witness-borrowed-label" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
+          slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
           ownership: fleet_owned_asset(),
           origin: preexisting_member(),
           allocation: srv1,
           label: foreign_label,
-          termination: Ongoing,
+          termination: gunbc.fleet.owned_host_incarnation.Ongoing,
         ) {
-          Ok { value: _ } => false
-          Err { value: r } => match r {
-            LabelNotThisSlot { slot: s, cause: _ } => s == (operator_host_srv1 as HostIdentity)
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: r } => match r {
+            gunbc.fleet.owned_host_incarnation.LabelNotThisSlot { slot: s, cause: _ } => s == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as product.host_identity.HostIdentity)
             _ => false
           }
         }
@@ -640,22 +459,22 @@ test fn witness_incarnation_with_a_borrowed_label_refuses() -> Bool {
 }
 
 test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
-      Absent => false
-      Present { value: attachment } => match incarnation_of(slot_text: operator_host_3598aa) {
-        Err { value: _ } => false
-        Ok { value: other_life } => match overlay_member_binding(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
+      std.optional.Absent => false
+      std.optional.Present { value: attachment } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: other_life } => match gunbc.fleet.fleet_overlay.overlay_member_binding(
           attachment: attachment,
           allocation: srv1,
-          incarnation: Present { value: other_life },
-          desired_roles: declared_roles(subject: srv1.fleet_slot),
+          incarnation: (std.optional.Present { value: other_life }),
+          desired_roles: gunbc.fleet.fleet_overlay.declared_roles(subject: srv1.fleet_slot),
         ) {
-          Ok { value: _ } => false
-          Err { value: r } => match r {
-            BindingIncarnationIsAnotherMachine { subject: s, other_slot: o, incarnation: _ } =>
-              s == srv1.fleet_slot && o == (operator_host_3598aa as HostIdentity)
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: r } => match r {
+            gunbc.fleet.fleet_overlay.BindingIncarnationIsAnotherMachine { subject: s, other_slot: o, incarnation: _ } =>
+              s == srv1.fleet_slot && o == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as product.host_identity.HostIdentity)
             _ => false
           }
         }
@@ -665,21 +484,21 @@ test fn witness_binding_cannot_cite_another_machines_life() -> Bool {
 }
 
 test fn witness_binding_cannot_cite_an_ended_life() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
-      Absent => false
-      Present { value: attachment } => match incarnation_of_ended() {
-        Err { value: _ } => false
-        Ok { value: ended } => match overlay_member_binding(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
+      std.optional.Absent => false
+      std.optional.Present { value: attachment } => match incarnation_of_ended() {
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: ended } => match gunbc.fleet.fleet_overlay.overlay_member_binding(
           attachment: attachment,
           allocation: srv1,
-          incarnation: Present { value: ended },
-          desired_roles: declared_roles(subject: srv1.fleet_slot),
+          incarnation: (std.optional.Present { value: ended }),
+          desired_roles: gunbc.fleet.fleet_overlay.declared_roles(subject: srv1.fleet_slot),
         ) {
-          Ok { value: _ } => false
-          Err { value: r } => match r {
-            BindingIncarnationHasEnded { subject: s, incarnation: _ } => s == srv1.fleet_slot
+          std.error_primitives.Ok { value: _ } => false
+          std.error_primitives.Err { value: r } => match r {
+            gunbc.fleet.fleet_overlay.BindingIncarnationHasEnded { subject: s, incarnation: _ } => s == srv1.fleet_slot
             _ => false
           }
         }
@@ -688,246 +507,246 @@ test fn witness_binding_cannot_cite_an_ended_life() -> Bool {
   }
 }
 
-fn attachment_of(subject: HostIdentity) -> Optional<FleetOverlayAttachment> {
-  match fleet_overlay_attachment(
+fn attachment_of(subject: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.fleet_overlay.FleetOverlayAttachment> {
+  match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
     subject: subject,
-    realization: Named { realization: ("tailnet-fleet-managed" as OverlayRealization) },
-    kind: ManagedOverlay,
+    realization: (gunbc.fleet.fleet_overlay.Named { realization: ("tailnet-fleet-managed" as gunbc.fleet.fleet_overlay.OverlayRealization) }),
+    kind: gunbc.fleet.fleet_overlay.ManagedOverlay,
     selection: srv1_selection(),
   ) {
-    Ok { value: a } => Present { value: a }
-    Err { value: _ } => Absent
+    std.error_primitives.Ok { value: a } => std.optional.Present { value: a }
+    std.error_primitives.Err { value: _ } => std.optional.Absent
   }
 }
 
-fn srv1_selection() -> AttachmentSelection {
-  AttachmentSelection {
+fn srv1_selection() -> gunbc.fleet.fleet_overlay.AttachmentSelection {
+  gunbc.fleet.fleet_overlay.AttachmentSelection {
     selected_at: 1765000000000,
-    policy_version: "p2" as NonEmptyStr,
+    policy_version: "p2" as std.types.NonEmptyStr,
   }
 }
 
-fn binding_for_srv1() -> Result<OverlayMemberBinding, OverlayRefusal> {
-  match row_for(slot: operator_host_srv1) {
-    Absent => Err {
-      value: BindingNeedsALabel {
-        subject: operator_host_srv1,
-        cause: "the roster holds no row for the fixture slot" as NonEmptyStr,
+fn binding_for_srv1() -> std.error_primitives.Result<gunbc.fleet.fleet_overlay.OverlayMemberBinding, gunbc.fleet.fleet_overlay.OverlayRefusal> {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => std.error_primitives.Err {
+      value: gunbc.fleet.fleet_overlay.BindingNeedsALabel {
+        subject: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        cause: "the roster holds no row for the fixture slot" as std.types.NonEmptyStr,
       },
     }
-    Present { value: row } => match attachment_of(subject: row.fleet_slot) {
-      Absent => Err {
-        value: BindingNeedsALabel {
+    std.optional.Present { value: row } => match attachment_of(subject: row.fleet_slot) {
+      std.optional.Absent => std.error_primitives.Err {
+        value: gunbc.fleet.fleet_overlay.BindingNeedsALabel {
           subject: row.fleet_slot,
-          cause: "no attachment could be minted for the fixture slot" as NonEmptyStr,
+          cause: "no attachment could be minted for the fixture slot" as std.types.NonEmptyStr,
         },
       }
-      Present { value: attachment } => match incarnation_of(slot_text: operator_host_srv1) {
-        Err { value: _ } => Err {
-          value: BindingNeedsALabel {
+      std.optional.Present { value: attachment } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+        std.error_primitives.Err { value: _ } => std.error_primitives.Err {
+          value: gunbc.fleet.fleet_overlay.BindingNeedsALabel {
             subject: row.fleet_slot,
-            cause: "no incarnation could be minted for the fixture slot" as NonEmptyStr,
+            cause: "no incarnation could be minted for the fixture slot" as std.types.NonEmptyStr,
           },
         }
-        Ok { value: life } => overlay_member_binding(
+        std.error_primitives.Ok { value: life } => gunbc.fleet.fleet_overlay.overlay_member_binding(
           attachment: attachment,
           allocation: row,
-          incarnation: Present { value: life },
-          desired_roles: declared_roles(subject: row.fleet_slot),
+          incarnation: std.optional.Present { value: life },
+          desired_roles: gunbc.fleet.fleet_overlay.declared_roles(subject: row.fleet_slot),
         )
       }
     }
   }
 }
 
-fn fleet_owned_asset() -> IncarnationOwnership {
-  FleetOwnedAsset { asset_tag: "fleet-srv1" as NonEmptyStr }
+fn fleet_owned_asset() -> gunbc.fleet.owned_host_incarnation.IncarnationOwnership {
+  gunbc.fleet.owned_host_incarnation.FleetOwnedAsset { asset_tag: "fleet-srv1" as std.types.NonEmptyStr }
 }
 
-fn preexisting_member() -> IncarnationOrigin {
-  PreexistingFleetMember
+fn preexisting_member() -> gunbc.fleet.owned_host_incarnation.IncarnationOrigin {
+  gunbc.fleet.owned_host_incarnation.PreexistingFleetMember
 }
 
-fn absent_receipt() -> Optional<PriorLifeBoundaryEstablished> {
-  Absent
+fn absent_receipt() -> std.optional.Optional<PriorLifeBoundaryEstablished> {
+  std.optional.Absent
 }
 
-fn incarnation_of(slot_text: HostIdentity) -> Result<OwnedHostIncarnation, IncarnationRefusal> {
+fn incarnation_of(slot_text: product.host_identity.HostIdentity) -> std.error_primitives.Result<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation, gunbc.fleet.owned_host_incarnation.IncarnationRefusal> {
   match row_for(slot: slot_text) {
-    Absent => Err { value: no_fixture_row() }
-    Present { value: row } => match fleet_member_label(allocation: row) {
-      Err { value: _ } => Err { value: no_fixture_label(slot: row.fleet_slot) }
-      Ok { value: label } => own_host_incarnation(
+    std.optional.Absent => std.error_primitives.Err { value: no_fixture_row() }
+    std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
+      std.error_primitives.Err { value: _ } => std.error_primitives.Err { value: no_fixture_label(slot: row.fleet_slot) }
+      std.error_primitives.Ok { value: label } => gunbc.fleet.owned_host_incarnation.own_host_incarnation(
         id: incarnation_id_of(slot_text: slot_text),
         slot: row.fleet_slot,
         ownership: fleet_owned_asset(),
         origin: preexisting_member(),
         allocation: row,
         label: label,
-        termination: Ongoing,
+        termination: gunbc.fleet.owned_host_incarnation.Ongoing,
       )
     }
   }
 }
 
-fn incarnation_of_srv1() -> Result<OwnedHostIncarnation, IncarnationRefusal> {
-  incarnation_of(slot_text: operator_host_srv1)
+fn incarnation_of_srv1() -> std.error_primitives.Result<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation, gunbc.fleet.owned_host_incarnation.IncarnationRefusal> {
+  incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1)
 }
 
-fn incarnation_id_of(slot_text: HostIdentity) -> OwnedHostIncarnationId {
-  ("p2-witness-" + (slot_text as String)) as OwnedHostIncarnationId
+fn incarnation_id_of(slot_text: product.host_identity.HostIdentity) -> gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId {
+  ("p2-witness-" + (slot_text as String)) as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId
 }
 
-fn incarnation_of_ended() -> Result<OwnedHostIncarnation, IncarnationRefusal> {
-  match row_for(slot: operator_host_srv1) {
-    Absent => Err { value: no_fixture_row() }
-    Present { value: row } => match fleet_member_label(allocation: row) {
-      Err { value: _ } => Err { value: no_fixture_label(slot: row.fleet_slot) }
-      Ok { value: label } => own_host_incarnation(
-        id: "p2-witness-srv1-ended-life" as OwnedHostIncarnationId,
+fn incarnation_of_ended() -> std.error_primitives.Result<gunbc.fleet.owned_host_incarnation.OwnedHostIncarnation, gunbc.fleet.owned_host_incarnation.IncarnationRefusal> {
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => std.error_primitives.Err { value: no_fixture_row() }
+    std.optional.Present { value: row } => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: row) {
+      std.error_primitives.Err { value: _ } => std.error_primitives.Err { value: no_fixture_label(slot: row.fleet_slot) }
+      std.error_primitives.Ok { value: label } => gunbc.fleet.owned_host_incarnation.own_host_incarnation(
+        id: "p2-witness-srv1-ended-life" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
         slot: row.fleet_slot,
         ownership: fleet_owned_asset(),
         origin: preexisting_member(),
         allocation: row,
         label: label,
-        termination: Decommissioned { at: 1765000000000, archive: fixture_archive_digest() },
+        termination: gunbc.fleet.owned_host_incarnation.Decommissioned { at: 1765000000000, archive: fixture_archive_digest() },
       )
     }
   }
 }
 
-fn no_fixture_row() -> IncarnationRefusal {
-  IntakeNeedsEstablishedBoundary {
-    slot: operator_host_srv1,
-    cause: "the roster holds no row for the fixture slot" as NonEmptyStr,
+fn no_fixture_row() -> gunbc.fleet.owned_host_incarnation.IncarnationRefusal {
+  gunbc.fleet.owned_host_incarnation.IntakeNeedsEstablishedBoundary {
+    slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    cause: "the roster holds no row for the fixture slot" as std.types.NonEmptyStr,
   }
 }
 
-fn no_fixture_label(slot: HostIdentity) -> IncarnationRefusal {
-  LabelNotThisSlot {
+fn no_fixture_label(slot: product.host_identity.HostIdentity) -> gunbc.fleet.owned_host_incarnation.IncarnationRefusal {
+  gunbc.fleet.owned_host_incarnation.LabelNotThisSlot {
     slot: slot,
-    cause: "the naming policy issues no label for the fixture slot" as NonEmptyStr,
+    cause: "the naming policy issues no label for the fixture slot" as std.types.NonEmptyStr,
   }
 }
 
-fn fixture_archive_digest() -> ContentHash {
-  Sha256Hash(Sha256Digest { hex: "9b74c9897bac770ffc029102a200c5de38f3d8ed5e5e84efef6a7b679e37ad0f" })
+fn fixture_archive_digest() -> std.content_hash.ContentHash {
+  std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "9b74c9897bac770ffc029102a200c5de38f3d8ed5e5e84efef6a7b679e37ad0f" })
 }
 
-fn prior_rows_excluding(slot: HostIdentity) -> List<HostnameAllocation> {
-  filter(fleet_machine_registry, a => a.fleet_slot != slot)
+fn prior_rows_excluding(slot: product.host_identity.HostIdentity) -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  filter(gunbc.hostname_allocation.fleet_machine_registry, a => a.fleet_slot != slot)
 }
 
 fn url_agrees_with_the_socket(
-  endpoint: ServiceEndpointIdentity,
-  host: NetworkHost,
-  port: Port,
+  endpoint: gunbc.fleet.fleet_endpoint.ServiceEndpointIdentity,
+  host: extdeps.network.endpoint.NetworkHost,
+  port: std.types.Port,
 ) -> Bool {
-  match service_endpoint_https_url(endpoint: endpoint) {
-    Err { value: _ } => false
-    Ok { value: text } => {
-      let expected = render_uri_host(host: host) as String
-      string_contains(s: text, pattern: "https://")
-        && string_contains(s: text, pattern: expected)
-        && string_contains(s: text, pattern: to_string(port as Int))
+  match gunbc.fleet.fleet_endpoint.service_endpoint_https_url(endpoint: endpoint) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: text } => {
+      let expected = extdeps.network.endpoint.render_uri_host(host: host) as String
+      std.algebra.string_contains(s: text, pattern: "https://")
+        && std.algebra.string_contains(s: text, pattern: expected)
+        && std.algebra.string_contains(s: text, pattern: to_string(port as Int))
     }
   }
 }
 
-fn row_for(slot: HostIdentity) -> Optional<HostnameAllocation> {
-  match filter(fleet_machine_registry, a => a.fleet_slot == slot).first() {
-    Absent => Absent
-    Present { value: row } => Present { value: row }
+fn row_for(slot: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.hostname_allocation.HostnameAllocation> {
+  match filter(gunbc.hostname_allocation.fleet_machine_registry, a => a.fleet_slot == slot).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => std.optional.Present { value: row }
   }
 }
 
-fn count_matching(rows: List<HostnameAllocation>, slot: HostIdentity) -> Int {
+fn count_matching(rows: std.types.List<gunbc.hostname_allocation.HostnameAllocation>, slot: product.host_identity.HostIdentity) -> Int {
   filter(rows, a => a.fleet_slot == slot).count()
 }
 
-fn count_by_canonical(rows: List<HostnameAllocation>, row: HostnameAllocation) -> Int {
-  let want = allocated_canonical_hostname(allocation: row) as String
-  filter(rows, a => (allocated_canonical_hostname(allocation: a) as String) == want).count()
+fn count_by_canonical(rows: std.types.List<gunbc.hostname_allocation.HostnameAllocation>, row: gunbc.hostname_allocation.HostnameAllocation) -> Int {
+  let want = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row) as String
+  filter(rows, a => (gunbc.hostname_allocation.allocated_canonical_hostname(allocation: a) as String) == want).count()
 }
 
-fn same_human_name(a: HumanName, b: HumanName) -> Bool {
+fn same_human_name(a: gunbc.hostname_allocation.HumanName, b: gunbc.hostname_allocation.HumanName) -> Bool {
   (human_name_text(name: a) as String) == (human_name_text(name: b) as String)
 }
 
-fn human_name_text(name: HumanName) -> String {
+fn human_name_text(name: gunbc.hostname_allocation.HumanName) -> String {
   match name {
-    FirstOnly { first: f } => f as String
-    FirstLast { first: f, last: l } => join([f as String, "-", l as String], "")
-    FirstMiddleLast { first: f, middle: m, last: l } =>
+    gunbc.hostname_allocation.FirstOnly { first: f } => f as String
+    gunbc.hostname_allocation.FirstLast { first: f, last: l } => join([f as String, "-", l as String], "")
+    gunbc.hostname_allocation.FirstMiddleLast { first: f, middle: m, last: l } =>
       join([f as String, "-", m as String, "-", l as String], "")
   }
 }
 
-fn legacy_row_under_a_staying_policy(allocation: HostnameAllocation, refusal: FleetNamingRefusal) -> Bool {
+fn legacy_row_under_a_staying_policy(allocation: gunbc.hostname_allocation.HostnameAllocation, refusal: gunbc.fleet.fleet_naming.FleetNamingRefusal) -> Bool {
   match allocation.name {
-    LegacyHostname { label: _ } => match refusal {
-      LegacyRowNeedsMigration { slot: _, spelling: _ } => legacy_labels_may_stay(policy: select_fleet_naming_policy())
-      MemberSourceUnallocated { slot: _, cause: _ } => false
-      LabelFormUnusable { slot: _, spelling: _, cause: _ } => false
+    gunbc.hostname_allocation.LegacyHostname { label: _ } => match refusal {
+      gunbc.fleet.fleet_naming.LegacyRowNeedsMigration { slot: _, spelling: _ } => gunbc.fleet.fleet_naming_policy.legacy_labels_may_stay(policy: gunbc.fleet.fleet_naming_policy.select_fleet_naming_policy())
+      gunbc.fleet.fleet_naming.MemberSourceUnallocated { slot: _, cause: _ } => false
+      gunbc.fleet.fleet_naming.LabelFormUnusable { slot: _, spelling: _, cause: _ } => false
     }
-    DrawnHumanName { name: _, draw: _ } => false
+    gunbc.hostname_allocation.DrawnHumanName { name: _, draw: _ } => false
   }
 }
 
 fn member_endpoint_for(
-  slot: HostIdentity,
-) -> Result<ProviderEndpoint, FleetNamingRefusal> {
+  slot: product.host_identity.HostIdentity,
+) -> std.error_primitives.Result<gunbc.fleet.fleet_naming.ProviderEndpoint, gunbc.fleet.fleet_naming.FleetNamingRefusal> {
   match row_for(slot: slot) {
-    Absent => Err {
-      value: MemberSourceUnallocated {
+    std.optional.Absent => std.error_primitives.Err {
+      value: gunbc.fleet.fleet_naming.MemberSourceUnallocated {
         slot: slot,
-        cause: "the roster holds no row for this slot" as NonEmptyStr,
+        cause: "the roster holds no row for this slot" as std.types.NonEmptyStr,
       }
     }
-    Present { value: row } => provider_endpoint(allocation: row)
+    std.optional.Present { value: row } => gunbc.fleet.fleet_naming.provider_endpoint(allocation: row)
   }
 }
 
-fn ntfy_port() -> Port {
+fn ntfy_port() -> std.types.Port {
   8443
 }
 
-fn other_port() -> Port {
+fn other_port() -> std.types.Port {
   8444
 }
 
 fn service_endpoint_fixture(
-  authority: ServiceEndpointAuthority,
-) -> Result<ServiceEndpointIdentity, ServiceEndpointRefusal> {
-  match member_endpoint_for(slot: operator_host_5b57b9) {
-    Err { value: _ } => Err {
-      value: HostUnparsable { service: NtfyNotifier, raw: "no row for the fixture slot" as NonEmptyStr },
+  authority: gunbc.fleet.fleet_endpoint.ServiceEndpointAuthority,
+) -> std.error_primitives.Result<gunbc.fleet.fleet_endpoint.ServiceEndpointIdentity, gunbc.fleet.fleet_endpoint.ServiceEndpointRefusal> {
+  match member_endpoint_for(slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.error_primitives.Err { value: _ } => std.error_primitives.Err {
+      value: HostUnparsable { service: gunbc.fleet.fleet_endpoint.NtfyNotifier, raw: "no row for the fixture slot" as std.types.NonEmptyStr },
     }
-    Ok { value: m } => service_endpoint_identity(
+    std.error_primitives.Ok { value: m } => gunbc.fleet.fleet_endpoint.service_endpoint_identity(
       authority: authority,
-      service: NtfyNotifier,
+      service: gunbc.fleet.fleet_endpoint.NtfyNotifier,
       member: m,
       port: ntfy_port(),
     )
   }
 }
 
-fn reach_target_fixture() -> Optional<ReachTarget> {
-  match service_endpoint_fixture(authority: ProviderNameserver) {
-    Ok { value: e } => Present { value: ServiceOnMember { endpoint: e } }
-    Err { value: _ } => Absent
+fn reach_target_fixture() -> std.optional.Optional<gunbc.fleet.fleet_endpoint.ReachTarget> {
+  match service_endpoint_fixture(authority: gunbc.fleet.fleet_endpoint.ProviderNameserver) {
+    std.error_primitives.Ok { value: e } => std.optional.Present { value: gunbc.fleet.fleet_endpoint.ServiceOnMember { endpoint: e } }
+    std.error_primitives.Err { value: _ } => std.optional.Absent
   }
 }
 
 test fn witness_endpoint_socket_is_the_members_address_and_the_endpoints_port() -> Bool {
-  match service_endpoint_fixture(authority: ProviderNameserver) {
-    Err { value: _ } => false
-    Ok { value: endpoint } => {
-      let address = service_endpoint_address(endpoint: endpoint)
+  match service_endpoint_fixture(authority: gunbc.fleet.fleet_endpoint.ProviderNameserver) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: endpoint } => {
+      let address = gunbc.fleet.fleet_endpoint.service_endpoint_address(endpoint: endpoint)
       address.port == endpoint.port
         && match address.host {
-          HostByName { name: n } => host_name_eq(a: n, b: endpoint.host)
-          HostByAddress { address: _ } => false
+          extdeps.network.endpoint.HostByName { name: n } => extdeps.dns.domain_name.host_name_eq(a: n, b: endpoint.host)
+          extdeps.network.endpoint.HostByAddress { address: _ } => false
         }
         && url_agrees_with_the_socket(endpoint: endpoint, host: address.host, port: address.port)
     }
@@ -935,27 +754,27 @@ test fn witness_endpoint_socket_is_the_members_address_and_the_endpoints_port() 
 }
 
 test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
-      Absent => false
-      Present { value: managed } => match fleet_overlay_attachment(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match attachment_of(subject: srv1.fleet_slot) {
+      std.optional.Absent => false
+      std.optional.Present { value: managed } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
         subject: srv1.fleet_slot,
-        kind: SiteLan,
-        realization: Named { realization: ("site-lan-vlan180" as OverlayRealization) },
+        kind: gunbc.fleet.fleet_overlay.SiteLan,
+        realization: (gunbc.fleet.fleet_overlay.Named { realization: ("site-lan-vlan180" as gunbc.fleet.fleet_overlay.OverlayRealization) }),
         selection: srv1_selection(),
       ) {
-        Err { value: _ } => false
-        Ok { value: site } =>
-          match managed_overlay_attachments(attachments: [site, managed]).first() {
-            Absent => false
-            Present { value: kept } =>
-              managed_overlay_attachments(attachments: [site, managed]).count() == 1
-                && kept.kind == ManagedOverlay
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: site } =>
+          match gunbc.fleet.fleet_overlay.managed_overlay_attachments(attachments: [site, managed]).first() {
+            std.optional.Absent => false
+            std.optional.Present { value: kept } =>
+              gunbc.fleet.fleet_overlay.managed_overlay_attachments(attachments: [site, managed]).count() == 1
+                && kept.kind == gunbc.fleet.fleet_overlay.ManagedOverlay
                 && (kept.realization as String) == "tailnet-fleet-managed"
-                && managed_overlay_attachments(attachments: [site]).count() == 0
+                && gunbc.fleet.fleet_overlay.managed_overlay_attachments(attachments: [site]).count() == 0
                 && site.subject == managed.subject
-                && site.kind == SiteLan
+                && site.kind == gunbc.fleet.fleet_overlay.SiteLan
           }
       }
     }
@@ -963,87 +782,87 @@ test fn witness_the_managed_overlay_filter_selects_on_kind_alone() -> Bool {
 }
 
 test fn witness_an_incarnation_equals_only_its_own_life() -> Bool {
-  match incarnation_of(slot_text: operator_host_srv1) {
-    Err { value: _ } => false
-    Ok { value: first } => match incarnation_of(slot_text: operator_host_srv1) {
-      Err { value: _ } => false
-      Ok { value: again } =>
-        owned_host_incarnation_eq(a: first, b: again)
-          && (match own_host_incarnation(
-            id: "p2-witness-srv1-a-second-life" as OwnedHostIncarnationId,
+  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: first } => match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: again } =>
+        gunbc.fleet.owned_host_incarnation.owned_host_incarnation_eq(a: first, b: again)
+          && (match gunbc.fleet.owned_host_incarnation.own_host_incarnation(
+            id: "p2-witness-srv1-a-second-life" as gunbc.fleet.owned_host_incarnation.OwnedHostIncarnationId,
             slot: first.slot,
             ownership: first.ownership,
             origin: first.origin,
             allocation: first.allocation,
             label: first.label,
-            termination: Ongoing,
+            termination: gunbc.fleet.owned_host_incarnation.Ongoing,
           ) {
-            Err { value: _ } => false
-            Ok { value: second } =>
-              !owned_host_incarnation_eq(a: first, b: second)
+            std.error_primitives.Err { value: _ } => false
+            std.error_primitives.Ok { value: second } =>
+              !gunbc.fleet.owned_host_incarnation.owned_host_incarnation_eq(a: first, b: second)
                 && first.slot == second.slot
                 && (first.label.label as String) == (second.label.label as String)
-                && owned_incarnation_boundary_agrees(a: first, b: second)
+                && gunbc.fleet.owned_host_incarnation.owned_incarnation_boundary_agrees(a: first, b: second)
           })
     }
   }
 }
 
 test fn witness_the_receipt_is_read_as_machine_intake_holds_it() -> Bool {
-  match incarnation_of(slot_text: operator_host_srv1) {
-    Err { value: _ } => false
-    Ok { value: first } => match first.origin {
-      PreexistingFleetMember =>
-        match incarnation_boundary_arm(origin: first.origin) {
-          Absent => match incarnation_receipt_key(origin: first.origin) {
-            Absent => match first.boundary {
-              Absent => match first.consumed {
-                Absent => true
-                Present { value: _ } => false
+  match incarnation_of(slot_text: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: first } => match first.origin {
+      gunbc.fleet.owned_host_incarnation.PreexistingFleetMember =>
+        match gunbc.fleet.owned_host_incarnation.incarnation_boundary_arm(origin: first.origin) {
+          std.optional.Absent => match gunbc.fleet.owned_host_incarnation.incarnation_receipt_key(origin: first.origin) {
+            std.optional.Absent => match first.boundary {
+              std.optional.Absent => match first.consumed {
+                std.optional.Absent => true
+                std.optional.Present { value: _ } => false
               }
-              Present { value: _ } => false
+              std.optional.Present { value: _ } => false
             }
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
-          Present { value: _ } => false
+          std.optional.Present { value: _ } => false
         }
-      FleetIntakeAdmitted { receipt: _ } => false
-      RebuildInPlace { prior: _ } => false
+      gunbc.fleet.owned_host_incarnation.FleetIntakeAdmitted { receipt: _ } => false
+      gunbc.fleet.owned_host_incarnation.RebuildInPlace { prior: _ } => false
     }
   }
 }
 
 test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
   match binding_for_srv1() {
-    Err { value: _ } => false
-    Ok { value: binding } => match reach_target_fixture() {
-      Absent => false
-      Present { value: target } => match reach_demand(
-        requester: CiConvergence,
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: binding } => match reach_target_fixture() {
+      std.optional.Absent => false
+      std.optional.Present { value: target } => match gunbc.fleet.fleet_endpoint.reach_demand(
+        requester: gunbc.fleet.fleet_endpoint.CiConvergence,
         target: target,
-        transport: Fabric,
-        intent: ObserveStatus,
-        duration: ForSession,
-        justification: "the census wants to read the member's status" as NonEmptyStr,
+        transport: gunbc.fleet.fleet_endpoint.Fabric,
+        intent: gunbc.fleet.fleet_endpoint.ObserveStatus,
+        duration: gunbc.fleet.fleet_endpoint.ForSession,
+        justification: "the census wants to read the member's status" as std.types.NonEmptyStr,
       ) {
-        Err { value: _ } => false
-        Ok { value: demand } => {
-          let stood_in_for_route: OverlayEvidenceConfusion = AttachmentStoodInForRoute { binding: binding }
-          let route_as_grant: OverlayEvidenceConfusion = RouteStoodInForGrant { binding: binding, demand: demand }
-          let key_as_principal: OverlayEvidenceConfusion = HostKeyStoodInForPrincipal { binding: binding }
+        std.error_primitives.Err { value: _ } => false
+        std.error_primitives.Ok { value: demand } => {
+          let stood_in_for_route: gunbc.fleet.fleet_overlay.OverlayEvidenceConfusion = gunbc.fleet.fleet_overlay.AttachmentStoodInForRoute { binding: binding }
+          let route_as_grant: gunbc.fleet.fleet_overlay.OverlayEvidenceConfusion = gunbc.fleet.fleet_overlay.RouteStoodInForGrant { binding: binding, demand: demand }
+          let key_as_principal: gunbc.fleet.fleet_overlay.OverlayEvidenceConfusion = gunbc.fleet.fleet_overlay.HostKeyStoodInForPrincipal { binding: binding }
           (match stood_in_for_route {
-            AttachmentStoodInForRoute { binding: a } =>
+            gunbc.fleet.fleet_overlay.AttachmentStoodInForRoute { binding: a } =>
               a.subject == binding.subject
                 && (a.desired_label.label as String) == (binding.desired_label.label as String)
             _ => false
           })
           && (match route_as_grant {
-            RouteStoodInForGrant { binding: b, demand: d } =>
+            gunbc.fleet.fleet_overlay.RouteStoodInForGrant { binding: b, demand: d } =>
               b.subject == binding.subject
-                && d.transport == Fabric
+                && d.transport == gunbc.fleet.fleet_endpoint.Fabric
                 && match stood_in_for_route {
-                  AttachmentStoodInForRoute { binding: _ } => match key_as_principal {
-                    HostKeyStoodInForPrincipal { binding: c } => c.subject == binding.subject
+                  gunbc.fleet.fleet_overlay.AttachmentStoodInForRoute { binding: _ } => match key_as_principal {
+                    gunbc.fleet.fleet_overlay.HostKeyStoodInForPrincipal { binding: c } => c.subject == binding.subject
                     _ => false
                   }
                   _ => false
@@ -1056,63 +875,63 @@ test fn witness_the_three_confusions_are_sayable_and_distinct() -> Bool {
   }
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn naming_rows() -> List<FrontierRow> {
-  list_append(
-    left: list_append(
-      left: list_append(
-        left: fleet_overlay_provider_identity_frontier,
-        right: fleet_endpoint_authority_frontier,
+fn naming_rows() -> std.types.List<std.roster_frontier.FrontierRow> {
+  std.algebra.list_append(
+    left: std.algebra.list_append(
+      left: std.algebra.list_append(
+        left: gunbc.fleet.fleet_overlay.fleet_overlay_provider_identity_frontier,
+        right: gunbc.fleet.fleet_endpoint.fleet_endpoint_authority_frontier,
       ),
-      right: fleet_endpoint_deployment_risk_frontier,
+      right: gunbc.fleet.fleet_endpoint.fleet_endpoint_deployment_risk_frontier,
     ),
-    right: fleet_endpoint_transport_frontier,
+    right: gunbc.fleet.fleet_endpoint.fleet_endpoint_transport_frontier,
   )
 }
 
-fn naming_subject_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
+fn naming_subject_refs(rows: std.types.List<std.roster_frontier.FrontierRow>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(rows, init: [], f: fn(acc, row) {
     match row.subject {
-      DeclSubject { ref: r } => list_append(left: acc, right: [r])
-      PathSubject { path: _ } => acc
+      std.roster_frontier.DeclSubject { ref: r } => std.algebra.list_append(left: acc, right: [r])
+      std.roster_frontier.PathSubject { path: _ } => acc
     }
   })
 }
 
-fn naming_trigger_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
+fn naming_trigger_refs(rows: std.types.List<std.roster_frontier.FrontierRow>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(rows, init: [], f: fn(acc, row) {
     match row.dissolution {
-      BoundDissolution { trigger: t } => list_append(left: acc, right: [dissolution_trigger_ref(trigger: t)])
-      UnboundDissolution { description: _ } => acc
+      std.dissolution.BoundDissolution { trigger: t } => std.algebra.list_append(left: acc, right: [std.dissolution.dissolution_trigger_ref(trigger: t)])
+      std.dissolution.UnboundDissolution { description: _ } => acc
     }
   })
 }
 
-fn naming_misspellings() -> List<DeclarationRef> {
+fn naming_misspellings() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
-    decl_ref(module_path: "gunbc.fleet", decl_name: "service_endpoint_identity"),
-    decl_ref(module_path: "gunbc.fleet", decl_name: "FleetOverlayAttachment"),
-    decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "OverlayMemberBinding.provider_device_identity"),
-    decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "overlay_member_binding.provider_device_identity"),
-    decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "FleetOverlayAttachment.provider_device_identity"),
-    decl_ref(module_path: "gunbc.fleet", decl_name: "ServiceEndpointIdentity"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet", decl_name: "service_endpoint_identity"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet", decl_name: "FleetOverlayAttachment"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "OverlayMemberBinding.provider_device_identity"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "overlay_member_binding.provider_device_identity"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_overlay", decl_name: "FleetOverlayAttachment.provider_device_identity"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet", decl_name: "ServiceEndpointIdentity"),
   ]
 }
 
-fn naming_controls() -> List<DeclarationRef> {
+fn naming_controls() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
-    decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_https_url"),
-    decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_external_binding_table"),
-    decl_ref(module_path: "extdeps.tailscale.identity", decl_name: "tailnet_identity_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_https_url"),
+    std.decl_ref.decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_external_binding_table"),
+    std.decl_ref.decl_ref(module_path: "extdeps.tailscale.identity", decl_name: "tailnet_identity_of"),
   ]
 }
 
-fn naming_fork_names() -> List<String> {
+fn naming_fork_names() -> std.types.List<String> {
   ["DeviceId", "DeviceKey", "NodeId", "DeviceIdentity"]
 }
 
-fn naming_fleet_homes() -> List<String> {
+fn naming_fleet_homes() -> std.types.List<String> {
   ["gunbc.fleet.fleet_overlay", "gunbc.fleet.fleet_endpoint"]
 }
 
@@ -1120,17 +939,17 @@ fn naming_owner_home() -> String {
   "extdeps.tailscale.devices"
 }
 
-fn naming_all_refs() -> List<DeclarationRef> {
-  list_append(
-    left: list_append(
+fn naming_all_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
+  std.algebra.list_append(
+    left: std.algebra.list_append(
       left: naming_subject_refs(rows: naming_rows()),
       right: naming_trigger_refs(rows: naming_rows()),
     ),
-    right: list_append(left: naming_misspellings(), right: naming_controls()),
+    right: std.algebra.list_append(left: naming_misspellings(), right: naming_controls()),
   )
 }
 
-fn naming_homes() -> List<String> {
+fn naming_homes() -> std.types.List<String> {
   fold(naming_all_refs(), init: [], f: fn(acc, reference) {
     if any(acc, known => (known as String) == (reference.module_path as String)) {
       acc
@@ -1140,7 +959,7 @@ fn naming_homes() -> List<String> {
   })
 }
 
-fn naming_trigger_names_for_home(home: String) -> List<String> {
+fn naming_trigger_names_for_home(home: String) -> std.types.List<String> {
   fold(naming_trigger_refs(rows: naming_rows()), init: [], f: fn(acc, trigger) {
     if (trigger.module_path as String) == (home as String) {
       Cons { head: trigger.decl_name as String, tail: acc }
@@ -1155,46 +974,46 @@ type NamingHomeObservation {
   read: Bool
   cause: String
   no_file: Bool
-  declarations: List<String>
+  declarations: std.types.List<String>
 }
 
-fn naming_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
+fn naming_declaration_names(declarations: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
-    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
-fn naming_derived_path(home: String) -> Optional<String> {
-  match module_file(layout: repository_storage_layout(), name: home) {
-    ModuleNameUnderivable { name: _, cause: _ } => Absent
-    ModuleFileDerived { file: derived } => Present { value: repository_path_of_module_file(file: derived) }
+fn naming_derived_path(home: String) -> std.optional.Optional<String> {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: home) {
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.optional.Absent
+    v2.compiler.source_authority.ModuleFileDerived { file: derived } => std.optional.Present { value: v2.cli.repository_layout.repository_path_of_module_file(file: derived) }
   }
 }
 
 fn naming_home_has_no_file(home: String) -> Bool {
   match naming_derived_path(home: home) {
-    Absent => true
-    Present { value: path } => {
-      let read = Filesystem.Read(path: path)
-      match filesystem_exact_read(
+    std.optional.Absent => true
+    std.optional.Present { value: path } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_exact_read(
         path: path,
         content: read.content,
         success: read.success,
         error: read.error,
         error_kind: read.error_kind,
       ) {
-        FilesystemExactPathAbsent { path: _ } => true
-        FilesystemExactPathRead { path: _, content: _ } => false
-        FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
-        FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => true
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
       }
     }
   }
 }
 
-fn naming_observe_read(home: String, read: HomeModuleRead) -> NamingHomeObservation {
+fn naming_observe_read(home: String, read: v2.compiler.module_file_read.HomeModuleRead) -> NamingHomeObservation {
   match read {
-    HomeModuleUnread { home: h, file: _, cause: cause } =>
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: cause } =>
       NamingHomeObservation {
         home: h,
         read: false,
@@ -1202,36 +1021,36 @@ fn naming_observe_read(home: String, read: HomeModuleRead) -> NamingHomeObservat
         no_file: naming_home_has_no_file(home: h),
         declarations: [],
       }
-    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
       NamingHomeObservation {
         home: h,
         read: true,
         cause: "",
         no_file: false,
-        declarations: naming_declaration_names(declarations: module_root_declaration_bindings(root: root)),
+        declarations: naming_declaration_names(declarations: v2.compiler.lexical_scope.module_root_declaration_bindings(root: root)),
       }
   }
 }
 
-fn naming_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> NamingHomeObservation {
-  naming_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+fn naming_observe_home(home: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> NamingHomeObservation {
+  naming_observe_read(home: home, read: v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex))
 }
 
 fn naming_pool_observations(
-  homes: List<String>,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
-) -> List<NamingHomeObservation> {
+  homes: std.types.List<String>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
+) -> std.types.List<NamingHomeObservation> {
   fold(homes, init: [], f: fn(acc, home) {
     Cons { head: naming_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
-fn naming_home_is_open(pool: List<NamingHomeObservation>, home: String) -> Bool {
+fn naming_home_is_open(pool: std.types.List<NamingHomeObservation>, home: String) -> Bool {
   any(pool, observation => (observation.home as String) == (home as String) && observation.read)
 }
 
-fn naming_home_has_no_file_answer(pool: List<NamingHomeObservation>, home: String) -> Bool {
+fn naming_home_has_no_file_answer(pool: std.types.List<NamingHomeObservation>, home: String) -> Bool {
   any(pool, observation =>
     (observation.home as String) == (home as String)
       && (observation.read == false)
@@ -1239,7 +1058,7 @@ fn naming_home_has_no_file_answer(pool: List<NamingHomeObservation>, home: Strin
   )
 }
 
-fn naming_home_is_withheld(pool: List<NamingHomeObservation>, home: String) -> Bool {
+fn naming_home_is_withheld(pool: std.types.List<NamingHomeObservation>, home: String) -> Bool {
   any(pool, observation =>
     (observation.home as String) == (home as String)
       && (observation.read == false)
@@ -1251,7 +1070,7 @@ fn naming_cause_is_recorded(observation: NamingHomeObservation) -> Bool {
   observation.read || (observation.cause as String) != ""
 }
 
-fn naming_resolves(pool: List<NamingHomeObservation>, reference: DeclarationRef) -> Bool {
+fn naming_resolves(pool: std.types.List<NamingHomeObservation>, reference: std.decl_ref.DeclarationRef) -> Bool {
   any(pool, observation =>
     (observation.home as String) == (reference.module_path as String)
       && observation.read
@@ -1259,7 +1078,7 @@ fn naming_resolves(pool: List<NamingHomeObservation>, reference: DeclarationRef)
   )
 }
 
-fn naming_names_nothing(pool: List<NamingHomeObservation>, reference: DeclarationRef) -> Bool {
+fn naming_names_nothing(pool: std.types.List<NamingHomeObservation>, reference: std.decl_ref.DeclarationRef) -> Bool {
   let home = reference.module_path as String
   if naming_resolves(pool: pool, reference: reference) {
     false
@@ -1272,15 +1091,15 @@ fn naming_names_nothing(pool: List<NamingHomeObservation>, reference: Declaratio
   }
 }
 
-fn naming_fork_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
+fn naming_fork_wall_holds(pool: std.types.List<NamingHomeObservation>) -> Bool {
   all(naming_fork_names(), name =>
     all(naming_fleet_homes(), home =>
-      naming_names_nothing(pool: pool, reference: decl_ref(module_path: home, decl_name: name)),
+      naming_names_nothing(pool: pool, reference: std.decl_ref.decl_ref(module_path: home, decl_name: name)),
     ),
   )
 }
 
-fn naming_trigger_wall_holds(pool: List<NamingHomeObservation>) -> Bool {
+fn naming_trigger_wall_holds(pool: std.types.List<NamingHomeObservation>) -> Bool {
   all(naming_trigger_refs(rows: naming_rows()), trigger =>
     (naming_resolves(pool: pool, reference: trigger) == false)
       && if naming_home_is_open(pool: pool, home: trigger.module_path as String) {
@@ -1300,10 +1119,10 @@ test fn witness_frontier_subjects_are_declarations_the_live_tree_has() -> Bool {
   naming_rows().count() == 6
     && naming_subject_refs(rows: naming_rows()).count() == 6
     && naming_trigger_refs(rows: naming_rows()).count() == 6
-    && match dag_prepared_grammar() {
-      Rejected { diagnostics: _ } => false
-      Accepted { value: prepared, diagnostics: _ } => {
-        let lex = dag_prepared_lex()
+    && match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+        let lex = v2.compiler.program_assembly.dag_prepared_lex()
         let homes = naming_homes()
         let pool = naming_pool_observations(homes: homes, prepared: prepared, lex: lex)
         pool.count() == homes.count()
@@ -1321,7 +1140,7 @@ fn naming_supplied_home(
   read: Bool,
   cause: String,
   no_file: Bool,
-  declarations: List<String>,
+  declarations: std.types.List<String>,
 ) -> NamingHomeObservation {
   NamingHomeObservation { home: home, read: read, cause: cause, no_file: no_file, declarations: declarations }
 }
@@ -1368,14 +1187,14 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
     naming_supplied_home(home: risk, read: true, cause: "", no_file: false, declarations: ["deployment_external_binding_table"]),
     naming_supplied_home(home: identity, read: true, cause: "", no_file: false, declarations: ["tailnet_identity_of"]),
   ]
-  let honest_pool = list_append(
+  let honest_pool = std.algebra.list_append(
     left: honest_read_homes,
     right: [
       naming_file_is_absent(home: devices, file: "dag/extdeps/tailscale/devices.dag"),
       naming_derives_no_file(home: "gunbc.fleet"),
     ],
   )
-  let trigger_present_pool = list_append(
+  let trigger_present_pool = std.algebra.list_append(
     left: honest_read_homes,
     right: [
       naming_supplied_home(
@@ -1383,7 +1202,7 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
         read: true,
         cause: "",
         no_file: false,
-        declarations: list_append(left: ["Device", "tailnet_device_of"], right: naming_trigger_names_for_home(home: devices)),
+        declarations: std.algebra.list_append(left: ["Device", "tailnet_device_of"], right: naming_trigger_names_for_home(home: devices)),
       ),
       naming_derives_no_file(home: "gunbc.fleet"),
     ],
@@ -1396,7 +1215,7 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
     naming_home_is_refused(home: devices, file: "dag/extdeps/tailscale/devices.dag"),
     naming_home_is_refused(home: "gunbc.fleet", file: "dag/gunbc/fleet.dag"),
   ]
-  let words_without_the_kind_pool = list_append(
+  let words_without_the_kind_pool = std.algebra.list_append(
     left: honest_read_homes,
     right: [
       naming_supplied_home(
@@ -1417,7 +1236,7 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
     && all(naming_trigger_names_for_home(home: devices), name =>
       (naming_names_nothing(
         pool: [naming_file_is_absent(home: devices, file: "dag/extdeps/tailscale/devices.dag")],
-        reference: decl_ref(module_path: devices, decl_name: name),
+        reference: std.decl_ref.decl_ref(module_path: devices, decl_name: name),
       )),
     )
     && all(naming_trigger_names_for_home(home: devices), name =>
@@ -1429,19 +1248,19 @@ test fn witness_frontier_triggers_describe_gaps_the_tree_still_has() -> Bool {
           no_file: false,
           declarations: [],
         )],
-        reference: decl_ref(module_path: devices, decl_name: name),
+        reference: std.decl_ref.decl_ref(module_path: devices, decl_name: name),
       ) == false),
     )
     && naming_home_is_withheld(pool: words_without_the_kind_pool, home: devices)
     && all(naming_trigger_names_for_home(home: devices), name =>
       (naming_names_nothing(
         pool: words_without_the_kind_pool,
-        reference: decl_ref(module_path: devices, decl_name: name),
+        reference: std.decl_ref.decl_ref(module_path: devices, decl_name: name),
       ) == false),
     )
-    && overlay_frontier_rows_do_not_dissolve_on_their_own_subject()
-    && deployment_risk_seam_does_not_dissolve_on_its_own_subject()
-    && transport_gap_frontier_names_the_identity_it_gates()
+    && gunbc.fleet.fleet_overlay.overlay_frontier_rows_do_not_dissolve_on_their_own_subject()
+    && gunbc.fleet.fleet_endpoint.deployment_risk_seam_does_not_dissolve_on_its_own_subject()
+    && gunbc.fleet.fleet_endpoint.transport_gap_frontier_names_the_identity_it_gates()
 }
 
 test fn witness_provider_device_identity_is_not_forked_into_the_fleet_namespace() -> Bool {
@@ -1480,98 +1299,98 @@ test fn witness_provider_device_identity_is_not_forked_into_the_fleet_namespace(
     && (naming_fork_wall_holds(pool: fleet_unread_pool) == false)
     && naming_fork_names().count() == 4
     && naming_fleet_homes().count() == 2
-    && all(naming_trigger_refs(rows: fleet_overlay_provider_identity_frontier), trigger =>
+    && all(naming_trigger_refs(rows: gunbc.fleet.fleet_overlay.fleet_overlay_provider_identity_frontier), trigger =>
       trigger.module_path == devices || trigger.module_path == overlay,
     )
 }
 fn endpoint_for_service(
-  member: ProviderEndpoint,
-  role: FleetServiceRole,
-) -> Optional<ServiceEndpointIdentity> {
-  match service_endpoint_identity(
-    authority: FleetDns,
+  member: gunbc.fleet.fleet_naming.ProviderEndpoint,
+  role: gunbc.fleet.fleet_endpoint.FleetServiceRole,
+) -> std.optional.Optional<gunbc.fleet.fleet_endpoint.ServiceEndpointIdentity> {
+  match gunbc.fleet.fleet_endpoint.service_endpoint_identity(
+    authority: gunbc.fleet.fleet_endpoint.FleetDns,
     service: role,
     member: member,
     port: ntfy_port(),
   ) {
-    Err { value: _ } => Absent
-    Ok { value: endpoint } => Present { value: endpoint }
+    std.error_primitives.Err { value: _ } => std.optional.Absent
+    std.error_primitives.Ok { value: endpoint } => std.optional.Present { value: endpoint }
   }
 }
 
-fn share_socket_is_the_members_own_address(share: ServiceEndpointIdentity) -> Bool {
-  let socket = service_endpoint_address(endpoint: share)
+fn share_socket_is_the_members_own_address(share: gunbc.fleet.fleet_endpoint.ServiceEndpointIdentity) -> Bool {
+  let socket = gunbc.fleet.fleet_endpoint.service_endpoint_address(endpoint: share)
   match socket.host {
-    HostByName { name: n } => host_name_eq(a: n, b: share.host) && socket.port == share.port
-    HostByAddress { address: _ } => false
+    extdeps.network.endpoint.HostByName { name: n } => extdeps.dns.domain_name.host_name_eq(a: n, b: share.host) && socket.port == share.port
+    extdeps.network.endpoint.HostByAddress { address: _ } => false
   }
 }
 
-fn share_url_is_refused_because_a_share_publishes_none(share: ServiceEndpointIdentity) -> Bool {
-  match service_endpoint_https_url(endpoint: share) {
-    Ok { value: _ } => false
-    Err { value: UrlFormAbsent { service: s } } => s == FabricStorageShare
-    Err { value: _ } => false
+fn share_url_is_refused_because_a_share_publishes_none(share: gunbc.fleet.fleet_endpoint.ServiceEndpointIdentity) -> Bool {
+  match gunbc.fleet.fleet_endpoint.service_endpoint_https_url(endpoint: share) {
+    std.error_primitives.Ok { value: _ } => false
+    std.error_primitives.Err { value: gunbc.fleet.fleet_endpoint.UrlFormAbsent { service: s } } => s == gunbc.fleet.fleet_endpoint.FabricStorageShare
+    std.error_primitives.Err { value: _ } => false
   }
 }
 
-fn notifier_url_is_https(member: ProviderEndpoint) -> Bool {
-  match endpoint_for_service(member: member, role: NtfyNotifier) {
-    Absent => false
-    Present { value: notifier } => match service_endpoint_https_url(endpoint: notifier) {
-      Err { value: _ } => false
-      Ok { value: text } => string_contains(s: text, pattern: "https://")
+fn notifier_url_is_https(member: gunbc.fleet.fleet_naming.ProviderEndpoint) -> Bool {
+  match endpoint_for_service(member: member, role: gunbc.fleet.fleet_endpoint.NtfyNotifier) {
+    std.optional.Absent => false
+    std.optional.Present { value: notifier } => match gunbc.fleet.fleet_endpoint.service_endpoint_https_url(endpoint: notifier) {
+      std.error_primitives.Err { value: _ } => false
+      std.error_primitives.Ok { value: text } => std.algebra.string_contains(s: text, pattern: "https://")
     }
   }
 }
 
 test fn witness_a_share_has_a_socket_and_is_refused_a_url() -> Bool {
-  match member_endpoint_for(slot: operator_host_5b57b9) {
-    Err { value: _ } => false
-    Ok { value: member } => match endpoint_for_service(member: member, role: FabricStorageShare) {
-      Absent => false
-      Present { value: share } => share_socket_is_the_members_own_address(share: share)
+  match member_endpoint_for(slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.error_primitives.Err { value: _ } => false
+    std.error_primitives.Ok { value: member } => match endpoint_for_service(member: member, role: gunbc.fleet.fleet_endpoint.FabricStorageShare) {
+      std.optional.Absent => false
+      std.optional.Present { value: share } => share_socket_is_the_members_own_address(share: share)
         && share_url_is_refused_because_a_share_publishes_none(share: share)
         && notifier_url_is_https(member: member)
-        && !service_role_publishes_url(role: FabricStorageShare)
+        && !gunbc.fleet.fleet_endpoint.service_role_publishes_url(role: gunbc.fleet.fleet_endpoint.FabricStorageShare)
         && [
-          ApprovalBroker,
-          DeploymentRiskApi,
-          LiveDeployHealth,
-          NtfyNotifier,
-          WorkspaceGateway,
-        ].all(fn(r) { service_role_publishes_url(role: r) })
+          gunbc.fleet.fleet_endpoint.ApprovalBroker,
+          gunbc.fleet.fleet_endpoint.DeploymentRiskApi,
+          gunbc.fleet.fleet_endpoint.LiveDeployHealth,
+          gunbc.fleet.fleet_endpoint.NtfyNotifier,
+          gunbc.fleet.fleet_endpoint.WorkspaceGateway,
+        ].all(fn(r) { gunbc.fleet.fleet_endpoint.service_role_publishes_url(role: r) })
     }
   }
 }
 
 fn attachment_builds_from_a_named_realization(text: String) -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match fleet_overlay_attachment(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,
-      realization: Named { realization: text as OverlayRealization },
-      kind: ManagedOverlay,
+      realization: (gunbc.fleet.fleet_overlay.Named { realization: text as gunbc.fleet.fleet_overlay.OverlayRealization }),
+      kind: gunbc.fleet.fleet_overlay.ManagedOverlay,
       selection: srv1_selection(),
     ) {
-      Ok { value: _ } => true
-      Err { value: _ } => false
+      std.error_primitives.Ok { value: _ } => true
+      std.error_primitives.Err { value: _ } => false
     }
   }
 }
 
 fn providers_silence_is_refused() -> Bool {
-  match row_for(slot: operator_host_srv1) {
-    Absent => false
-    Present { value: srv1 } => match fleet_overlay_attachment(
+  match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => false
+    std.optional.Present { value: srv1 } => match gunbc.fleet.fleet_overlay.fleet_overlay_attachment(
       subject: srv1.fleet_slot,
-      realization: ProviderHasNotAnswered,
-      kind: ManagedOverlay,
+      realization: gunbc.fleet.fleet_overlay.ProviderHasNotAnswered,
+      kind: gunbc.fleet.fleet_overlay.ManagedOverlay,
       selection: srv1_selection(),
     ) {
-      Ok { value: _ } => false
-      Err { value: r } => match r {
-        RealizationUnnamed { subject: s, kind: _ } => s == srv1.fleet_slot
+      std.error_primitives.Ok { value: _ } => false
+      std.error_primitives.Err { value: r } => match r {
+        gunbc.fleet.fleet_overlay.RealizationUnnamed { subject: s, kind: _ } => s == srv1.fleet_slot
         _ => false
       }
     }

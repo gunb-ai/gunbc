@@ -1,55 +1,17 @@
 module gunbc.spark.vllm_observed
 
-import std.types { Bool, Int, List, NonEmptyStr, String, EpochSecs }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  JsonMemberLookup, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  json_object_unique_member,
-}
-import extdeps.languages.json.number {
-  JsonNumberExact, JsonNumberOutsideExactFragment,
-  JsonNumberValueRead, JsonValueIsNotANumber, read_json_number_value,
-  json_number_fragment_refusal_text,
-}
-import product.host_identity { HostIdentity }
-import std.measure { TokenCount, token_count, token_count_value, BasisPoint, basis_point, basis_point_count, basis_point_unity_count }
-import extdeps.vllm.server {
-  VllmRoute,
-  VllmRoutePopulation,
-  OrdinarilyRegistered,
-  RegisteredOnlyUnderDevelopmentMode,
-  VllmParallelEvidenceRoute,
-  ServerInfoRoute,
-  GetWorldSizeRoute,
-  CollectiveRpcRoute,
-  vllm_http_parallel_evidence_routes,
-  VllmEvidenceKind,
-  vllm_parallel_evidence_kind,
-  vllm_evidence_kind_establishes_configuration,
-  VllmEvidenceRouteResponse,
-  EvidenceRouteNotServed,
-  EvidenceRouteAnsweredWithoutParse,
-  VllmCapacitySourceKind,
-  GroupAwareStartupLog,
-  CacheConfigBlockFields,
-  VllmCapacitySourceDecision,
-  VllmCapacitySourceAssessment,
-  CapacitySourceAuthoritative,
-  CapacitySourceInsufficient,
-  decide_vllm_capacity_source_kind,
-}
 
 type VllmModelsRouteReadback sole_constructor {
-  served_model_id: NonEmptyStr
-  configured_model_path: NonEmptyStr
-  max_model_len: TokenCount
+  served_model_id: std.types.NonEmptyStr
+  configured_model_path: std.types.NonEmptyStr
+  max_model_len: std.measure.TokenCount
 }
 
 type VllmSelfReportedVersion sole_constructor {
-  version_string: NonEmptyStr
+  version_string: std.types.NonEmptyStr
 }
 
-fn vllm_self_reported_version(version_string: NonEmptyStr) -> VllmSelfReportedVersion {
+fn vllm_self_reported_version(version_string: std.types.NonEmptyStr) -> VllmSelfReportedVersion {
   VllmSelfReportedVersion { version_string: version_string }
 }
 
@@ -58,31 +20,31 @@ type VllmVersionRouteReadback sole_constructor {
 }
 
 type VllmCacheConfigGaugeReadback sole_constructor {
-  kv_cache_dtype: NonEmptyStr
-  gpu_memory_utilization: BasisPoint
+  kv_cache_dtype: std.types.NonEmptyStr
+  gpu_memory_utilization: std.measure.BasisPoint
   prefix_caching_enabled: Bool
 }
 
 type VllmHistoricalFrontDoorScope sole_constructor {
-  front_door_host: HostIdentity
-  observed_on: NonEmptyStr
+  front_door_host: product.host_identity.HostIdentity
+  observed_on: std.types.NonEmptyStr
 }
 
 type VllmCrossRouteAcquisitionJoin
-  = CrossRouteAcquisitionJoinUnestablished { cause: NonEmptyStr }
+  = CrossRouteAcquisitionJoinUnestablished { cause: std.types.NonEmptyStr }
 
 type VllmTpRealizationMissingEvidence
   = ResolvedParallelConfigurationNotObserved
   | JoinedRankPopulationNotObserved
 
 type VllmTpRealizationRefusal sole_constructor {
-  front_door_host: HostIdentity
+  front_door_host: product.host_identity.HostIdentity
   missing: VllmTpRealizationMissingEvidence
 }
 
 type VllmEvidenceRouteOutcome sole_constructor {
-  route: VllmParallelEvidenceRoute
-  response: VllmEvidenceRouteResponse
+  route: extdeps.vllm.server.VllmParallelEvidenceRoute
+  response: extdeps.vllm.server.VllmEvidenceRouteResponse
 }
 
 type VllmHistoricalReadbackBundle sole_constructor {
@@ -90,7 +52,7 @@ type VllmHistoricalReadbackBundle sole_constructor {
   models_route: VllmModelsRouteReadback
   version_route: VllmVersionRouteReadback
   cache_config_gauge: VllmCacheConfigGaugeReadback
-  parallel_evidence_observations: List<VllmEvidenceRouteOutcome>
+  parallel_evidence_observations: std.types.List<VllmEvidenceRouteOutcome>
   acquisition_join: VllmCrossRouteAcquisitionJoin
   realization: VllmTpRealizationRefusal
 }
@@ -100,7 +62,7 @@ fn vllm_historical_readback_bundle(
   models_route: VllmModelsRouteReadback,
   version_route: VllmVersionRouteReadback,
   cache_config_gauge: VllmCacheConfigGaugeReadback,
-  parallel_evidence_observations: List<VllmEvidenceRouteOutcome>,
+  parallel_evidence_observations: std.types.List<VllmEvidenceRouteOutcome>,
 ) -> VllmHistoricalReadbackBundle {
   VllmHistoricalReadbackBundle {
     scope: scope,
@@ -109,7 +71,7 @@ fn vllm_historical_readback_bundle(
     cache_config_gauge: cache_config_gauge,
     parallel_evidence_observations: parallel_evidence_observations,
     acquisition_join: CrossRouteAcquisitionJoinUnestablished {
-      cause: "per-route capture identity was not retained" as NonEmptyStr,
+      cause: "per-route capture identity was not retained" as std.types.NonEmptyStr,
     },
     realization: VllmTpRealizationRefusal {
       front_door_host: scope.front_door_host,
@@ -119,16 +81,16 @@ fn vllm_historical_readback_bundle(
 }
 
 fn vllm_historical_front_door_scope(
-  front_door_host: HostIdentity,
-  observed_on: NonEmptyStr,
+  front_door_host: product.host_identity.HostIdentity,
+  observed_on: std.types.NonEmptyStr,
 ) -> VllmHistoricalFrontDoorScope {
   VllmHistoricalFrontDoorScope { front_door_host: front_door_host, observed_on: observed_on }
 }
 
 fn vllm_models_route_readback(
-  served_model_id: NonEmptyStr,
-  configured_model_path: NonEmptyStr,
-  max_model_len: TokenCount,
+  served_model_id: std.types.NonEmptyStr,
+  configured_model_path: std.types.NonEmptyStr,
+  max_model_len: std.measure.TokenCount,
 ) -> VllmModelsRouteReadback {
   VllmModelsRouteReadback {
     served_model_id: served_model_id,
@@ -138,20 +100,20 @@ fn vllm_models_route_readback(
 }
 
 type VllmModelsEntryCreated sole_constructor {
-  created: EpochSecs
+  created: std.types.EpochSecs
 }
 
-fn vllm_models_entry_created(created: EpochSecs) -> VllmModelsEntryCreated {
+fn vllm_models_entry_created(created: std.types.EpochSecs) -> VllmModelsEntryCreated {
   VllmModelsEntryCreated { created: created }
 }
 
-fn vllm_version_route_readback(server_version: NonEmptyStr) -> VllmVersionRouteReadback {
+fn vllm_version_route_readback(server_version: std.types.NonEmptyStr) -> VllmVersionRouteReadback {
   VllmVersionRouteReadback { reported_version: vllm_self_reported_version(version_string: server_version) }
 }
 
 fn vllm_cache_config_gauge_readback(
-  kv_cache_dtype: NonEmptyStr,
-  gpu_memory_utilization: BasisPoint,
+  kv_cache_dtype: std.types.NonEmptyStr,
+  gpu_memory_utilization: std.measure.BasisPoint,
   prefix_caching_enabled: Bool,
 ) -> VllmCacheConfigGaugeReadback {
   VllmCacheConfigGaugeReadback {
@@ -162,8 +124,8 @@ fn vllm_cache_config_gauge_readback(
 }
 
 fn vllm_evidence_route_outcome(
-  route: VllmParallelEvidenceRoute,
-  response: VllmEvidenceRouteResponse,
+  route: extdeps.vllm.server.VllmParallelEvidenceRoute,
+  response: extdeps.vllm.server.VllmEvidenceRouteResponse,
 ) -> VllmEvidenceRouteOutcome {
   VllmEvidenceRouteOutcome { route: route, response: response }
 }
@@ -190,31 +152,31 @@ fn vllm_tp_realization_refusal_cause(refusal: VllmTpRealizationRefusal) -> Strin
 }
 
 data vllm_version_route_2026_09_03: VllmVersionRouteReadback = vllm_version_route_readback(
-  server_version: "0.21.1rc1.dev339+g1967a5627bc3" as NonEmptyStr)
+  server_version: "0.21.1rc1.dev339+g1967a5627bc3" as std.types.NonEmptyStr)
 
 data vllm_front_door_scope_2026_09_03: VllmHistoricalFrontDoorScope = vllm_historical_front_door_scope(
-  front_door_host: "srv6" as HostIdentity,
-  observed_on: "2026-09-03" as NonEmptyStr)
+  front_door_host: "srv6" as product.host_identity.HostIdentity,
+  observed_on: "2026-09-03" as std.types.NonEmptyStr)
 
 data vllm_readback_2026_09_03: VllmHistoricalReadbackBundle = vllm_historical_readback_bundle(
   scope: vllm_front_door_scope_2026_09_03,
   models_route: vllm_models_route_readback(
-    served_model_id: "deepseek-v4-flash:iq3s-split" as NonEmptyStr,
-    configured_model_path: "models--deepseek-ai--DeepSeek-V4-Flash/snapshots/60d8d70770c6776ff598c94bb586a859a38244f1" as NonEmptyStr,
-    max_model_len: token_count(count: 262144)),
+    served_model_id: "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr,
+    configured_model_path: "models--deepseek-ai--DeepSeek-V4-Flash/snapshots/60d8d70770c6776ff598c94bb586a859a38244f1" as std.types.NonEmptyStr,
+    max_model_len: std.measure.token_count(count: 262144)),
   version_route: vllm_version_route_2026_09_03,
   cache_config_gauge: vllm_cache_config_gauge_readback(
-    kv_cache_dtype: "fp8_ds_mla" as NonEmptyStr,
-    gpu_memory_utilization: basis_point(count: 8600),
+    kv_cache_dtype: "fp8_ds_mla" as std.types.NonEmptyStr,
+    gpu_memory_utilization: std.measure.basis_point(count: 8600),
     prefix_caching_enabled: true),
   parallel_evidence_observations: map(
-    vllm_http_parallel_evidence_routes,
+    extdeps.vllm.server.vllm_http_parallel_evidence_routes,
     r => vllm_evidence_route_outcome(
-           route: r, response: EvidenceRouteNotServed { http_status: "404" as NonEmptyStr })),
+           route: r, response: extdeps.vllm.server.EvidenceRouteNotServed { http_status: "404" as std.types.NonEmptyStr })),
 )
 
-fn vllm_capacity_from_cache_config_fields() -> VllmCapacitySourceAssessment {
-  decide_vllm_capacity_source_kind(kind: CacheConfigBlockFields)
+fn vllm_capacity_from_cache_config_fields() -> extdeps.vllm.server.VllmCapacitySourceAssessment {
+  extdeps.vllm.server.decide_vllm_capacity_source_kind(kind: extdeps.vllm.server.CacheConfigBlockFields)
 }
 
 fn vllm_served_id_is_not_derivable_from_configured_path(
@@ -226,11 +188,11 @@ fn vllm_served_id_is_not_derivable_from_configured_path(
 
 type VllmModelsRouteReadbackStanding
   = ModelsRouteRead { readback: VllmModelsRouteReadback }
-  | ModelsRouteEntryAbsent { served_model_id: NonEmptyStr, unexaminable_entries: Int }
-  | ModelsRouteFieldAbsent { served_model_id: NonEmptyStr, field: NonEmptyStr }
-  | ModelsRouteFieldUnreadable { served_model_id: NonEmptyStr, field: NonEmptyStr, cause: NonEmptyStr }
-  | ModelsRouteEntryDuplicated { served_model_id: NonEmptyStr, count: Int }
-  | ModelsRouteDocumentUnreadable { cause: NonEmptyStr }
+  | ModelsRouteEntryAbsent { served_model_id: std.types.NonEmptyStr, unexaminable_entries: Int }
+  | ModelsRouteFieldAbsent { served_model_id: std.types.NonEmptyStr, field: std.types.NonEmptyStr }
+  | ModelsRouteFieldUnreadable { served_model_id: std.types.NonEmptyStr, field: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ModelsRouteEntryDuplicated { served_model_id: std.types.NonEmptyStr, count: Int }
+  | ModelsRouteDocumentUnreadable { cause: std.types.NonEmptyStr }
 
 fn vllm_models_route_standing_wire(s: VllmModelsRouteReadbackStanding) -> String {
   match s {
@@ -252,36 +214,36 @@ fn vllm_models_route_standing_wire(s: VllmModelsRouteReadbackStanding) -> String
 }
 
 type VllmContextLengthReading
-  = ContextLengthRead { tokens: TokenCount }
+  = ContextLengthRead { tokens: std.measure.TokenCount }
   | ContextLengthNotANumber
-  | ContextLengthOutsideExactFragment { refusal: NonEmptyStr }
+  | ContextLengthOutsideExactFragment { refusal: std.types.NonEmptyStr }
   | ContextLengthNotWholeCount { units: Int, fraction_digits: Int }
 
-fn vllm_context_length_cause(r: VllmContextLengthReading) -> NonEmptyStr {
+fn vllm_context_length_cause(r: VllmContextLengthReading) -> std.types.NonEmptyStr {
   match r {
-    ContextLengthRead { tokens: _ } => "read" as NonEmptyStr
+    ContextLengthRead { tokens: _ } => "read" as std.types.NonEmptyStr
     ContextLengthNotANumber =>
-      "the member is present but is not a JSON number, which is a defect in the document the route returned rather than a limit of this substrate" as NonEmptyStr
+      "the member is present but is not a JSON number, which is a defect in the document the route returned rather than a limit of this substrate" as std.types.NonEmptyStr
     ContextLengthOutsideExactFragment { refusal: why } =>
-      join(["the numeral is outside the fragment this substrate reads exactly: ", why as String, ". That is a limit of ours, not a defect in the route's document"], "") as NonEmptyStr
+      join(["the numeral is outside the fragment this substrate reads exactly: ", why as String, ". That is a limit of ours, not a defect in the route's document"], "") as std.types.NonEmptyStr
     ContextLengthNotWholeCount { units: u, fraction_digits: f } =>
       join([
         "the numeral reads exactly but is not a whole non-negative token count (units ", to_string(u),
         ", fraction digits ", to_string(f), "), and rounding it would fabricate a bound on every turn this route serves",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
-fn vllm_models_route_token_count(v: JsonValue) -> VllmContextLengthReading {
-  match read_json_number_value(v: v) {
-    JsonValueIsNotANumber => ContextLengthNotANumber
-    JsonNumberValueRead { reading: r } =>
+fn vllm_models_route_token_count(v: extdeps.languages.json.emit.JsonValue) -> VllmContextLengthReading {
+  match extdeps.languages.json.number.read_json_number_value(v: v) {
+    extdeps.languages.json.number.JsonValueIsNotANumber => ContextLengthNotANumber
+    extdeps.languages.json.number.JsonNumberValueRead { reading: r } =>
       match r {
-        JsonNumberOutsideExactFragment { lexeme: _, refusal: why } =>
-          ContextLengthOutsideExactFragment { refusal: json_number_fragment_refusal_text(r: why) }
-        JsonNumberExact { value: d } =>
+        extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme: _, refusal: why } =>
+          ContextLengthOutsideExactFragment { refusal: extdeps.languages.json.number.json_number_fragment_refusal_text(r: why) }
+        extdeps.languages.json.number.JsonNumberExact { value: d } =>
           if d.fraction_digits == 0 && d.units >= 0 {
-            ContextLengthRead { tokens: token_count(count: d.units) }
+            ContextLengthRead { tokens: std.measure.token_count(count: d.units) }
           } else {
             ContextLengthNotWholeCount { units: d.units, fraction_digits: d.fraction_digits }
           }
@@ -289,13 +251,13 @@ fn vllm_models_route_token_count(v: JsonValue) -> VllmContextLengthReading {
   }
 }
 
-fn vllm_member_shape_cause(field: NonEmptyStr, lookup: JsonMemberLookup) -> NonEmptyStr {
+fn vllm_member_shape_cause(field: std.types.NonEmptyStr, lookup: extdeps.languages.json.parse.JsonMemberLookup) -> std.types.NonEmptyStr {
   match lookup {
-    JsonMemberFound { value: _ } => "found" as NonEmptyStr
-    JsonMemberAbsent => join(["the entry carries no ", field as String, " member"], "") as NonEmptyStr
-    JsonMemberDuplicated { count: n } =>
-      join(["the entry carries ", to_string(n), " ", field as String, " members, so no single value is its ", field as String], "") as NonEmptyStr
-    JsonMemberNotAnObject => join(["the entry is not an object, so it has no ", field as String, " member to read"], "") as NonEmptyStr
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => "found" as std.types.NonEmptyStr
+    extdeps.languages.json.parse.JsonMemberAbsent => join(["the entry carries no ", field as String, " member"], "") as std.types.NonEmptyStr
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
+      join(["the entry carries ", to_string(n), " ", field as String, " members, so no single value is its ", field as String], "") as std.types.NonEmptyStr
+    extdeps.languages.json.parse.JsonMemberNotAnObject => join(["the entry is not an object, so it has no ", field as String, " member to read"], "") as std.types.NonEmptyStr
   }
 }
 
@@ -303,55 +265,55 @@ type VllmModelsEntryIdReading
   = EntryIdRead { id: String }
   | EntryIdUnreadable
 
-fn vllm_models_entry_id(entry: JsonValue) -> VllmModelsEntryIdReading {
-  match json_object_unique_member(v: entry, key: "id") {
-    JsonMemberFound { value: idv } =>
+fn vllm_models_entry_id(entry: extdeps.languages.json.emit.JsonValue) -> VllmModelsEntryIdReading {
+  match extdeps.languages.json.parse.json_object_unique_member(v: entry, key: "id") {
+    extdeps.languages.json.parse.JsonMemberFound { value: idv } =>
       match idv {
-        JsonString { value: sv } => EntryIdRead { id: sv }
-        JsonNull => EntryIdUnreadable
-        JsonBool { value: _ } => EntryIdUnreadable
-        JsonNumber { lexeme: _ } => EntryIdUnreadable
-        JsonArray { elements: _ } => EntryIdUnreadable
-        JsonObject { members: _ } => EntryIdUnreadable
+        extdeps.languages.json.emit.JsonString { value: sv } => EntryIdRead { id: sv }
+        extdeps.languages.json.emit.JsonNull => EntryIdUnreadable
+        extdeps.languages.json.emit.JsonBool { value: _ } => EntryIdUnreadable
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => EntryIdUnreadable
+        extdeps.languages.json.emit.JsonArray { elements: _ } => EntryIdUnreadable
+        extdeps.languages.json.emit.JsonObject { members: _ } => EntryIdUnreadable
       }
-    JsonMemberAbsent => EntryIdUnreadable
-    JsonMemberDuplicated { count: _ } => EntryIdUnreadable
-    JsonMemberNotAnObject => EntryIdUnreadable
+    extdeps.languages.json.parse.JsonMemberAbsent => EntryIdUnreadable
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => EntryIdUnreadable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => EntryIdUnreadable
   }
 }
 
 type VllmModelsDataStanding
-  = ModelsDataEntries { entries: List<JsonValue> }
-  | ModelsDataUnreadable { cause: NonEmptyStr }
+  = ModelsDataEntries { entries: std.types.List<extdeps.languages.json.emit.JsonValue> }
+  | ModelsDataUnreadable { cause: std.types.NonEmptyStr }
 
-fn vllm_models_data_standing(doc: JsonValue) -> VllmModelsDataStanding {
-  match json_object_unique_member(v: doc, key: "data") {
-    JsonMemberFound { value: d } =>
+fn vllm_models_data_standing(doc: extdeps.languages.json.emit.JsonValue) -> VllmModelsDataStanding {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "data") {
+    extdeps.languages.json.parse.JsonMemberFound { value: d } =>
       match d {
-        JsonArray { elements: els } => ModelsDataEntries { entries: els }
-        JsonNull => ModelsDataUnreadable { cause: "the document's data member is not an array" as NonEmptyStr }
-        JsonBool { value: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as NonEmptyStr }
-        JsonNumber { lexeme: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as NonEmptyStr }
-        JsonString { value: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as NonEmptyStr }
-        JsonObject { members: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as NonEmptyStr }
+        extdeps.languages.json.emit.JsonArray { elements: els } => ModelsDataEntries { entries: els }
+        extdeps.languages.json.emit.JsonNull => ModelsDataUnreadable { cause: "the document's data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonBool { value: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonString { value: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonObject { members: _ } => ModelsDataUnreadable { cause: "the document's data member is not an array" as std.types.NonEmptyStr }
       }
-    JsonMemberAbsent => ModelsDataUnreadable { cause: "the document carries no data member" as NonEmptyStr }
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => ModelsDataUnreadable { cause: "the document carries no data member" as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       ModelsDataUnreadable {
-        cause: join(["the document carries ", to_string(n), " data members, so no single one is its model list"], "") as NonEmptyStr,
+        cause: join(["the document carries ", to_string(n), " data members, so no single one is its model list"], "") as std.types.NonEmptyStr,
       }
-    JsonMemberNotAnObject =>
-      ModelsDataUnreadable { cause: "the document is not an object, so it has no data member" as NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
+      ModelsDataUnreadable { cause: "the document is not an object, so it has no data member" as std.types.NonEmptyStr }
   }
 }
 
 type VllmModelsEntrySelection {
-  first_match: List<JsonValue>
+  first_match: std.types.List<extdeps.languages.json.emit.JsonValue>
   matched: Int
   unexaminable: Int
 }
 
-fn vllm_models_entry_selection(entries: List<JsonValue>, served_model_id: NonEmptyStr) -> VllmModelsEntrySelection {
+fn vllm_models_entry_selection(entries: std.types.List<extdeps.languages.json.emit.JsonValue>, served_model_id: std.types.NonEmptyStr) -> VllmModelsEntrySelection {
   fold(
     entries,
     init: VllmModelsEntrySelection { first_match: [], matched: 0, unexaminable: 0 },
@@ -377,7 +339,7 @@ fn vllm_models_entry_selection(entries: List<JsonValue>, served_model_id: NonEmp
   )
 }
 
-fn vllm_models_advertised_ids(doc: JsonValue) -> List<String> {
+fn vllm_models_advertised_ids(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match vllm_models_data_standing(doc: doc) {
     ModelsDataUnreadable { cause: _ } => []
     ModelsDataEntries { entries: els } =>
@@ -389,103 +351,103 @@ fn vllm_models_advertised_ids(doc: JsonValue) -> List<String> {
   }
 }
 
-fn vllm_models_route_standing_from_entry(entry: JsonValue, served_model_id: NonEmptyStr) -> VllmModelsRouteReadbackStanding {
-  match json_object_unique_member(v: entry, key: "root") {
-    JsonMemberNotAnObject =>
+fn vllm_models_route_standing_from_entry(entry: extdeps.languages.json.emit.JsonValue, served_model_id: std.types.NonEmptyStr) -> VllmModelsRouteReadbackStanding {
+  match extdeps.languages.json.parse.json_object_unique_member(v: entry, key: "root") {
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       ModelsRouteFieldUnreadable {
         served_model_id: served_model_id,
-        field: "root" as NonEmptyStr,
-        cause: vllm_member_shape_cause(field: "root" as NonEmptyStr, lookup: JsonMemberNotAnObject),
+        field: "root" as std.types.NonEmptyStr,
+        cause: vllm_member_shape_cause(field: "root" as std.types.NonEmptyStr, lookup: extdeps.languages.json.parse.JsonMemberNotAnObject),
       }
-    JsonMemberAbsent => ModelsRouteFieldAbsent { served_model_id: served_model_id, field: "root" as NonEmptyStr }
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => ModelsRouteFieldAbsent { served_model_id: served_model_id, field: "root" as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       ModelsRouteFieldUnreadable {
         served_model_id: served_model_id,
-        field: "root" as NonEmptyStr,
-        cause: vllm_member_shape_cause(field: "root" as NonEmptyStr, lookup: JsonMemberDuplicated { count: n }),
+        field: "root" as std.types.NonEmptyStr,
+        cause: vllm_member_shape_cause(field: "root" as std.types.NonEmptyStr, lookup: extdeps.languages.json.parse.JsonMemberDuplicated { count: n }),
       }
-    JsonMemberFound { value: rootv } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: rootv } =>
       match rootv {
-        JsonString { value: root } =>
-          match json_object_unique_member(v: entry, key: "max_model_len") {
-            JsonMemberAbsent =>
-              ModelsRouteFieldAbsent { served_model_id: served_model_id, field: "max_model_len" as NonEmptyStr }
-            JsonMemberNotAnObject =>
+        extdeps.languages.json.emit.JsonString { value: root } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: entry, key: "max_model_len") {
+            extdeps.languages.json.parse.JsonMemberAbsent =>
+              ModelsRouteFieldAbsent { served_model_id: served_model_id, field: "max_model_len" as std.types.NonEmptyStr }
+            extdeps.languages.json.parse.JsonMemberNotAnObject =>
               ModelsRouteFieldUnreadable {
                 served_model_id: served_model_id,
-                field: "max_model_len" as NonEmptyStr,
-                cause: vllm_member_shape_cause(field: "max_model_len" as NonEmptyStr, lookup: JsonMemberNotAnObject),
+                field: "max_model_len" as std.types.NonEmptyStr,
+                cause: vllm_member_shape_cause(field: "max_model_len" as std.types.NonEmptyStr, lookup: extdeps.languages.json.parse.JsonMemberNotAnObject),
               }
-            JsonMemberDuplicated { count: n } =>
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
               ModelsRouteFieldUnreadable {
                 served_model_id: served_model_id,
-                field: "max_model_len" as NonEmptyStr,
-                cause: vllm_member_shape_cause(field: "max_model_len" as NonEmptyStr, lookup: JsonMemberDuplicated { count: n }),
+                field: "max_model_len" as std.types.NonEmptyStr,
+                cause: vllm_member_shape_cause(field: "max_model_len" as std.types.NonEmptyStr, lookup: extdeps.languages.json.parse.JsonMemberDuplicated { count: n }),
               }
-            JsonMemberFound { value: lenv } =>
+            extdeps.languages.json.parse.JsonMemberFound { value: lenv } =>
               match vllm_models_route_token_count(v: lenv) {
                 ContextLengthRead { tokens: len } =>
                   ModelsRouteRead {
                     readback: vllm_models_route_readback(
                       served_model_id: served_model_id,
-                      configured_model_path: root as NonEmptyStr,
+                      configured_model_path: root as std.types.NonEmptyStr,
                       max_model_len: len),
                   }
                 ContextLengthNotANumber =>
                   ModelsRouteFieldUnreadable {
                     served_model_id: served_model_id,
-                    field: "max_model_len" as NonEmptyStr,
+                    field: "max_model_len" as std.types.NonEmptyStr,
                     cause: vllm_context_length_cause(r: ContextLengthNotANumber),
                   }
                 ContextLengthOutsideExactFragment { refusal: why } =>
                   ModelsRouteFieldUnreadable {
                     served_model_id: served_model_id,
-                    field: "max_model_len" as NonEmptyStr,
+                    field: "max_model_len" as std.types.NonEmptyStr,
                     cause: vllm_context_length_cause(r: ContextLengthOutsideExactFragment { refusal: why }),
                   }
                 ContextLengthNotWholeCount { units: u, fraction_digits: f } =>
                   ModelsRouteFieldUnreadable {
                     served_model_id: served_model_id,
-                    field: "max_model_len" as NonEmptyStr,
+                    field: "max_model_len" as std.types.NonEmptyStr,
                     cause: vllm_context_length_cause(r: ContextLengthNotWholeCount { units: u, fraction_digits: f }),
                   }
               }
           }
-        JsonNull =>
+        extdeps.languages.json.emit.JsonNull =>
           ModelsRouteFieldUnreadable {
             served_model_id: served_model_id,
-            field: "root" as NonEmptyStr,
-            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as NonEmptyStr,
+            field: "root" as std.types.NonEmptyStr,
+            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as std.types.NonEmptyStr,
           }
-        JsonBool { value: _ } =>
+        extdeps.languages.json.emit.JsonBool { value: _ } =>
           ModelsRouteFieldUnreadable {
             served_model_id: served_model_id,
-            field: "root" as NonEmptyStr,
-            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as NonEmptyStr,
+            field: "root" as std.types.NonEmptyStr,
+            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as std.types.NonEmptyStr,
           }
-        JsonNumber { lexeme: _ } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } =>
           ModelsRouteFieldUnreadable {
             served_model_id: served_model_id,
-            field: "root" as NonEmptyStr,
-            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as NonEmptyStr,
+            field: "root" as std.types.NonEmptyStr,
+            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as std.types.NonEmptyStr,
           }
-        JsonArray { elements: _ } =>
+        extdeps.languages.json.emit.JsonArray { elements: _ } =>
           ModelsRouteFieldUnreadable {
             served_model_id: served_model_id,
-            field: "root" as NonEmptyStr,
-            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as NonEmptyStr,
+            field: "root" as std.types.NonEmptyStr,
+            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as std.types.NonEmptyStr,
           }
-        JsonObject { members: _ } =>
+        extdeps.languages.json.emit.JsonObject { members: _ } =>
           ModelsRouteFieldUnreadable {
             served_model_id: served_model_id,
-            field: "root" as NonEmptyStr,
-            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as NonEmptyStr,
+            field: "root" as std.types.NonEmptyStr,
+            cause: "the member is present but is not a JSON string, so it is not a path the server was configured with" as std.types.NonEmptyStr,
           }
       }
   }
 }
 
-fn vllm_models_route_standing(doc: JsonValue, served_model_id: NonEmptyStr) -> VllmModelsRouteReadbackStanding {
+fn vllm_models_route_standing(doc: extdeps.languages.json.emit.JsonValue, served_model_id: std.types.NonEmptyStr) -> VllmModelsRouteReadbackStanding {
   match vllm_models_data_standing(doc: doc) {
     ModelsDataUnreadable { cause: c } => ModelsRouteDocumentUnreadable { cause: c }
     ModelsDataEntries { entries: els } => {

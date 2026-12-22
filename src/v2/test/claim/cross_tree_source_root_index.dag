@@ -1,70 +1,54 @@
 module v2.test.claim.cross_tree_source_root_index
 
-import std.algebra { Cons, Empty }
-import std.types { Bool }
-import v2.std.node { Symbol }
-import v2.std.qualified_name { QualifiedName }
-import v2.std.cross_tree.import_model { DagTree, V2Tree, source_root_ref_eq }
-import v2.std.cross_tree.resolution {
-  SourceRootIndex,
-  SourceRootResolved,
-  SourceRootAbsent,
-  SourceRootAmbiguous,
-  SourceRootLookup,
-  source_root_index_empty,
-  source_root_index_insert,
-  source_root_index_lookup
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sri_qn(seg: Symbol) -> QualifiedName {
-  Cons { head: ^sri, tail: Cons { head: seg, tail: Empty } }
+fn sri_qn(seg: v2.std.node.Symbol) -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^sri, tail: std.algebra.Cons { head: seg, tail: std.algebra.Empty } }
 }
 
-fn sri_is_resolved_to_dag(l: SourceRootLookup) -> Bool {
+fn sri_is_resolved_to_dag(l: v2.std.cross_tree.resolution.SourceRootLookup) -> Bool {
   match l {
-    SourceRootResolved { root: r } => source_root_ref_eq(a: r, b: DagTree)
-    SourceRootAbsent => false
-    SourceRootAmbiguous => false
+    v2.std.cross_tree.resolution.SourceRootResolved { root: r } => v2.std.cross_tree.import_model.source_root_ref_eq(a: r, b: v2.std.cross_tree.import_model.DagTree)
+    v2.std.cross_tree.resolution.SourceRootAbsent => false
+    v2.std.cross_tree.resolution.SourceRootAmbiguous => false
   }
 }
 
-fn sri_is_absent(l: SourceRootLookup) -> Bool {
+fn sri_is_absent(l: v2.std.cross_tree.resolution.SourceRootLookup) -> Bool {
   match l {
-    SourceRootAbsent => true
-    SourceRootResolved { root: _ } => false
-    SourceRootAmbiguous => false
+    v2.std.cross_tree.resolution.SourceRootAbsent => true
+    v2.std.cross_tree.resolution.SourceRootResolved { root: _ } => false
+    v2.std.cross_tree.resolution.SourceRootAmbiguous => false
   }
 }
 
-fn sri_is_ambiguous(l: SourceRootLookup) -> Bool {
+fn sri_is_ambiguous(l: v2.std.cross_tree.resolution.SourceRootLookup) -> Bool {
   match l {
-    SourceRootAmbiguous => true
-    SourceRootResolved { root: _ } => false
-    SourceRootAbsent => false
+    v2.std.cross_tree.resolution.SourceRootAmbiguous => true
+    v2.std.cross_tree.resolution.SourceRootResolved { root: _ } => false
+    v2.std.cross_tree.resolution.SourceRootAbsent => false
   }
 }
 
-fn sri_bind(index: SourceRootIndex, seg: Symbol, dag: Bool) -> SourceRootIndex {
-  source_root_index_insert(index: index, module: sri_qn(seg: seg), root: if dag { DagTree } else { V2Tree })
+fn sri_bind(index: v2.std.cross_tree.resolution.SourceRootIndex, seg: v2.std.node.Symbol, dag: Bool) -> v2.std.cross_tree.resolution.SourceRootIndex {
+  v2.std.cross_tree.resolution.source_root_index_insert(index: index, module: sri_qn(seg: seg), root: if dag { v2.std.cross_tree.import_model.DagTree } else { v2.std.cross_tree.import_model.V2Tree })
 }
 
 test fn sri_absent_resolved_and_rebinding_the_same_tree() -> Bool {
-  let once = sri_bind(index: source_root_index_empty(), seg: ^sri_a, dag: true)
+  let once = sri_bind(index: v2.std.cross_tree.resolution.source_root_index_empty(), seg: ^sri_a, dag: true)
   let twice = sri_bind(index: once, seg: ^sri_a, dag: true)
-  sri_is_absent(l: source_root_index_lookup(index: source_root_index_empty(), module: sri_qn(seg: ^sri_a)))
-    && sri_is_resolved_to_dag(l: source_root_index_lookup(index: once, module: sri_qn(seg: ^sri_a)))
-    && sri_is_resolved_to_dag(l: source_root_index_lookup(index: twice, module: sri_qn(seg: ^sri_a)))
+  sri_is_absent(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: v2.std.cross_tree.resolution.source_root_index_empty(), module: sri_qn(seg: ^sri_a)))
+    && sri_is_resolved_to_dag(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: once, module: sri_qn(seg: ^sri_a)))
+    && sri_is_resolved_to_dag(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: twice, module: sri_qn(seg: ^sri_a)))
 }
 
 test fn sri_two_trees_are_ambiguous_in_either_order_and_stay_so() -> Bool {
-  let dag_then_v2 = sri_bind(index: sri_bind(index: source_root_index_empty(), seg: ^sri_a, dag: true), seg: ^sri_a, dag: false)
-  let v2_then_dag = sri_bind(index: sri_bind(index: source_root_index_empty(), seg: ^sri_a, dag: false), seg: ^sri_a, dag: true)
+  let dag_then_v2 = sri_bind(index: sri_bind(index: v2.std.cross_tree.resolution.source_root_index_empty(), seg: ^sri_a, dag: true), seg: ^sri_a, dag: false)
+  let v2_then_dag = sri_bind(index: sri_bind(index: v2.std.cross_tree.resolution.source_root_index_empty(), seg: ^sri_a, dag: false), seg: ^sri_a, dag: true)
   let rebound = sri_bind(index: sri_bind(index: dag_then_v2, seg: ^sri_a, dag: true), seg: ^sri_b, dag: true)
-  sri_is_ambiguous(l: source_root_index_lookup(index: dag_then_v2, module: sri_qn(seg: ^sri_a)))
-    && sri_is_ambiguous(l: source_root_index_lookup(index: v2_then_dag, module: sri_qn(seg: ^sri_a)))
-    && sri_is_ambiguous(l: source_root_index_lookup(index: rebound, module: sri_qn(seg: ^sri_a)))
-    && sri_is_resolved_to_dag(l: source_root_index_lookup(index: rebound, module: sri_qn(seg: ^sri_b)))
+  sri_is_ambiguous(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: dag_then_v2, module: sri_qn(seg: ^sri_a)))
+    && sri_is_ambiguous(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: v2_then_dag, module: sri_qn(seg: ^sri_a)))
+    && sri_is_ambiguous(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: rebound, module: sri_qn(seg: ^sri_a)))
+    && sri_is_resolved_to_dag(l: v2.std.cross_tree.resolution.source_root_index_lookup(index: rebound, module: sri_qn(seg: ^sri_b)))
 }

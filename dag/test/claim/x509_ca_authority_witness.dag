@@ -1,139 +1,127 @@
 module test.claim.x509_ca_authority_witness
 
-import std.types { Int, String, List }
-import extdeps.standards.rfc_5280 {
-  X509Certificate, X509TbsFields, X509Extension, x509_ca_authority, X509CaStanding, X509CaAuthorized, X509CaRefused,
-  X509BasicConstraintsAbsent, X509NotACa, X509PathLengthExceeded, X509KeyCertSignAbsent,
-  X509KeyUsageMalformed, X509IntermediatesBelowNegative,
-  oid_basic_constraints, oid_key_usage,
-}
-import extdeps.apple.app_attest {
-  AttestationChainUntrusted, AttestationDecoded, ordered_step_refusal, OrderedStepRan, AttestationStepNotInOrder,
-  IntermediateCaAuthorityStep,
-}
-import test.claim.app_attest_verifier_witness { sample_leaf, sample_ca, sample_fold_inputs, sample_expectation }
 
-fn cawt_with_extensions(cert: X509Certificate, extensions: List<X509Extension>) -> X509Certificate {
-  X509Certificate { tbs: X509TbsFields {
+fn cawt_with_extensions(cert: extdeps.standards.rfc_5280.X509Certificate, extensions: std.types.List<extdeps.standards.rfc_5280.X509Extension>) -> extdeps.standards.rfc_5280.X509Certificate {
+  extdeps.standards.rfc_5280.X509Certificate { tbs: extdeps.standards.rfc_5280.X509TbsFields {
     tbs_octets: cert.tbs.tbs_octets, serial: cert.tbs.serial, tbs_signature_algorithm: cert.tbs.tbs_signature_algorithm,
     issuer_octets: cert.tbs.issuer_octets, not_before: cert.tbs.not_before, not_after: cert.tbs.not_after, subject_octets: cert.tbs.subject_octets,
     spki_algorithm: cert.tbs.spki_algorithm, spki_named_curve: cert.tbs.spki_named_curve, spki_public_key: cert.tbs.spki_public_key, extensions: extensions,
   }, signature_algorithm: cert.signature_algorithm, signature_octets: cert.signature_octets }
 }
 
-fn cawt_replacing(cert: X509Certificate, oid: String, value: List<Int>?) -> X509Certificate {
+fn cawt_replacing(cert: extdeps.standards.rfc_5280.X509Certificate, oid: String, value: std.types.List<Int>?) -> extdeps.standards.rfc_5280.X509Certificate {
   let kept = fold(cert.tbs.extensions, init: [], f: (acc, x) => if x.oid == oid { acc } else { acc |> list_push(x) })
   match value {
     Absent => cawt_with_extensions(cert: cert, extensions: kept)
-    Present { value: v } => cawt_with_extensions(cert: cert, extensions: kept |> list_push(X509Extension { oid: oid, critical: true, value: v }))
+    Present { value: v } => cawt_with_extensions(cert: cert, extensions: kept |> list_push(extdeps.standards.rfc_5280.X509Extension { oid: oid, critical: true, value: v }))
   }
 }
 
-fn cawt_label(s: X509CaStanding) -> String {
+fn cawt_label(s: extdeps.standards.rfc_5280.X509CaStanding) -> String {
   match s {
-    X509CaAuthorized { path_len_constraint: _ } => "authorized"
-    X509CaRefused { cause: c } => match c {
-      X509BasicConstraintsAbsent => "bc-absent"
-      X509NotACa => "not-ca"
-      X509PathLengthExceeded { path_len_constraint: _, intermediates_below: _ } => "path-len"
-      X509KeyCertSignAbsent => "no-key-cert-sign"
-      X509KeyUsageMalformed { cause: _ } => "ku-malformed"
-      X509IntermediatesBelowNegative { intermediates_below: _ } => "negative-below"
+    extdeps.standards.rfc_5280.X509CaAuthorized { path_len_constraint: _ } => "authorized"
+    extdeps.standards.rfc_5280.X509CaRefused { cause: c } => match c {
+      extdeps.standards.rfc_5280.X509BasicConstraintsAbsent => "bc-absent"
+      extdeps.standards.rfc_5280.X509NotACa => "not-ca"
+      extdeps.standards.rfc_5280.X509PathLengthExceeded { path_len_constraint: _, intermediates_below: _ } => "path-len"
+      extdeps.standards.rfc_5280.X509KeyCertSignAbsent => "no-key-cert-sign"
+      extdeps.standards.rfc_5280.X509KeyUsageMalformed { cause: _ } => "ku-malformed"
+      extdeps.standards.rfc_5280.X509IntermediatesBelowNegative { intermediates_below: _ } => "negative-below"
       _ => "other"
     }
   }
 }
 
 fn cawt_on_intermediate_without(oid: String) -> String {
-  match sample_ca() {
+  match test.claim.app_attest_verifier_witness.sample_ca() {
     Absent => "undecoded"
-    Present { value: ca } => cawt_label(s: x509_ca_authority(cert: cawt_with_extensions(cert: ca, extensions: fold(ca.tbs.extensions, init: [], f: (acc, x) => if x.oid == oid { acc } else { acc |> list_push(x) })), intermediates_below: 0))
+    Present { value: ca } => cawt_label(s: extdeps.standards.rfc_5280.x509_ca_authority(cert: cawt_with_extensions(cert: ca, extensions: fold(ca.tbs.extensions, init: [], f: (acc, x) => if x.oid == oid { acc } else { acc |> list_push(x) })), intermediates_below: 0))
   }
 }
 
-fn cawt_on_intermediate(oid: String, value: List<Int>?, below: Int) -> String {
-  match sample_ca() {
+fn cawt_on_intermediate(oid: String, value: std.types.List<Int>?, below: Int) -> String {
+  match test.claim.app_attest_verifier_witness.sample_ca() {
     Absent => "undecoded"
-    Present { value: ca } => cawt_label(s: x509_ca_authority(cert: cawt_replacing(cert: ca, oid: oid, value: value), intermediates_below: below))
+    Present { value: ca } => cawt_label(s: extdeps.standards.rfc_5280.x509_ca_authority(cert: cawt_replacing(cert: ca, oid: oid, value: value), intermediates_below: below))
   }
 }
 
 test fn apple_intermediate_is_authorized_to_act_as_a_ca() -> Bool {
-  match sample_ca() {
+  match test.claim.app_attest_verifier_witness.sample_ca() {
     Absent => false
-    Present { value: ca } => cawt_label(s: x509_ca_authority(cert: ca, intermediates_below: 0)) == "authorized"
+    Present { value: ca } => cawt_label(s: extdeps.standards.rfc_5280.x509_ca_authority(cert: ca, intermediates_below: 0)) == "authorized"
   }
 }
 
 test fn apple_credential_certificate_is_not_a_ca() -> Bool {
-  match sample_leaf() {
+  match test.claim.app_attest_verifier_witness.sample_leaf() {
     Absent => false
     Present { value: leaf } => {
-      let l = cawt_label(s: x509_ca_authority(cert: leaf, intermediates_below: 0))
+      let l = cawt_label(s: extdeps.standards.rfc_5280.x509_ca_authority(cert: leaf, intermediates_below: 0))
       l == "not-ca" || l == "bc-absent"
     }
   }
 }
 
 test fn basic_constraints_without_ca_true_refuses() -> Bool {
-  cawt_on_intermediate(oid: oid_basic_constraints, value: Present { value: [48, 0] }, below: 0) == "not-ca"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_basic_constraints, value: Present { value: [48, 0] }, below: 0) == "not-ca"
 }
 
 test fn basic_constraints_absent_refuses() -> Bool {
-  cawt_on_intermediate_without(oid: oid_basic_constraints) == "bc-absent"
+  cawt_on_intermediate_without(oid: extdeps.standards.rfc_5280.oid_basic_constraints) == "bc-absent"
 }
 
 test fn key_usage_without_key_cert_sign_refuses() -> Bool {
-  cawt_on_intermediate(oid: oid_key_usage, value: Present { value: [3, 2, 1, 2] }, below: 0) == "no-key-cert-sign"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_key_usage, value: Present { value: [3, 2, 1, 2] }, below: 0) == "no-key-cert-sign"
 }
 
 test fn key_usage_absent_or_key_cert_sign_only_is_authorized() -> Bool {
-  cawt_on_intermediate_without(oid: oid_key_usage) == "authorized"
-    && cawt_on_intermediate(oid: oid_key_usage, value: Present { value: [3, 2, 2, 4] }, below: 0) == "authorized"
+  cawt_on_intermediate_without(oid: extdeps.standards.rfc_5280.oid_key_usage) == "authorized"
+    && cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_key_usage, value: Present { value: [3, 2, 2, 4] }, below: 0) == "authorized"
 }
 
 test fn key_usage_key_cert_sign_in_a_padding_bit_is_malformed() -> Bool {
-  cawt_on_intermediate(oid: oid_key_usage, value: Present { value: [3, 2, 3, 4] }, below: 0) == "ku-malformed"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_key_usage, value: Present { value: [3, 2, 3, 4] }, below: 0) == "ku-malformed"
 }
 
 test fn key_usage_with_a_trailing_zero_octet_is_malformed() -> Bool {
-  cawt_on_intermediate(oid: oid_key_usage, value: Present { value: [3, 3, 2, 4, 0] }, below: 0) == "ku-malformed"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_key_usage, value: Present { value: [3, 3, 2, 4, 0] }, below: 0) == "ku-malformed"
 }
 
 test fn path_len_constraint_zero_bounds_intermediates_below() -> Bool {
   let pl0 = Present { value: [48, 6, 1, 1, 255, 2, 1, 0] }
-  cawt_on_intermediate(oid: oid_basic_constraints, value: pl0, below: 0) == "authorized"
-    && cawt_on_intermediate(oid: oid_basic_constraints, value: pl0, below: 1) == "path-len"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_basic_constraints, value: pl0, below: 0) == "authorized"
+    && cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_basic_constraints, value: pl0, below: 1) == "path-len"
 }
 
-fn ca_step_reading(d: AttestationDecoded, ca: X509Certificate) -> String {
-  match ordered_step_refusal(step: IntermediateCaAuthorityStep, d: AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: ca, root: d.root, auth: d.auth }, e: sample_expectation()) {
-    AttestationStepNotInOrder => "not-in-order"
-    OrderedStepRan { refusal: r } =>
+fn ca_step_reading(d: extdeps.apple.app_attest.AttestationDecoded, ca: extdeps.standards.rfc_5280.X509Certificate) -> String {
+  match extdeps.apple.app_attest.ordered_step_refusal(step: extdeps.apple.app_attest.IntermediateCaAuthorityStep, d: (extdeps.apple.app_attest.AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: ca, root: d.root, auth: d.auth }), e: test.claim.app_attest_verifier_witness.sample_expectation()) {
+    extdeps.apple.app_attest.AttestationStepNotInOrder => "not-in-order"
+    extdeps.apple.app_attest.OrderedStepRan { refusal: r } =>
       match r {
         Absent => "none"
-        Present { value: AttestationChainUntrusted { detail: dd } } => dd
+        Present { value: extdeps.apple.app_attest.AttestationChainUntrusted { detail: dd } } => dd
         Present { value: _ } => "other"
       }
   }
 }
 
 test fn attestation_chain_refuses_an_intermediate_without_ca_authority() -> Bool {
-  match sample_fold_inputs() {
+  match test.claim.app_attest_verifier_witness.sample_fold_inputs() {
     Absent => false
     Present { value: d } =>
       ca_step_reading(d: d, ca: d.ca) == "none"
-        && ca_step_reading(d: d, ca: cawt_replacing(cert: d.ca, oid: oid_basic_constraints, value: Present { value: [48, 0] })) == "the intermediate is not authorized to act as a CA: basicConstraints cA is not TRUE"
+        && ca_step_reading(d: d, ca: cawt_replacing(cert: d.ca, oid: extdeps.standards.rfc_5280.oid_basic_constraints, value: Present { value: [48, 0] })) == "the intermediate is not authorized to act as a CA: basicConstraints cA is not TRUE"
   }
 }
 
 test fn path_len_constraint_above_the_carrier_is_never_exceeded() -> Bool {
-  cawt_on_intermediate(oid: oid_basic_constraints, value: Present { value: [48, 14, 1, 1, 255, 2, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0] }, below: 1000000) == "authorized"
+  cawt_on_intermediate(oid: extdeps.standards.rfc_5280.oid_basic_constraints, value: Present { value: [48, 14, 1, 1, 255, 2, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0] }, below: 1000000) == "authorized"
 }
 
 test fn negative_intermediates_below_refuses() -> Bool {
-  match sample_ca() {
+  match test.claim.app_attest_verifier_witness.sample_ca() {
     Absent => false
-    Present { value: ca } => cawt_label(s: x509_ca_authority(cert: ca, intermediates_below: 0 - 1)) == "negative-below"
+    Present { value: ca } => cawt_label(s: extdeps.standards.rfc_5280.x509_ca_authority(cert: ca, intermediates_below: 0 - 1)) == "negative-below"
   }
 }

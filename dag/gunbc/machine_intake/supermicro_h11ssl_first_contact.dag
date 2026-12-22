@@ -1,43 +1,24 @@
 module gunbc.machine_intake.supermicro_h11ssl_first_contact
 
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit1_bmc_mac }
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import gunbc.machine_intake.bmc_operator_credential_inventory { OperatorHeldSecretRef, FactoryLoginCredential, OobLicenceKey }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp, rfc3339_compare, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable }
-import extdeps.bmc.supermicro {
-  SupermicroFactoryCredentialForm, SupermicroDefaultAdminCredential, SupermicroUniqueStickerCredential,
-}
-import extdeps.bmc.types {
-  RedfishServiceRootMember, ServiceRootSystems, ServiceRootChassis, ServiceRootManagers, ServiceRootTasks,
-  ServiceRootSessionService, ServiceRootAccountService, ServiceRootEventService, ServiceRootUpdateService,
-  ServiceRootRegistries,
-}
-import extdeps.firmware.types { FirmwareSemanticVersion, firmware_semantic_version }
-import std.optional { Present, Absent }
-import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_board_authority, H11sslVariant, H11sslStorageSupport, supermicro_h11ssl_storage_support }
-import extdeps.board_authority { BoardAuthorityRef }
-import std.measure { Mebibyte, mebibyte }
 
-type H11sslUnitBoardRevision { major: Nat, minor: Nat }
+type H11sslUnitBoardRevision { major: std.nat.Nat, minor: std.nat.Nat }
 data supermicro_h11ssl_unit_board_revision: H11sslUnitBoardRevision = H11sslUnitBoardRevision { major: 2, minor: 0 }
 
 type H11sslUnitVariantStanding
-  = UnitVariantObserved { variant: H11sslVariant }
-  | UnitVariantUnread { read_obligation: NonEmptyStr }
+  = UnitVariantObserved { variant: extdeps.boards.supermicro_h11ssl.H11sslVariant }
+  | UnitVariantUnread { read_obligation: std.types.NonEmptyStr }
 
 data supermicro_h11ssl_unit_variant_standing: H11sslUnitVariantStanding = UnitVariantUnread {
   read_obligation: "Read the IPMI FRU Board Part Number (and lspci for a SAS3008) before projecting any variant-specific row of extdeps.boards.supermicro_h11ssl onto this unit.",
 }
 
 type H11sslUnitStorageProjection
-  = UnitStorageProjected { variant: H11sslVariant, support: H11sslStorageSupport }
-  | UnitStorageRefusedVariantUnread { read_obligation: NonEmptyStr }
+  = UnitStorageProjected { variant: extdeps.boards.supermicro_h11ssl.H11sslVariant, support: extdeps.boards.supermicro_h11ssl.H11sslStorageSupport }
+  | UnitStorageRefusedVariantUnread { read_obligation: std.types.NonEmptyStr }
 
 fn supermicro_h11ssl_unit_storage_projection(standing: H11sslUnitVariantStanding) -> H11sslUnitStorageProjection {
   match standing {
-    UnitVariantObserved { variant: v } => UnitStorageProjected { variant: v, support: supermicro_h11ssl_storage_support(variant: v) }
+    UnitVariantObserved { variant: v } => UnitStorageProjected { variant: v, support: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_storage_support(variant: v) }
     UnitVariantUnread { read_obligation: o } => UnitStorageRefusedVariantUnread { read_obligation: o }
   }
 }
@@ -47,94 +28,94 @@ type H11sslInstantBasis = RequestIssuedAtFromObserverTranscript | BmcClockReadin
 type H11sslLoginOutcome = SessionIssued | LoginRejected
 
 type H11sslRedfishRootOutcome
-  = ServiceRootRefused { message_id: NonEmptyStr }
+  = ServiceRootRefused { message_id: std.types.NonEmptyStr }
   | ServiceRootAnswered {
-      redfish_version: NonEmptyStr
-      root_schema: NonEmptyStr
-      uuid: NonEmptyStr
-      members: List<RedfishServiceRootMember>
+      redfish_version: std.types.NonEmptyStr
+      root_schema: std.types.NonEmptyStr
+      uuid: std.types.NonEmptyStr
+      members: std.types.List<extdeps.bmc.types.RedfishServiceRootMember>
     }
 
 type H11sslObservedInstant {
-  at: Rfc3339Timestamp
+  at: extdeps.time.rfc3339.Rfc3339Timestamp
   basis: H11sslInstantBasis
 }
 
 type H11sslObservation
   = WebLoginObservation {
-      credential: SupermicroFactoryCredentialForm
+      credential: extdeps.bmc.supermicro.SupermicroFactoryCredentialForm
       instant: H11sslObservedInstant
-      observed_by: NonEmptyStr
+      observed_by: std.types.NonEmptyStr
       outcome: H11sslLoginOutcome
       unit_state_changed: Bool
     }
   | RedfishRootObservation {
       instant: H11sslObservedInstant
-      observed_by: NonEmptyStr
+      observed_by: std.types.NonEmptyStr
       outcome: H11sslRedfishRootOutcome
       unit_state_changed: Bool
     }
   | LicenceActivationObservation {
-      credential: SupermicroFactoryCredentialForm
+      credential: extdeps.bmc.supermicro.SupermicroFactoryCredentialForm
       instant: H11sslObservedInstant
-      observed_by: NonEmptyStr
-      check_attribute: Nat
+      observed_by: std.types.NonEmptyStr
+      check_attribute: std.nat.Nat
       unit_state_changed: Bool
     }
 
-type H11sslLicenceSource = OperatorHeldCertificate { certificate_number: NonEmptyStr, inventory_row: OperatorHeldSecretRef }
+type H11sslLicenceSource = OperatorHeldCertificate { certificate_number: std.types.NonEmptyStr, inventory_row: gunbc.machine_intake.bmc_operator_credential_inventory.OperatorHeldSecretRef }
 type H11sslLicenceActivation {
-  product_code: NonEmptyStr
+  product_code: std.types.NonEmptyStr
   source: H11sslLicenceSource
 }
 
-type LabelPhotoHeldByOperator = LabelPhoto { document_url: NonEmptyStr }
+type LabelPhotoHeldByOperator = LabelPhoto { document_url: std.types.NonEmptyStr }
 
 type H11sslLabelObservation {
-  top_label_serial_barcode: NonEmptyStr
-  lan_macs: List<Eui48Address>
-  jps1_silkscreen: NonEmptyStr
+  top_label_serial_barcode: std.types.NonEmptyStr
+  lan_macs: std.types.List<extdeps.network.mac.Eui48Address>
+  jps1_silkscreen: std.types.NonEmptyStr
   label_photo: LabelPhotoHeldByOperator
-  bmc_factory_credential: OperatorHeldSecretRef
+  bmc_factory_credential: gunbc.machine_intake.bmc_operator_credential_inventory.OperatorHeldSecretRef
 }
 
 type H11sslFirstContactReceipt {
-  board: BoardAuthorityRef
-  bmc_firmware: FirmwareSemanticVersion
-  bmc_address: NonEmptyStr
-  bmc_mac: Eui48Address
-  observations: List<H11sslObservation>
-  licences: List<H11sslLicenceActivation>
+  board: extdeps.board_authority.BoardAuthorityRef
+  bmc_firmware: extdeps.firmware.types.FirmwareSemanticVersion
+  bmc_address: std.types.NonEmptyStr
+  bmc_mac: extdeps.network.mac.Eui48Address
+  observations: std.types.List<H11sslObservation>
+  licences: std.types.List<H11sslLicenceActivation>
   label: H11sslLabelObservation
 }
 
 data supermicro_h11ssl_first_contact_receipt: H11sslFirstContactReceipt = H11sslFirstContactReceipt {
-  board: supermicro_h11ssl_board_authority,
+  board: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_board_authority,
   bmc_firmware: supermicro_h11ssl_bmc_reported_identity.manager_firmware_version,
   bmc_address: "192.168.1.252",
-  bmc_mac: supermicro_h11ssl_unit1_bmc_mac,
+  bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac,
   observations: [
-    WebLoginObservation { credential: SupermicroDefaultAdminCredential, instant: H11sslObservedInstant { at: "2026-10-17T00:13:31Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: LoginRejected, unit_state_changed: false },
-    WebLoginObservation { credential: SupermicroUniqueStickerCredential, instant: H11sslObservedInstant { at: "2026-10-17T00:15:34Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: SessionIssued, unit_state_changed: false },
+    WebLoginObservation { credential: extdeps.bmc.supermicro.SupermicroDefaultAdminCredential, instant: H11sslObservedInstant { at: "2026-10-17T00:13:31Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: LoginRejected, unit_state_changed: false },
+    WebLoginObservation { credential: extdeps.bmc.supermicro.SupermicroUniqueStickerCredential, instant: H11sslObservedInstant { at: "2026-10-17T00:15:34Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: SessionIssued, unit_state_changed: false },
     RedfishRootObservation { instant: H11sslObservedInstant { at: "2026-10-17T00:07:16Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: ServiceRootRefused { message_id: "Base.v1_4_0.OemLicenseNotPassed" }, unit_state_changed: false },
-    LicenceActivationObservation { credential: SupermicroUniqueStickerCredential, instant: H11sslObservedInstant { at: "2026-10-17T02:58:01Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", check_attribute: 1, unit_state_changed: true },
-    RedfishRootObservation { instant: H11sslObservedInstant { at: "2026-10-17T02:58:07Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: ServiceRootAnswered { redfish_version: "1.0.1", root_schema: "ServiceRoot.v1_1_0", uuid: "00000000-0000-0000-0000-AC1F6BE3F57B", members: [ServiceRootSystems, ServiceRootChassis, ServiceRootManagers, ServiceRootTasks, ServiceRootSessionService, ServiceRootAccountService, ServiceRootEventService, ServiceRootUpdateService, ServiceRootRegistries] }, unit_state_changed: false },
+    LicenceActivationObservation { credential: extdeps.bmc.supermicro.SupermicroUniqueStickerCredential, instant: H11sslObservedInstant { at: "2026-10-17T02:58:01Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", check_attribute: 1, unit_state_changed: true },
+    RedfishRootObservation { instant: H11sslObservedInstant { at: "2026-10-17T02:58:07Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", outcome: ServiceRootAnswered { redfish_version: "1.0.1", root_schema: "ServiceRoot.v1_1_0", uuid: "00000000-0000-0000-0000-AC1F6BE3F57B", members: [extdeps.bmc.types.ServiceRootSystems, extdeps.bmc.types.ServiceRootChassis, extdeps.bmc.types.ServiceRootManagers, extdeps.bmc.types.ServiceRootTasks, extdeps.bmc.types.ServiceRootSessionService, extdeps.bmc.types.ServiceRootAccountService, extdeps.bmc.types.ServiceRootEventService, extdeps.bmc.types.ServiceRootUpdateService, extdeps.bmc.types.ServiceRootRegistries] }, unit_state_changed: false },
   ],
   licences: [
-    H11sslLicenceActivation { product_code: "SFT-OOB-LIC", source: OperatorHeldCertificate { certificate_number: "0823170253", inventory_row: OperatorHeldSecretRef { bmc_mac: supermicro_h11ssl_unit1_bmc_mac, secret: OobLicenceKey } } },
+    H11sslLicenceActivation { product_code: "SFT-OOB-LIC", source: OperatorHeldCertificate { certificate_number: "0823170253", inventory_row: gunbc.machine_intake.bmc_operator_credential_inventory.OperatorHeldSecretRef { bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, secret: gunbc.machine_intake.bmc_operator_credential_inventory.OobLicenceKey } } },
   ],
   label: H11sslLabelObservation {
     top_label_serial_barcode: "55503A0100160200000EAJ0A1",
-    lan_macs: [mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176), mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)],
+    lan_macs: [extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176), extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)],
     jps1_silkscreen: "JPS1 1-2 Enable LSI SAS3008 (default) / 2-3 Disable",
     label_photo: LabelPhoto { document_url: "drive.google.com/file/d/1s89-T-RZntbpFnoXQ0kwvLKtftBssGz7/view" },
-    bmc_factory_credential: OperatorHeldSecretRef { bmc_mac: supermicro_h11ssl_unit1_bmc_mac, secret: FactoryLoginCredential },
+    bmc_factory_credential: gunbc.machine_intake.bmc_operator_credential_inventory.OperatorHeldSecretRef { bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, secret: gunbc.machine_intake.bmc_operator_credential_inventory.FactoryLoginCredential },
   },
 }
 
 fn rejects_factory_default(o: H11sslObservation) -> Bool {
   match o {
-    WebLoginObservation { credential: SupermicroDefaultAdminCredential, instant: _, observed_by: _, outcome: LoginRejected, unit_state_changed: _ } => true
+    WebLoginObservation { credential: extdeps.bmc.supermicro.SupermicroDefaultAdminCredential, instant: _, observed_by: _, outcome: LoginRejected, unit_state_changed: _ } => true
     _ => false
   }
 }
@@ -143,12 +124,12 @@ fn supermicro_h11ssl_factory_login_producer_admitted(r: H11sslFirstContactReceip
   !any(r.observations, o => rejects_factory_default(o: o))
 }
 
-fn instant_precedes(a: Rfc3339Timestamp, b: Rfc3339Timestamp) -> Bool {
-  match rfc3339_compare(left: a, right: b) {
-    Rfc3339Precedes => true
-    Rfc3339Follows => false
-    Rfc3339Simultaneous => false
-    Rfc3339OrderUndecidable { cause: _ } => false
+fn instant_precedes(a: extdeps.time.rfc3339.Rfc3339Timestamp, b: extdeps.time.rfc3339.Rfc3339Timestamp) -> Bool {
+  match extdeps.time.rfc3339.rfc3339_compare(left: a, right: b) {
+    extdeps.time.rfc3339.Rfc3339Precedes => true
+    extdeps.time.rfc3339.Rfc3339Follows => false
+    extdeps.time.rfc3339.Rfc3339Simultaneous => false
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause: _ } => false
   }
 }
 
@@ -174,28 +155,28 @@ fn is_root_refused(o: H11sslObservation) -> Bool {
   }
 }
 
-fn activation_check(o: H11sslObservation) -> Nat? {
+fn activation_check(o: H11sslObservation) -> std.nat.Nat? {
   match o {
     LicenceActivationObservation { credential: _, instant: _, observed_by: _, check_attribute: c, unit_state_changed: ch } =>
-      if ch && on_transcript_basis(o: o) { Present { value: c } } else { none }
+      if ch && on_transcript_basis(o: o) { std.optional.Present { value: c } } else { none }
     _ => none
   }
 }
 
 fn is_activation(o: H11sslObservation) -> Bool {
   match activation_check(o: o) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 type H11sslActivationTransitionReading {
-  check: Nat
-  activated_at: Rfc3339Timestamp
-  answered_at: Rfc3339Timestamp
-  redfish_version: NonEmptyStr
-  root_schema: NonEmptyStr
-  members: List<RedfishServiceRootMember>
+  check: std.nat.Nat
+  activated_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  answered_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  redfish_version: std.types.NonEmptyStr
+  root_schema: std.types.NonEmptyStr
+  members: std.types.List<extdeps.bmc.types.RedfishServiceRootMember>
 }
 
 type H11sslActivationTransition
@@ -204,10 +185,10 @@ type H11sslActivationTransition
 
 fn transition_reading(act: H11sslObservation, ans: H11sslObservation) -> H11sslActivationTransitionReading? {
   match activation_check(o: act) {
-    Absent => none
-    Present { value: c } => match ans {
+    std.optional.Absent => none
+    std.optional.Present { value: c } => match ans {
       RedfishRootObservation { instant: i, observed_by: _, outcome: ServiceRootAnswered { redfish_version: v, root_schema: sc, uuid: _, members: ms }, unit_state_changed: _ } =>
-        Present { value: H11sslActivationTransitionReading { check: c, activated_at: observed_instant(o: act).at, answered_at: i.at, redfish_version: v, root_schema: sc, members: ms } }
+        std.optional.Present { value: H11sslActivationTransitionReading { check: c, activated_at: observed_instant(o: act).at, answered_at: i.at, redfish_version: v, root_schema: sc, members: ms } }
       _ => none
     }
   }
@@ -225,53 +206,53 @@ fn supermicro_h11ssl_redfish_root_answered_after_activation(r: H11sslFirstContac
     if is_activation(o: act) && any(r.observations, refused => is_root_refused(o: refused) && instant_precedes(a: observed_instant(o: refused).at, b: observed_instant(o: act).at)) {
       flat_map(r.observations, ans =>
         if is_root_answered(o: ans) && instant_precedes(a: observed_instant(o: act).at, b: observed_instant(o: ans).at) {
-          match transition_reading(act: act, ans: ans) { Absent => []  Present { value: t } => [t] }
+          match transition_reading(act: act, ans: ans) { std.optional.Absent => []  std.optional.Present { value: t } => [t] }
         } else { [] })
     } else { [] })
   match first(readings) {
-    Absent => ActivationTransitionNotObserved
-    Present { value: t } => ActivationTransitionObserved { reading: t }
+    std.optional.Absent => ActivationTransitionNotObserved
+    std.optional.Present { value: t } => ActivationTransitionObserved { reading: t }
   }
 }
 
 type H11sslRedfishReadBatch {
   at: H11sslObservedInstant
-  observed_by: NonEmptyStr
-  resources: List<NonEmptyStr>
+  observed_by: std.types.NonEmptyStr
+  resources: std.types.List<std.types.NonEmptyStr>
 }
 
-data supermicro_h11ssl_redfish_read_batches: List<H11sslRedfishReadBatch> = [
+data supermicro_h11ssl_redfish_read_batches: std.types.List<H11sslRedfishReadBatch> = [
   H11sslRedfishReadBatch { at: H11sslObservedInstant { at: "2026-10-17T05:33:29Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", resources: ["service root", "Managers", "Systems", "Chassis", "VM collection"] },
   H11sslRedfishReadBatch { at: H11sslObservedInstant { at: "2026-10-17T05:33:50Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", resources: ["VM1", "Processors", "Memory", "EthernetInterfaces"] },
   H11sslRedfishReadBatch { at: H11sslObservedInstant { at: "2026-10-17T05:33:57Z", basis: RequestIssuedAtFromObserverTranscript }, observed_by: "merry-fox-82", resources: ["Processors/1", "Memory/1"] },
 ]
 
-type H11sslBmcClockStanding = BmcClockUnsynchronized { read_value: NonEmptyStr }
+type H11sslBmcClockStanding = BmcClockUnsynchronized { read_value: std.types.NonEmptyStr }
 
 data supermicro_h11ssl_bmc_clock_standing: H11sslBmcClockStanding = BmcClockUnsynchronized {
   read_value: "2019-11-18T05:37:00+00:00",
 }
 
 type H11sslVirtualMediaSurface
-  = StandardVirtualMediaCollection { members: Nat }
-  | OemVirtualMediaConfigOffered { path: NonEmptyStr, exercised: Bool }
+  = StandardVirtualMediaCollection { members: std.nat.Nat }
+  | OemVirtualMediaConfigOffered { path: std.types.NonEmptyStr, exercised: Bool }
 
-data supermicro_h11ssl_virtual_media_surfaces: List<H11sslVirtualMediaSurface> = [
+data supermicro_h11ssl_virtual_media_surfaces: std.types.List<H11sslVirtualMediaSurface> = [
   StandardVirtualMediaCollection { members: 0 },
   OemVirtualMediaConfigOffered { path: "Managers/1/VM1/CfgCD", exercised: false },
 ]
 
-type H11sslReportedDimm { slot: NonEmptyStr, size: Mebibyte, part_number: NonEmptyStr }
+type H11sslReportedDimm { slot: std.types.NonEmptyStr, size: std.measure.Mebibyte, part_number: std.types.NonEmptyStr }
 
 type H11sslReportedInventoryStanding
-  = StaleFromPriorLife { contradicted_by: NonEmptyStr, refreshed_by: NonEmptyStr }
-  | ConfirmedPresent { confirmed_by: NonEmptyStr }
+  = StaleFromPriorLife { contradicted_by: std.types.NonEmptyStr, refreshed_by: std.types.NonEmptyStr }
+  | ConfirmedPresent { confirmed_by: std.types.NonEmptyStr }
 
 type H11sslBmcReportedInventory {
-  processor_model: NonEmptyStr
-  processor_vendor_id: NonEmptyStr
-  total_cores: Nat
-  dimms_listed: Nat
+  processor_model: std.types.NonEmptyStr
+  processor_vendor_id: std.types.NonEmptyStr
+  total_cores: std.nat.Nat
+  dimms_listed: std.nat.Nat
   example_dimm: H11sslReportedDimm
   standing: H11sslReportedInventoryStanding
 }
@@ -281,14 +262,14 @@ data supermicro_h11ssl_bmc_reported_inventory: H11sslBmcReportedInventory = H11s
   processor_vendor_id: "GenuineIntel",
   total_cores: 32,
   dimms_listed: 8,
-  example_dimm: H11sslReportedDimm { slot: "DIMMA1", size: mebibyte(count: 8192), part_number: "18ASF1G72PDZ-2G3B1" },
+  example_dimm: H11sslReportedDimm { slot: "DIMMA1", size: std.measure.mebibyte(count: 8192), part_number: "18ASF1G72PDZ-2G3B1" },
   standing: StaleFromPriorLife {
     contradicted_by: "operator attestation 2026-10-17: AMD EPYC 7702P installed, no DIMMs installed",
     refreshed_by: "the next host POST under our ownership",
   },
 }
 
-type H11sslAttestedHardware { cpu_installed: NonEmptyStr, dimm_count: Nat, heatsink_installed: Bool }
+type H11sslAttestedHardware { cpu_installed: std.types.NonEmptyStr, dimm_count: std.nat.Nat, heatsink_installed: Bool }
 
 data supermicro_h11ssl_attested_hardware: H11sslAttestedHardware = H11sslAttestedHardware {
   cpu_installed: "AMD EPYC 7702P",
@@ -296,23 +277,23 @@ data supermicro_h11ssl_attested_hardware: H11sslAttestedHardware = H11sslAtteste
   heatsink_installed: false,
 }
 
-type H11sslPowerOnRefusal = PowerOnRefusedCpuWithoutHeatsink { cpu: NonEmptyStr } | PowerOnNotRefused
+type H11sslPowerOnRefusal = PowerOnRefusedCpuWithoutHeatsink { cpu: std.types.NonEmptyStr } | PowerOnNotRefused
 
 fn supermicro_h11ssl_power_on_refusal(h: H11sslAttestedHardware) -> H11sslPowerOnRefusal {
   if !h.heatsink_installed { PowerOnRefusedCpuWithoutHeatsink { cpu: h.cpu_installed } } else { PowerOnNotRefused }
 }
 
 type H11sslBmcReportedIdentity {
-  manager_model: NonEmptyStr
-  manager_firmware_version: FirmwareSemanticVersion
-  bios_version: NonEmptyStr
-  board_id: NonEmptyStr
-  graphical_console: NonEmptyStr
+  manager_model: std.types.NonEmptyStr
+  manager_firmware_version: extdeps.firmware.types.FirmwareSemanticVersion
+  bios_version: std.types.NonEmptyStr
+  board_id: std.types.NonEmptyStr
+  graphical_console: std.types.NonEmptyStr
 }
 
 data supermicro_h11ssl_bmc_reported_identity: H11sslBmcReportedIdentity = H11sslBmcReportedIdentity {
   manager_model: "ASPEED",
-  manager_firmware_version: firmware_semantic_version(major: 1, minor: 52, patch: 0),
+  manager_firmware_version: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 52, patch: 0),
   bios_version: "2.6a",
   board_id: "0x1a03",
   graphical_console: "KVMIP",
@@ -332,11 +313,11 @@ fn batch_on_transcript_basis(b: H11sslRedfishReadBatch) -> Bool {
   }
 }
 
-fn supermicro_h11ssl_read_batches_on_transcript_basis(bs: List<H11sslRedfishReadBatch>) -> Bool {
+fn supermicro_h11ssl_read_batches_on_transcript_basis(bs: std.types.List<H11sslRedfishReadBatch>) -> Bool {
   all(bs, b => batch_on_transcript_basis(b: b))
 }
 
-fn licence_inventory_mac(l: H11sslLicenceActivation) -> Eui48Address {
+fn licence_inventory_mac(l: H11sslLicenceActivation) -> extdeps.network.mac.Eui48Address {
   match l.source {
     OperatorHeldCertificate { certificate_number: _, inventory_row: ref } => ref.bmc_mac
   }

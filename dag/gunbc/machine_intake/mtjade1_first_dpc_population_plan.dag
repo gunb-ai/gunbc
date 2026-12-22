@@ -1,75 +1,37 @@
 module gunbc.machine_intake.mtjade1_first_dpc_population_plan
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.ampere.mt_jade_getting_started_guide.memory_population {
-  MtJadeGsgSlotLabelKind,
-  mt_jade_gsg_population_2s2p_16_dimms,
-  mt_jade_gsg_population_2s2p_16_dimms_citation,
-  mt_jade_gsg_slot_label_kind,
-  mt_jade_gsg_socket0_one_dpc_slot_labels,
-  mt_jade_gsg_socket1_one_dpc_slot_labels,
-}
-import extdeps.external_authority { FactCitation }
-import extdeps.cpu.ampere_altra_package { altra_ddr4_channel_count }
-import extdeps.cpu.ampere_altra_platform_hw_design.platform {
-  DimmSlotPosition,
-  DimmsPerChannelTopology,
-  OneDimmPerChannel,
-  one_dimm_per_channel_populated_slot,
-}
-import extdeps.memory.types {
-  DramDieStacking,
-  DualDiePackage,
-  MonolithicDie,
-  ThreeDimensionalStacked,
-}
-import extdeps.ocp.mt_jade.memory_mixing {
-  DifferentChannel,
-  Mixing1rAnd2r,
-  MixingNotPreferred,
-  MixingNotSupported,
-  MixingSupported,
-  MixingUndetermined,
-  MixedDimmSupportAmbiguous,
-  MixedDimmSupportResolved,
-  MixedDimmSupportUnmodelled,
-  MtJadeMixedDimmSupport,
-  mt_jade_mixed_dimm_support,
-}
-import extdeps.ocp.mt_jade.platform { MasterSocket, ProcessorSocketRole, SlaveSocket }
 
 type JadeFirstDpcSlot {
-  socket: ProcessorSocketRole
+  socket: extdeps.ocp.mt_jade.platform.ProcessorSocketRole
   channel_ordinal: Int
-  slot: DimmSlotPosition
+  slot: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmSlotPosition
 }
 
 type JadeFirstDpcSilkStanding
   = ConnectorSilkFromGsgTable11 {
-      prefix: MtJadeGsgSlotLabelKind
-      socket0: List<Nat>
-      socket1: List<Nat>
-      citation: FactCitation
+      prefix: extdeps.ampere.mt_jade_getting_started_guide.memory_population.MtJadeGsgSlotLabelKind
+      socket0: std.types.List<std.nat.Nat>
+      socket1: std.types.List<std.nat.Nat>
+      citation: extdeps.external_authority.FactCitation
     }
 
 type JadeFirstDpcModuleClass
   = UniformMonolithicRdimm
   | UniformDualDieRdimm
-  | MixedModuleClassRefused { cause: NonEmptyStr }
+  | MixedModuleClassRefused { cause: std.types.NonEmptyStr }
 
-data jade_first_dpc_topology: DimmsPerChannelTopology = OneDimmPerChannel
+data jade_first_dpc_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology = extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel
 
-fn jade_first_dpc_slot() -> DimmSlotPosition {
-  one_dimm_per_channel_populated_slot()
+fn jade_first_dpc_slot() -> extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmSlotPosition {
+  extdeps.cpu.ampere_altra_platform_hw_design.platform.one_dimm_per_channel_populated_slot()
 }
 
 fn jade_first_dpc_dimm_count() -> Int {
-  2 * altra_ddr4_channel_count
+  2 * extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count
 }
 
 fn jade_channel_slot(
-  socket: ProcessorSocketRole,
+  socket: extdeps.ocp.mt_jade.platform.ProcessorSocketRole,
   channel_ordinal: Int,
 ) -> JadeFirstDpcSlot {
   JadeFirstDpcSlot {
@@ -79,52 +41,52 @@ fn jade_channel_slot(
   }
 }
 
-data jade_first_dpc_slots: List<JadeFirstDpcSlot> = [
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 0),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 1),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 2),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 3),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 4),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 5),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 6),
-  jade_channel_slot(socket: MasterSocket, channel_ordinal: 7),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 0),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 1),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 2),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 3),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 4),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 5),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 6),
-  jade_channel_slot(socket: SlaveSocket, channel_ordinal: 7),
+data jade_first_dpc_slots: std.types.List<JadeFirstDpcSlot> = [
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 0),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 1),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 2),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 3),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 4),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 5),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 6),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.MasterSocket, channel_ordinal: 7),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 0),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 1),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 2),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 3),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 4),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 5),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 6),
+  jade_channel_slot(socket: extdeps.ocp.mt_jade.platform.SlaveSocket, channel_ordinal: 7),
 ]
 
 data jade_first_dpc_silk_standing: JadeFirstDpcSilkStanding = ConnectorSilkFromGsgTable11 {
-  prefix: mt_jade_gsg_slot_label_kind,
-  socket0: mt_jade_gsg_socket0_one_dpc_slot_labels,
-  socket1: mt_jade_gsg_socket1_one_dpc_slot_labels,
-  citation: mt_jade_gsg_population_2s2p_16_dimms_citation,
+  prefix: extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_slot_label_kind,
+  socket0: extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_socket0_one_dpc_slot_labels,
+  socket1: extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_socket1_one_dpc_slot_labels,
+  citation: extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_population_2s2p_16_dimms_citation,
 }
 
-data jade_first_dpc_printed_slot_labels: List<Nat> = mt_jade_gsg_population_2s2p_16_dimms.populated_slot_labels
+data jade_first_dpc_printed_slot_labels: std.types.List<std.nat.Nat> = extdeps.ampere.mt_jade_getting_started_guide.memory_population.mt_jade_gsg_population_2s2p_16_dimms.populated_slot_labels
 
 
 type JadeCrossChannel1r2rStanding
   = CrossChannel1r2rUndetermined
-  | CrossChannel1r2rSettled { support: MtJadeMixedDimmSupport }
-  | CrossChannel1r2rLookupFailed { cause: NonEmptyStr }
+  | CrossChannel1r2rSettled { support: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupport }
+  | CrossChannel1r2rLookupFailed { cause: std.types.NonEmptyStr }
 
 fn jade_first_dpc_cross_channel_1r_2r() -> JadeCrossChannel1r2rStanding {
-  match mt_jade_mixed_dimm_support(placement: DifferentChannel, axis: Mixing1rAnd2r) {
-    MixedDimmSupportResolved { cell: c } => match c.support {
-      MixingUndetermined => CrossChannel1r2rUndetermined
-      MixingSupported => CrossChannel1r2rSettled { support: MixingSupported }
-      MixingNotSupported => CrossChannel1r2rSettled { support: MixingNotSupported }
-      MixingNotPreferred => CrossChannel1r2rSettled { support: MixingNotPreferred }
+  match extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r) {
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } => match c.support {
+      extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => CrossChannel1r2rUndetermined
+      extdeps.ocp.mt_jade.memory_mixing.MixingSupported => CrossChannel1r2rSettled { support: extdeps.ocp.mt_jade.memory_mixing.MixingSupported }
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => CrossChannel1r2rSettled { support: extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported }
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => CrossChannel1r2rSettled { support: extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred }
     }
-    MixedDimmSupportUnmodelled { query: _ } => CrossChannel1r2rLookupFailed {
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => CrossChannel1r2rLookupFailed {
       cause: "Table 3 has no cell for DifferentChannel x Mixing1rAnd2r.",
     }
-    MixedDimmSupportAmbiguous { query: _ } => CrossChannel1r2rLookupFailed {
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => CrossChannel1r2rLookupFailed {
       cause: "Table 3 cell for DifferentChannel x Mixing1rAnd2r is ambiguous.",
     }
   }
@@ -132,15 +94,15 @@ fn jade_first_dpc_cross_channel_1r_2r() -> JadeCrossChannel1r2rStanding {
 
 data jade_first_dpc_preferred_class: JadeFirstDpcModuleClass = UniformMonolithicRdimm
 
-fn jade_first_dpc_admits_die_stacking(stacking: DramDieStacking, uniform: Bool) -> JadeFirstDpcModuleClass {
+fn jade_first_dpc_admits_die_stacking(stacking: extdeps.memory.types.DramDieStacking, uniform: Bool) -> JadeFirstDpcModuleClass {
   match uniform {
     false => MixedModuleClassRefused {
       cause: "First 1DPC fill is sixteen identical modules. Mixed die stacking is a later experiment.",
     }
     true => match stacking {
-      DualDiePackage => UniformDualDieRdimm
-      MonolithicDie => UniformMonolithicRdimm
-      ThreeDimensionalStacked => MixedModuleClassRefused {
+      extdeps.memory.types.DualDiePackage => UniformDualDieRdimm
+      extdeps.memory.types.MonolithicDie => UniformMonolithicRdimm
+      extdeps.memory.types.ThreeDimensionalStacked => MixedModuleClassRefused {
         cause: "3DS is not the first-fill class.",
       }
     }

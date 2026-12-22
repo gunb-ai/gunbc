@@ -1,33 +1,25 @@
 module gunbc.runner.runner_registration_host
 
-import gunbc.runner.runner_machine_name { runner_host_label_in }
-import gunbc.runner.runner_registration_bindings { retained_runner_bindings }
-import std.optional { Absent, Present }
-import std.types { NonEmptyStr, String, Bool, List }
-import gunbc.runner.runner_incarnation { parse_jit_registration_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
-import gunbc.hostname_allocation { HostnameAllocation, hostname_allocation_admission }
-import product.host_identity { HostIdentity }
 
 fn registration_matches_label(runner: String, label: String) -> Bool {
-  let prefix = runner_slot_prefix_for_name(name: label)
+  let prefix = gunbc.build_cache.build_cache_instance.runner_slot_prefix_for_name(name: label)
   if !starts_with(s: runner, prefix: prefix) {
     false
   } else {
     let rest = substring(s: runner, start: string_length(s: prefix), end: string_length(s: runner))
     match split(s: rest, delimiter: "-").first() {
-      Absent => false
-      Present { value: token } =>
+      std.optional.Absent => false
+      std.optional.Present { value: token } =>
         match parse_int(s: token) {
-          Absent => false
-          Present { value: index } =>
+          std.optional.Absent => false
+          std.optional.Present { value: index } =>
             if index <= 0 {
               false
             } else {
-              let instance = runner_slot_instance_from_prefix(prefix: prefix, index: index)
-              runner == instance || match parse_jit_registration_name(name: runner, slot_instance: instance) {
-                Present { value: _ } => true
-                Absent => false
+              let instance = gunbc.build_cache.build_cache_instance.runner_slot_instance_from_prefix(prefix: prefix, index: index)
+              runner == instance || match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: runner, slot_instance: instance) {
+                std.optional.Present { value: _ } => true
+                std.optional.Absent => false
               }
             }
         }
@@ -35,12 +27,12 @@ fn registration_matches_label(runner: String, label: String) -> Bool {
   }
 }
 
-fn host_from_runner_in(runner: NonEmptyStr, machines: List<HostnameAllocation>) -> HostIdentity? {
-  let names = hostname_allocation_admission(allocations: machines)
+fn host_from_runner_in(runner: std.types.NonEmptyStr, machines: std.types.List<gunbc.hostname_allocation.HostnameAllocation>) -> product.host_identity.HostIdentity? {
+  let names = gunbc.hostname_allocation.hostname_allocation_admission(allocations: machines)
   let matches = filter(machines, machine =>
-    match runner_host_label_in(names: names, retained: retained_runner_bindings, host: machine.fleet_slot) {
-      Absent => false
-      Present { value: label } => registration_matches_label(runner: runner as String, label: label)
+    match gunbc.runner.runner_machine_name.runner_host_label_in(names: names, retained: gunbc.runner.runner_registration_bindings.retained_runner_bindings, host: machine.fleet_slot) {
+      std.optional.Absent => false
+      std.optional.Present { value: label } => registration_matches_label(runner: runner as String, label: label)
     })
   if count(matches) != 1 {
     none

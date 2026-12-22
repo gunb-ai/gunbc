@@ -1,49 +1,41 @@
 module extdeps.tools.tar
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, Int, List }
-import std.optional { Optional, Present, Absent }
-import std.algebra { skip }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/tar/manual/tar.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.tar",
       decl_name: "tar_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn tar_program() -> ProgramIdentity = uncataloged_program(invocation: "tar")
+fn tar_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "tar")
 
 type TarExistingDirectoryMetadata
   = TarOverwriteDir
   | TarNoOverwriteDir
 
-fn tar_existing_directory_metadata_arguments(existing_directories: TarExistingDirectoryMetadata) -> List<String> {
+fn tar_existing_directory_metadata_arguments(existing_directories: TarExistingDirectoryMetadata) -> std.types.List<String> {
   match existing_directories {
     TarOverwriteDir => []
     TarNoOverwriteDir => ["--no-overwrite-dir"]
   }
 }
 
-fn tar_extract_command(archive: String, into_directory: String, strip_components: Int, existing_directories: TarExistingDirectoryMetadata) -> ArgvCommand {
-  argv_command(
+fn tar_extract_command(archive: String, into_directory: String, strip_components: Int, existing_directories: TarExistingDirectoryMetadata) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: concat(
       [
@@ -56,40 +48,40 @@ fn tar_extract_command(archive: String, into_directory: String, strip_components
   )
 }
 
-fn tar_create_reproducible_command(archive: String, from_directory: String) -> ArgvCommand {
-  argv_command(
+fn tar_create_reproducible_command(archive: String, from_directory: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-C", from_directory, "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", archive, "."],
   )
 }
 
-fn tar_create_reproducible_member_command(archive: String, from_directory: String, member: String) -> ArgvCommand {
-  argv_command(
+fn tar_create_reproducible_member_command(archive: String, from_directory: String, member: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-C", from_directory, "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", archive, member],
   )
 }
 
-fn tar_create_from_list_command(archive: String, from_directory: String, member_list: String) -> ArgvCommand {
-  argv_command(
+fn tar_create_from_list_command(archive: String, from_directory: String, member_list: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-C", from_directory, "-cf", archive, "--no-recursion", "--verbatim-files-from", "-T", member_list],
   )
 }
 
-fn tar_list_command(archive: String) -> ArgvCommand {
-  argv_command(program: tar_program(), arguments: ["-tf", archive])
+fn tar_list_command(archive: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: tar_program(), arguments: ["-tf", archive])
 }
 
-fn tar_create_from_two_lists_command(archive: String, first_directory: String, first_list: String, second_directory: String, second_list: String) -> ArgvCommand {
-  argv_command(
+fn tar_create_from_two_lists_command(archive: String, first_directory: String, first_list: String, second_directory: String, second_list: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-cf", archive, "--no-recursion", "--verbatim-files-from", "-C", first_directory, "-T", first_list, "-C", second_directory, "-T", second_list],
   )
 }
 
-fn tar_list_sizes_command(archive: String) -> ArgvCommand {
-  argv_command(program: tar_program(), arguments: ["--list", "--verbose", "--numeric-owner", "--full-time", "--quoting-style=literal", "-f", archive])
+fn tar_list_sizes_command(archive: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: tar_program(), arguments: ["--list", "--verbose", "--numeric-owner", "--full-time", "--quoting-style=literal", "-f", archive])
 }
 
 type TarVerboseMember {
@@ -97,33 +89,33 @@ type TarVerboseMember {
   permissions: String
   owner_ids: String
   name: String
-  link_target: Optional<String>
+  link_target: std.optional.Optional<String>
 }
 
-fn tar_verbose_member_of_line(line: String) -> Optional<TarVerboseMember> {
+fn tar_verbose_member_of_line(line: String) -> std.optional.Optional<TarVerboseMember> {
   let words = filter(split(s: line, delimiter: " "), w => w != "")
   if count(words) < 6 {
-    Absent
+    std.optional.Absent
   } else {
     match words[0] {
-      Absent => Absent
-      Present { value: mode_word } =>
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: mode_word } =>
         match words[1] {
-          Absent => Absent
-          Present { value: owner_ids } =>
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: owner_ids } =>
             if string_length(s: mode_word) != 10 {
-              Absent
+              std.optional.Absent
             } else {
               let type_letter = substring(s: mode_word, start: 0, end: 1)
               let permissions = substring(s: mode_word, start: 1, end: 10)
-              let rest = join(skip(words, 5), " ")
+              let rest = join(std.algebra.skip(words, 5), " ")
               if type_letter == "l" {
                 match tar_link_name_and_target(text: rest) {
-                  Absent => Absent
-                  Present { value: pair } => Present { value: TarVerboseMember { type_letter: type_letter, permissions: permissions, owner_ids: owner_ids, name: pair.name, link_target: Present { value: pair.target } } }
+                  std.optional.Absent => std.optional.Absent
+                  std.optional.Present { value: pair } => std.optional.Present { value: TarVerboseMember { type_letter: type_letter, permissions: permissions, owner_ids: owner_ids, name: pair.name, link_target: std.optional.Present { value: pair.target } } }
                 }
               } else {
-                Present { value: TarVerboseMember { type_letter: type_letter, permissions: permissions, owner_ids: owner_ids, name: rest, link_target: Absent } }
+                std.optional.Present { value: TarVerboseMember { type_letter: type_letter, permissions: permissions, owner_ids: owner_ids, name: rest, link_target: std.optional.Absent } }
               }
             }
         }
@@ -136,42 +128,42 @@ type TarLinkNameAndTarget {
   target: String
 }
 
-fn tar_link_name_and_target(text: String) -> Optional<TarLinkNameAndTarget> {
+fn tar_link_name_and_target(text: String) -> std.optional.Optional<TarLinkNameAndTarget> {
   let parts = split(s: text, delimiter: " -> ")
   if count(parts) != 2 {
-    Absent
+    std.optional.Absent
   } else {
     match parts[0] {
-      Absent => Absent
-      Present { value: name } =>
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: name } =>
         match parts[1] {
-          Absent => Absent
-          Present { value: target } => Present { value: TarLinkNameAndTarget { name: name, target: target } }
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: target } => std.optional.Present { value: TarLinkNameAndTarget { name: name, target: target } }
         }
     }
   }
 }
 
-fn tar_extract_member_command(archive: String, into_directory: String, member: String) -> ArgvCommand {
-  argv_command(
+fn tar_extract_member_command(archive: String, into_directory: String, member: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-xf", archive, "-C", into_directory, "--", member],
   )
 }
 
-fn tar_extract_listed_command(archive: String, into_directory: String, member_list: String) -> ArgvCommand {
-  argv_command(
+fn tar_extract_listed_command(archive: String, into_directory: String, member_list: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: ["-xf", archive, "-C", into_directory, "--no-recursion", "--verbatim-files-from", "-T", member_list],
   )
 }
 
-fn tar_extract_stdin_unowned_arguments(into_directory: String) -> List<String> {
+fn tar_extract_stdin_unowned_arguments(into_directory: String) -> std.types.List<String> {
   ["-x", "-f", "-", "-C", into_directory, "--no-same-owner", "--no-same-permissions"]
 }
 
-fn tar_create_from_list_fixed_metadata_command(archive: String, from_directory: String, member_list: String, mode: String) -> ArgvCommand {
-  argv_command(
+fn tar_create_from_list_fixed_metadata_command(archive: String, from_directory: String, member_list: String, mode: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: tar_program(),
     arguments: [
       "-C", from_directory, "-cf", archive,

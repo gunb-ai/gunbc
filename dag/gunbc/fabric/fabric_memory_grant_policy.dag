@@ -1,67 +1,53 @@
 module gunbc.fabric.fabric_memory_grant_policy
 
-import std.types { String, NonEmptyStr }
-import std.measure {
-  ByteSize, FiniteByteSize, byte_size, byte_size_count, gibibyte_grain, gibibyte, gibibyte_to_byte_size,
-  GrainRounding, GrainRounded, GrainUnrepresentable, round_up_to_grain,
-}
-import std.checked_arithmetic { int_inclusive_max }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.fabric.envelope { MemoryRequirement }
-import product.fabric.identity { FabricIdentity, WorkKey, ExecutionAttemptKey }
-import product.fabric.memory_grant {
-  MemoryGrant, MemoryGrantIssue, MemoryGranted, MemoryGrantRefused, MemoryGrantRefusal,
-  MemoryGrantProvenance, GrantedAgainstStatedRequirement, GrantedUnderCompatibilityPermit,
-  MemoryCompatibilityPermit, issue_memory_grant,
-}
 
 type MicroVmMemoryGrantAuthority sole_constructor { }
 
 type MicroVmMemoryGrantPolicy {
-  reference: DeclarationRef
-  allowance: ByteSize
-  grain: FiniteByteSize
-  ceiling: FiniteByteSize
-  compatibility_permit: MemoryCompatibilityPermit?
+  reference: std.decl_ref.DeclarationRef
+  allowance: std.measure.ByteSize
+  grain: std.measure.FiniteByteSize
+  ceiling: std.measure.FiniteByteSize
+  compatibility_permit: product.fabric.memory_grant.MemoryCompatibilityPermit?
 }
 
 type MemoryGrantSizing
-  = SizingResolved { bytes: ByteSize }
-  | SizingUnrepresentable { minimum: ByteSize, allowance: ByteSize, detail: String }
+  = SizingResolved { bytes: std.measure.ByteSize }
+  | SizingUnrepresentable { minimum: std.measure.ByteSize, allowance: std.measure.ByteSize, detail: String }
 
-fn microvm_memory_grant_size(policy: MicroVmMemoryGrantPolicy, minimum: ByteSize) -> MemoryGrantSizing {
-  let min_count = byte_size_count(b: minimum)
-  let allowance_count = byte_size_count(b: policy.allowance)
-  if min_count > int_inclusive_max() - allowance_count {
+fn microvm_memory_grant_size(policy: MicroVmMemoryGrantPolicy, minimum: std.measure.ByteSize) -> MemoryGrantSizing {
+  let min_count = std.measure.byte_size_count(b: minimum)
+  let allowance_count = std.measure.byte_size_count(b: policy.allowance)
+  if min_count > std.checked_arithmetic.int_inclusive_max() - allowance_count {
     SizingUnrepresentable {
       minimum: minimum,
       allowance: policy.allowance,
       detail: "the Work's stated minimum plus the policy allowance is not representable, so the grant cannot be sized; it is refused rather than computed on a wrapped sum",
     }
   } else {
-    match round_up_to_grain(bytes: byte_size(min_count + allowance_count), grain: policy.grain) {
-      GrainUnrepresentable { cause: _ } =>
+    match std.measure.round_up_to_grain(bytes: std.measure.byte_size(min_count + allowance_count), grain: policy.grain) {
+      std.measure.GrainUnrepresentable { cause: _ } =>
         SizingUnrepresentable {
           minimum: minimum,
           allowance: policy.allowance,
           detail: "the Work's stated minimum plus the policy allowance is within one grain of the representable bound, so rounding it up to the policy grain is not representable and the grant is refused rather than wrapped",
         }
-      GrainRounded { bytes: sized } => SizingResolved { bytes: sized }
+      std.measure.GrainRounded { bytes: sized } => SizingResolved { bytes: sized }
     }
   }
 }
 
 type MicroVmMemoryGrantIssue<P>
-  = MemoryGrantIssued { grant: MemoryGrant<P, MicroVmMemoryGrantAuthority> }
+  = MemoryGrantIssued { grant: product.fabric.memory_grant.MemoryGrant<P, MicroVmMemoryGrantAuthority> }
   | GrantRefusedUnrepresentable { sizing: MemoryGrantSizing }
   | GrantRefusedUnstatedAxisWithoutPermit
-  | GrantRefusedByLaw { refusal: MemoryGrantRefusal }
+  | GrantRefusedByLaw { refusal: product.fabric.memory_grant.MemoryGrantRefusal }
 
 fn microvm_memory_grant<P>(
   policy: MicroVmMemoryGrantPolicy,
-  work: FabricIdentity<P, WorkKey>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  requirement: MemoryRequirement?,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  requirement: product.fabric.envelope.MemoryRequirement?,
 ) -> MicroVmMemoryGrantIssue<P> {
   match requirement {
     Absent =>
@@ -69,12 +55,12 @@ fn microvm_memory_grant<P>(
         Absent => GrantRefusedUnstatedAxisWithoutPermit
         Present { value: permit } =>
           microvm_memory_grant_admit(
-            issue: issue_memory_grant(
+            issue: product.fabric.memory_grant.issue_memory_grant(
               work: work,
               attempt: attempt,
               granted: permit.default_grant,
               ceiling: policy.ceiling,
-              provenance: GrantedUnderCompatibilityPermit { permit: permit },
+              provenance: product.fabric.memory_grant.GrantedUnderCompatibilityPermit { permit: permit },
               policy: policy.reference,
               authority: MicroVmMemoryGrantAuthority { },
             ),
@@ -88,12 +74,12 @@ fn microvm_memory_grant<P>(
           }
         SizingResolved { bytes: sized } =>
           microvm_memory_grant_admit(
-            issue: issue_memory_grant(
+            issue: product.fabric.memory_grant.issue_memory_grant(
               work: work,
               attempt: attempt,
               granted: sized,
               ceiling: policy.ceiling,
-              provenance: GrantedAgainstStatedRequirement { required: need },
+              provenance: product.fabric.memory_grant.GrantedAgainstStatedRequirement { required: need },
               policy: policy.reference,
               authority: MicroVmMemoryGrantAuthority { },
             ),
@@ -102,32 +88,32 @@ fn microvm_memory_grant<P>(
   }
 }
 
-fn microvm_memory_grant_admit<P>(issue: MemoryGrantIssue<P, MicroVmMemoryGrantAuthority>) -> MicroVmMemoryGrantIssue<P> {
+fn microvm_memory_grant_admit<P>(issue: product.fabric.memory_grant.MemoryGrantIssue<P, MicroVmMemoryGrantAuthority>) -> MicroVmMemoryGrantIssue<P> {
   match issue {
-    MemoryGranted { grant: g } => MemoryGrantIssued { grant: g }
-    MemoryGrantRefused { refusal: r } => GrantRefusedByLaw { refusal: r }
+    product.fabric.memory_grant.MemoryGranted { grant: g } => MemoryGrantIssued { grant: g }
+    product.fabric.memory_grant.MemoryGrantRefused { refusal: r } => GrantRefusedByLaw { refusal: r }
   }
 }
 
-fn gunbc_microvm_memory_grant_policy_reference() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.fabric.fabric_memory_grant_policy", decl_name: "gunbc_microvm_memory_grant_policy")
+fn gunbc_microvm_memory_grant_policy_reference() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_memory_grant_policy", decl_name: "gunbc_microvm_memory_grant_policy")
 }
 
-data gunbc_microvm_memory_compatibility_default: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 4))
+data gunbc_microvm_memory_compatibility_default: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 4))
 
-fn gunbc_microvm_memory_compatibility_permit() -> MemoryCompatibilityPermit {
-  MemoryCompatibilityPermit {
+fn gunbc_microvm_memory_compatibility_permit() -> product.fabric.memory_grant.MemoryCompatibilityPermit {
+  product.fabric.memory_grant.MemoryCompatibilityPermit {
     default_grant: gunbc_microvm_memory_compatibility_default,
-    permitted_by: decl_ref(module_path: "gunbc.fabric.fabric_memory_grant_policy", decl_name: "gunbc_microvm_memory_compatibility_permit"),
-    reason: "the Work predates the memory axis being required and states none; the fleet grants a fixed default so legacy Work keeps running, and every grant so issued is countable as a compatibility default rather than a checked requirement" as NonEmptyStr,
+    permitted_by: std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_memory_grant_policy", decl_name: "gunbc_microvm_memory_compatibility_permit"),
+    reason: "the Work predates the memory axis being required and states none; the fleet grants a fixed default so legacy Work keeps running, and every grant so issued is countable as a compatibility default rather than a checked requirement" as std.types.NonEmptyStr,
   }
 }
 
-fn gunbc_microvm_memory_grant_policy(allowance: ByteSize, ceiling: FiniteByteSize) -> MicroVmMemoryGrantPolicy {
+fn gunbc_microvm_memory_grant_policy(allowance: std.measure.ByteSize, ceiling: std.measure.FiniteByteSize) -> MicroVmMemoryGrantPolicy {
   MicroVmMemoryGrantPolicy {
     reference: gunbc_microvm_memory_grant_policy_reference(),
     allowance: allowance,
-    grain: gibibyte_grain(),
+    grain: std.measure.gibibyte_grain(),
     ceiling: ceiling,
     compatibility_permit: Present { value: gunbc_microvm_memory_compatibility_permit() },
   }

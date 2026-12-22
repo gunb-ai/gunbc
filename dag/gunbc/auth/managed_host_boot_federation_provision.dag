@@ -1,39 +1,32 @@
 module gunbc.auth.managed_host_boot_federation_provision
 
-import std.algebra { length }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, dedicated_federation_provision_with_supplied_token, StandingPoolImpersonation }
-import gunbc.auth.managed_host_boot_federation {
-  ManagedHostBootFederation, provisioned_boot_federations, boot_federation_wif_attribute_mapping,
-  boot_federation_attribute_condition, boot_federation_principal_set, boot_federation_service_account_member,
-}
 
-fn boot_dedicated_federation(f: ManagedHostBootFederation) -> DedicatedFederation {
-  DedicatedFederation {
+fn boot_dedicated_federation(f: gunbc.auth.managed_host_boot_federation.ManagedHostBootFederation) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation {
     label: join([f.host as String, " boot federation provision"], ""),
     pool_id: f.names.pool_id,
     pool_display_name: f.names.pool_display_name,
     provider_id: f.names.provider_id,
-    attribute_mapping: boot_federation_wif_attribute_mapping,
-    attribute_condition: boot_federation_attribute_condition(f: f),
-    impersonation: StandingPoolImpersonation { principal_set: boot_federation_principal_set(f: f) },
+    attribute_mapping: gunbc.auth.managed_host_boot_federation.boot_federation_wif_attribute_mapping,
+    attribute_condition: gunbc.auth.managed_host_boot_federation.boot_federation_attribute_condition(f: f),
+    impersonation: gunbc.auth.dedicated_federation_provision.StandingPoolImpersonation { principal_set: gunbc.auth.managed_host_boot_federation.boot_federation_principal_set(f: f) },
     service_account: f.names.service_account,
     service_account_id: f.names.service_account_id,
     service_account_display_name: f.names.service_account_display_name,
-    service_account_member: boot_federation_service_account_member(f: f),
+    service_account_member: gunbc.auth.managed_host_boot_federation.boot_federation_service_account_member(f: f),
     secret_grants: f.secret_grants,
   }
 }
 
-fn managed_host_boot_federation_provision_with_supplied_token() -> ProcessExit {
-  let feds = provisioned_boot_federations()
-  if length(feds) == 0 {
-    exit_failure(reason: "REFUSED gunbc.auth.managed_host_boot_federation_provision: no managed host has a provisioned boot federation (gunbc.auth.managed_host_boot_federation admit_boot_federation), so there is nothing to provision")
+fn managed_host_boot_federation_provision_with_supplied_token() -> std.process.ProcessExit {
+  let feds = gunbc.auth.managed_host_boot_federation.provisioned_boot_federations()
+  if std.algebra.length(feds) == 0 {
+    std.process.exit_failure(reason: "REFUSED gunbc.auth.managed_host_boot_federation_provision: no managed host has a provisioned boot federation (gunbc.auth.managed_host_boot_federation admit_boot_federation), so there is nothing to provision")
   } else {
-    fold(feds, init: ExitSuccess, f: (acc, fed) =>
+    fold(feds, init: std.process.ExitSuccess, f: (acc, fed) =>
       match acc {
-        ExitFailure { code: _, reason: _ } => acc
-        ExitSuccess => dedicated_federation_provision_with_supplied_token(f: boot_dedicated_federation(f: fed))
+        std.process.ExitFailure { code: _, reason: _ } => acc
+        std.process.ExitSuccess => gunbc.auth.dedicated_federation_provision.dedicated_federation_provision_with_supplied_token(f: boot_dedicated_federation(f: fed))
       })
   }
 }

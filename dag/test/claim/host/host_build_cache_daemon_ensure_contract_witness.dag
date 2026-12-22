@@ -1,97 +1,15 @@
 module test.claim.host.host_build_cache_daemon_ensure_contract_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Optional, Present }
-import extdeps.cache.sccache { sccache_fatal_error_log_fragment, sccache_installed_binary_path, sccache_release_0_15_0 }
-import extdeps.sudo.elevation { sudo_elevate_command, sudo_non_interactive_flag, sudo_program }
-import extdeps.systemd.systemctl { systemctl_restart_argv }
-import gunbc.build_cache.build_cache_instance { BuildCacheInstance, BuildCacheServerPlacement, ServerPlacementAbsent, ci_cache_instance }
-import gunbc.build_cache.build_cache_provision_verdict {
-  BuildCacheDaemonObservation,
-  DaemonMisconfigured,
-  DaemonStatsOk,
-  DaemonUnresponsive,
-}
-import gunbc.host.build_cache_daemon_ensure {
-  BuildCacheEnsureFold,
-  BuildCacheEnsureKind,
-  EnsureDigestRefused,
-  BuildCacheEnsureExecuted,
-  BuildCacheEnsureOp,
-  BuildCacheHostRunObserved,
-  BuildCacheHostRunOutcome,
-  BuildCacheObserve,
-  CouldNotRun,
-  EnsureCompleted,
-  EnsureFailed,
-  EnsureOps,
-  EnsurePlanRefused,
-  EnsureSkipped,
-  EnsureTransportBlocked,
-  ObserveAbsent,
-  Ran,
-  ObserveMisconfigured,
-  ObserveReadBlocked,
-  ObserveStatsOk,
-  ObserveUnresponsive,
-  FetchArchive,
-  InstallStep,
-  ReadDigest,
-  RefusedBeforeInstall,
-  Runs,
-  UnitStep,
-  build_cache_misconfigured_marker,
-  build_cache_ensure_run,
-  build_cache_ensure_run_legs,
-  build_cache_plan_legs_of_kind,
-  build_cache_plan_gate_op,
-  build_cache_daemon_ensure_observation,
-  build_cache_daemon_ensure_plan,
-  build_cache_ensure_is_needed,
-  build_cache_matched_stats_fragment,
-  build_cache_observe_observed,
-  build_cache_ensure_fold_digest_line,
-  build_cache_read_back_observation,
-}
-import gunbc.host.host_effect {
-  BootstrapFragment,
-  EmitArtifactThenThinRun,
-  HostEffectTransport,
-  ThinInvocation,
-}
-import gunbc.host.host_effect_realize {
-  BuildCacheEnsureSuppliedOutcome,
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  ShellExecObserved,
-  build_cache_fold_ensure_ops_with_outcomes,
-  build_cache_fold_op_executed,
-  build_cache_run_ensure_ops,
-  build_cache_ensure_executed,
-}
-import gunbc.host.verified_binary_install {
-  AlreadyInstalled,
-  DigestMismatch,
-  InstallNeeded,
-  Unverifiable,
-  VerifiedBinaryInstallPresence,
-  VerifiedBinaryInstallRefusal,
-  verified_binary_install_refusal_message,
-}
-import gunbc.shell_command_text { shell_command_text_of_argv }
-import extdeps.exec.command { argv_words }
-import std.algebra { string_contains, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data zeroed_stats_table: String = "Compile requests                      0\nCompile requests executed                 0\nCache hits                              0\nCache misses                            0\n"
 
-data contract_fatal_fragment: NonEmptyStr = sccache_fatal_error_log_fragment
+data contract_fatal_fragment: std.types.NonEmptyStr = extdeps.cache.sccache.sccache_fatal_error_log_fragment
 
-data ensure_refusal_transport: HostEffectTransport = EmitArtifactThenThinRun {
-  bootstrap: BootstrapFragment { script: "true" },
-  invocation: ThinInvocation { argv: ["true"] },
+data ensure_refusal_transport: gunbc.host.host_effect.HostEffectTransport = gunbc.host.host_effect.EmitArtifactThenThinRun {
+  bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+  invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
 }
 
 test fn binary_present_with_daemon_absent_runs_the_ensure_legs_and_converges() -> Bool {
@@ -99,7 +17,7 @@ test fn binary_present_with_daemon_absent_runs_the_ensure_legs_and_converges() -
   build_cache_observe_is_stats_ok(observe: observe)
     && build_cache_contract_plan_derives_the_ensure_legs()
     && build_cache_same_observation_converges_on_an_answering_read_back(observe: observe)
-    && build_cache_ensure_is_needed(observe: observe)
+    && gunbc.host.build_cache_daemon_ensure.build_cache_ensure_is_needed(observe: observe)
 }
 
 test fn control_the_two_captures_are_read_as_the_observer_claims() -> Bool {
@@ -114,41 +32,41 @@ test fn control_a_completed_ensure_with_an_answering_read_back_converges() -> Bo
   build_cache_contract_converges_on_an_answering_read_back()
 }
 
-fn build_cache_contract_observe() -> BuildCacheObserve {
-  build_cache_observe_observed(
+fn build_cache_contract_observe() -> gunbc.host.build_cache_daemon_ensure.BuildCacheObserve {
+  gunbc.host.build_cache_daemon_ensure.build_cache_observe_observed(
     presence: build_cache_presence_ran(),
-    stats: Present {
-      value: Ran {
-        observed: BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
+    stats: std.optional.Present {
+      value: gunbc.host.build_cache_daemon_ensure.Ran {
+        observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
       },
     },
   )
 }
 
-fn build_cache_presence_ran() -> BuildCacheHostRunOutcome {
-  Ran { observed: BuildCacheHostRunObserved { exit_code: 0, stdout: "", stderr: "" } }
+fn build_cache_presence_ran() -> gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome {
+  gunbc.host.build_cache_daemon_ensure.Ran { observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: "", stderr: "" } }
 }
 
-fn build_cache_observe_is_stats_ok(observe: BuildCacheObserve) -> Bool {
+fn build_cache_observe_is_stats_ok(observe: gunbc.host.build_cache_daemon_ensure.BuildCacheObserve) -> Bool {
   match observe {
-    ObserveStatsOk { stats: s } => string_contains(s: s, pattern: "Compile requests")
+    gunbc.host.build_cache_daemon_ensure.ObserveStatsOk { stats: s } => std.algebra.string_contains(s: s, pattern: "Compile requests")
     _ => false
   }
 }
 
 fn build_cache_contract_plan_derives_the_ensure_legs() -> Bool {
   let plan =
-    build_cache_daemon_ensure_plan(
+    gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_plan(
       instance: build_cache_contract_instance(),
-      arch_token: "x86_64" as NonEmptyStr,
-      digest: sccache_release_0_15_0.digest_x86_64,
-      install: Present {
-        value: AlreadyInstalled { dest_path: sccache_installed_binary_path as String },
+      arch_token: "x86_64" as std.types.NonEmptyStr,
+      digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+      install: std.optional.Present {
+        value: gunbc.host.verified_binary_install.AlreadyInstalled { dest_path: extdeps.cache.sccache.sccache_installed_binary_path as String },
       },
     )
   match plan {
-    EnsureOps { ops: steps } =>
-      length(xs: steps) == 5
+    gunbc.host.build_cache_daemon_ensure.EnsureOps { ops: steps } =>
+      std.algebra.length(xs: steps) == 5
         && build_cache_op_is_elevated_to(index: 0, want: "dd", steps: steps)
         && build_cache_op_is_elevated_to(index: 1, want: "install", steps: steps)
         && build_cache_op_is_elevated_to(index: 2, want: "daemon-reload", steps: steps)
@@ -161,129 +79,129 @@ fn build_cache_contract_plan_derives_the_ensure_legs() -> Bool {
 }
 
 fn build_cache_contract_converges_on_an_answering_read_back() -> Bool {
-  match build_cache_daemon_ensure_observation(
+  match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_observation(
     observe: build_cache_observe_unresponsive_for_control(),
-    ensure: Present { value: EnsureCompleted },
-    read_back: Present {
-      value: Ran {
-        observed: BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
-      },
-    },
+    ensure: (std.optional.Present { value: gunbc.host.build_cache_daemon_ensure.EnsureCompleted }),
+    read_back: (std.optional.Present {
+      value: (gunbc.host.build_cache_daemon_ensure.Ran {
+        observed: (gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" }),
+      }),
+    }),
     placement: build_cache_contract_placement(),
   ) {
-    DaemonStatsOk { stats_line: line, placement: _ } =>
-      string_contains(s: line, pattern: "Compile requests")
-    DaemonUnresponsive { detail: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: line, placement: _ } =>
+      std.algebra.string_contains(s: line, pattern: "Compile requests")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
 }
 
-fn build_cache_same_observation_converges_on_an_answering_read_back(observe: BuildCacheObserve) -> Bool {
-  match build_cache_daemon_ensure_observation(
+fn build_cache_same_observation_converges_on_an_answering_read_back(observe: gunbc.host.build_cache_daemon_ensure.BuildCacheObserve) -> Bool {
+  match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_observation(
     observe: observe,
-    ensure: Present { value: EnsureCompleted },
-    read_back: Present {
-      value: Ran {
-        observed: BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
-      },
-    },
+    ensure: (std.optional.Present { value: gunbc.host.build_cache_daemon_ensure.EnsureCompleted }),
+    read_back: (std.optional.Present {
+      value: (gunbc.host.build_cache_daemon_ensure.Ran {
+        observed: (gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" }),
+      }),
+    }),
     placement: build_cache_contract_placement(),
   ) {
-    DaemonStatsOk { stats_line: line, placement: _ } =>
-      string_contains(s: line, pattern: "Compile requests")
-    DaemonUnresponsive { detail: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: line, placement: _ } =>
+      std.algebra.string_contains(s: line, pattern: "Compile requests")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
 }
 
-fn build_cache_observe_unresponsive_for_control() -> BuildCacheObserve {
-  build_cache_observe_observed(
-    presence: Ran { observed: BuildCacheHostRunObserved { exit_code: 0, stdout: "", stderr: "" } },
-    stats: Present {
-      value: Ran {
-        observed: BuildCacheHostRunObserved { exit_code: 1, stdout: "", stderr: "Connection refused" },
+fn build_cache_observe_unresponsive_for_control() -> gunbc.host.build_cache_daemon_ensure.BuildCacheObserve {
+  gunbc.host.build_cache_daemon_ensure.build_cache_observe_observed(
+    presence: gunbc.host.build_cache_daemon_ensure.Ran { observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: "", stderr: "" } },
+    stats: std.optional.Present {
+      value: gunbc.host.build_cache_daemon_ensure.Ran {
+        observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 1, stdout: "", stderr: "Connection refused" },
       },
     },
   )
 }
 
-fn build_cache_op_is_elevated_to(index: Int, want: String, steps: List<BuildCacheEnsureOp>) -> Bool {
+fn build_cache_op_is_elevated_to(index: Int, want: String, steps: std.types.List<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp>) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } =>
-      step.argv.program.invocation as String == sudo_program().invocation as String
-        && build_cache_args_contain(args: step.argv.arguments, want: sudo_non_interactive_flag as String)
+    std.optional.Absent => false
+    std.optional.Present { value: step } =>
+      step.argv.program.invocation as String == extdeps.sudo.elevation.sudo_program().invocation as String
+        && build_cache_args_contain(args: step.argv.arguments, want: extdeps.sudo.elevation.sudo_non_interactive_flag as String)
         && build_cache_args_contain(args: step.argv.arguments, want: want)
   }
 }
 
-fn build_cache_op_takes_stdin(index: Int, steps: List<BuildCacheEnsureOp>) -> Bool {
+fn build_cache_op_takes_stdin(index: Int, steps: std.types.List<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp>) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } => step.unit_bytes_on_stdin
+    std.optional.Absent => false
+    std.optional.Present { value: step } => step.unit_bytes_on_stdin
   }
 }
 
-fn build_cache_args_contain(args: List<String>, want: String) -> Bool {
-  match fold(args, init: Absent, f: (acc, a) => match acc {
-    Present { value: _ } => acc
-    Absent => match string_contains(s: a, pattern: want) {
-      true => Present { value: a }
+fn build_cache_args_contain(args: std.types.List<String>, want: String) -> Bool {
+  match fold(args, init: std.optional.Absent, f: (acc, a) => match acc {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => match std.algebra.string_contains(s: a, pattern: want) {
+      true => (std.optional.Present { value: a })
       false => acc
     }
   }) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn build_cache_contract_instance() -> BuildCacheInstance {
-  ci_cache_instance(host: "srv1")
+fn build_cache_contract_instance() -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+  gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1")
 }
 
-fn build_cache_contract_placement() -> BuildCacheServerPlacement {
-  ServerPlacementAbsent
+fn build_cache_contract_placement() -> gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement {
+  gunbc.build_cache.build_cache_instance.ServerPlacementAbsent
 }
 
 test fn a_fragment_still_classifies_over_a_zeroed_table() -> Bool {
-  match build_cache_matched_stats_fragment(
+  match gunbc.host.build_cache_daemon_ensure.build_cache_matched_stats_fragment(
     capture: join(["nothing useful here\n", contract_fatal_fragment, "\n", zeroed_stats_table], ""),
   ) {
-    Present { value: got } => got == contract_fatal_fragment
-    Absent => false
+    std.optional.Present { value: got } => got == contract_fatal_fragment
+    std.optional.Absent => false
   }
 }
 
 test fn every_ensure_outcome_except_a_completed_one_refuses_and_each_names_its_reason() -> Bool {
-  let rb = Present {
-    value: Ran {
-      observed: BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
+  let rb = std.optional.Present {
+    value: gunbc.host.build_cache_daemon_ensure.Ran {
+      observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" },
     },
   }
-  let plan_words = build_cache_refusal_detail(ensure: Present { value: EnsurePlanRefused { reason: "the digest could not be read" } }, read_back: rb)
+  let plan_words = build_cache_refusal_detail(ensure: std.optional.Present { value: gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: "the digest could not be read" } }, read_back: rb)
   let failed_words = build_cache_refusal_detail(
-    ensure: Present {
-      value: EnsureFailed {
+    ensure: std.optional.Present {
+      value: gunbc.host.build_cache_daemon_ensure.EnsureFailed {
         op: build_cache_contract_elevated_restart_op(),
-        observed: BuildCacheHostRunObserved { exit_code: 1, stdout: "", stderr: "Job for sccache-server.service failed." },
+        observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 1, stdout: "", stderr: "Job for sccache-server.service failed." },
       },
     },
     read_back: rb,
   )
   let blocked_words = build_cache_refusal_detail(
-    ensure: Present {
-      value: EnsureTransportBlocked { op: build_cache_contract_elevated_restart_op(), reason: "the broker declined the privileged leg" },
+    ensure: std.optional.Present {
+      value: gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: build_cache_contract_elevated_restart_op(), reason: "the broker declined the privileged leg" },
     },
     read_back: rb,
   )
-  let skipped_words = build_cache_refusal_detail(ensure: Present { value: EnsureSkipped }, read_back: rb)
-  let absent_words = build_cache_refusal_detail(ensure: Absent, read_back: rb)
+  let skipped_words = build_cache_refusal_detail(ensure: std.optional.Present { value: gunbc.host.build_cache_daemon_ensure.EnsureSkipped }, read_back: rb)
+  let absent_words = build_cache_refusal_detail(ensure: std.optional.Absent, read_back: rb)
   build_cache_words_say(words: plan_words, must_say: [
     "refused before running anything",
     "the digest could not be read",
@@ -309,30 +227,30 @@ test fn every_ensure_outcome_except_a_completed_one_refuses_and_each_names_its_r
 }
 
 test fn a_read_back_that_failed_or_could_not_be_read_refuses_and_says_which() -> Bool {
-  let blocked = match build_cache_read_back_observation(
-    read_back: CouldNotRun { phase: "the post-ensure read-back", reason: "no transport for a privileged argv" },
+  let blocked = match gunbc.host.build_cache_daemon_ensure.build_cache_read_back_observation(
+    read_back: (gunbc.host.build_cache_daemon_ensure.CouldNotRun { phase: "the post-ensure read-back", reason: "no transport for a privileged argv" }),
     placement: build_cache_contract_placement(),
   ) {
-    DaemonUnresponsive { detail: d } =>
-      string_contains(s: d as String, pattern: "the post-ensure read-back")
-        && string_contains(s: d as String, pattern: "no transport for a privileged argv")
-    DaemonStatsOk { stats_line: _, placement: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } =>
+      std.algebra.string_contains(s: d as String, pattern: "the post-ensure read-back")
+        && std.algebra.string_contains(s: d as String, pattern: "no transport for a privileged argv")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
-  let nonzero = match build_cache_read_back_observation(
-    read_back: Ran {
-      observed: BuildCacheHostRunObserved { exit_code: 2, stdout: "", stderr: "sccache: could not connect to daemon" },
-    },
+  let nonzero = match gunbc.host.build_cache_daemon_ensure.build_cache_read_back_observation(
+    read_back: (gunbc.host.build_cache_daemon_ensure.Ran {
+      observed: (gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 2, stdout: "", stderr: "sccache: could not connect to daemon" }),
+    }),
     placement: build_cache_contract_placement(),
   ) {
-    DaemonUnresponsive { detail: d } =>
-      string_contains(s: d as String, pattern: "2")
-        && string_contains(s: d as String, pattern: "could not connect to daemon")
-    DaemonStatsOk { stats_line: _, placement: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } =>
+      std.algebra.string_contains(s: d as String, pattern: "2")
+        && std.algebra.string_contains(s: d as String, pattern: "could not connect to daemon")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
@@ -341,32 +259,32 @@ test fn a_read_back_that_failed_or_could_not_be_read_refuses_and_says_which() ->
 }
 
 test fn the_read_blocked_and_misconfigured_observe_arms_refuse_in_their_own_shapes() -> Bool {
-  let blocked = match build_cache_daemon_ensure_observation(
-    observe: ObserveReadBlocked { phase: "the stats query", reason: "the read produced no capture" },
-    ensure: Absent,
-    read_back: Absent,
+  let blocked = match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_observation(
+    observe: (gunbc.host.build_cache_daemon_ensure.ObserveReadBlocked { phase: "the stats query", reason: "the read produced no capture" }),
+    ensure: std.optional.Absent,
+    read_back: std.optional.Absent,
     placement: build_cache_contract_placement(),
   ) {
-    DaemonUnresponsive { detail: d } =>
-      string_contains(s: d as String, pattern: "the stats query")
-        && string_contains(s: d as String, pattern: "the read produced no capture")
-    DaemonStatsOk { stats_line: _, placement: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } =>
+      std.algebra.string_contains(s: d as String, pattern: "the stats query")
+        && std.algebra.string_contains(s: d as String, pattern: "the read produced no capture")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
-  let misconfigured = match build_cache_daemon_ensure_observation(
-    observe: ObserveMisconfigured { matched_fragment: contract_fatal_fragment, stats: "sccache: encountered fatal error\nCache hits 0\n" },
-    ensure: Absent,
-    read_back: Absent,
+  let misconfigured = match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_observation(
+    observe: (gunbc.host.build_cache_daemon_ensure.ObserveMisconfigured { matched_fragment: contract_fatal_fragment, stats: "sccache: encountered fatal error\nCache hits 0\n" }),
+    ensure: std.optional.Absent,
+    read_back: std.optional.Absent,
     placement: build_cache_contract_placement(),
   ) {
-    DaemonMisconfigured { matched_fragment: m, detail: s } =>
-      (m as String) == (build_cache_misconfigured_marker as String)
-        && string_contains(s: s as String, pattern: "sccache: encountered fatal error")
-    DaemonStatsOk { stats_line: _, placement: _ } => false
-    DaemonUnresponsive { detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: m, detail: s } =>
+      (m as String) == (gunbc.host.build_cache_daemon_ensure.build_cache_misconfigured_marker as String)
+        && std.algebra.string_contains(s: s as String, pattern: "sccache: encountered fatal error")
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: _ } => false
     DaemonAbsent => false
     DaemonPathShadowed { resolved: _, expected: _ } => false
     DaemonUnsupervised { unit: _, unit_state: _ } => false
@@ -374,90 +292,90 @@ test fn the_read_blocked_and_misconfigured_observe_arms_refuse_in_their_own_shap
   blocked && misconfigured
 }
 
-fn build_cache_contract_elevated_restart_op() -> BuildCacheEnsureOp {
-  BuildCacheEnsureOp {
-    kind: UnitStep,
-    argv: sudo_elevate_command(command: systemctl_restart_argv(unit: build_cache_contract_instance().intended_unit)),
+fn build_cache_contract_elevated_restart_op() -> gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp {
+  gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp {
+    kind: gunbc.host.build_cache_daemon_ensure.UnitStep,
+    argv: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: build_cache_contract_instance().intended_unit)),
     unit_bytes_on_stdin: false,
   }
 }
 
-fn build_cache_refusal_detail(ensure: Optional<BuildCacheEnsureExecuted>, read_back: Optional<BuildCacheHostRunOutcome>) -> Optional<String> {
-  match build_cache_daemon_ensure_observation(
+fn build_cache_refusal_detail(ensure: std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureExecuted>, read_back: std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome>) -> std.optional.Optional<String> {
+  match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_observation(
     observe: build_cache_observe_unresponsive_for_control(),
     ensure: ensure,
     read_back: read_back,
     placement: build_cache_contract_placement(),
   ) {
-    DaemonUnresponsive { detail: d } => Present { value: d as String }
-    _ => Absent
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } => std.optional.Present { value: d as String }
+    _ => std.optional.Absent
   }
 }
 
-fn build_cache_words_say(words: Optional<String>, must_say: List<String>) -> Bool {
+fn build_cache_words_say(words: std.optional.Optional<String>, must_say: std.types.List<String>) -> Bool {
   match words {
-    Absent => false
-    Present { value: text } =>
-      fold(must_say, init: true, f: (acc, want) => acc && string_contains(s: text, pattern: want))
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      fold(must_say, init: true, f: (acc, want) => acc && std.algebra.string_contains(s: text, pattern: want))
   }
 }
 
-data build_cache_probe_phrases: List<String> = ["alpha", "beta", "gamma"]
+data build_cache_probe_phrases: std.types.List<String> = ["alpha", "beta", "gamma"]
 
 test fn control_words_say_holds_when_every_phrase_is_present() -> Bool {
   build_cache_words_say(
-    words: Present { value: "alpha and beta and gamma, all of them" },
+    words: std.optional.Present { value: "alpha and beta and gamma, all of them" },
     must_say: build_cache_probe_phrases,
   )
 }
 
 test fn control_words_say_refuses_when_the_first_phrase_is_missing() -> Bool {
   !build_cache_words_say(
-    words: Present { value: "beta and gamma, but not the first" },
+    words: std.optional.Present { value: "beta and gamma, but not the first" },
     must_say: build_cache_probe_phrases,
   )
 }
 
 test fn control_words_say_refuses_when_the_middle_phrase_is_missing() -> Bool {
   !build_cache_words_say(
-    words: Present { value: "alpha and gamma, but not the middle" },
+    words: std.optional.Present { value: "alpha and gamma, but not the middle" },
     must_say: build_cache_probe_phrases,
   )
 }
 
 test fn control_words_say_refuses_when_the_last_phrase_is_missing() -> Bool {
   !build_cache_words_say(
-    words: Present { value: "alpha and beta, but not the last" },
+    words: std.optional.Present { value: "alpha and beta, but not the last" },
     must_say: build_cache_probe_phrases,
   )
 }
 
 test fn control_words_say_refuses_when_no_words_were_carried() -> Bool {
-  !build_cache_words_say(words: Absent, must_say: build_cache_probe_phrases)
+  !build_cache_words_say(words: std.optional.Absent, must_say: build_cache_probe_phrases)
 }
 
 test fn a_digest_mismatch_refuses_before_any_install_leg_runs() -> Bool {
   let mismatched = "0000000000000000000000000000000000000000000000000000000000000000  /tmp/sccache.tar.gz"
-  match build_cache_ensure_run(
+  match gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(
     ops: build_cache_contract_install_plan(),
-    digest: sccache_release_0_15_0.digest_x86_64,
-    observed_digest_line: Present { value: mismatched },
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+    observed_digest_line: (std.optional.Present { value: mismatched }),
   ) {
-    Runs { legs: _ } => false
-    RefusedBeforeInstall { legs: permitted, op: gate, refusal: why } =>
-      length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: InstallStep)) == 0
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: UnitStep)) == 0
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: FetchArchive)) == 1
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: ReadDigest)) == 1
-        && build_cache_digest_refusal_names(refusal: why, expected: sccache_release_0_15_0.digest_x86_64.hex as String, observed: "0000000000000000000000000000000000000000000000000000000000000000")
-        && string_contains(s: shell_command_text_of_argv(argv: argv_words(command: gate.argv)), pattern: "sha256sum")
+    gunbc.host.build_cache_daemon_ensure.Runs { legs: _ } => false
+    gunbc.host.build_cache_daemon_ensure.RefusedBeforeInstall { legs: permitted, op: gate, refusal: why } =>
+      std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.InstallStep)) == 0
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.UnitStep)) == 0
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive)) == 1
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest)) == 1
+        && build_cache_digest_refusal_names(refusal: why, expected: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String, observed: "0000000000000000000000000000000000000000000000000000000000000000")
+        && std.algebra.string_contains(s: gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: gate.argv)), pattern: "sha256sum")
         && build_cache_words_say(
           words: build_cache_refusal_detail(
-            ensure: Present {
-              value: EnsureDigestRefused { op: gate, refusal: why },
+            ensure: std.optional.Present {
+              value: gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: gate, refusal: why },
             },
-            read_back: Present {
-              value: Ran { observed: BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" } },
+            read_back: std.optional.Present {
+              value: gunbc.host.build_cache_daemon_ensure.Ran { observed: gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 0, stdout: zeroed_stats_table, stderr: "" } },
             },
           ),
           must_say: [
@@ -471,103 +389,103 @@ test fn a_digest_mismatch_refuses_before_any_install_leg_runs() -> Bool {
 }
 
 test fn the_pinned_digest_permits_every_leg_and_the_gate_is_not_vacuous() -> Bool {
-  let pinned = sccache_release_0_15_0.digest_x86_64.hex as String
+  let pinned = extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String
   let line = pinned + "  /tmp/sccache.tar.gz"
   let ops = build_cache_contract_install_plan()
-  match build_cache_ensure_run(ops: ops, digest: sccache_release_0_15_0.digest_x86_64, observed_digest_line: Present { value: line }) {
-    RefusedBeforeInstall { legs: _, op: _, refusal: _ } => false
-    Runs { legs: permitted } =>
-      length(xs: permitted) == length(xs: ops)
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: FetchArchive)) == 1
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: ReadDigest)) == 1
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: InstallStep)) == 5
-        && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: UnitStep)) == 5
+  match gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(ops: ops, digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64, observed_digest_line: (std.optional.Present { value: line })) {
+    gunbc.host.build_cache_daemon_ensure.RefusedBeforeInstall { legs: _, op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.Runs { legs: permitted } =>
+      std.algebra.length(xs: permitted) == std.algebra.length(xs: ops)
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive)) == 1
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest)) == 1
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.InstallStep)) == 5
+        && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.UnitStep)) == 5
   }
 }
 
 test fn a_binary_that_is_already_installed_is_never_fetched_and_never_hashed() -> Bool {
-  let ops = build_cache_contract_plan_legs(install: Present {
-    value: AlreadyInstalled { dest_path: sccache_installed_binary_path as String },
+  let ops = build_cache_contract_plan_legs(install: std.optional.Present {
+    value: gunbc.host.verified_binary_install.AlreadyInstalled { dest_path: extdeps.cache.sccache.sccache_installed_binary_path as String },
   })
-  length(xs: build_cache_plan_legs_of_kind(ops: ops, kind: FetchArchive)) == 0
-    && length(xs: build_cache_plan_legs_of_kind(ops: ops, kind: ReadDigest)) == 0
-    && length(
-      items: build_cache_ensure_run_legs(
-        run: build_cache_ensure_run(ops: ops, digest: sccache_release_0_15_0.digest_x86_64, observed_digest_line: none),
+  std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: ops, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive)) == 0
+    && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: ops, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest)) == 0
+    && std.algebra.length(
+      items: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run_legs(
+        run: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(ops: ops, digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64, observed_digest_line: none),
       ),
-    ) == length(xs: ops)
-    && length(
-      items: build_cache_ensure_run_legs(
-        run: build_cache_ensure_run(
+    ) == std.algebra.length(xs: ops)
+    && std.algebra.length(
+      items: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run_legs(
+        run: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(
           ops: ops,
-          digest: sccache_release_0_15_0.digest_x86_64,
-          observed_digest_line: Present { value: "0000000000000000000000000000000000000000000000000000000000000000  /tmp/x" },
+          digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+          observed_digest_line: std.optional.Present { value: "0000000000000000000000000000000000000000000000000000000000000000  /tmp/x" },
         ),
       ),
-    ) == length(xs: ops)
+    ) == std.algebra.length(xs: ops)
 }
 
-fn build_cache_contract_install_plan() -> List<BuildCacheEnsureOp> {
-  build_cache_contract_plan_legs(install: Present {
-    value: InstallNeeded { dest_path: sccache_installed_binary_path as String },
+fn build_cache_contract_install_plan() -> std.types.List<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp> {
+  build_cache_contract_plan_legs(install: std.optional.Present {
+    value: gunbc.host.verified_binary_install.InstallNeeded { dest_path: extdeps.cache.sccache.sccache_installed_binary_path as String },
   })
 }
 
-fn build_cache_contract_plan_legs(install: Optional<VerifiedBinaryInstallPresence>) -> List<BuildCacheEnsureOp> {
-  match build_cache_daemon_ensure_plan(
+fn build_cache_contract_plan_legs(install: std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence>) -> std.types.List<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp> {
+  match gunbc.host.build_cache_daemon_ensure.build_cache_daemon_ensure_plan(
     instance: build_cache_contract_instance(),
-    arch_token: "x86_64" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    arch_token: "x86_64" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     install: install,
   ) {
-    EnsureOps { ops: steps } => steps
+    gunbc.host.build_cache_daemon_ensure.EnsureOps { ops: steps } => steps
     BuildCachePlanRefused { reason: _ } => []
   }
 }
 
-fn build_cache_digest_refusal_names(refusal: VerifiedBinaryInstallRefusal, expected: String, observed: String) -> Bool {
+fn build_cache_digest_refusal_names(refusal: gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal, expected: String, observed: String) -> Bool {
   match refusal {
-    Unverifiable { observed_line: _ } => false
-    DigestMismatch { observed: o, expected: e } =>
-      string_contains(s: e.hex as String, pattern: expected)
-        && string_contains(s: o.hex as String, pattern: observed)
-        && string_contains(s: reason_of(refusal: refusal), pattern: "digest")
+    gunbc.host.verified_binary_install.Unverifiable { observed_line: _ } => false
+    gunbc.host.verified_binary_install.DigestMismatch { observed: o, expected: e } =>
+      std.algebra.string_contains(s: e.hex as String, pattern: expected)
+        && std.algebra.string_contains(s: o.hex as String, pattern: observed)
+        && std.algebra.string_contains(s: reason_of(refusal: refusal), pattern: "digest")
     MemberPathUnsound { member: _, extract_root: _ } => false
   }
 }
 
-fn reason_of(refusal: VerifiedBinaryInstallRefusal) -> String {
-  verified_binary_install_refusal_message(refusal: refusal)
+fn reason_of(refusal: gunbc.host.verified_binary_install.VerifiedBinaryInstallRefusal) -> String {
+  gunbc.host.verified_binary_install.verified_binary_install_refusal_message(refusal: refusal)
 }
 
 test fn a_digest_that_was_never_read_never_admits_an_install_leg() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let permitted = build_cache_ensure_run_legs(
-    run: build_cache_ensure_run(ops: ops, digest: sccache_release_0_15_0.digest_x86_64, observed_digest_line: none),
+  let permitted = gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run_legs(
+    run: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(ops: ops, digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64, observed_digest_line: none),
   )
-  length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: InstallStep)) == 0
-    && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: UnitStep)) == 0
-    && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: FetchArchive)) == 1
-    && length(xs: build_cache_plan_legs_of_kind(ops: permitted, kind: ReadDigest)) == 1
-    && length(xs: permitted) < length(xs: ops)
+  std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.InstallStep)) == 0
+    && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.UnitStep)) == 0
+    && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive)) == 1
+    && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: permitted, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest)) == 1
+    && std.algebra.length(xs: permitted) < std.algebra.length(xs: ops)
 }
 
-fn stdout_for_leg(kind: BuildCacheEnsureKind, line: Optional<String>) -> String {
-  if kind != ReadDigest {
+fn stdout_for_leg(kind: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureKind, line: std.optional.Optional<String>) -> String {
+  if kind != gunbc.host.build_cache_daemon_ensure.ReadDigest {
     ""
   } else {
     match line {
-      Present { value: read } => read
-      Absent => ""
+      std.optional.Present { value: read } => read
+      std.optional.Absent => ""
     }
   }
 }
 
-fn build_cache_contract_outcome(op: BuildCacheEnsureOp, line: Optional<String>) -> BuildCacheEnsureSuppliedOutcome {
-  BuildCacheEnsureSuppliedOutcome {
+fn build_cache_contract_outcome(op: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp, line: std.optional.Optional<String>) -> gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
+  gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
     op: op,
-    ran: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    ran: gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 0,
         success: true,
         stdout: stdout_for_leg(kind: op.kind, line: line),
@@ -577,11 +495,11 @@ fn build_cache_contract_outcome(op: BuildCacheEnsureOp, line: Optional<String>) 
   }
 }
 
-fn build_cache_contract_dry_fold(ops: List<BuildCacheEnsureOp>, line: Optional<String>) -> BuildCacheEnsureFold {
-  build_cache_fold_ensure_ops_with_outcomes(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+fn build_cache_contract_dry_fold(ops: std.types.List<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp>, line: std.optional.Optional<String>) -> gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold {
+  gunbc.host.host_effect_realize.build_cache_fold_ensure_ops_with_outcomes(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     supplied: fold(
       ops,
       init: [],
@@ -593,129 +511,129 @@ fn build_cache_contract_dry_fold(ops: List<BuildCacheEnsureOp>, line: Optional<S
 test fn a_supplied_digest_mismatch_stops_the_fold_before_any_install_leg() -> Bool {
   let ops = build_cache_contract_install_plan()
   let mismatch = "0000000000000000000000000000000000000000000000000000000000000000  /tmp/sccache-download/sccache"
-  match build_cache_contract_dry_fold(ops: ops, line: Present { value: mismatch }).executed {
-    EnsureDigestRefused { op: gate, refusal: why } =>
-      gate.kind == ReadDigest
+  match build_cache_contract_dry_fold(ops: ops, line: (std.optional.Present { value: mismatch })).executed {
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: gate, refusal: why } =>
+      gate.kind == gunbc.host.build_cache_daemon_ensure.ReadDigest
         && match why {
-             Unverifiable { observed_line: _ } => false
-             DigestMismatch { observed: observed, expected: expected } =>
-               string_contains(s: reason_of(refusal: why), pattern: "digest")
-                 && expected.hex as String == sccache_release_0_15_0.digest_x86_64.hex as String
-                 && string_contains(s: observed.hex as String, pattern: "0000000000000000000000000000000000000000000000000000000000000000")
+             gunbc.host.verified_binary_install.Unverifiable { observed_line: _ } => false
+             gunbc.host.verified_binary_install.DigestMismatch { observed: observed, expected: expected } =>
+               std.algebra.string_contains(s: reason_of(refusal: why), pattern: "digest")
+                 && expected.hex as String == extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String
+                 && std.algebra.string_contains(s: observed.hex as String, pattern: "0000000000000000000000000000000000000000000000000000000000000000")
              MemberPathUnsound { member: _, extract_root: _ } => false
            }
-    EnsureCompleted => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureFailed { op: _, observed: _ } => false
-    EnsureTransportBlocked { op: _, reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
   }
 }
 
 test fn a_supplied_matching_digest_lets_the_fold_reach_every_leg() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let matched = sccache_release_0_15_0.digest_x86_64.hex as String
+  let matched = extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String
     + "  /tmp/sccache-download/sccache"
-  match build_cache_contract_dry_fold(ops: ops, line: Present { value: matched }).executed {
-    EnsureCompleted => length(xs: ops) > 2
-    EnsureDigestRefused { op: _, refusal: _ } => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureFailed { op: _, observed: _ } => false
-    EnsureTransportBlocked { op: _, reason: _ } => false
+  match build_cache_contract_dry_fold(ops: ops, line: (std.optional.Present { value: matched })).executed {
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => std.algebra.length(xs: ops) > 2
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
   }
 }
 
 test fn the_transport_loop_and_the_dry_fold_reach_the_same_verdict_on_the_same_answers() -> Bool {
   let ops = build_cache_contract_install_plan()
   let reason = "both halves must say the same thing"
-  let via_loop = build_cache_run_ensure_ops(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  let via_loop = gunbc.host.host_effect_realize.build_cache_run_ensure_ops(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     ops: ops,
     unit_bytes: "",
     transport: ensure_refusal_transport,
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
   )
-  let via_fold = build_cache_fold_ensure_ops_with_outcomes(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  let via_fold = gunbc.host.host_effect_realize.build_cache_fold_ensure_ops_with_outcomes(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     supplied: fold(
       ops,
       init: [],
       f: (acc, op) =>
-        append(acc, items: [BuildCacheEnsureSuppliedOutcome {
+        append(acc, items: [gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
           op: op,
-          ran: RunArgvTransportRefused { reason: reason },
+          ran: gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: reason },
         }]),
     ),
   )
   match via_loop.executed {
-    EnsureTransportBlocked { op: loop_op, reason: loop_reason } =>
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: loop_op, reason: loop_reason } =>
       match via_fold.executed {
-        EnsureTransportBlocked { op: fold_op, reason: fold_reason } =>
+        gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: fold_op, reason: fold_reason } =>
           loop_op.kind == fold_op.kind
             && fold_reason == reason
-            && string_contains(s: loop_reason, pattern: "EmitArtifactThenThinRun")
-        EnsureCompleted => false
-        EnsureSkipped => false
-        EnsurePlanRefused { reason: _ } => false
-        EnsureFailed { op: _, observed: _ } => false
-        EnsureDigestRefused { op: _, refusal: _ } => false
+            && std.algebra.string_contains(s: loop_reason, pattern: "EmitArtifactThenThinRun")
+        gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+        gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+        gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+        gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+        gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
       }
-    EnsureCompleted => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureFailed { op: _, observed: _ } => false
-    EnsureDigestRefused { op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
   }
 }
 
 test fn the_fold_runs_no_leg_after_a_leg_has_stopped_the_sequence() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let stopped = build_cache_run_ensure_ops(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  let stopped = gunbc.host.host_effect_realize.build_cache_run_ensure_ops(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     ops: ops,
     unit_bytes: "",
     transport: ensure_refusal_transport,
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
   )
-  length(xs: ops) > 1
+  std.algebra.length(xs: ops) > 1
     && match stopped.executed {
-         EnsureTransportBlocked { op: blocked, reason: why } =>
-           blocked.kind == FetchArchive
-             && string_contains(s: shell_command_text_of_argv(argv: argv_words(command: blocked.argv)), pattern: "curl")
-             && string_contains(s: why, pattern: "EmitArtifactThenThinRun")
-             && match build_cache_ensure_fold_digest_line(fold_state: stopped) {
-                  Absent => true
-                  Present { value: _ } => false
+         gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: blocked, reason: why } =>
+           blocked.kind == gunbc.host.build_cache_daemon_ensure.FetchArchive
+             && std.algebra.string_contains(s: gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.exec.command.argv_words(command: blocked.argv)), pattern: "curl")
+             && std.algebra.string_contains(s: why, pattern: "EmitArtifactThenThinRun")
+             && match gunbc.host.build_cache_daemon_ensure.build_cache_ensure_fold_digest_line(fold_state: stopped) {
+                  std.optional.Absent => true
+                  std.optional.Present { value: _ } => false
                 }
-         EnsureCompleted => false
-         EnsureSkipped => false
-         EnsurePlanRefused { reason: _ } => false
-         EnsureFailed { op: _, observed: _ } => false
-         EnsureDigestRefused { op: _, refusal: _ } => false
+         gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+         gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+         gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+         gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+         gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
        }
 }
 
 fn build_cache_contract_exit_pair_answer(
-  op: BuildCacheEnsureOp,
-  fail_on: Optional<BuildCacheEnsureKind>,
+  op: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureOp,
+  fail_on: std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureKind>,
   matched: String,
-) -> BuildCacheEnsureSuppliedOutcome {
+) -> gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
   let broken = match fail_on {
-    Present { value: k } => op.kind == k
-    Absent => false
+    std.optional.Present { value: k } => op.kind == k
+    std.optional.Absent => false
   }
-  BuildCacheEnsureSuppliedOutcome {
+  gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
     op: op,
-    ran: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    ran: gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: if broken { 1 } else { 0 },
         success: !broken,
-        stdout: stdout_for_leg(kind: op.kind, line: Present { value: matched }),
+        stdout: stdout_for_leg(kind: op.kind, line: std.optional.Present { value: matched }),
         stderr: if broken { "curl: (7) Failed to connect to the mirror" } else { "" },
       },
     },
@@ -723,128 +641,128 @@ fn build_cache_contract_exit_pair_answer(
 }
 
 fn build_cache_contract_matched_digest_line() -> String {
-  sccache_release_0_15_0.digest_x86_64.hex as String + "  /tmp/sccache-download/sccache"
+  extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String + "  /tmp/sccache-download/sccache"
 }
 
 test fn a_failing_leg_answer_stops_the_sequence_and_is_named_by_the_refusal() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let failed = build_cache_fold_ensure_ops_with_outcomes(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  let failed = gunbc.host.host_effect_realize.build_cache_fold_ensure_ops_with_outcomes(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     supplied: fold(
       ops,
       init: [],
       f: (acc, op) =>
         append(acc, items: [build_cache_contract_exit_pair_answer(
           op: op,
-          fail_on: Present { value: FetchArchive },
+          fail_on: std.optional.Present { value: gunbc.host.build_cache_daemon_ensure.FetchArchive },
           matched: build_cache_contract_matched_digest_line(),
         )]),
     ),
   )
   match failed.executed {
-    EnsureFailed { op: blamed, observed: seen } =>
-      blamed.kind == FetchArchive
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: blamed, observed: seen } =>
+      blamed.kind == gunbc.host.build_cache_daemon_ensure.FetchArchive
         && seen.exit_code == 1
-        && string_contains(s: seen.stderr, pattern: "curl")
-        && match build_cache_ensure_fold_digest_line(fold_state: failed) {
-             Absent => true
-             Present { value: _ } => false
+        && std.algebra.string_contains(s: seen.stderr, pattern: "curl")
+        && match gunbc.host.build_cache_daemon_ensure.build_cache_ensure_fold_digest_line(fold_state: failed) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            }
-    EnsureCompleted => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureTransportBlocked { op: _, reason: _ } => false
-    EnsureDigestRefused { op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
   }
 }
 
 test fn a_leg_that_exited_zero_is_reported_as_progress_and_the_plan_completes() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let done = build_cache_fold_ensure_ops_with_outcomes(
-    state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  let done = gunbc.host.host_effect_realize.build_cache_fold_ensure_ops_with_outcomes(
+    state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     plan: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     supplied: fold(
       ops,
       init: [],
       f: (acc, op) =>
         append(acc, items: [build_cache_contract_exit_pair_answer(
           op: op,
-          fail_on: Absent,
+          fail_on: std.optional.Absent,
           matched: build_cache_contract_matched_digest_line(),
         )]),
     ),
   )
   match done.executed {
-    EnsureCompleted => length(xs: ops) > 2
-    EnsureFailed { op: _, observed: _ } => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureTransportBlocked { op: _, reason: _ } => false
-    EnsureDigestRefused { op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => std.algebra.length(xs: ops) > 2
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
   }
 }
 
 test fn the_step_and_the_plan_walking_fold_give_the_same_verdict_on_one_failing_leg() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let failed_run = RunArgvTransportObserved {
-    observed: ShellExecObserved {
+  let failed_run = gunbc.host.host_effect_realize.RunArgvTransportObserved {
+    observed: gunbc.host.host_effect_realize.ShellExecObserved {
       exit_code: 1,
       success: false,
       stdout: "",
       stderr: "curl: (22) HTTP error 503 from the mirror",
     },
   }
-  match build_cache_plan_gate_op(ops: ops) {
-    Absent => false
-    Present { value: gate_op } => {
-      let via_step = build_cache_fold_op_executed(
-        acc: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+  match gunbc.host.build_cache_daemon_ensure.build_cache_plan_gate_op(ops: ops) {
+    std.optional.Absent => false
+    std.optional.Present { value: gate_op } => {
+      let via_step = gunbc.host.host_effect_realize.build_cache_fold_op_executed(
+        acc: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
         op: gate_op,
         ran: failed_run,
         plan: ops,
-        digest: sccache_release_0_15_0.digest_x86_64,
+        digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
       )
-      let via_fold = build_cache_fold_ensure_ops_with_outcomes(
-        state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+      let via_fold = gunbc.host.host_effect_realize.build_cache_fold_ensure_ops_with_outcomes(
+        state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
         plan: ops,
-        digest: sccache_release_0_15_0.digest_x86_64,
+        digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
         supplied: fold(
           ops,
           init: [],
           f: (acc, op) =>
-            append(acc, items: [BuildCacheEnsureSuppliedOutcome {
+            append(acc, items: [gunbc.host.host_effect_realize.BuildCacheEnsureSuppliedOutcome {
               op: op,
-              ran: if (op.kind == ReadDigest) { failed_run } else {
-                RunArgvTransportObserved {
-                  observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" },
+              ran: if (op.kind == gunbc.host.build_cache_daemon_ensure.ReadDigest) { failed_run } else {
+                gunbc.host.host_effect_realize.RunArgvTransportObserved {
+                  observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" },
                 }
               },
             }]),
         ),
       )
       match via_step.executed {
-        EnsureFailed { op: step_op, observed: step_seen } =>
+        gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: step_op, observed: step_seen } =>
           match via_fold.executed {
-            EnsureFailed { op: fold_op, observed: fold_seen } =>
+            gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: fold_op, observed: fold_seen } =>
               step_op.kind == fold_op.kind
-                && step_op.kind == ReadDigest
+                && step_op.kind == gunbc.host.build_cache_daemon_ensure.ReadDigest
                 && step_seen.exit_code == fold_seen.exit_code
                 && step_seen.exit_code == 1
                 && step_seen.stderr == fold_seen.stderr
-            EnsureCompleted => false
-            EnsureSkipped => false
-            EnsurePlanRefused { reason: _ } => false
-            EnsureTransportBlocked { op: _, reason: _ } => false
-            EnsureDigestRefused { op: _, refusal: _ } => false
+            gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+            gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+            gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+            gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
+            gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
           }
-        EnsureCompleted => false
-        EnsureSkipped => false
-        EnsurePlanRefused { reason: _ } => false
-        EnsureTransportBlocked { op: _, reason: _ } => false
-        EnsureDigestRefused { op: _, refusal: _ } => false
+        gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+        gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+        gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+        gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: _, reason: _ } => false
+        gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
       }
     }
   }
@@ -852,78 +770,78 @@ test fn the_step_and_the_plan_walking_fold_give_the_same_verdict_on_one_failing_
 
 test fn a_fold_that_never_read_a_digest_is_never_permitted_the_whole_plan() -> Bool {
   let ops = build_cache_contract_install_plan()
-  let unread = build_cache_ensure_run(
+  let unread = gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(
     ops: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
-    observed_digest_line: build_cache_ensure_fold_digest_line(
-      fold_state: BuildCacheEnsureFold { executed: EnsureCompleted, digest_line: none },
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+    observed_digest_line: gunbc.host.build_cache_daemon_ensure.build_cache_ensure_fold_digest_line(
+      fold_state: gunbc.host.build_cache_daemon_ensure.BuildCacheEnsureFold { executed: gunbc.host.build_cache_daemon_ensure.EnsureCompleted, digest_line: none },
     ),
   )
-  let mismatch = build_cache_ensure_run(
+  let mismatch = gunbc.host.build_cache_daemon_ensure.build_cache_ensure_run(
     ops: ops,
-    digest: sccache_release_0_15_0.digest_x86_64,
-    observed_digest_line: Present {
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+    observed_digest_line: std.optional.Present {
       value: "0000000000000000000000000000000000000000000000000000000000000000  /tmp/sccache-download/sccache",
     },
   )
-  length(xs: ops) > 2
+  std.algebra.length(xs: ops) > 2
     && match unread {
-         Runs { legs: legs } =>
-           length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: InstallStep)) == 0
-             && length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: UnitStep)) == 0
-             && length(xs: legs) < length(xs: ops)
-             && length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: FetchArchive))
-               == length(xs: build_cache_plan_legs_of_kind(ops: ops, kind: FetchArchive))
-             && length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: ReadDigest))
-               == length(xs: build_cache_plan_legs_of_kind(ops: ops, kind: ReadDigest))
-         RefusedBeforeInstall { legs: _, op: _, refusal: _ } => false
+         gunbc.host.build_cache_daemon_ensure.Runs { legs: legs } =>
+           std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.InstallStep)) == 0
+             && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.UnitStep)) == 0
+             && std.algebra.length(xs: legs) < std.algebra.length(xs: ops)
+             && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive))
+               == std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: ops, kind: gunbc.host.build_cache_daemon_ensure.FetchArchive))
+             && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest))
+               == std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: ops, kind: gunbc.host.build_cache_daemon_ensure.ReadDigest))
+         gunbc.host.build_cache_daemon_ensure.RefusedBeforeInstall { legs: _, op: _, refusal: _ } => false
        }
     && match mismatch {
-         RefusedBeforeInstall { legs: legs, op: gate, refusal: why } =>
-           length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: InstallStep)) == 0
-             && length(xs: build_cache_plan_legs_of_kind(ops: legs, kind: UnitStep)) == 0
-             && gate.kind == ReadDigest
+         gunbc.host.build_cache_daemon_ensure.RefusedBeforeInstall { legs: legs, op: gate, refusal: why } =>
+           std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.InstallStep)) == 0
+             && std.algebra.length(xs: gunbc.host.build_cache_daemon_ensure.build_cache_plan_legs_of_kind(ops: legs, kind: gunbc.host.build_cache_daemon_ensure.UnitStep)) == 0
+             && gate.kind == gunbc.host.build_cache_daemon_ensure.ReadDigest
              && match why {
-                  Unverifiable { observed_line: _ } => false
-                  DigestMismatch { observed: observed, expected: expected } =>
-                    string_contains(s: reason_of(refusal: why), pattern: "digest")
-                      && expected.hex as String == sccache_release_0_15_0.digest_x86_64.hex as String
-                      && string_contains(s: observed.hex as String, pattern: "0000000000000000000000000000000000000000000000000000000000000000")
+                  gunbc.host.verified_binary_install.Unverifiable { observed_line: _ } => false
+                  gunbc.host.verified_binary_install.DigestMismatch { observed: observed, expected: expected } =>
+                    std.algebra.string_contains(s: reason_of(refusal: why), pattern: "digest")
+                      && expected.hex as String == extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String
+                      && std.algebra.string_contains(s: observed.hex as String, pattern: "0000000000000000000000000000000000000000000000000000000000000000")
                   MemberPathUnsound { member: _, extract_root: _ } => false
                 }
-         Runs { legs: _ } => false
+         gunbc.host.build_cache_daemon_ensure.Runs { legs: _ } => false
        }
 }
 
 test fn empty_capture_is_never_a_fragment_hit() -> Bool {
-  match build_cache_observe_observed(
+  match gunbc.host.build_cache_daemon_ensure.build_cache_observe_observed(
     presence: build_cache_presence_ran(),
-    stats: Present {
-      value: Ran {
-        observed: BuildCacheHostRunObserved { exit_code: 3, stdout: "", stderr: "" },
-      },
-    },
+    stats: (std.optional.Present {
+      value: (gunbc.host.build_cache_daemon_ensure.Ran {
+        observed: (gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved { exit_code: 3, stdout: "", stderr: "" }),
+      }),
+    }),
   ) {
-    ObserveUnresponsive { detail: detail } => detail == ""
-    ObserveMisconfigured { matched_fragment: _, stats: _ } => false
+    gunbc.host.build_cache_daemon_ensure.ObserveUnresponsive { detail: detail } => detail == ""
+    gunbc.host.build_cache_daemon_ensure.ObserveMisconfigured { matched_fragment: _, stats: _ } => false
     anything => false
   }
 }
 
 test fn the_executing_route_stops_before_any_install_leg() -> Bool {
-  match build_cache_ensure_executed(
+  match gunbc.host.host_effect_realize.build_cache_ensure_executed(
     instance: build_cache_contract_instance(),
-    arch_token: "x86_64" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_x86_64,
-    observe: ObserveAbsent,
+    arch_token: "x86_64" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+    observe: gunbc.host.build_cache_daemon_ensure.ObserveAbsent,
     transport: ensure_refusal_transport,
   ) {
-    EnsureTransportBlocked { op: op, reason: why } =>
-      op.kind == FetchArchive && string_contains(s: why, pattern: "EmitArtifactThenThinRun")
-    EnsureCompleted => false
-    EnsureSkipped => false
-    EnsurePlanRefused { reason: _ } => false
-    EnsureFailed { op: _, observed: _ } => false
-    EnsureDigestRefused { op: _, refusal: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureTransportBlocked { op: op, reason: why } =>
+      op.kind == gunbc.host.build_cache_daemon_ensure.FetchArchive && std.algebra.string_contains(s: why, pattern: "EmitArtifactThenThinRun")
+    gunbc.host.build_cache_daemon_ensure.EnsureCompleted => false
+    gunbc.host.build_cache_daemon_ensure.EnsureSkipped => false
+    gunbc.host.build_cache_daemon_ensure.EnsurePlanRefused { reason: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureFailed { op: _, observed: _ } => false
+    gunbc.host.build_cache_daemon_ensure.EnsureDigestRefused { op: _, refusal: _ } => false
   }
 }

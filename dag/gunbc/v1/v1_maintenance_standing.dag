@@ -1,7 +1,5 @@
 module gunbc.v1.v1_maintenance_standing
 
-import std.types { String, NonEmptyStr, CommitSha, Timestamp }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type SeedLifecycleStanding =
     FullyFrozen
@@ -34,21 +32,21 @@ type MaintenanceRefusal =
 type UnadjudicatedDisposition =
     MergedWhileObjectionStood {
       change: String,
-      merged_as: CommitSha,
+      merged_as: std.types.CommitSha,
       objecting_review: String,
       refusal_at_issue: MaintenanceRefusal,
     }
 
 type RefusedV1Proposal {
-  proposal: NonEmptyStr
+  proposal: std.types.NonEmptyStr
   refused_as: MaintenanceRefusal
-  reconsider_when: DissolutionCondition
+  reconsider_when: std.dissolution.DissolutionCondition
 }
 
 data v1_maintenance_parse_sweep_partition_refusal: RefusedV1Proposal = RefusedV1Proposal {
-    proposal: "partition the seed's shared run_dag_parse_sweep return so instrument-cannot-complete is separable from subject-refused, the union today being an empty root roster, a read_dir failure, an empty walk, a per-file read failure and genuine parse refusals in one Vec<String>, with declaration-index findings reaching the same exit on the Ok path" as NonEmptyStr,
+    proposal: "partition the seed's shared run_dag_parse_sweep return so instrument-cannot-complete is separable from subject-refused, the union today being an empty root roster, a read_dir failure, an empty walk, a per-file read failure and genuine parse refusals in one Vec<String>, with declaration-index findings reaching the same exit on the Ok path" as std.types.NonEmptyStr,
     refused_as: SeedFeatureCompletion,
-    reconsider_when: unbound_dissolution(description: "a consumer exists that MUST BRANCH on instrument-cannot-complete versus subject-refused -- not merely report it differently, but take a different action -- and that consumer serves the v2 self-host program. Naming a surface that would display the distinction does not satisfy this. Explicitly NOT satisfied by any local pre-push or pre-commit surface, for the reason recorded above. THIS FIELD IS NAMED reconsider_when AND NOT admits_when, AND THE DIFFERENCE IS THE WHOLE POINT: satisfying it makes the proposal ELIGIBLE FOR RE-ADJUDICATION, never admitted. Nothing here produces a classification -- this carrier declares its own rung as review diligence, and the standing states that any refusal DOMINATES every admission as a rule A REVIEWER APPLIES rather than a mechanism that fires. A field promising automatic admission on a stated condition would be a dissolution condition standing where a judgement is required, and it would be retired by nothing. AND THE DOMINATING REFUSAL IS NOT CLEARED BY THE CONSUMER ALONE, which is the part a later reader is most likely to skip: this was refused as SeedFeatureCompletion because the sweep emits nothing untrue, and a consumer that needs the distinction does not make the existing report FALSE -- it makes it INSUFFICIENT FOR THAT CONSUMER, which is still the seed failing to do something it never did. So a re-adjudication must decide that question afresh; it may well refuse again on the same class with the purpose test satisfied." as NonEmptyStr),
+    reconsider_when: std.dissolution.unbound_dissolution(description: "a consumer exists that MUST BRANCH on instrument-cannot-complete versus subject-refused -- not merely report it differently, but take a different action -- and that consumer serves the v2 self-host program. Naming a surface that would display the distinction does not satisfy this. Explicitly NOT satisfied by any local pre-push or pre-commit surface, for the reason recorded above. THIS FIELD IS NAMED reconsider_when AND NOT admits_when, AND THE DIFFERENCE IS THE WHOLE POINT: satisfying it makes the proposal ELIGIBLE FOR RE-ADJUDICATION, never admitted. Nothing here produces a classification -- this carrier declares its own rung as review diligence, and the standing states that any refusal DOMINATES every admission as a rule A REVIEWER APPLIES rather than a mechanism that fires. A field promising automatic admission on a stated condition would be a dissolution condition standing where a judgement is required, and it would be retired by nothing. AND THE DOMINATING REFUSAL IS NOT CLEARED BY THE CONSUMER ALONE, which is the part a later reader is most likely to skip: this was refused as SeedFeatureCompletion because the sweep emits nothing untrue, and a consumer that needs the distinction does not make the existing report FALSE -- it makes it INSUFFICIENT FOR THAT CONSUMER, which is still the seed failing to do something it never did. So a re-adjudication must decide that question afresh; it may well refuse again on the same class with the purpose test satisfied." as std.types.NonEmptyStr),
   }
 
 data v1_seed_standing: SeedLifecycleStanding = AdmitsPlannedImprovements { maintenance: MaintenanceActive }
@@ -77,12 +75,12 @@ type TransitionAdmissionDeletionObligation =
   | Failed { cause: BoundaryFailureCause }
 
 type EligibilityObservation {
-  observed_at: Timestamp
-  carrier: NonEmptyStr
-  carrier_head: CommitSha
+  observed_at: std.types.Timestamp
+  carrier: std.types.NonEmptyStr
+  carrier_head: std.types.CommitSha
   observation: PreEnqueueObservation
-  deletion_follow_up: NonEmptyStr
-  deletion_authored_at: Timestamp
+  deletion_follow_up: std.types.NonEmptyStr
+  deletion_authored_at: std.types.Timestamp
   decision: TransitionAdmissionEligibility
 }
 
@@ -90,17 +88,17 @@ type PreEnqueueObservation =
   | CarrierObservedNotEnqueued
 
 type PriorDeletionReceipt {
-  carrier: NonEmptyStr
-  carrier_merged_as: CommitSha
-  carrier_merged_at: Timestamp
-  deletion_follow_up: NonEmptyStr
-  deletion_authored_at: Timestamp
+  carrier: std.types.NonEmptyStr
+  carrier_merged_as: std.types.CommitSha
+  carrier_merged_at: std.types.Timestamp
+  deletion_follow_up: std.types.NonEmptyStr
+  deletion_authored_at: std.types.Timestamp
 }
 
 type PostMergeDeletionReceipt {
-  carrier: NonEmptyStr
-  carrier_merged_as: CommitSha
-  observed_at: Timestamp
+  carrier: std.types.NonEmptyStr
+  carrier_merged_as: std.types.CommitSha
+  observed_at: std.types.Timestamp
   obligation: TransitionAdmissionDeletionObligation
 }
 
@@ -109,8 +107,8 @@ type PendingRunway =
 
 type RefusalClassBoundary {
   class_bounded: MaintenanceRefusal
-  condition_authored_before_enqueue: NonEmptyStr
-  condition_follow_up_lands: NonEmptyStr
+  condition_authored_before_enqueue: std.types.NonEmptyStr
+  condition_follow_up_lands: std.types.NonEmptyStr
   pending_runway: PendingRunway
   eligibility_observations: List<EligibilityObservation>
   prior_deletions: List<PriorDeletionReceipt>
@@ -119,33 +117,33 @@ type RefusalClassBoundary {
 
 data v1_transition_admission_refusal_boundary: RefusalClassBoundary = RefusalClassBoundary {
   class_bounded: NewEscapeHatchOrAdmissionRow,
-  condition_authored_before_enqueue: "The deletion follow-up PR is authored before the carrier is enqueued; otherwise eligibility fails as ConditionOneUnmetAtEligibility." as NonEmptyStr,
-  condition_follow_up_lands: "After the carrier merges, the follow-up must land and remove the admitted rows within pending_runway. An abandoned or ineffective follow-up, or an expired runway, leaves the rows in the refused class." as NonEmptyStr,
+  condition_authored_before_enqueue: "The deletion follow-up PR is authored before the carrier is enqueued; otherwise eligibility fails as ConditionOneUnmetAtEligibility." as std.types.NonEmptyStr,
+  condition_follow_up_lands: "After the carrier merges, the follow-up must land and remove the admitted rows within pending_runway. An abandoned or ineffective follow-up, or an expired runway, leaves the rows in the refused class." as std.types.NonEmptyStr,
   pending_runway: OwedByRosterNextTouch,
   eligibility_observations: [
     EligibilityObservation {
       observed_at: "2026-09-13T22:48:31Z",
-      carrier: "gunbc#11214" as NonEmptyStr,
+      carrier: "gunbc#11214" as std.types.NonEmptyStr,
       carrier_head: "3fbcc03767b874ad5575f47694356ebe678ad5e3",
       observation: CarrierObservedNotEnqueued,
-      deletion_follow_up: "gunbc#11259" as NonEmptyStr,
+      deletion_follow_up: "gunbc#11259" as std.types.NonEmptyStr,
       deletion_authored_at: "2026-09-13T09:07:58Z",
       decision: EligibilityEstablished,
     },
   ],
   prior_deletions: [
     PriorDeletionReceipt {
-      carrier: "gunbc#10940" as NonEmptyStr,
+      carrier: "gunbc#10940" as std.types.NonEmptyStr,
       carrier_merged_as: "6c7b081961",
       carrier_merged_at: "2026-09-12T22:45:52Z",
-      deletion_follow_up: "gunbc#11156" as NonEmptyStr,
+      deletion_follow_up: "gunbc#11156" as std.types.NonEmptyStr,
       deletion_authored_at: "2026-09-12T23:55:07Z",
     },
     PriorDeletionReceipt {
-      carrier: "gunbc#11156" as NonEmptyStr,
+      carrier: "gunbc#11156" as std.types.NonEmptyStr,
       carrier_merged_as: "d7b7ab96c1f",
       carrier_merged_at: "2026-09-13T02:50:04Z",
-      deletion_follow_up: "gunbc#11240" as NonEmptyStr,
+      deletion_follow_up: "gunbc#11240" as std.types.NonEmptyStr,
       deletion_authored_at: "2026-09-13T05:14:49Z",
     },
   ],

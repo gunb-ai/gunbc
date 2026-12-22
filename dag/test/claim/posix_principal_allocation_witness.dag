@@ -1,271 +1,246 @@
 module test.claim.posix_principal_allocation_witness
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.content_hash { content_hash_atom }
-import product.host_identity { HostIdentity }
-import extdeps.access.posix { PosixUser, PosixLoginName, LoginShellUnobserved }
-import gunbc.fleet.fleet_lifecycle_observation { process_receipt }
-import gunbc.host.host_authorized_keys_reconcile { ground_host_access }
-import gunbc.fleet.fleet_posix_accounts {
-  FleetPosixAccountKey, FleetAccountAutomation, FleetAccountCiRunner, FleetAccountInferenceService,
-  FleetAccountOperator, FleetAccountPublicationHelper,
-  fleet_principal_intent, fleet_posix_principal, ground_posix_principal,
-  spark_automation_allocation_standing, spark_inference_realization_standing, publication_helper_realization_standing,
-  NameRequirements, NameSchemeIdentity, HostLocalIdentityDomain,
-  PosixAccountAllocation, PosixAccountObservation, PosixAccountOccurrence, PosixAccessObservation,
-  AccountAllocated, AccountUnallocated,
-  GroundedPosixPrincipalOutcome, PrincipalGrounded, PrincipalRequiresHostScope, PrincipalUnallocated,
-  PrincipalAllocationConflicted, PrincipalUnobserved, PrincipalDrifted,
-  HostAccessGrounded, HostAccessAccountNotGrounded, HostAccessKeyPopulationDrifted,
-  HostAccessPasswordLoginStillAdmitted, HostAccessPrivilegeNotProven,
-  HumanAccessOnly, KeyOnlyAutomation, LegacyHostAccount, NoLoginServiceIdentity,
-  EncodesAuthorityMeaning, EncodesNoDomainMeaning, EqualWithinScope, IndependentPerOccurrence,
-  Opaque, Compact, Pronounceable, OperatorMeaningful,
-  PersistentServiceAccount, DynamicServicePrincipal, ServicePrincipalRealizationUnselected,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data spark5: product.host_identity.HostIdentity = "srv5" as product.host_identity.HostIdentity
+data spark6: product.host_identity.HostIdentity = "srv6" as product.host_identity.HostIdentity
+
+fn occurrence(host: product.host_identity.HostIdentity, key: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey) -> gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence {
+  gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence { host: host, principal: key }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data spark5: HostIdentity = "srv5" as HostIdentity
-data spark6: HostIdentity = "srv6" as HostIdentity
-
-fn occurrence(host: HostIdentity, key: FleetPosixAccountKey) -> PosixAccountOccurrence {
-  PosixAccountOccurrence { host: host, principal: key }
-}
-
-fn alloc(host: HostIdentity, name: PosixLoginName, uid: Int) -> PosixAccountAllocation {
-  PosixAccountAllocation {
-    occurrence: occurrence(host: host, key: FleetAccountAutomation),
+fn alloc(host: product.host_identity.HostIdentity, name: extdeps.access.posix.PosixLoginName, uid: Int) -> gunbc.fleet.fleet_posix_accounts.PosixAccountAllocation {
+  gunbc.fleet.fleet_posix_accounts.PosixAccountAllocation {
+    occurrence: occurrence(host: host, key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
     local_name: name,
     uid: uid,
     gid: uid,
-    domain: HostLocalIdentityDomain { host: host },
-    name_scheme: "arbitrary-word-v1" as NameSchemeIdentity,
+    domain: gunbc.fleet.fleet_posix_accounts.HostLocalIdentityDomain { host: host },
+    name_scheme: "arbitrary-word-v1" as gunbc.fleet.fleet_posix_accounts.NameSchemeIdentity,
     name_attempt: 0,
   }
 }
 
-fn observed(a: PosixAccountAllocation, name: PosixLoginName, uid: Int) -> PosixAccountObservation {
-  PosixAccountObservation {
+fn observed(a: gunbc.fleet.fleet_posix_accounts.PosixAccountAllocation, name: extdeps.access.posix.PosixLoginName, uid: Int) -> gunbc.fleet.fleet_posix_accounts.PosixAccountObservation {
+  gunbc.fleet.fleet_posix_accounts.PosixAccountObservation {
     occurrence: a.occurrence,
-    observed_user: PosixUser { name: name, uid: uid, gid: uid,
-  shell: LoginShellUnobserved,
+    observed_user: extdeps.access.posix.PosixUser { name: name, uid: uid, gid: uid,
+  shell: extdeps.access.posix.LoginShellUnobserved,
 },
-    effect_receipt: process_receipt(label: "id-probe" as NonEmptyStr, exit_status: 0),
-    raw_output_identity: content_hash_atom(value: "observed-account" as NonEmptyStr),
+    effect_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "id-probe" as std.types.NonEmptyStr, exit_status: 0),
+    raw_output_identity: std.content_hash.content_hash_atom(value: "observed-account" as std.types.NonEmptyStr),
     observed_at: "2026-08-09T06:00:00Z",
   }
 }
 
-fn grounded_name(o: GroundedPosixPrincipalOutcome) -> NonEmptyStr? {
+fn grounded_name(o: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipalOutcome) -> std.types.NonEmptyStr? {
   match o {
-    PrincipalGrounded { principal: p } => Present { value: p.posix.name }
-    PrincipalRequiresHostScope { principal: _ } => none
-    PrincipalUnallocated { occurrence: _ } => none
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => none
-    PrincipalUnobserved { allocation: _ } => none
-    PrincipalDrifted { allocation: _, first: _, more: _ } => none
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: p } => std.optional.Present { value: p.posix.name }
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => none
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => none
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => none
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => none
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => none
   }
 }
 
-fn outcome_is_drift(o: GroundedPosixPrincipalOutcome) -> Bool {
+fn outcome_is_drift(o: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipalOutcome) -> Bool {
   match o {
-    PrincipalDrifted { allocation: _, first: _, more: _ } => true
-    PrincipalGrounded { principal: _ } => false
-    PrincipalRequiresHostScope { principal: _ } => false
-    PrincipalUnallocated { occurrence: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalUnobserved { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => true
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
   }
 }
 
-fn requirements_forbid_domain_meaning(r: NameRequirements) -> Bool {
+fn requirements_forbid_domain_meaning(r: gunbc.fleet.fleet_posix_accounts.NameRequirements) -> Bool {
   match r.intent.semantic_content {
-    EncodesNoDomainMeaning => true
-    EncodesAuthorityMeaning { authority: _ } => false
+    gunbc.fleet.fleet_posix_accounts.EncodesNoDomainMeaning => true
+    gunbc.fleet.fleet_posix_accounts.EncodesAuthorityMeaning { authority: _ } => false
   }
 }
 
-fn requirements_are_pronounceable(r: NameRequirements) -> Bool {
+fn requirements_are_pronounceable(r: gunbc.fleet.fleet_posix_accounts.NameRequirements) -> Bool {
   match r.intent.human_factors {
-    Pronounceable => true
-    Opaque => false
-    Compact => false
-    OperatorMeaningful => false
+    gunbc.fleet.fleet_posix_accounts.Pronounceable => true
+    gunbc.fleet.fleet_posix_accounts.Opaque => false
+    gunbc.fleet.fleet_posix_accounts.Compact => false
+    gunbc.fleet.fleet_posix_accounts.OperatorMeaningful => false
   }
 }
 
-fn requirements_are_independent_per_occurrence(r: NameRequirements) -> Bool {
+fn requirements_are_independent_per_occurrence(r: gunbc.fleet.fleet_posix_accounts.NameRequirements) -> Bool {
   match r.intent.uniformity {
-    IndependentPerOccurrence => true
-    EqualWithinScope { scope: _ } => false
+    gunbc.fleet.fleet_posix_accounts.IndependentPerOccurrence => true
+    gunbc.fleet.fleet_posix_accounts.EqualWithinScope { scope: _ } => false
   }
 }
 
 test fn witness_one_principal_wears_different_local_names_and_uids() -> Bool {
-  let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  let a6 = alloc(host: spark6, name: "cobalt" as PosixLoginName, uid: 1732)
-  let g5 = ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a5 },
-    observation: Present { value: observed(a: a5, name: "lumen" as PosixLoginName, uid: 1500) },
+  let a5 = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  let a6 = alloc(host: spark6, name: "cobalt" as extdeps.access.posix.PosixLoginName, uid: 1732)
+  let g5 = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a5 },
+    observation: std.optional.Present { value: observed(a: a5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500) },
   )
-  let g6 = ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a6 },
-    observation: Present { value: observed(a: a6, name: "cobalt" as PosixLoginName, uid: 1732) },
+  let g6 = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a6 },
+    observation: std.optional.Present { value: observed(a: a6, name: "cobalt" as extdeps.access.posix.PosixLoginName, uid: 1732) },
   )
-  let n5 = match grounded_name(o: g5) { Present { value: v } => v, Absent => "none" as NonEmptyStr }
-  let n6 = match grounded_name(o: g6) { Present { value: v } => v, Absent => "none" as NonEmptyStr }
-  let both_grounded = n5 != "none" as NonEmptyStr && n6 != "none" as NonEmptyStr
+  let n5 = match grounded_name(o: g5) { std.optional.Present { value: v } => v, std.optional.Absent => "none" as std.types.NonEmptyStr }
+  let n6 = match grounded_name(o: g6) { std.optional.Present { value: v } => v, std.optional.Absent => "none" as std.types.NonEmptyStr }
+  let both_grounded = n5 != "none" as std.types.NonEmptyStr && n6 != "none" as std.types.NonEmptyStr
   let same_principal = a5.occurrence.principal == a6.occurrence.principal
   both_grounded && n5 != n6 && a5.uid != a6.uid && same_principal
 }
 
 test fn witness_unallocated_principal_cannot_ground() -> Bool {
-  let o = ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: spark_automation_allocation_standing(host: spark5),
+  let o = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.spark_automation_allocation_standing(host: spark5),
     observation: none,
   )
   match o {
-    PrincipalUnallocated { occurrence: occ } => occ.host == spark5
-    PrincipalGrounded { principal: _ } => false
-    PrincipalRequiresHostScope { principal: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalUnobserved { allocation: _ } => false
-    PrincipalDrifted { allocation: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: occ } => occ.host == spark5
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
   }
 }
 
 test fn witness_allocated_but_unobserved_is_its_own_state() -> Bool {
-  let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  match ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a },
+  let a = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  match gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: (gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a }),
     observation: none,
   ) {
-    PrincipalUnobserved { allocation: _ } => true
-    PrincipalUnallocated { occurrence: _ } => false
-    PrincipalRequiresHostScope { principal: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalGrounded { principal: _ } => false
-    PrincipalDrifted { allocation: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => true
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
   }
 }
 
 test fn witness_observation_contradicting_allocation_is_drift() -> Bool {
-  let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  let name_drift = ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a },
-    observation: Present { value: observed(a: a, name: "somethingelse" as PosixLoginName, uid: 1500) },
+  let a = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  let name_drift = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a },
+    observation: std.optional.Present { value: observed(a: a, name: "somethingelse" as extdeps.access.posix.PosixLoginName, uid: 1500) },
   )
-  let uid_drift = ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a },
-    observation: Present { value: observed(a: a, name: "lumen" as PosixLoginName, uid: 1999) },
+  let uid_drift = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a },
+    observation: std.optional.Present { value: observed(a: a, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1999) },
   )
   outcome_is_drift(o: name_drift) && outcome_is_drift(o: uid_drift)
 }
 
 test fn witness_same_label_on_two_hosts_does_not_merge_identities() -> Bool {
-  let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  let a6 = alloc(host: spark6, name: "lumen" as PosixLoginName, uid: 1500)
+  let a5 = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  let a6 = alloc(host: spark6, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
   a5.local_name == a6.local_name
     && a5.uid == a6.uid
     && a5.occurrence.host != a6.occurrence.host
 }
 
 test fn witness_service_has_no_privilege_and_human_is_marked_human_only() -> Bool {
-  let svc = fleet_principal_intent(key: FleetAccountInferenceService)
-  let human = fleet_principal_intent(key: FleetAccountOperator)
-  let automation = fleet_principal_intent(key: FleetAccountAutomation)
+  let svc = gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountInferenceService)
+  let human = gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator)
+  let automation = gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation)
   let is_human_only = match human.login_policy {
-    HumanAccessOnly => true
-    KeyOnlyAutomation => false
-    NoLoginServiceIdentity => false
-    LegacyHostAccount => false
+    gunbc.fleet.fleet_posix_accounts.HumanAccessOnly => true
+    gunbc.fleet.fleet_posix_accounts.KeyOnlyAutomation => false
+    gunbc.fleet.fleet_posix_accounts.NoLoginServiceIdentity => false
+    gunbc.fleet.fleet_posix_accounts.LegacyHostAccount => false
   }
   let is_key_only = match automation.login_policy {
-    KeyOnlyAutomation => true
-    HumanAccessOnly => false
-    NoLoginServiceIdentity => false
-    LegacyHostAccount => false
+    gunbc.fleet.fleet_posix_accounts.KeyOnlyAutomation => true
+    gunbc.fleet.fleet_posix_accounts.HumanAccessOnly => false
+    gunbc.fleet.fleet_posix_accounts.NoLoginServiceIdentity => false
+    gunbc.fleet.fleet_posix_accounts.LegacyHostAccount => false
   }
   svc.sudo_grants.length() == 0 && is_human_only && is_key_only
 }
 
 test fn witness_name_requirements_forbid_domain_meaning_for_machine_principals() -> Bool {
-  requirements_forbid_domain_meaning(r: fleet_principal_intent(key: FleetAccountAutomation).name_requirements)
-    && requirements_forbid_domain_meaning(r: fleet_principal_intent(key: FleetAccountInferenceService).name_requirements)
-    && requirements_are_independent_per_occurrence(r: fleet_principal_intent(key: FleetAccountAutomation).name_requirements)
-    && requirements_are_pronounceable(r: fleet_principal_intent(key: FleetAccountAutomation).name_requirements)
+  requirements_forbid_domain_meaning(r: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation).name_requirements)
+    && requirements_forbid_domain_meaning(r: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountInferenceService).name_requirements)
+    && requirements_are_independent_per_occurrence(r: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation).name_requirements)
+    && requirements_are_pronounceable(r: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation).name_requirements)
 }
 
 test fn witness_host_scoped_principals_refuse_the_hostless_accessor() -> Bool {
-  let a = match fleet_posix_principal(key: FleetAccountAutomation) {
-    PrincipalRequiresHostScope { principal: _ } => true
-    PrincipalGrounded { principal: _ } => false
-    PrincipalUnallocated { occurrence: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalUnobserved { allocation: _ } => false
-    PrincipalDrifted { allocation: _, first: _, more: _ } => false
+  let a = match gunbc.fleet.fleet_posix_accounts.fleet_posix_principal(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation) {
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => true
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
   }
-  let s = match fleet_posix_principal(key: FleetAccountInferenceService) {
-    PrincipalRequiresHostScope { principal: _ } => true
-    PrincipalGrounded { principal: _ } => false
-    PrincipalUnallocated { occurrence: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalUnobserved { allocation: _ } => false
-    PrincipalDrifted { allocation: _, first: _, more: _ } => false
+  let s = match gunbc.fleet.fleet_posix_accounts.fleet_posix_principal(key: gunbc.fleet.fleet_posix_accounts.FleetAccountInferenceService) {
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => true
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
   }
-  let legacy = match fleet_posix_principal(key: FleetAccountCiRunner) {
-    PrincipalGrounded { principal: p } => p.posix.name == "ghrunner"
-    PrincipalRequiresHostScope { principal: _ } => false
-    PrincipalUnallocated { occurrence: _ } => false
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
-    PrincipalUnobserved { allocation: _ } => false
-    PrincipalDrifted { allocation: _, first: _, more: _ } => false
+  let legacy = match gunbc.fleet.fleet_posix_accounts.fleet_posix_principal(key: gunbc.fleet.fleet_posix_accounts.FleetAccountCiRunner) {
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: p } => p.posix.name == "ghrunner"
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => false
   }
   a && s && legacy
 }
 
 test fn witness_observation_from_another_host_is_drift() -> Bool {
-  let a5 = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  let a6 = alloc(host: spark6, name: "lumen" as PosixLoginName, uid: 1500)
-  outcome_is_drift(o: ground_posix_principal(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: AccountAllocated { allocation: a5 },
-    observation: Present { value: observed(a: a6, name: "lumen" as PosixLoginName, uid: 1500) },
+  let a5 = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  let a6 = alloc(host: spark6, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  outcome_is_drift(o: gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a5 },
+    observation: std.optional.Present { value: observed(a: a6, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500) },
   ))
 }
 
 test fn witness_service_realization_is_unselected() -> Bool {
-  match spark_inference_realization_standing(host: spark5) {
-    ServicePrincipalRealizationUnselected => true
-    DynamicServicePrincipal { supervisor: _ } => false
-    PersistentServiceAccount { allocation: _ } => false
+  match gunbc.fleet.fleet_posix_accounts.spark_inference_realization_standing(host: spark5) {
+    gunbc.fleet.fleet_posix_accounts.ServicePrincipalRealizationUnselected => true
+    gunbc.fleet.fleet_posix_accounts.DynamicServicePrincipal { supervisor: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PersistentServiceAccount { allocation: _ } => false
   }
 }
 
-fn receipted(a: PosixAccountAllocation, name: PosixLoginName, uid: Int) -> PosixAccountObservation {
-  PosixAccountObservation {
+fn receipted(a: gunbc.fleet.fleet_posix_accounts.PosixAccountAllocation, name: extdeps.access.posix.PosixLoginName, uid: Int) -> gunbc.fleet.fleet_posix_accounts.PosixAccountObservation {
+  gunbc.fleet.fleet_posix_accounts.PosixAccountObservation {
     occurrence: a.occurrence,
-    observed_user: PosixUser { name: name, uid: uid, gid: uid,
-  shell: LoginShellUnobserved,
+    observed_user: extdeps.access.posix.PosixUser { name: name, uid: uid, gid: uid,
+  shell: extdeps.access.posix.LoginShellUnobserved,
 },
-    effect_receipt: process_receipt(label: "id-probe" as NonEmptyStr, exit_status: 0),
-    raw_output_identity: content_hash_atom(value: "uid=1500(lumen)" as NonEmptyStr),
+    effect_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "id-probe" as std.types.NonEmptyStr, exit_status: 0),
+    raw_output_identity: std.content_hash.content_hash_atom(value: "uid=1500(lumen)" as std.types.NonEmptyStr),
     observed_at: "2026-08-09T06:00:00Z",
   }
 }
 
-fn access_obs(a: PosixAccountAllocation, pw_refused: Bool, priv_ok: Bool) -> PosixAccessObservation {
-  PosixAccessObservation {
-    account: receipted(a: a, name: "lumen" as PosixLoginName, uid: 1500),
+fn access_obs(a: gunbc.fleet.fleet_posix_accounts.PosixAccountAllocation, pw_refused: Bool, priv_ok: Bool) -> gunbc.fleet.fleet_posix_accounts.PosixAccessObservation {
+  gunbc.fleet.fleet_posix_accounts.PosixAccessObservation {
+    account: receipted(a: a, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500),
     observed_authorized_keys: [],
     password_login_refused: pw_refused,
     privileged_probe_succeeded: priv_ok,
@@ -273,67 +248,67 @@ fn access_obs(a: PosixAccountAllocation, pw_refused: Bool, priv_ok: Bool) -> Pos
 }
 
 test fn witness_account_grounded_does_not_imply_access_grounded() -> Bool {
-  let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  let standing = AccountAllocated { allocation: a }
-  let intent = fleet_principal_intent(key: FleetAccountAutomation)
-  let still_passworded = ground_host_access(
+  let a = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  let standing = gunbc.fleet.fleet_posix_accounts.AccountAllocated { allocation: a }
+  let intent = gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation)
+  let still_passworded = gunbc.host.host_authorized_keys_reconcile.ground_host_access(
     intent: intent, standing: standing, access: access_obs(a: a, pw_refused: false, priv_ok: true),
   )
-  let no_privilege = ground_host_access(
+  let no_privilege = gunbc.host.host_authorized_keys_reconcile.ground_host_access(
     intent: intent, standing: standing, access: access_obs(a: a, pw_refused: true, priv_ok: false),
   )
-  let fully = ground_host_access(
+  let fully = gunbc.host.host_authorized_keys_reconcile.ground_host_access(
     intent: intent, standing: standing, access: access_obs(a: a, pw_refused: true, priv_ok: true),
   )
   let is_password = match still_passworded {
-    HostAccessPasswordLoginStillAdmitted => true
-    HostAccessGrounded { principal: _ } => false
-    HostAccessAccountNotGrounded { account_outcome: _ } => false
-    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
-    HostAccessPrivilegeNotProven => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted => true
+    gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven => false
   }
   let is_privilege = match no_privilege {
-    HostAccessPrivilegeNotProven => true
-    HostAccessGrounded { principal: _ } => false
-    HostAccessAccountNotGrounded { account_outcome: _ } => false
-    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
-    HostAccessPasswordLoginStillAdmitted => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven => true
+    gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted => false
   }
   let is_grounded = match fully {
-    HostAccessGrounded { principal: _ } => true
-    HostAccessAccountNotGrounded { account_outcome: _ } => false
-    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
-    HostAccessPasswordLoginStillAdmitted => false
-    HostAccessPrivilegeNotProven => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: _ } => true
+    gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven => false
   }
   is_password && is_privilege && is_grounded
 }
 
 test fn witness_unallocated_cannot_reach_access_grounding() -> Bool {
-  let a = alloc(host: spark5, name: "lumen" as PosixLoginName, uid: 1500)
-  match ground_host_access(
-    intent: fleet_principal_intent(key: FleetAccountAutomation),
-    standing: spark_automation_allocation_standing(host: spark5),
+  let a = alloc(host: spark5, name: "lumen" as extdeps.access.posix.PosixLoginName, uid: 1500)
+  match gunbc.host.host_authorized_keys_reconcile.ground_host_access(
+    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation),
+    standing: gunbc.fleet.fleet_posix_accounts.spark_automation_allocation_standing(host: spark5),
     access: access_obs(a: a, pw_refused: true, priv_ok: true),
   ) {
-    HostAccessAccountNotGrounded { account_outcome: _ } => true
-    HostAccessGrounded { principal: _ } => false
-    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
-    HostAccessPasswordLoginStillAdmitted => false
-    HostAccessPrivilegeNotProven => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: _ } => true
+    gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: _, observed: _ } => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted => false
+    gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven => false
   }
 }
 
 
 test fn witness_publication_helper_realization_is_a_persistent_account() -> Bool {
-  match publication_helper_realization_standing(host: spark5) {
-    PersistentServiceAccount { allocation: AccountUnallocated { occurrence: o } } =>
+  match gunbc.fleet.fleet_posix_accounts.publication_helper_realization_standing(host: spark5) {
+    gunbc.fleet.fleet_posix_accounts.PersistentServiceAccount { allocation: gunbc.fleet.fleet_posix_accounts.AccountUnallocated { occurrence: o } } =>
       match o.principal {
-        FleetAccountPublicationHelper => true
+        gunbc.fleet.fleet_posix_accounts.FleetAccountPublicationHelper => true
         _ => false
       }
-    PersistentServiceAccount { allocation: _ } => false
-    ServicePrincipalRealizationUnselected => false
-    DynamicServicePrincipal { supervisor: _ } => false
+    gunbc.fleet.fleet_posix_accounts.PersistentServiceAccount { allocation: _ } => false
+    gunbc.fleet.fleet_posix_accounts.ServicePrincipalRealizationUnselected => false
+    gunbc.fleet.fleet_posix_accounts.DynamicServicePrincipal { supervisor: _ } => false
   }
 }

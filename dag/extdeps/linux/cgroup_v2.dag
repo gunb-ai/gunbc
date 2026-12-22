@@ -1,37 +1,31 @@
 module extdeps.linux.cgroup_v2
 
-import std.types { Bool, NonEmptyStr, Unit, Int, List }
-import std.algebra { trim }
-import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/cgroup-v2.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.cgroup_v2",
       decl_name: "linux.CgroupV2",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data cgroup_v2_mount_point: NonEmptyStr = "/sys/fs/cgroup"
+data cgroup_v2_mount_point: std.types.NonEmptyStr = "/sys/fs/cgroup"
 
 service linux.CgroupV2 {
   operation ListChildCgroups {
     requires none
-    input { cgroup_path: NonEmptyStr }
+    input { cgroup_path: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -47,7 +41,7 @@ service linux.CgroupV2 {
 
   operation ReadInterfaceFile {
     requires none
-    input { file_path: NonEmptyStr }
+    input { file_path: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -62,7 +56,7 @@ service linux.CgroupV2 {
   }
   operation PathIsDirectory {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -81,7 +75,7 @@ service linux.CgroupV2 {
 
   operation ReadEvents {
     requires none
-    input { events_path: NonEmptyStr }
+    input { events_path: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -100,8 +94,8 @@ service linux.CgroupV2 {
   }
 }
 
-data cgroup_v2_events_interface_file: NonEmptyStr = "cgroup.events"
-data cgroup_v2_events_populated_key: NonEmptyStr = "populated"
+data cgroup_v2_events_interface_file: std.types.NonEmptyStr = "cgroup.events"
+data cgroup_v2_events_populated_key: std.types.NonEmptyStr = "populated"
 
 type CgroupEventsDecoding
   = CgroupEventsDecoded { populated: Bool }
@@ -119,7 +113,7 @@ type CgroupEventsLineScan {
 }
 
 fn cgroup_events_populated_line(line: String) -> CgroupEventsLineReading {
-  let scan = fold(split(s: trim(s: line), delimiter: " "), init: CgroupEventsLineScan { seen: 0, key_matches: false, value: "" }, f: (acc, w) =>
+  let scan = fold(split(s: std.algebra.trim(s: line), delimiter: " "), init: CgroupEventsLineScan { seen: 0, key_matches: false, value: "" }, f: (acc, w) =>
     if w == "" {
       acc
     } else if acc.seen == 0 {
@@ -179,36 +173,36 @@ fn decode_cgroup_events_populated(body: String) -> CgroupEventsDecoding {
   }
 }
 
-fn cgroup_v2_child_path(parent: NonEmptyStr, child: NonEmptyStr) -> NonEmptyStr {
-  concat(parent as String, "/", child as String) as NonEmptyStr
+fn cgroup_v2_child_path(parent: std.types.NonEmptyStr, child: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(parent as String, "/", child as String) as std.types.NonEmptyStr
 }
 
-fn cgroup_v2_events_path(cgroup_path: NonEmptyStr) -> NonEmptyStr {
+fn cgroup_v2_events_path(cgroup_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_events_interface_file)
 }
 
-fn kernel_provides_cgroup_v2(kernel: KernelFamily) -> Bool {
+fn kernel_provides_cgroup_v2(kernel: std.os.types.KernelFamily) -> Bool {
   match kernel {
-    Linux => true
-    LinuxGuestOnWindows => true
-    Darwin => false
-    WindowsNt => false
+    std.os.types.Linux => true
+    std.os.types.LinuxGuestOnWindows => true
+    std.os.types.Darwin => false
+    std.os.types.WindowsNt => false
   }
 }
 
-data cgroup_v2_kill_interface_file: NonEmptyStr = "cgroup.kill"
+data cgroup_v2_kill_interface_file: std.types.NonEmptyStr = "cgroup.kill"
 
 data cgroup_v2_kill_trigger_value: String = "1"
 
-fn cgroup_v2_kill_path(cgroup_path: NonEmptyStr) -> NonEmptyStr {
+fn cgroup_v2_kill_path(cgroup_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_kill_interface_file)
 }
 
-data cgroup_v2_procs_interface_file: NonEmptyStr = "cgroup.procs"
+data cgroup_v2_procs_interface_file: std.types.NonEmptyStr = "cgroup.procs"
 
-fn decode_cgroup_procs(body: String) -> List<Int> {
-  fold(split(s: body, delimiter: "\n"), init: [] as List<Int>, f: (acc, line) =>
-    match parse_int(s: trim(s: line)) {
+fn decode_cgroup_procs(body: String) -> std.types.List<Int> {
+  fold(split(s: body, delimiter: "\n"), init: [] as std.types.List<Int>, f: (acc, line) =>
+    match parse_int(s: std.algebra.trim(s: line)) {
       Absent => acc
       Present { value: pid } => concat(acc, [pid])
     })

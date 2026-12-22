@@ -1,16 +1,12 @@
 module test.claim.fabric.fabric_storage_seal_witness
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: hostile), control: gunbc.compile_census_probe.total_blocking_census(source: safe), holds: holds)
 }
 
 data workspace_allocation_literal: String = "module probe_workspace_allocation_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceAllocationStore {\n  WorkspaceAllocationStore { binding: b }\n}\n"
@@ -85,143 +81,143 @@ data local_files_store_path: String = "module probe_local_files_store_path\nimpo
 
 data local_files_baseline: String = "module probe_local_files_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_forged_workspace_allocation_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_allocation_literal, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_allocation_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_allocation_literal, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_allocation_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_allocation_cast, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_allocation_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_allocation_cast, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_allocation_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_allocation_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_allocation_lawful, safe: workspace_allocation_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_allocation_lawful, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_allocation_lawful, subject: "WorkspaceAllocationStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_workspace_metrics_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_metrics_literal, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_metrics_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_metrics_literal, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_metrics_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_metrics_cast, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_metrics_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_metrics_cast, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_metrics_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_metrics_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_metrics_lawful, safe: workspace_metrics_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_metrics_lawful, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_metrics_lawful, subject: "WorkspaceMetricsStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_workspace_milestone_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_milestone_literal, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_milestone_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_milestone_literal, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_milestone_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_milestone_cast, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_milestone_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_milestone_cast, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_milestone_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_milestone_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_milestone_lawful, safe: workspace_milestone_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_milestone_lawful, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_milestone_lawful, subject: "WorkspaceMilestoneStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_workspace_release_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_release_literal, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_release_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_release_literal, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_release_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_release_cast, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_release_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_release_cast, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_release_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_release_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_release_lawful, safe: workspace_release_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_release_lawful, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_release_lawful, subject: "WorkspaceReleaseStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_workspace_acquisition_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_acquisition_literal, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_acquisition_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_acquisition_literal, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_acquisition_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_acquisition_cast, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_acquisition_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_acquisition_cast, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_acquisition_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_acquisition_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_acquisition_lawful, safe: workspace_acquisition_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_acquisition_lawful, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_acquisition_lawful, subject: "WorkspaceAcquisitionStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_workspace_gateway_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_gateway_literal, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_gateway_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_gateway_literal, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_workspace_gateway_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: workspace_gateway_cast, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_workspace_gateway_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_gateway_cast, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_workspace_gateway_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_workspace_gateway_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: workspace_gateway_lawful, safe: workspace_gateway_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: workspace_gateway_lawful, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: workspace_gateway_lawful, subject: "WorkspaceGatewayStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn a_forged_tailnet_door_cutover_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: tailnet_door_cutover_literal, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_tailnet_door_cutover_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: tailnet_door_cutover_literal, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_tailnet_door_cutover_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: tailnet_door_cutover_cast, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_tailnet_door_cutover_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: tailnet_door_cutover_cast, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_tailnet_door_cutover_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_tailnet_door_cutover_mint_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: tailnet_door_cutover_lawful, safe: tailnet_door_cutover_baseline, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: tailnet_door_cutover_lawful, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: tailnet_door_cutover_lawful, subject: "TailnetDoorCutoverStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn the_same_record_without_the_seal_is_constructed() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: file_root_unsealed_analogue, subject: "OpsAnalogue"), holds: fn(n) { n == 0 }))
+test fn the_same_record_without_the_seal_is_constructed() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: file_root_unsealed_analogue, subject: "OpsAnalogue"), holds: fn(n) { n == 0 }))
 }
 
-test fn a_forged_file_root_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: file_root_literal, subject: "FabricStorageOperations"), holds: fn(n) { n == 1 }))
+test fn a_forged_file_root_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: file_root_literal, subject: "FabricStorageOperations"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_file_root_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: file_root_cast, subject: "FabricStorageOperations"), holds: fn(n) { n == 1 }))
+test fn a_forged_file_root_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: file_root_cast, subject: "FabricStorageOperations"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_deleted_path_mint_is_no_longer_reachable_from_any_module() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: file_root_path_mint, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
+test fn the_deleted_path_mint_is_no_longer_reachable_from_any_module() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: file_root_path_mint, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_fabric_store_mint_is_reachable() -> ProcessExit {
-  census_exit(blocking_delta(hostile: file_root_lawful_mint, safe: file_root_baseline, holds: fn(n) { n <= 0 }))
+test fn the_lawful_fabric_store_mint_is_reachable() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: file_root_lawful_mint, safe: file_root_baseline, holds: fn(n) { n <= 0 }))
 }
 
-test fn the_local_files_binding_no_longer_takes_a_path_mint() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: local_files_store_path, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
+test fn the_local_files_binding_no_longer_takes_a_path_mint() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: local_files_store_path, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_root"), holds: fn(n) { n == 1 }))
 }
 
 data put_fold_import: String = "module probe_put_fold_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_put_from_create }\nfn f() -> Int {\n  1\n}\n"
 
 data put_lawful_import: String = "module probe_put_lawful_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_put }\nfn f() -> Int {\n  1\n}\n"
 
-test fn the_outcome_taking_put_fold_is_not_exported() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: put_fold_import, wanted_class: "MissingExport", wanted_subject: "fabric_storage_put_from_create"), holds: fn(n) { n == 1 }))
+test fn the_outcome_taking_put_fold_is_not_exported() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: put_fold_import, wanted_class: "MissingExport", wanted_subject: "fabric_storage_put_from_create"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_lawful_put_is_exported() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: put_lawful_import, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_put"), holds: fn(n) { n == 0 }))
+test fn the_lawful_put_is_exported() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: put_lawful_import, wanted_class: "MissingExport", wanted_subject: "fabric_storage_file_put"), holds: fn(n) { n == 0 }))
 }

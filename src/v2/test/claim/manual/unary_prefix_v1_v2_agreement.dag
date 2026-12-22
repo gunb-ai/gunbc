@@ -1,12 +1,7 @@
 module v2.test.claim.manual.unary_prefix_v1_v2_agreement
 
-import std.types { Bool, Int, String, List }
-import std.optional { Absent, Present }
-import std.process { ProcessExit, exit_failure, ExitSuccess }
-import v2.test.claim.manual.unary_prefix_v1_canon_lib { v1_canon }
-import v2.test.claim.manual.unary_prefix_v2_canon_lib { v2_canon }
 
-data agreement_arms: List<String> = [
+data agreement_arms: std.types.List<String> = [
   "-1 - 2",
   "-(1 - 2)",
   "-a + b",
@@ -80,8 +75,8 @@ fn agreement_expected(body: String) -> String {
 }
 
 fn agreement_line(body: String) -> String {
-  let v1 = v1_canon(body: body)
-  let native_result = v2_canon(body: body)
+  let v1 = v2.test.claim.manual.unary_prefix_v1_canon_lib.v1_canon(body: body)
+  let native_result = v2.test.claim.manual.unary_prefix_v2_canon_lib.v2_canon(body: body)
   let want = agreement_expected(body: body)
   let verdict =
     if v1 == native_result && v1 == want { "OK" }
@@ -91,18 +86,18 @@ fn agreement_line(body: String) -> String {
 }
 
 fn agreement_is_right(body: String) -> Bool {
-  let v1 = v1_canon(body: body)
-  let native_result = v2_canon(body: body)
+  let v1 = v2.test.claim.manual.unary_prefix_v1_canon_lib.v1_canon(body: body)
+  let native_result = v2.test.claim.manual.unary_prefix_v2_canon_lib.v2_canon(body: body)
   let want = agreement_expected(body: body)
   v1 == native_result && v1 == want
 }
 
-test fn unary_prefix_v1_v2_agreement_reports() -> ProcessExit {
+test fn unary_prefix_v1_v2_agreement_reports() -> std.process.ProcessExit {
   let bad = agreement_arms |> filter(b => !agreement_is_right(body: b))
   let lines = agreement_arms |> map(b => agreement_line(body: b)) |> join(separator: "\n")
   if (bad |> count) > 0 {
-    exit_failure(reason: concat("unary-prefix v1-vs-v2 agreement: ", to_string(value: bad |> count), " arm(s) refused to agree on the expected nesting\n", lines))
+    std.process.exit_failure(reason: concat("unary-prefix v1-vs-v2 agreement: ", to_string(value: bad |> count), " arm(s) refused to agree on the expected nesting\n", lines))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }

@@ -1,74 +1,58 @@
 module product.spatial_projection
 
-import std.types { Bool, List }
-import std.integer { Int }
-import std.affine_space { Point3, point3,
-  signed_frame_component_count
-}
-import std.orthogonal_geometry { loop2_vertices, prism3_low, prism3_high }
-import std.orthogonal_topology { EnclosedSpace, space_shell, shell_prism, space_footprint, space_frame }
-import std.planar_projection {
-  ProjectionView, ViewPoint2, ProjectionRefusal,
-  ProjectionReady, ProjectionRefused,
-  project_point, projection_depth,
-}
-import product.placement_supply { RoomIdentity }
-import product.spatial_world { World, PlacedSpace, world_rooms }
-import std.optional { Present, Absent }
-import std.algebra { Cons, Empty }
 
 type SceneRefusal
-  = SceneProjectionRefused { cause: ProjectionRefusal }
-  | DepthOrderAmbiguous { nearer_candidate: RoomIdentity, farther_candidate: RoomIdentity }
+  = SceneProjectionRefused { cause: std.planar_projection.ProjectionRefusal }
+  | DepthOrderAmbiguous { nearer_candidate: product.placement_supply.RoomIdentity, farther_candidate: product.placement_supply.RoomIdentity }
 
 type SceneConstruction<T>
   = SceneReady { value: T }
   | SceneRefused { cause: SceneRefusal }
 
 type ProjectedRoom {
-  identity: RoomIdentity
-  corner_images: List<ViewPoint2>
+  identity: product.placement_supply.RoomIdentity
+  corner_images: std.types.List<std.planar_projection.ViewPoint2>
   nearest: Int
   farthest: Int
 }
 
 type ProjectedScene sole_constructor {
-  view: ProjectionView
-  rooms: List<ProjectedRoom>
+  view: std.planar_projection.ProjectionView
+  rooms: std.types.List<ProjectedRoom>
 }
 
-fn space_corners(s: EnclosedSpace) -> List<Point3> {
-  let prism = shell_prism(s: space_shell(s: s))
-  let low = signed_frame_component_count(c: prism3_low(p: prism))
-  let high = signed_frame_component_count(c: prism3_high(p: prism))
-  let frame = space_frame(s: s)
-  fold(loop2_vertices(l: space_footprint(s: s)), init: [], f: (acc, v) =>
+fn space_corners(s: std.orthogonal_topology.EnclosedSpace) -> std.types.List<std.affine_space.Point3> {
+  let prism = std.orthogonal_topology.shell_prism(s: std.orthogonal_topology.space_shell(s: s))
+  let low = std.affine_space.signed_frame_component_count(c: std.orthogonal_geometry.prism3_low(p: prism))
+  let high = std.affine_space.signed_frame_component_count(c: std.orthogonal_geometry.prism3_high(p: prism))
+  let frame = std.orthogonal_topology.space_frame(s: s)
+  fold(std.orthogonal_geometry.loop2_vertices(l: std.orthogonal_topology.space_footprint(s: s)), init: [], f: (acc, v) =>
     concat(acc, [
-      point3(frame: frame, x: signed_frame_component_count(c: v.x), y: signed_frame_component_count(c: v.y), z: low),
-      point3(frame: frame, x: signed_frame_component_count(c: v.x), y: signed_frame_component_count(c: v.y), z: high),
+      std.affine_space.point3(frame: frame, x: std.affine_space.signed_frame_component_count(c: v.x), y: std.affine_space.signed_frame_component_count(c: v.y), z: low),
+      std.affine_space.point3(frame: frame, x: std.affine_space.signed_frame_component_count(c: v.x), y: std.affine_space.signed_frame_component_count(c: v.y), z: high),
     ]))
 }
 
 type CornerAcc {
-  images: List<ViewPoint2>
+  images: std.types.List<std.planar_projection.ViewPoint2>
   nearest: Int
   farthest: Int
   started: Bool
   refusal: SceneRefusal?
 }
 
-fn accumulate_corner(acc: CornerAcc, v: ProjectionView, p: Point3) -> CornerAcc {
+fn accumulate_corner(acc: CornerAcc, v: std.planar_projection.ProjectionView, p: std.affine_space.Point3) -> CornerAcc {
   match acc.refusal {
-    Present { value: r } => CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: Present { value: r } }
-    Absent =>
-      match project_point(v: v, p: p) {
-        ProjectionRefused { cause: c } =>
-          CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: Present { value: SceneProjectionRefused { cause: c } } }
-        ProjectionReady { value: image } =>
-          match projection_depth(v: v, p: p) {
-            ProjectionRefused { cause: c } =>
-              CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: Present { value: SceneProjectionRefused { cause: c } } }
-            ProjectionReady { value: d } =>
+    std.optional.Present { value: r } => CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: std.optional.Present { value: r } }
+    std.optional.Absent =>
+      match std.planar_projection.project_point(v: v, p: p) {
+        std.planar_projection.ProjectionRefused { cause: c } =>
+          CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: std.optional.Present { value: SceneProjectionRefused { cause: c } } }
+        std.planar_projection.ProjectionReady { value: image } =>
+          match std.planar_projection.projection_depth(v: v, p: p) {
+            std.planar_projection.ProjectionRefused { cause: c } =>
+              CornerAcc { images: acc.images, nearest: acc.nearest, farthest: acc.farthest, started: acc.started, refusal: std.optional.Present { value: SceneProjectionRefused { cause: c } } }
+            std.planar_projection.ProjectionReady { value: d } =>
               if !acc.started {
                 CornerAcc { images: concat(acc.images, [image]), nearest: d, farthest: d, started: true, refusal: none }
               } else {
@@ -85,38 +69,38 @@ fn accumulate_corner(acc: CornerAcc, v: ProjectionView, p: Point3) -> CornerAcc 
   }
 }
 
-fn project_room(v: ProjectionView, r: PlacedSpace) -> SceneConstruction<ProjectedRoom> {
+fn project_room(v: std.planar_projection.ProjectionView, r: product.spatial_world.PlacedSpace) -> SceneConstruction<ProjectedRoom> {
   let acc = fold(space_corners(s: r.space), init: CornerAcc { images: [], nearest: 0, farthest: 0, started: false, refusal: none }, f: (a, p) =>
     accumulate_corner(acc: a, v: v, p: p))
   match acc.refusal {
-    Present { value: c } => SceneRefused { cause: c }
-    Absent => SceneReady { value: ProjectedRoom { identity: r.identity, corner_images: acc.images, nearest: acc.nearest, farthest: acc.farthest } }
+    std.optional.Present { value: c } => SceneRefused { cause: c }
+    std.optional.Absent => SceneReady { value: ProjectedRoom { identity: r.identity, corner_images: acc.images, nearest: acc.nearest, farthest: acc.farthest } }
   }
 }
 
 type SceneAcc {
-  rooms: List<ProjectedRoom>
+  rooms: std.types.List<ProjectedRoom>
   refusal: SceneRefusal?
 }
 
-fn project_world(w: World, v: ProjectionView) -> SceneConstruction<ProjectedScene> {
-  let acc = fold(world_rooms(w: w), init: SceneAcc { rooms: [], refusal: none }, f: (a, r) =>
+fn project_world(w: product.spatial_world.World, v: std.planar_projection.ProjectionView) -> SceneConstruction<ProjectedScene> {
+  let acc = fold(product.spatial_world.world_rooms(w: w), init: SceneAcc { rooms: [], refusal: none }, f: (a, r) =>
     match a.refusal {
-      Present { value: c } => SceneAcc { rooms: a.rooms, refusal: Present { value: c } }
-      Absent =>
+      std.optional.Present { value: c } => SceneAcc { rooms: a.rooms, refusal: std.optional.Present { value: c } }
+      std.optional.Absent =>
         match project_room(v: v, r: r) {
-          SceneRefused { cause: c } => SceneAcc { rooms: a.rooms, refusal: Present { value: c } }
+          SceneRefused { cause: c } => SceneAcc { rooms: a.rooms, refusal: std.optional.Present { value: c } }
           SceneReady { value: pr } => SceneAcc { rooms: concat(a.rooms, [pr]), refusal: none }
         }
     })
   match acc.refusal {
-    Present { value: c } => SceneRefused { cause: c }
-    Absent => SceneReady { value: ProjectedScene { view: v, rooms: acc.rooms } }
+    std.optional.Present { value: c } => SceneRefused { cause: c }
+    std.optional.Absent => SceneReady { value: ProjectedScene { view: v, rooms: acc.rooms } }
   }
 }
 
-fn scene_rooms(s: ProjectedScene) -> List<ProjectedRoom> { s.rooms }
-fn scene_view(s: ProjectedScene) -> ProjectionView { s.view }
+fn scene_rooms(s: ProjectedScene) -> std.types.List<ProjectedRoom> { s.rooms }
+fn scene_view(s: ProjectedScene) -> std.planar_projection.ProjectionView { s.view }
 
 type PageBox {
   min_u: Int
@@ -163,20 +147,20 @@ fn rooms_contend(a: ProjectedRoom, b: ProjectedRoom) -> Bool {
 }
 
 type ContentionScan {
-  seen: List<ProjectedRoom>
+  seen: std.types.List<ProjectedRoom>
   refusal: SceneRefusal?
 }
 
 fn scan_against_seen(acc: ContentionScan, r: ProjectedRoom) -> ContentionScan {
   match acc.refusal {
-    Present { value: c } => ContentionScan { seen: acc.seen, refusal: Present { value: c } }
-    Absent =>
+    std.optional.Present { value: c } => ContentionScan { seen: acc.seen, refusal: std.optional.Present { value: c } }
+    std.optional.Absent =>
       let hit = fold(acc.seen, init: none, f: (found, other) =>
         match found {
-          Present { value: c } => Present { value: c }
-          Absent =>
+          std.optional.Present { value: c } => std.optional.Present { value: c }
+          std.optional.Absent =>
             if rooms_contend(a: other, b: r) {
-              Present {
+              std.optional.Present {
                 value: if r.farthest < other.farthest {
                   DepthOrderAmbiguous { nearer_candidate: r.identity, farther_candidate: other.identity }
                 } else {
@@ -188,18 +172,18 @@ fn scan_against_seen(acc: ContentionScan, r: ProjectedRoom) -> ContentionScan {
             }
         })
       match hit {
-        Present { value: c } => ContentionScan { seen: acc.seen, refusal: Present { value: c } }
-        Absent => ContentionScan { seen: concat(acc.seen, [r]), refusal: none }
+        std.optional.Present { value: c } => ContentionScan { seen: acc.seen, refusal: std.optional.Present { value: c } }
+        std.optional.Absent => ContentionScan { seen: concat(acc.seen, [r]), refusal: none }
       }
   }
 }
 
 type InsertAcc {
-  out: List<ProjectedRoom>
+  out: std.types.List<ProjectedRoom>
   placed: Bool
 }
 
-fn insert_farthest_first(sorted: List<ProjectedRoom>, r: ProjectedRoom) -> List<ProjectedRoom> {
+fn insert_farthest_first(sorted: std.types.List<ProjectedRoom>, r: ProjectedRoom) -> std.types.List<ProjectedRoom> {
   let acc = fold(sorted, init: InsertAcc { out: no_rooms(), placed: false }, f: (a, cur) =>
     if !a.placed && r.farthest > cur.farthest {
       InsertAcc { out: concat(a.out, [r, cur]), placed: true }
@@ -209,13 +193,13 @@ fn insert_farthest_first(sorted: List<ProjectedRoom>, r: ProjectedRoom) -> List<
   if acc.placed { acc.out } else { concat(acc.out, [r]) }
 }
 
-fn no_rooms() -> List<ProjectedRoom> { [] }
+fn no_rooms() -> std.types.List<ProjectedRoom> { [] }
 
-fn painter_order(s: ProjectedScene) -> SceneConstruction<List<ProjectedRoom>> {
+fn painter_order(s: ProjectedScene) -> SceneConstruction<std.types.List<ProjectedRoom>> {
   let scanned = fold(s.rooms, init: ContentionScan { seen: [], refusal: none }, f: (acc, r) =>
     scan_against_seen(acc: acc, r: r))
   match scanned.refusal {
-    Present { value: c } => SceneRefused { cause: c }
-    Absent => SceneReady { value: fold(s.rooms, init: no_rooms(), f: (sorted, r) => insert_farthest_first(sorted: sorted, r: r)) }
+    std.optional.Present { value: c } => SceneRefused { cause: c }
+    std.optional.Absent => SceneReady { value: fold(s.rooms, init: no_rooms(), f: (sorted, r) => insert_farthest_first(sorted: sorted, r: r)) }
   }
 }

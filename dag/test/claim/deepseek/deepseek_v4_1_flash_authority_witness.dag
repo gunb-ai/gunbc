@@ -1,100 +1,58 @@
 module test.claim.deepseek.deepseek_v4_1_flash_authority_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.measure { token_count, token_count_value, token_count_remaining_in_window, byte_size_count, byte_size }
-import std.roster_frontier {
-  FrontierRow,
-  frontier_rows_well_formed, frontier_rows_keyed_roster_build, frontier_path_subjects,
-  fold_frontier_expiry, frontier_expiry_clean, concat_frontier_row_groups,
-}
-import std.keyed_roster { KeyedRosterBuilt, KeyedRosterBuildDuplicateKey }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_display_key }
-import extdeps.huggingface.hub { hub_blob_url, hub_repo_tree_api_url, hub_repo_https_uri }
-import extdeps.uri { uri_wire }
-import extdeps.deepseek.deepseek_v4_1_flash {
-  deepseek_v4_1_flash_weight_manifest, deepseek_v4_1_flash_published_file,
-  deepseek_v4_1_flash_engram_shard_1, deepseek_v4_1_flash_engram_shard_14,
-  deepseek_v4_1_flash_published_manifest_text, deepseek_v4_1_flash_published_file_row, deepseek_v4_1_flash_tokenizer_role_row,
-  deepseek_v4_1_flash_admit_weight_manifest, deepseek_v4_1_flash_weight_manifest_standing, WeightManifestAdmitted, WeightManifestRefused,
-  deepseek_v4_1_flash_index_reading, deepseek_v4_1_flash_index_reading_of, deepseek_v4_1_flash_safetensors_index_file, deepseek_v4_1_flash_safetensors_shard_count, deepseek_v4_1_flash_shard_path,
-  deepseek_v4_1_flash_admit_tokenizer_population, deepseek_v4_1_flash_tokenizer_standing, deepseek_v4_1_flash_tokenizer_roles, deepseek_v4_1_flash_tokenizer_required_roles,
-  TokenizerPopulationAdmitted, TokenizerPopulationRefused, TokenizerVocabulary, TokenizerPromptEncoding, TokenizerSpecialTokens, TokenizerGenerationDefaults, RoleNotConsumedByRuntime, RoleNoSeparateFile, RolePublishedFile,
-  deepseek_v4_1_flash_tokenizer_json_file,
-  deepseek_v4_1_flash_hub_repo, deepseek_v4_1_flash_revision,
-  deepseek_v4_1_flash_encoder_path, deepseek_v4_1_flash_config_path,
-  deepseek_v4_1_flash_license_path, deepseek_v4_1_flash_license_spdx,
-  extdeps_external_authority_anchor,
-  deepseek_v4_1_flash_context_length, deepseek_v4_1_flash_yarn_scaled_positions,
-  deepseek_v4_1_flash_frontier, deepseek_v4_1_flash_frontier_dsv41_1,
-  deepseek_v4_1_flash_frontier_dsv41_2, deepseek_v4_1_flash_frontier_harness_wire,
-  deepseek_v4_1_flash_frontier_dsv41_10,
-  deepseek_v4_1_flash_safetensors_payload_footprint, deepseek_v4_1_flash_safetensors_payload_total,
-  deepseek_v4_1_flash_safetensors_index_total_size, deepseek_v4_1_flash_safetensors_tree_file_bytes,
-  DeepseekV41EncoderChat, DeepseekV41EncoderThinking,
-  DeepseekV41EffortLow, DeepseekV41EffortHigh, DeepseekV41EffortMax,
-  deepseek_v4_1_flash_encoder_prefill, deepseek_v4_1_flash_thinking_start_token,
-  deepseek_v4_1_flash_thinking_end_token, deepseek_v4_1_flash_named_effort_budget,
-  deepseek_v4_1_flash_named_effort_wire, deepseek_v4_1_flash_default_named_effort,
-  deepseek_v4_1_flash_budget_is_admissible, deepseek_v4_1_flash_effort_is_rendered,
-  deepseek_v4_1_flash_effort_preamble, deepseek_v4_1_flash_system_token,
-  deepseek_v4_1_flash_engram, deepseek_v4_1_flash_kv_source_layer_ids,
-  deepseek_v4_1_flash_dspark_target_layer_ids,
-  deepseek_v4_1_flash_dsml_tool_calls_block_name, deepseek_v4_1_flash_dsml_tool_calls_open,
-  deepseek_v4_1_flash_dsml_token,
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn encoder_and_config_blob_urls_are_the_hub_shape_at_this_pin() -> Bool {
-  let enc = hub_blob_url(repo: deepseek_v4_1_flash_hub_repo, revision: deepseek_v4_1_flash_revision, path_in_repo: deepseek_v4_1_flash_encoder_path)
-  let cfg = hub_blob_url(repo: deepseek_v4_1_flash_hub_repo, revision: deepseek_v4_1_flash_revision, path_in_repo: deepseek_v4_1_flash_config_path)
-  let lic = hub_blob_url(repo: deepseek_v4_1_flash_hub_repo, revision: deepseek_v4_1_flash_revision, path_in_repo: deepseek_v4_1_flash_license_path)
-  let tree = hub_repo_tree_api_url(repo: deepseek_v4_1_flash_hub_repo, revision: deepseek_v4_1_flash_revision)
+  let enc = extdeps.huggingface.hub.hub_blob_url(repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_hub_repo, revision: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_revision, path_in_repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_encoder_path)
+  let cfg = extdeps.huggingface.hub.hub_blob_url(repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_hub_repo, revision: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_revision, path_in_repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_config_path)
+  let lic = extdeps.huggingface.hub.hub_blob_url(repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_hub_repo, revision: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_revision, path_in_repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_license_path)
+  let tree = extdeps.huggingface.hub.hub_repo_tree_api_url(repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_hub_repo, revision: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_revision)
   (enc as String) == "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/dba1be0a40aa45a94ad051997016db3960a90277/encoding/encoding.py"
     && (cfg as String) == "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/dba1be0a40aa45a94ad051997016db3960a90277/config.json"
     && (lic as String) == "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/dba1be0a40aa45a94ad051997016db3960a90277/LICENSE"
-    && (deepseek_v4_1_flash_license_spdx as String) == "MIT"
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_license_spdx as String) == "MIT"
     && (tree as String) == "https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash/tree/dba1be0a40aa45a94ad051997016db3960a90277?recursive=1"
-    && (uri_wire(uri: hub_repo_https_uri(repo: deepseek_v4_1_flash_hub_repo)) as String)
-      == (uri_wire(uri: extdeps_external_authority_anchor.uri) as String)
+    && (extdeps.uri.uri_wire(uri: extdeps.huggingface.hub.hub_repo_https_uri(repo: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_hub_repo)) as String)
+      == (extdeps.uri.uri_wire(uri: extdeps.deepseek.deepseek_v4_1_flash.extdeps_external_authority_anchor.uri) as String)
 }
 
 test fn yarn_factor_reproduces_the_scaled_window() -> Bool {
-  token_count_value(t: deepseek_v4_1_flash_yarn_scaled_positions())
-    == token_count_value(t: deepseek_v4_1_flash_context_length)
+  std.measure.token_count_value(t: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_yarn_scaled_positions())
+    == std.measure.token_count_value(t: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_context_length)
 }
 
 test fn remaining_window_saturates_at_zero() -> Bool {
-  let window = token_count(count: 100)
-  let used_thirty = token_count(count: 30)
-  token_count_value(t: token_count_remaining_in_window(window: window, used: used_thirty)) == 70
-    && token_count_value(t: token_count_remaining_in_window(window: window, used: window)) == 0
-    && token_count_value(t: token_count_remaining_in_window(window: window, used: token_count(count: 101))) == 0
+  let window = std.measure.token_count(count: 100)
+  let used_thirty = std.measure.token_count(count: 30)
+  std.measure.token_count_value(t: std.measure.token_count_remaining_in_window(window: window, used: used_thirty)) == 70
+    && std.measure.token_count_value(t: std.measure.token_count_remaining_in_window(window: window, used: window)) == 0
+    && std.measure.token_count_value(t: std.measure.token_count_remaining_in_window(window: window, used: std.measure.token_count(count: 101))) == 0
 }
 
 fn flash_decl_key(decl_name: String) -> String {
-  declaration_ref_display_key(ref: DeclarationRef {
-    module_path: "extdeps.deepseek.deepseek_v4_1_flash" as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
-    field: WholeDeclaration,
+  std.decl_ref.declaration_ref_display_key(ref: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.deepseek.deepseek_v4_1_flash" as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
+    field: std.decl_ref.WholeDeclaration,
   })
 }
 
-fn frontier_keys_contain(rows: List<FrontierRow>, decl_name: String) -> Bool {
+fn frontier_keys_contain(rows: std.types.List<std.roster_frontier.FrontierRow>, decl_name: String) -> Bool {
   let want = flash_decl_key(decl_name: decl_name)
-  any(frontier_path_subjects(rows: rows), k => k == want)
+  any(std.roster_frontier.frontier_path_subjects(rows: rows), k => k == want)
 }
 
-data expected_flash_frontier_groups: List<List<FrontierRow>> = [
-  deepseek_v4_1_flash_frontier_dsv41_1,
-  deepseek_v4_1_flash_frontier_dsv41_2,
-  deepseek_v4_1_flash_frontier_harness_wire,
-  deepseek_v4_1_flash_frontier_dsv41_10,
+data expected_flash_frontier_groups: std.types.List<std.types.List<std.roster_frontier.FrontierRow>> = [
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_1,
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2,
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_harness_wire,
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_10,
 ]
 
-fn frontier_aggregate_covers_groups(aggregate: List<FrontierRow>, groups: List<List<FrontierRow>>) -> Bool {
-  let expected = flat_map(groups, g => frontier_path_subjects(rows: g))
-  let actual = frontier_path_subjects(rows: aggregate)
+fn frontier_aggregate_covers_groups(aggregate: std.types.List<std.roster_frontier.FrontierRow>, groups: std.types.List<std.types.List<std.roster_frontier.FrontierRow>>) -> Bool {
+  let expected = flat_map(groups, g => std.roster_frontier.frontier_path_subjects(rows: g))
+  let actual = std.roster_frontier.frontier_path_subjects(rows: aggregate)
   count(actual) == count(expected)
     && all(expected, e => any(actual, a => a == e))
     && all(actual, a => any(expected, e => e == a))
@@ -102,167 +60,167 @@ fn frontier_aggregate_covers_groups(aggregate: List<FrontierRow>, groups: List<L
 
 test fn the_flash_frontier_aggregate_is_exactly_its_declared_groups() -> Bool {
   frontier_aggregate_covers_groups(
-    aggregate: deepseek_v4_1_flash_frontier,
+    aggregate: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier,
     groups: expected_flash_frontier_groups)
 }
 
 test fn a_three_group_aggregate_is_refused() -> Bool {
   !frontier_aggregate_covers_groups(
-    aggregate: concat_frontier_row_groups(groups: [
-      deepseek_v4_1_flash_frontier_dsv41_1,
-      deepseek_v4_1_flash_frontier_dsv41_2,
-      deepseek_v4_1_flash_frontier_harness_wire,
+    aggregate: std.roster_frontier.concat_frontier_row_groups(groups: [
+      extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_1,
+      extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2,
+      extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_harness_wire,
     ]),
     groups: expected_flash_frontier_groups)
 }
 
 test fn declared_frontier_groups_are_consumed_and_partition_the_named_facts() -> Bool {
-  let expiry = fold_frontier_expiry(rows: deepseek_v4_1_flash_frontier, present_decls: [])
-  frontier_rows_well_formed(rows: deepseek_v4_1_flash_frontier_dsv41_1)
-    && frontier_rows_well_formed(rows: deepseek_v4_1_flash_frontier_dsv41_2)
-    && frontier_rows_well_formed(rows: deepseek_v4_1_flash_frontier_harness_wire)
-    && frontier_rows_well_formed(rows: deepseek_v4_1_flash_frontier_dsv41_10)
-    && match frontier_rows_keyed_roster_build(rows: deepseek_v4_1_flash_frontier) {
-      KeyedRosterBuilt { rows: _ } => true
-      KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
+  let expiry = std.roster_frontier.fold_frontier_expiry(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier, present_decls: [])
+  std.roster_frontier.frontier_rows_well_formed(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_1)
+    && std.roster_frontier.frontier_rows_well_formed(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2)
+    && std.roster_frontier.frontier_rows_well_formed(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_harness_wire)
+    && std.roster_frontier.frontier_rows_well_formed(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_10)
+    && match std.roster_frontier.frontier_rows_keyed_roster_build(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier) {
+      std.keyed_roster.KeyedRosterBuilt { rows: _ } => true
+      std.keyed_roster.KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
     }
-    && frontier_expiry_clean(report: expiry)
+    && std.roster_frontier.frontier_expiry_clean(report: expiry)
     && expiry.pending_count == 0
     && expiry.fired_still_present_count == 0
     && expiry.unbound_count != 0
-    && frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_1, decl_name: "deepseek_v4_1_flash_architecture_class")
-    && frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_engram")
-    && !frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_1, decl_name: "deepseek_v4_1_flash_engram")
-    && frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_harness_wire, decl_name: "deepseek_v4_1_flash_effort_preamble")
-    && frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_10, decl_name: "deepseek_v4_1_flash_engram_population")
-    && !frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_engram_population")
-    && frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_harness_wire, decl_name: "deepseek_v4_1_flash_system_token")
-    && !frontier_keys_contain(rows: deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_system_token")
+    && frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_1, decl_name: "deepseek_v4_1_flash_architecture_class")
+    && frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_engram")
+    && !frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_1, decl_name: "deepseek_v4_1_flash_engram")
+    && frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_harness_wire, decl_name: "deepseek_v4_1_flash_effort_preamble")
+    && frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_10, decl_name: "deepseek_v4_1_flash_engram_population")
+    && !frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_engram_population")
+    && frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_harness_wire, decl_name: "deepseek_v4_1_flash_system_token")
+    && !frontier_keys_contain(rows: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_frontier_dsv41_2, decl_name: "deepseek_v4_1_flash_system_token")
 }
 
 test fn payload_partition_sums_to_the_index_total_and_is_strictly_below_tree_file_size() -> Bool {
-  let f = deepseek_v4_1_flash_safetensors_payload_footprint
-  byte_size_count(b: deepseek_v4_1_flash_safetensors_payload_total(f: f))
-    == byte_size_count(b: deepseek_v4_1_flash_safetensors_index_total_size)
-    && byte_size_count(b: deepseek_v4_1_flash_safetensors_tree_file_bytes)
-      > byte_size_count(b: deepseek_v4_1_flash_safetensors_index_total_size)
+  let f = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_payload_footprint
+  std.measure.byte_size_count(b: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_payload_total(f: f))
+    == std.measure.byte_size_count(b: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_index_total_size)
+    && std.measure.byte_size_count(b: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_tree_file_bytes)
+      > std.measure.byte_size_count(b: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_index_total_size)
 }
 
 test fn named_effort_is_ordered_and_the_budget_interval_is_closed() -> Bool {
-  deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41EffortMax)
-      > deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41EffortHigh)
-    && deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41EffortHigh)
-      > deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41EffortLow)
-    && (deepseek_v4_1_flash_named_effort_wire(e: DeepseekV41EffortLow) as String) == "low"
-    && (deepseek_v4_1_flash_named_effort_wire(e: DeepseekV41EffortHigh) as String) == "high"
-    && (deepseek_v4_1_flash_named_effort_wire(e: DeepseekV41EffortMax) as String) == "max"
-    && deepseek_v4_1_flash_named_effort_budget(e: deepseek_v4_1_flash_default_named_effort)
-      == deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41EffortHigh)
-    && deepseek_v4_1_flash_budget_is_admissible(budget: 1)
-    && deepseek_v4_1_flash_budget_is_admissible(budget: 100)
-    && !deepseek_v4_1_flash_budget_is_admissible(budget: 0)
-    && !deepseek_v4_1_flash_budget_is_admissible(budget: 101)
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortMax)
+      > extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortHigh)
+    && extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortHigh)
+      > extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortLow)
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_wire(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortLow) as String) == "low"
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_wire(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortHigh) as String) == "high"
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_wire(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortMax) as String) == "max"
+    && extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_default_named_effort)
+      == extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_named_effort_budget(e: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EffortHigh)
+    && extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_budget_is_admissible(budget: 1)
+    && extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_budget_is_admissible(budget: 100)
+    && !extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_budget_is_admissible(budget: 0)
+    && !extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_budget_is_admissible(budget: 101)
 }
 
 test fn engram_layers_overlap_kv_source_and_not_dspark_targets() -> Bool {
-  any(deepseek_v4_1_flash_engram.layer_ids, id => any(deepseek_v4_1_flash_kv_source_layer_ids, k => k == id))
-    && !any(deepseek_v4_1_flash_engram.layer_ids, id => any(deepseek_v4_1_flash_dspark_target_layer_ids, k => k == id))
+  any(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram.layer_ids, id => any(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_kv_source_layer_ids, k => k == id))
+    && !any(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram.layer_ids, id => any(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_dspark_target_layer_ids, k => k == id))
 }
 
 test fn effort_preamble_names_the_budget_and_system_token_is_not_a_think_marker() -> Bool {
-  let high = deepseek_v4_1_flash_effort_preamble(budget: 75)
-  let low = deepseek_v4_1_flash_effort_preamble(budget: 50)
+  let high = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_effort_preamble(budget: 75)
+  let low = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_effort_preamble(budget: 50)
   high != low
     && string_contains(s: high, pattern: "75")
     && string_contains(s: high, pattern: "range 1-100")
-    && (deepseek_v4_1_flash_system_token as String) != (deepseek_v4_1_flash_thinking_start_token as String)
-    && (deepseek_v4_1_flash_system_token as String) != (deepseek_v4_1_flash_thinking_end_token as String)
-    && string_contains(s: deepseek_v4_1_flash_system_token as String, pattern: "System")
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_system_token as String) != (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_thinking_start_token as String)
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_system_token as String) != (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_thinking_end_token as String)
+    && string_contains(s: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_system_token as String, pattern: "System")
 }
 
 test fn effort_renders_only_on_thinking_at_index_zero() -> Bool {
-  deepseek_v4_1_flash_effort_is_rendered(m: DeepseekV41EncoderThinking, message_index: 0)
-    && !deepseek_v4_1_flash_effort_is_rendered(m: DeepseekV41EncoderThinking, message_index: 1)
-    && !deepseek_v4_1_flash_effort_is_rendered(m: DeepseekV41EncoderChat, message_index: 0)
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_effort_is_rendered(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderThinking, message_index: 0)
+    && !extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_effort_is_rendered(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderThinking, message_index: 1)
+    && !extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_effort_is_rendered(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderChat, message_index: 0)
 }
 
 test fn chat_prefills_the_end_token_and_thinking_the_start() -> Bool {
-  (deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderChat) as String)
-      == (deepseek_v4_1_flash_thinking_end_token as String)
-    && (deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderThinking) as String)
-      == (deepseek_v4_1_flash_thinking_start_token as String)
-    && (deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderChat) as String)
-      != (deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderThinking) as String)
+  (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_encoder_prefill(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderChat) as String)
+      == (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_thinking_end_token as String)
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_encoder_prefill(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderThinking) as String)
+      == (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_thinking_start_token as String)
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_encoder_prefill(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderChat) as String)
+      != (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_encoder_prefill(m: extdeps.deepseek.deepseek_v4_1_flash.DeepseekV41EncoderThinking) as String)
 }
 
 test fn dsml_block_name_is_the_encoder_leading_space_not_v4_tool_calls() -> Bool {
-  (deepseek_v4_1_flash_dsml_tool_calls_block_name as String).starts_with(" ")
-    && !(deepseek_v4_1_flash_dsml_tool_calls_block_name as String).contains("tool_calls")
-    && string_contains(s: deepseek_v4_1_flash_dsml_tool_calls_open(), pattern: deepseek_v4_1_flash_dsml_token as String)
+  (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_dsml_tool_calls_block_name as String).starts_with(" ")
+    && !(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_dsml_tool_calls_block_name as String).contains("tool_calls")
+    && string_contains(s: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_dsml_tool_calls_open(), pattern: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_dsml_token as String)
 }
 
 test fn the_weight_manifest_admits_exactly_the_48_shards_and_refuses_a_same_size_duplicate() -> Bool {
-  let rows = deepseek_v4_1_flash_weight_manifest
-  let admitted = match deepseek_v4_1_flash_weight_manifest_standing() {
-    WeightManifestAdmitted { files: fs, index: ix, canonical_text: t } =>
+  let rows = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_weight_manifest
+  let admitted = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_weight_manifest_standing() {
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestAdmitted { files: fs, index: ix, canonical_text: t } =>
       length(fs) == 48
         && (match first(fs) { Present { value: f } => (f.path as String) == "model-00001-of-00048.safetensors"  Absent => false })
         && (ix.path as String) == "model.safetensors.index.json"
-        && t == deepseek_v4_1_flash_published_manifest_text(rows: concat([ix], reverse(rows)))
-        && t != deepseek_v4_1_flash_published_manifest_text(rows: rows)
-    WeightManifestRefused { defects: _ } => false
+        && t == extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_manifest_text(rows: concat([ix], reverse(rows)))
+        && t != extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_manifest_text(rows: rows)
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestRefused { defects: _ } => false
   }
-  let owners = (match deepseek_v4_1_flash_published_file(path: deepseek_v4_1_flash_engram_shard_1.file.path) { Present { value: f } => (f.sha256.hex as String) == (deepseek_v4_1_flash_engram_shard_1.sha256.hex as String)  Absent => false })
-    && (match deepseek_v4_1_flash_published_file(path: deepseek_v4_1_flash_engram_shard_14.file.path) { Present { value: f } => (f.sha256.hex as String) == (deepseek_v4_1_flash_engram_shard_14.sha256.hex as String)  Absent => false })
+  let owners = (match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_file(path: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_1.file.path) { Present { value: f } => (f.sha256.hex as String) == (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_1.sha256.hex as String)  Absent => false })
+    && (match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_file(path: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_14.file.path) { Present { value: f } => (f.sha256.hex as String) == (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_14.sha256.hex as String)  Absent => false })
   let row3 = rows |> skip(n: 2) |> take(n: 1)
   let swapped = concat(rows |> take(n: 3), concat(row3, rows |> skip(n: 4)))
-  let same_size_duplicate = match deepseek_v4_1_flash_admit_weight_manifest(rows: swapped, index: deepseek_v4_1_flash_index_reading, shard_count: deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: deepseek_v4_1_flash_safetensors_tree_file_bytes) {
-    WeightManifestRefused { defects: d } => any(d, x => (x as String).contains("more than once: model-00003")) && any(d, x => (x as String).contains("absent: model-00004"))
-    WeightManifestAdmitted { files: _, index: _, canonical_text: _ } => false
+  let same_size_duplicate = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_weight_manifest(rows: swapped, index: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading, shard_count: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_tree_file_bytes) {
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestRefused { defects: d } => any(d, x => (x as String).contains("more than once: model-00003")) && any(d, x => (x as String).contains("absent: model-00004"))
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestAdmitted { files: _, index: _, canonical_text: _ } => false
   }
-  let foreign = match deepseek_v4_1_flash_admit_weight_manifest(rows: concat(rows |> take(n: 47), [deepseek_v4_1_flash_published_file_row(path: "model-00049-of-00048.safetensors" as NonEmptyStr, file_bytes: deepseek_v4_1_flash_engram_shard_14.file.file_bytes, sha256_hex: deepseek_v4_1_flash_engram_shard_14.sha256.hex)]), index: deepseek_v4_1_flash_index_reading, shard_count: deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: deepseek_v4_1_flash_safetensors_tree_file_bytes) {
-    WeightManifestRefused { defects: d } => any(d, x => (x as String).contains("outside the generated shard set: model-00049"))
-    WeightManifestAdmitted { files: _, index: _, canonical_text: _ } => false
+  let foreign = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_weight_manifest(rows: concat(rows |> take(n: 47), [extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_file_row(path: "model-00049-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_14.file.file_bytes, sha256_hex: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shard_14.sha256.hex)]), index: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading, shard_count: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_tree_file_bytes) {
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestRefused { defects: d } => any(d, x => (x as String).contains("outside the generated shard set: model-00049"))
+    extdeps.deepseek.deepseek_v4_1_flash.WeightManifestAdmitted { files: _, index: _, canonical_text: _ } => false
   }
-  let index_short = deepseek_v4_1_flash_index_reading_of(file: deepseek_v4_1_flash_safetensors_index_file, shard_paths: deepseek_v4_1_flash_index_reading.shard_paths |> take(n: 47))
-  let index_wide = deepseek_v4_1_flash_index_reading_of(file: deepseek_v4_1_flash_safetensors_index_file, shard_paths: concat(deepseek_v4_1_flash_index_reading.shard_paths, ["model-00049-of-00048.safetensors" as NonEmptyStr]))
-  let index_refuses = (match deepseek_v4_1_flash_admit_weight_manifest(rows: rows, index: index_short, shard_count: deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: deepseek_v4_1_flash_safetensors_tree_file_bytes) { WeightManifestRefused { defects: d } => length(d) == 1 && any(d, x => (x as String).contains("weight_map shard population"))  _ => false })
-    && (match deepseek_v4_1_flash_admit_weight_manifest(rows: rows, index: index_wide, shard_count: deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: deepseek_v4_1_flash_safetensors_tree_file_bytes) { WeightManifestRefused { defects: d } => length(d) == 1 && any(d, x => (x as String).contains("weight_map shard population"))  _ => false })
-  let text = deepseek_v4_1_flash_published_manifest_text(rows: rows)
-  let resized = map(rows, r => if (r.path as String) == "model-00002-of-00048.safetensors" { deepseek_v4_1_flash_published_file_row(path: r.path, file_bytes: byte_size(count: byte_size_count(b: r.file_bytes) + 1), sha256_hex: r.sha256.hex) } else { r })
+  let index_short = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading_of(file: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_index_file, shard_paths: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading.shard_paths |> take(n: 47))
+  let index_wide = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading_of(file: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_index_file, shard_paths: concat(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_index_reading.shard_paths, ["model-00049-of-00048.safetensors" as std.types.NonEmptyStr]))
+  let index_refuses = (match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_weight_manifest(rows: rows, index: index_short, shard_count: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_tree_file_bytes) { extdeps.deepseek.deepseek_v4_1_flash.WeightManifestRefused { defects: d } => length(d) == 1 && any(d, x => (x as String).contains("weight_map shard population"))  _ => false })
+    && (match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_weight_manifest(rows: rows, index: index_wide, shard_count: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_safetensors_tree_file_bytes) { extdeps.deepseek.deepseek_v4_1_flash.WeightManifestRefused { defects: d } => length(d) == 1 && any(d, x => (x as String).contains("weight_map shard population"))  _ => false })
+  let text = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_manifest_text(rows: rows)
+  let resized = map(rows, r => if (r.path as String) == "model-00002-of-00048.safetensors" { extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_file_row(path: r.path, file_bytes: std.measure.byte_size(count: std.measure.byte_size_count(b: r.file_bytes) + 1), sha256_hex: r.sha256.hex) } else { r })
   admitted && owners && same_size_duplicate && foreign && index_refuses
-    && text != deepseek_v4_1_flash_published_manifest_text(rows: resized)
-    && (deepseek_v4_1_flash_shard_path(index: 7, count: 48) as String) == "model-00007-of-00048.safetensors"
+    && text != extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_manifest_text(rows: resized)
+    && (extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_shard_path(index: 7, count: 48) as String) == "model-00007-of-00048.safetensors"
 }
 
 test fn the_tokenizer_role_manifest_is_the_identity_and_a_missing_role_refuses() -> Bool {
-  let rows = deepseek_v4_1_flash_tokenizer_roles
-  let admitted = match deepseek_v4_1_flash_tokenizer_standing() {
-    TokenizerPopulationAdmitted { files: fs, canonical_text: t } =>
+  let rows = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_roles
+  let admitted = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_standing() {
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: fs, canonical_text: t } =>
       length(fs) == 3
         && (match first(fs) { Present { value: f } => (f.path as String) == "encoding/encoding.py"  Absent => false })
         && t.contains("configuration published-file tokenizer_config.json 6ac8c8dc")
         && t.contains("special-tokens embedded-in tokenizer.json ")
         && t.contains("generation-defaults no-separate-file dba1be0a")
-    TokenizerPopulationRefused { defects: _ } => false
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: _ } => false
   }
-  let text = match deepseek_v4_1_flash_admit_tokenizer_population(rows: rows, required: deepseek_v4_1_flash_tokenizer_required_roles) { TokenizerPopulationAdmitted { files: _, canonical_text: t } => t  TokenizerPopulationRefused { defects: _ } => "" }
-  let reordered = match deepseek_v4_1_flash_admit_tokenizer_population(rows: reverse(rows), required: deepseek_v4_1_flash_tokenizer_required_roles) { TokenizerPopulationAdmitted { files: _, canonical_text: t } => t == text  TokenizerPopulationRefused { defects: _ } => false }
-  let special_unconsumed = concat(filter(rows, r => match r.role { TokenizerSpecialTokens => false  _ => true }), [deepseek_v4_1_flash_tokenizer_role_row(role: TokenizerSpecialTokens, carrier: RoleNotConsumedByRuntime)])
-  let moved = match deepseek_v4_1_flash_admit_tokenizer_population(rows: special_unconsumed, required: deepseek_v4_1_flash_tokenizer_required_roles) { TokenizerPopulationAdmitted { files: fs, canonical_text: t } => length(fs) == 3 && t != text  TokenizerPopulationRefused { defects: _ } => false }
-  let other_revision = concat(filter(rows, r => match r.role { TokenizerGenerationDefaults => false  _ => true }), [deepseek_v4_1_flash_tokenizer_role_row(role: TokenizerGenerationDefaults, carrier: RoleNoSeparateFile { established_at: "0000000000000000000000000000000000000000" as NonEmptyStr })])
-  let re_established = match deepseek_v4_1_flash_admit_tokenizer_population(rows: other_revision, required: deepseek_v4_1_flash_tokenizer_required_roles) { TokenizerPopulationAdmitted { files: fs, canonical_text: t } => length(fs) == 3 && t != text  TokenizerPopulationRefused { defects: _ } => false }
-  let without_vocabulary = filter(rows, r => match r.role { TokenizerVocabulary => false  _ => true })
-  let missing = match deepseek_v4_1_flash_admit_tokenizer_population(rows: without_vocabulary, required: deepseek_v4_1_flash_tokenizer_required_roles) {
-    TokenizerPopulationRefused { defects: d } => length(d) == 2 && any(d, x => (x as String).contains("without a carrier: vocabulary")) && any(d, x => (x as String).contains("embedded in a file no role publishes with that identity: tokenizer.json"))
-    TokenizerPopulationAdmitted { files: _, canonical_text: _ } => false
+  let text = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: rows, required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) { extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: _, canonical_text: t } => t  extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: _ } => "" }
+  let reordered = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: reverse(rows), required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) { extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: _, canonical_text: t } => t == text  extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: _ } => false }
+  let special_unconsumed = concat(filter(rows, r => match r.role { extdeps.deepseek.deepseek_v4_1_flash.TokenizerSpecialTokens => false  _ => true }), [extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_role_row(role: extdeps.deepseek.deepseek_v4_1_flash.TokenizerSpecialTokens, carrier: extdeps.deepseek.deepseek_v4_1_flash.RoleNotConsumedByRuntime)])
+  let moved = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: special_unconsumed, required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) { extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: fs, canonical_text: t } => length(fs) == 3 && t != text  extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: _ } => false }
+  let other_revision = concat(filter(rows, r => match r.role { extdeps.deepseek.deepseek_v4_1_flash.TokenizerGenerationDefaults => false  _ => true }), [extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_role_row(role: extdeps.deepseek.deepseek_v4_1_flash.TokenizerGenerationDefaults, carrier: extdeps.deepseek.deepseek_v4_1_flash.RoleNoSeparateFile { established_at: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr })])
+  let re_established = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: other_revision, required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) { extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: fs, canonical_text: t } => length(fs) == 3 && t != text  extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: _ } => false }
+  let without_vocabulary = filter(rows, r => match r.role { extdeps.deepseek.deepseek_v4_1_flash.TokenizerVocabulary => false  _ => true })
+  let missing = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: without_vocabulary, required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) {
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: d } => length(d) == 2 && any(d, x => (x as String).contains("without a carrier: vocabulary")) && any(d, x => (x as String).contains("embedded in a file no role publishes with that identity: tokenizer.json"))
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: _, canonical_text: _ } => false
   }
-  let tj = deepseek_v4_1_flash_tokenizer_json_file
-  let forged_file = deepseek_v4_1_flash_published_file_row(path: tj.path, file_bytes: byte_size(count: 1), sha256_hex: tj.sha256.hex)
-  let forged = concat(filter(rows, r => match r.role { TokenizerPromptEncoding => false  _ => true }), [deepseek_v4_1_flash_tokenizer_role_row(role: TokenizerPromptEncoding, carrier: RolePublishedFile { file: forged_file })])
-  let conflicting = match deepseek_v4_1_flash_admit_tokenizer_population(rows: forged, required: deepseek_v4_1_flash_tokenizer_required_roles) {
-    TokenizerPopulationRefused { defects: d } => any(d, x => (x as String).contains("two identities: tokenizer.json"))
-    TokenizerPopulationAdmitted { files: _, canonical_text: _ } => false
+  let tj = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_json_file
+  let forged_file = extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_published_file_row(path: tj.path, file_bytes: std.measure.byte_size(count: 1), sha256_hex: tj.sha256.hex)
+  let forged = concat(filter(rows, r => match r.role { extdeps.deepseek.deepseek_v4_1_flash.TokenizerPromptEncoding => false  _ => true }), [extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_role_row(role: extdeps.deepseek.deepseek_v4_1_flash.TokenizerPromptEncoding, carrier: extdeps.deepseek.deepseek_v4_1_flash.RolePublishedFile { file: forged_file })])
+  let conflicting = match extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_admit_tokenizer_population(rows: forged, required: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_tokenizer_required_roles) {
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationRefused { defects: d } => any(d, x => (x as String).contains("two identities: tokenizer.json"))
+    extdeps.deepseek.deepseek_v4_1_flash.TokenizerPopulationAdmitted { files: _, canonical_text: _ } => false
   }
   admitted && reordered && moved && re_established && missing && conflicting
 }

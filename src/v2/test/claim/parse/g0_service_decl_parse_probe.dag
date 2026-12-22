@@ -1,49 +1,38 @@
 module v2.test.claim.parse.g0_service_decl_parse_probe
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { ParseArtifact, parse_module }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Diagnostic, NonEmptyDiagnostics, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.language_model { LanguageModel }
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, well_formed }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data probe_cached_lm: LanguageModel = dag_language_model()
+data probe_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
-fn parse_src(src: String) -> Outcome<ParseArtifact> {
+fn parse_src(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Accepted { value: ts, diagnostics: _ } => parse_module(tokens: ts, grammar: lm.grammar)
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn parses(src: String) -> Bool {
   match parse_src(src: src) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn smallest_service_parsed() -> Outcome<ParseArtifact> {
+fn smallest_service_parsed() -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
   parse_src(src: smallest_service_source)
 }
 
 fn refuses_at_parse(src: String) -> Bool {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: _ } => true
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -85,15 +74,15 @@ test fn fn_control_still_parses_holds() -> Bool {
 
 test fn smallest_service_parses_holds() -> Bool {
   match smallest_service_parsed() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn smallest_service_tree_is_well_formed_holds() -> Bool {
   match smallest_service_parsed() {
-    Accepted { value: a, diagnostics: _ } => well_formed(n: a.tree)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => v2.std.node.well_formed(n: a.tree)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -127,9 +116,9 @@ test fn service_keywords_remain_usable_as_names_holds() -> Bool {
 data service_family_words_as_names_source: String = "module m\nfn f(service: Int, operation: Int, requires: Int, response: Int) -> Int { let transport = service\n let exit = operation\n let mock_response = requires\n transport + exit + mock_response + response }\n"
 
 fn tokenizes(src: String) -> Bool {
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -213,15 +202,15 @@ test fn mock_entry_without_expr_still_refuses_holds() -> Bool {
   refuses_at_parse_as(src: mock_entry_without_expr_red_source, reason: ^parse_status_entry_expression_missing)
 }
 
-fn refuses_at_parse_as(src: String, reason: Symbol) -> Bool {
+fn refuses_at_parse_as(src: String, reason: v2.std.node.Symbol) -> Bool {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -251,32 +240,32 @@ test fn plain_type_still_parses_holds() -> Bool {
   parses(src: plain_type_source)
 }
 
-fn refused_as(ne: NonEmptyDiagnostics, reason: Symbol) -> Bool {
-  fold_list(
+fn refused_as(ne: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
     xs: ne.tail,
     empty: ne.head.reason == reason,
     cons: fn(found, d) { found || d.reason == reason }
   )
 }
 
-fn normalize_refuses_as(src: String, reason: Symbol) -> Bool {
+fn normalize_refuses_as(src: String, reason: v2.std.node.Symbol) -> Bool {
   match parse_src(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: a, diagnostics: _ } =>
-      match normalize(parse_tree: a.tree) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: r } => refused_as(ne: r, reason: reason)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: r } => refused_as(ne: r, reason: reason)
       }
   }
 }
 
 fn normalize_admits(src: String) -> Bool {
   match parse_src(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: a, diagnostics: _ } =>
-      match normalize(parse_tree: a.tree) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }

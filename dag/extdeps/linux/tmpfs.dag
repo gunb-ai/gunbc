@@ -1,13 +1,9 @@
 module extdeps.linux.tmpfs
 
-import std.types { String, Bool, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.linux.proc_mountinfo { MountinfoEntry }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/filesystems/tmpfs.html"
   }
 }
@@ -15,6 +11,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 data tmpfs_filesystem_type: String = "tmpfs"
 data tmpfs_noswap_option: String = "noswap"
 
-fn tmpfs_mount_forbids_swap(entry: MountinfoEntry) -> Bool {
+fn tmpfs_mount_forbids_swap(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> Bool {
   entry.fs_type == tmpfs_filesystem_type && any(entry.super_options, o => o == tmpfs_noswap_option)
 }

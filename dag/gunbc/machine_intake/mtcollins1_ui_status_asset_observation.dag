@@ -1,74 +1,44 @@
 module gunbc.machine_intake.mtcollins1_ui_status_asset_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String, string_non_empty }
-import std.algebra { collection_count_shape, collection_join_shape, list_push }
-import std.bytes { bytes_octets, octets_bytes, utf8_encode_bytes }
-import std.encoding { utf8_decode_bytes }
-import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
-import std.measure { ByteSize, byte_size, byte_size_count, Second, second, second_count }
-import std.integer { QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, qualified_octet_members, uint8_octets_of_ints }
-import extdeps.numeric.base16 { base16_decode_any, base16_encode_lower }
-import extdeps.whatwg.html_attribute_tokenization { HtmlAttributeReference, HtmlAttributeQuoting, AttributeValueDoubleQuoted, AttributeValueSingleQuoted, AttributeValueUnquoted, html_attribute_references_folded, html_attribute_references, html_fold_ascii_octet, html_octet_at, html_octets_match_at, html_octets_index_from, html_octets_count_walk }
-import extdeps.uri_reference { ResolvedPathReference, EmptyPathReference, PathReferenceCarriesQueryOrFragment, PathReferenceCarriesSchemeOrAuthority, uri_resolve_path_reference }
-import std.optional { Absent, Present }
 
-import extdeps.bmc.megarac
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
-import extdeps.shell
-import extdeps.tools.curl { classify_curl_http_code_after_newline, CurlWroteHttpStatus, CurlWroteNoHttpStatus, CurlCookieJarParsed, CurlCookieJarMalformedRow, curl_cookie_jar_read }
-import gunbc.host.managed_host { managed_host_binding_for }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.machine_intake.fan_observe { FanObserveAdmitted, FanObserveRefused, fan_observe_admission, fan_observe_refusal_text }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_current_build_firmware, mtcollins1_endpoint }
-import gunbc.machine_intake.mtcollins1_fan_observe { mtcollins1_fan_credential_path, mtcollins1_fan_credential_path_env, FanCredentialPathEmpty, FanCredentialPathReady, FanCredentialPathUnset }
-import gunbc.machine_intake.megarac_media_attach { megarac_media_read_max_time, megarac_media_read_max_time_operand, megarac_session_csrf }
-import extdeps.bmc.megarac { megarac_csrf_header_content, megarac_csrf_header_file_name }
-import gunbc.auth.private_secret_file {
-  with_private_secret_file,
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import std.process { ExitSuccess, ProcessExit, exit_failure }
 
 type MegaRacUiPageCandidate {
-  path: NonEmptyStr
-  why: NonEmptyStr
+  path: std.types.NonEmptyStr
+  why: std.types.NonEmptyStr
 }
 
 data mtcollins1_ui_page_web_root: MegaRacUiPageCandidate = MegaRacUiPageCandidate {
-  path: "/" as NonEmptyStr,
-  why: "committed: lighttpd answers 200 here with no session (mtcollins1_virtual_media_readout_observation b0 ladder)" as NonEmptyStr,
+  path: "/" as std.types.NonEmptyStr,
+  why: "committed: lighttpd answers 200 here with no session (mtcollins1_virtual_media_readout_observation b0 ladder)" as std.types.NonEmptyStr,
 }
 
 data mtcollins1_ui_page_index_html: MegaRacUiPageCandidate = MegaRacUiPageCandidate {
-  path: "/index.html" as NonEmptyStr,
-  why: "read once (fleet-converge run 42219034455, srv1): same body_sha256 as / (2080 bytes, no script tag), so it is the web root served under a second name and not a second page" as NonEmptyStr,
+  path: "/index.html" as std.types.NonEmptyStr,
+  why: "read once (fleet-converge run 42219034455, srv1): same body_sha256 as / (2080 bytes, no script tag), so it is the web root served under a second name and not a second page" as std.types.NonEmptyStr,
 }
 
 data mtcollins1_ui_page_viewer_html: MegaRacUiPageCandidate = MegaRacUiPageCandidate {
-  path: "/viewer.html" as NonEmptyStr,
-  why: "committed: mtcollins1 boot-run 37102391062 kvm journal navigated phase=viewer url=/viewer.html after POST /api/session; mtjade1 kvm still ARGV GET /viewer.html with source.min.js fetched from it" as NonEmptyStr,
+  path: "/viewer.html" as std.types.NonEmptyStr,
+  why: "committed: mtcollins1 boot-run 37102391062 kvm journal navigated phase=viewer url=/viewer.html after POST /api/session; mtjade1 kvm still ARGV GET /viewer.html with source.min.js fetched from it" as std.types.NonEmptyStr,
 }
 
-data mtcollins1_ui_page_candidates: List<MegaRacUiPageCandidate> = [
+data mtcollins1_ui_page_candidates: std.types.List<MegaRacUiPageCandidate> = [
   mtcollins1_ui_page_web_root,
   mtcollins1_ui_page_index_html,
   mtcollins1_ui_page_viewer_html,
 ]
 
-data megarac_ui_status_property_name: NonEmptyStr = "redirection_status" as NonEmptyStr
+data megarac_ui_status_property_name: std.types.NonEmptyStr = "redirection_status" as std.types.NonEmptyStr
 
-data megarac_ui_status_feeding_token: NonEmptyStr = concat(".", megarac_ui_status_property_name) as NonEmptyStr
+data megarac_ui_status_feeding_token: std.types.NonEmptyStr = concat(".", megarac_ui_status_property_name) as std.types.NonEmptyStr
 
-data megarac_ui_status_zero_key_token: NonEmptyStr = "0:" as NonEmptyStr
+data megarac_ui_status_zero_key_token: std.types.NonEmptyStr = "0:" as std.types.NonEmptyStr
 
-data megarac_ui_cd_row_marker_token: NonEmptyStr = "media_type" as NonEmptyStr
+data megarac_ui_cd_row_marker_token: std.types.NonEmptyStr = "media_type" as std.types.NonEmptyStr
 
-data megarac_ui_status_branch_window_octets: ByteSize = byte_size(count: 4096)
+data megarac_ui_status_branch_window_octets: std.measure.ByteSize = std.measure.byte_size(count: 4096)
 
-data megarac_ui_asset_path_suffix: NonEmptyStr = ".js" as NonEmptyStr
+data megarac_ui_asset_path_suffix: std.types.NonEmptyStr = ".js" as std.types.NonEmptyStr
 
 type MegaRacUiAssetPathRefusal
   = AssetPathDoesNotStartAtWebRoot { path: String }
@@ -80,32 +50,32 @@ type MegaRacUiAssetPathRefusal
   | AssetPathReferenceIsEmpty { path: String }
 
 type MegaRacUiAssetPathAdmission
-  = AdmittedUiAssetPath { path: NonEmptyStr }
+  = AdmittedUiAssetPath { path: std.types.NonEmptyStr }
   | RefusedUiAssetPath { path: String, cause: MegaRacUiAssetPathRefusal }
 
-fn ui_octets_of(text: String) -> List<Int> {
-  bytes_octets(b: utf8_encode_bytes(s: text))
+fn ui_octets_of(text: String) -> std.types.List<Int> {
+  std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text))
 }
 
-fn ui_octets_slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
+fn ui_octets_slice(octets: std.types.List<Int>, at: Int, n: Int) -> std.types.List<Int> {
   octets |> skip(at) |> take(n)
 }
 
-fn ui_octets_text(octets: List<Int>) -> String {
-  utf8_decode_bytes(payload: octets_bytes(o: octets))
+fn ui_octets_text(octets: std.types.List<Int>) -> String {
+  std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: octets))
 }
 
-fn ui_octets_starts_with(hay: List<Int>, needle: List<Int>) -> Bool {
+fn ui_octets_starts_with(hay: std.types.List<Int>, needle: std.types.List<Int>) -> Bool {
   let needle_length = count(needle)
   if needle_length == 0 {
     false
   } else {
-    html_octets_match_at(hay, needle, needle_length, 0, 0)
+    extdeps.whatwg.html_attribute_tokenization.html_octets_match_at(hay, needle, needle_length, 0, 0)
   }
 }
 
-fn ui_octets_index_of(hay: List<Int>, needle: List<Int>) -> Int? {
-  html_octets_index_from(hay, needle, 0)
+fn ui_octets_index_of(hay: std.types.List<Int>, needle: std.types.List<Int>) -> Int? {
+  extdeps.whatwg.html_attribute_tokenization.html_octets_index_from(hay, needle, 0)
 }
 
 fn ui_string_ends_with(text: String, suffix: String) -> Bool {
@@ -123,7 +93,7 @@ fn ui_string_ends_with(text: String, suffix: String) -> Bool {
 }
 
 type MegaRacUiQuotedValue
-  = QuotedLabel { label_octets: List<Int>, after: Int }
+  = QuotedLabel { label_octets: std.types.List<Int>, after: Int }
   | NoOpeningQuote { at: Int }
   | UnterminatedQuote { at: Int }
 
@@ -135,14 +105,14 @@ data megarac_ui_tab_octets: Int = 9
 
 data megarac_ui_newline_octets: Int = 10
 
-fn ui_skip_blanks(octets: List<Int>, at: Int) -> Int {
+fn ui_skip_blanks(octets: std.types.List<Int>, at: Int) -> Int {
   let length = count(octets)
   if at >= length {
     at
   } else {
-    match html_octet_at(octets, at) {
-      Absent => at
-      Present { value: o } => if o == megarac_ui_space_octets || o == megarac_ui_tab_octets || o == megarac_ui_newline_octets {
+    match extdeps.whatwg.html_attribute_tokenization.html_octet_at(octets, at) {
+      std.optional.Absent => at
+      std.optional.Present { value: o } => if o == megarac_ui_space_octets || o == megarac_ui_tab_octets || o == megarac_ui_newline_octets {
         ui_skip_blanks(octets, at + 1)
       } else {
         at
@@ -151,15 +121,15 @@ fn ui_skip_blanks(octets: List<Int>, at: Int) -> Int {
   }
 }
 
-fn ui_quoted_value_after(octets: List<Int>, at: Int) -> MegaRacUiQuotedValue {
+fn ui_quoted_value_after(octets: std.types.List<Int>, at: Int) -> MegaRacUiQuotedValue {
   let open_at = ui_skip_blanks(octets, at)
   let length = count(octets)
   if open_at >= length {
     NoOpeningQuote { at: open_at }
   } else {
-    match html_octet_at(octets, open_at) {
-      Absent => NoOpeningQuote { at: open_at }
-      Present { value: o } => if o != megarac_ui_quote_octets {
+    match extdeps.whatwg.html_attribute_tokenization.html_octet_at(octets, open_at) {
+      std.optional.Absent => NoOpeningQuote { at: open_at }
+      std.optional.Present { value: o } => if o != megarac_ui_quote_octets {
         NoOpeningQuote { at: open_at }
       } else {
         ui_label_to_closing_quote(octets, open_at + 1, open_at + 1, [])
@@ -168,36 +138,36 @@ fn ui_quoted_value_after(octets: List<Int>, at: Int) -> MegaRacUiQuotedValue {
   }
 }
 
-fn ui_label_to_closing_quote(octets: List<Int>, at: Int, started_after: Int, acc: List<Int>) -> MegaRacUiQuotedValue {
+fn ui_label_to_closing_quote(octets: std.types.List<Int>, at: Int, started_after: Int, acc: std.types.List<Int>) -> MegaRacUiQuotedValue {
   let length = count(octets)
   if at >= length {
     UnterminatedQuote { at: started_after }
   } else {
-    match html_octet_at(octets, at) {
-      Absent => UnterminatedQuote { at: started_after }
-      Present { value: o } => if o == megarac_ui_quote_octets {
+    match extdeps.whatwg.html_attribute_tokenization.html_octet_at(octets, at) {
+      std.optional.Absent => UnterminatedQuote { at: started_after }
+      std.optional.Present { value: o } => if o == megarac_ui_quote_octets {
         QuotedLabel { label_octets: acc, after: at + 1 }
       } else {
-        ui_label_to_closing_quote(octets, at + 1, started_after, list_push(acc, o))
+        ui_label_to_closing_quote(octets, at + 1, started_after, std.algebra.list_push(acc, o))
       }
     }
   }
 }
 
-fn ui_octets_are_ascii(octets: List<Int>) -> Bool {
+fn ui_octets_are_ascii(octets: std.types.List<Int>) -> Bool {
   octets |> all(o => o >= 32 && o < 127)
 }
 
-data megarac_ui_src_name_octets: List<Int> = ui_octets_of("src")
+data megarac_ui_src_name_octets: std.types.List<Int> = ui_octets_of("src")
 
-data megarac_ui_href_name_octets: List<Int> = ui_octets_of("href")
+data megarac_ui_href_name_octets: std.types.List<Int> = ui_octets_of("href")
 
-fn ui_attr_refs_of_page(page_text: String) -> List<HtmlAttributeReference> {
-  html_attribute_references(ui_octets_of(page_text), [megarac_ui_src_name_octets, megarac_ui_href_name_octets])
+fn ui_attr_refs_of_page(page_text: String) -> std.types.List<extdeps.whatwg.html_attribute_tokenization.HtmlAttributeReference> {
+  extdeps.whatwg.html_attribute_tokenization.html_attribute_references(ui_octets_of(page_text), [megarac_ui_src_name_octets, megarac_ui_href_name_octets])
 }
 
-fn ui_asset_refs_of_page(page_text: String) -> List<NonEmptyStr> {
-  ui_attr_refs_of_page(page_text) |> map(r => ui_octets_text(r.value) as NonEmptyStr)
+fn ui_asset_refs_of_page(page_text: String) -> std.types.List<std.types.NonEmptyStr> {
+  ui_attr_refs_of_page(page_text) |> map(r => ui_octets_text(r.value) as std.types.NonEmptyStr)
 }
 
 fn ui_path_walk_refusal(path: String) -> MegaRacUiAssetPathRefusal? {
@@ -208,55 +178,55 @@ fn ui_path_walk_refusal(path: String) -> MegaRacUiAssetPathRefusal? {
   let hash = 35
   let colon = 58
   if count(path_octets) == 0 || !ui_octets_starts_with(path_octets, [slash]) {
-    Present { value: AssetPathDoesNotStartAtWebRoot { path: path } }
-  } else if (match ui_octets_index_of(path_octets, dot_dot) { Present { value: _ } => true Absent => false }) {
-    Present { value: AssetPathCarriesParentTraversal { path: path } }
-  } else if (match ui_octets_index_of(path_octets, [question]) { Present { value: _ } => true Absent => false }) || (match ui_octets_index_of(path_octets, [hash]) { Present { value: _ } => true Absent => false }) {
-    Present { value: AssetPathCarriesQueryOrFragment { path: path } }
-  } else if (match ui_octets_index_of(path_octets, [colon]) { Present { value: _ } => true Absent => false }) || (match ui_octets_index_of(path_octets, [slash, slash]) { Present { value: _ } => true Absent => false }) {
-    Present { value: AssetPathCarriesSchemeOrAuthority { path: path } }
+    std.optional.Present { value: AssetPathDoesNotStartAtWebRoot { path: path } }
+  } else if (match ui_octets_index_of(path_octets, dot_dot) { std.optional.Present { value: _ } => true std.optional.Absent => false }) {
+    std.optional.Present { value: AssetPathCarriesParentTraversal { path: path } }
+  } else if (match ui_octets_index_of(path_octets, [question]) { std.optional.Present { value: _ } => true std.optional.Absent => false }) || (match ui_octets_index_of(path_octets, [hash]) { std.optional.Present { value: _ } => true std.optional.Absent => false }) {
+    std.optional.Present { value: AssetPathCarriesQueryOrFragment { path: path } }
+  } else if (match ui_octets_index_of(path_octets, [colon]) { std.optional.Present { value: _ } => true std.optional.Absent => false }) || (match ui_octets_index_of(path_octets, [slash, slash]) { std.optional.Present { value: _ } => true std.optional.Absent => false }) {
+    std.optional.Present { value: AssetPathCarriesSchemeOrAuthority { path: path } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn ui_asset_path_shape_refusal(path: String) -> MegaRacUiAssetPathRefusal? {
   match ui_path_walk_refusal(path) {
-    Present { value: cause } => Present { value: cause }
-    Absent => if !ui_string_ends_with(path, megarac_ui_asset_path_suffix) {
-      Present { value: AssetPathIsNotJavaScript { path: path } }
+    std.optional.Present { value: cause } => std.optional.Present { value: cause }
+    std.optional.Absent => if !ui_string_ends_with(path, megarac_ui_asset_path_suffix) {
+      std.optional.Present { value: AssetPathIsNotJavaScript { path: path } }
     } else {
-      Absent
+      std.optional.Absent
     }
   }
 }
 
-fn ui_asset_path_admission(path: String, derived: List<NonEmptyStr>) -> MegaRacUiAssetPathAdmission {
+fn ui_asset_path_admission(path: String, derived: std.types.List<std.types.NonEmptyStr>) -> MegaRacUiAssetPathAdmission {
   match ui_asset_path_shape_refusal(path) {
-    Present { value: cause } => RefusedUiAssetPath { path: path, cause: cause }
-    Absent => if derived |> any(candidate => candidate == path) {
-      AdmittedUiAssetPath { path: path as NonEmptyStr }
+    std.optional.Present { value: cause } => RefusedUiAssetPath { path: path, cause: cause }
+    std.optional.Absent => if derived |> any(candidate => candidate == path) {
+      AdmittedUiAssetPath { path: path as std.types.NonEmptyStr }
     } else {
       RefusedUiAssetPath { path: path, cause: AssetPathNotFromTheCommittedPage { path: path } }
     }
   }
 }
 
-fn ui_ref_admission(base_path: String, raw: String, derived: List<NonEmptyStr>) -> MegaRacUiAssetPathAdmission {
-  match uri_resolve_path_reference(base_path: base_path, reference: raw) {
-    ResolvedPathReference { path: resolved } => ui_asset_path_admission(path: resolved, derived: derived)
-    EmptyPathReference => RefusedUiAssetPath { path: raw, cause: AssetPathReferenceIsEmpty { path: raw } }
-    PathReferenceCarriesQueryOrFragment => RefusedUiAssetPath { path: raw, cause: AssetPathCarriesQueryOrFragment { path: raw } }
-    PathReferenceCarriesSchemeOrAuthority => RefusedUiAssetPath { path: raw, cause: AssetPathCarriesSchemeOrAuthority { path: raw } }
+fn ui_ref_admission(base_path: String, raw: String, derived: std.types.List<std.types.NonEmptyStr>) -> MegaRacUiAssetPathAdmission {
+  match extdeps.uri_reference.uri_resolve_path_reference(base_path: base_path, reference: raw) {
+    extdeps.uri_reference.ResolvedPathReference { path: resolved } => ui_asset_path_admission(path: resolved, derived: derived)
+    extdeps.uri_reference.EmptyPathReference => RefusedUiAssetPath { path: raw, cause: AssetPathReferenceIsEmpty { path: raw } }
+    extdeps.uri_reference.PathReferenceCarriesQueryOrFragment => RefusedUiAssetPath { path: raw, cause: AssetPathCarriesQueryOrFragment { path: raw } }
+    extdeps.uri_reference.PathReferenceCarriesSchemeOrAuthority => RefusedUiAssetPath { path: raw, cause: AssetPathCarriesSchemeOrAuthority { path: raw } }
   }
 }
 
-fn ui_resolved_refs(base_path: String, refs: List<NonEmptyStr>) -> List<NonEmptyStr> {
-  fold(refs, init: [], f: (acc, raw) => match uri_resolve_path_reference(base_path: base_path, reference: raw as String) {
-    ResolvedPathReference { path: resolved } => list_push(acc, resolved as NonEmptyStr)
-    EmptyPathReference => acc
-    PathReferenceCarriesQueryOrFragment => acc
-    PathReferenceCarriesSchemeOrAuthority => acc
+fn ui_resolved_refs(base_path: String, refs: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(refs, init: [], f: (acc, raw) => match extdeps.uri_reference.uri_resolve_path_reference(base_path: base_path, reference: raw as String) {
+    extdeps.uri_reference.ResolvedPathReference { path: resolved } => std.algebra.list_push(acc, resolved as std.types.NonEmptyStr)
+    extdeps.uri_reference.EmptyPathReference => acc
+    extdeps.uri_reference.PathReferenceCarriesQueryOrFragment => acc
+    extdeps.uri_reference.PathReferenceCarriesSchemeOrAuthority => acc
   })
 }
 
@@ -268,46 +238,46 @@ data megarac_ui_occurrence_window_after: Int = 512
 
 data megarac_ui_occurrence_window_radius: Int = 256
 
-data megarac_ui_status_dotted_token_octets: List<Int> = ui_octets_of(".redirection_status")
+data megarac_ui_status_dotted_token_octets: std.types.List<Int> = ui_octets_of(".redirection_status")
 
-data megarac_ui_status_bare_token_octets: List<Int> = ui_octets_of("redirection_status")
+data megarac_ui_status_bare_token_octets: std.types.List<Int> = ui_octets_of("redirection_status")
 
 type MegaRacUiProbe {
-  name: NonEmptyStr
-  octets: List<Int>
+  name: std.types.NonEmptyStr
+  octets: std.types.List<Int>
 }
 
-data megarac_ui_probes: List<MegaRacUiProbe> = [
-  MegaRacUiProbe { name: "zero_branch" as NonEmptyStr, octets: ui_octets_of("\"0\"==r") },
-  MegaRacUiProbe { name: "label_key_call" as NonEmptyStr, octets: ui_octets_of("a.t(\"lmedia:") },
-  MegaRacUiProbe { name: "lmedia_namespace" as NonEmptyStr, octets: ui_octets_of("lmedia:") },
-  MegaRacUiProbe { name: "locales_path" as NonEmptyStr, octets: ui_octets_of("locales/") },
-  MegaRacUiProbe { name: "i18n" as NonEmptyStr, octets: ui_octets_of("i18n") },
-  MegaRacUiProbe { name: "load_path" as NonEmptyStr, octets: ui_octets_of("loadPath") },
-  MegaRacUiProbe { name: "res_get_path" as NonEmptyStr, octets: ui_octets_of("resGetPath") },
-  MegaRacUiProbe { name: "status_concat" as NonEmptyStr, octets: ui_octets_of(megarac_ui_constructed_key_call_text) },
-  MegaRacUiProbe { name: "fallback_lng" as NonEmptyStr, octets: ui_octets_of("fallbackLng") },
-  MegaRacUiProbe { name: "default_ns" as NonEmptyStr, octets: ui_octets_of("defaultNs") },
-  MegaRacUiProbe { name: "lng_option" as NonEmptyStr, octets: ui_octets_of("lng:") },
-  MegaRacUiProbe { name: "ns_option" as NonEmptyStr, octets: ui_octets_of("ns:") },
-  MegaRacUiProbe { name: "i18n_init" as NonEmptyStr, octets: ui_octets_of("i18n.init(") },
-  MegaRacUiProbe { name: "set_lng" as NonEmptyStr, octets: ui_octets_of("setLng") },
-  MegaRacUiProbe { name: "preload" as NonEmptyStr, octets: ui_octets_of("preload") },
-  MegaRacUiProbe { name: "select_lang" as NonEmptyStr, octets: ui_octets_of("select_lang") },
-  MegaRacUiProbe { name: "lang_en_us" as NonEmptyStr, octets: ui_octets_of("en-us") },
-  MegaRacUiProbe { name: "res_store" as NonEmptyStr, octets: ui_octets_of("resStore") },
-  MegaRacUiProbe { name: "resources" as NonEmptyStr, octets: ui_octets_of("resources") },
-  MegaRacUiProbe { name: "res_option" as NonEmptyStr, octets: ui_octets_of("res:") },
-  MegaRacUiProbe { name: "lmedia_object" as NonEmptyStr, octets: ui_octets_of("lmedia:{") },
-  MegaRacUiProbe { name: "lmedia_object_quoted" as NonEmptyStr, octets: ui_octets_of("\"lmedia\":{") },
-  MegaRacUiProbe { name: "local_storage_res" as NonEmptyStr, octets: ui_octets_of("\"res_\"") },
-  MegaRacUiProbe { name: "cd_error" as NonEmptyStr, octets: ui_octets_of("cd_error") },
-  MegaRacUiProbe { name: "error_code" as NonEmptyStr, octets: ui_octets_of("error_code") },
+data megarac_ui_probes: std.types.List<MegaRacUiProbe> = [
+  MegaRacUiProbe { name: "zero_branch" as std.types.NonEmptyStr, octets: ui_octets_of("\"0\"==r") },
+  MegaRacUiProbe { name: "label_key_call" as std.types.NonEmptyStr, octets: ui_octets_of("a.t(\"lmedia:") },
+  MegaRacUiProbe { name: "lmedia_namespace" as std.types.NonEmptyStr, octets: ui_octets_of("lmedia:") },
+  MegaRacUiProbe { name: "locales_path" as std.types.NonEmptyStr, octets: ui_octets_of("locales/") },
+  MegaRacUiProbe { name: "i18n" as std.types.NonEmptyStr, octets: ui_octets_of("i18n") },
+  MegaRacUiProbe { name: "load_path" as std.types.NonEmptyStr, octets: ui_octets_of("loadPath") },
+  MegaRacUiProbe { name: "res_get_path" as std.types.NonEmptyStr, octets: ui_octets_of("resGetPath") },
+  MegaRacUiProbe { name: "status_concat" as std.types.NonEmptyStr, octets: ui_octets_of(megarac_ui_constructed_key_call_text) },
+  MegaRacUiProbe { name: "fallback_lng" as std.types.NonEmptyStr, octets: ui_octets_of("fallbackLng") },
+  MegaRacUiProbe { name: "default_ns" as std.types.NonEmptyStr, octets: ui_octets_of("defaultNs") },
+  MegaRacUiProbe { name: "lng_option" as std.types.NonEmptyStr, octets: ui_octets_of("lng:") },
+  MegaRacUiProbe { name: "ns_option" as std.types.NonEmptyStr, octets: ui_octets_of("ns:") },
+  MegaRacUiProbe { name: "i18n_init" as std.types.NonEmptyStr, octets: ui_octets_of("i18n.init(") },
+  MegaRacUiProbe { name: "set_lng" as std.types.NonEmptyStr, octets: ui_octets_of("setLng") },
+  MegaRacUiProbe { name: "preload" as std.types.NonEmptyStr, octets: ui_octets_of("preload") },
+  MegaRacUiProbe { name: "select_lang" as std.types.NonEmptyStr, octets: ui_octets_of("select_lang") },
+  MegaRacUiProbe { name: "lang_en_us" as std.types.NonEmptyStr, octets: ui_octets_of("en-us") },
+  MegaRacUiProbe { name: "res_store" as std.types.NonEmptyStr, octets: ui_octets_of("resStore") },
+  MegaRacUiProbe { name: "resources" as std.types.NonEmptyStr, octets: ui_octets_of("resources") },
+  MegaRacUiProbe { name: "res_option" as std.types.NonEmptyStr, octets: ui_octets_of("res:") },
+  MegaRacUiProbe { name: "lmedia_object" as std.types.NonEmptyStr, octets: ui_octets_of("lmedia:{") },
+  MegaRacUiProbe { name: "lmedia_object_quoted" as std.types.NonEmptyStr, octets: ui_octets_of("\"lmedia\":{") },
+  MegaRacUiProbe { name: "local_storage_res" as std.types.NonEmptyStr, octets: ui_octets_of("\"res_\"") },
+  MegaRacUiProbe { name: "cd_error" as std.types.NonEmptyStr, octets: ui_octets_of("cd_error") },
+  MegaRacUiProbe { name: "error_code" as std.types.NonEmptyStr, octets: ui_octets_of("error_code") },
 ]
 
-data megarac_ui_data_main_name_octets: List<Int> = ui_octets_of("data-main")
+data megarac_ui_data_main_name_octets: std.types.List<Int> = ui_octets_of("data-main")
 
-fn ui_guarded_text(text: String, session_values: List<List<Int>>) -> String {
+fn ui_guarded_text(text: String, session_values: std.types.List<std.types.List<Int>>) -> String {
   let octets = ui_octets_of(text)
   if count(session_values) == 0 {
     "withheld_nothing_to_check_against"
@@ -320,24 +290,24 @@ fn ui_guarded_text(text: String, session_values: List<List<Int>>) -> String {
   }
 }
 
-fn ui_ref_diagnostic_line(index: Int, raw: String, base_path: String, session_values: List<List<Int>>) -> NonEmptyStr {
-  let resolved = match uri_resolve_path_reference(base_path: base_path, reference: raw) {
-    ResolvedPathReference { path: path } => ui_guarded_text(text: path, session_values: session_values)
-    EmptyPathReference => "empty_reference"
-    PathReferenceCarriesQueryOrFragment => "query_or_fragment"
-    PathReferenceCarriesSchemeOrAuthority => "scheme_or_authority"
+fn ui_ref_diagnostic_line(index: Int, raw: String, base_path: String, session_values: std.types.List<std.types.List<Int>>) -> std.types.NonEmptyStr {
+  let resolved = match extdeps.uri_reference.uri_resolve_path_reference(base_path: base_path, reference: raw) {
+    extdeps.uri_reference.ResolvedPathReference { path: path } => ui_guarded_text(text: path, session_values: session_values)
+    extdeps.uri_reference.EmptyPathReference => "empty_reference"
+    extdeps.uri_reference.PathReferenceCarriesQueryOrFragment => "query_or_fragment"
+    extdeps.uri_reference.PathReferenceCarriesSchemeOrAuthority => "scheme_or_authority"
   }
-  join(["ref index=", megarac_ui_count_text(index), " raw=", ui_guarded_text(text: raw, session_values: session_values), " resolved=", resolved], "") as NonEmptyStr
+  join(["ref index=", megarac_ui_count_text(index), " raw=", ui_guarded_text(text: raw, session_values: session_values), " resolved=", resolved], "") as std.types.NonEmptyStr
 }
 
-fn ui_page_diagnostic_lines(path: String, page_text: String, refs: List<NonEmptyStr>, session_values: List<List<Int>>) -> List<NonEmptyStr> {
+fn ui_page_diagnostic_lines(path: String, page_text: String, refs: std.types.List<std.types.NonEmptyStr>, session_values: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.NonEmptyStr> {
   let ref_lines = refs |> take(megarac_ui_ref_print_limit) |> enumerate |> map(p => ui_ref_diagnostic_line(index: p.first, raw: p.second as String, base_path: path, session_values: session_values))
-  let data_main = html_attribute_references(ui_octets_of(page_text), [megarac_ui_data_main_name_octets]) |> take(megarac_ui_ref_print_limit) |> enumerate |> map(p =>
-    join(["data_main index=", megarac_ui_count_text(p.first), " value=", ui_guarded_text(text: ui_octets_text(p.second.value), session_values: session_values)], "") as NonEmptyStr)
+  let data_main = extdeps.whatwg.html_attribute_tokenization.html_attribute_references(ui_octets_of(page_text), [megarac_ui_data_main_name_octets]) |> take(megarac_ui_ref_print_limit) |> enumerate |> map(p =>
+    join(["data_main index=", megarac_ui_count_text(p.first), " value=", ui_guarded_text(text: ui_octets_text(p.second.value), session_values: session_values)], "") as std.types.NonEmptyStr)
   concat(ref_lines, data_main)
 }
 
-fn ui_window_hex(octets: List<Int>, start: Int, token_length: Int, session_values: List<List<Int>>) -> String {
+fn ui_window_hex(octets: std.types.List<Int>, start: Int, token_length: Int, session_values: std.types.List<std.types.List<Int>>) -> String {
   let length = count(octets)
   let from = if start < megarac_ui_occurrence_window_radius { 0 } else { start - megarac_ui_occurrence_window_radius }
   let stop_raw = start + token_length + megarac_ui_occurrence_window_after
@@ -346,18 +316,18 @@ fn ui_window_hex(octets: List<Int>, start: Int, token_length: Int, session_value
   if count(session_values) == 0 {
     "withheld_nothing_to_check_against"
   } else {
-    match uint8_octets_of_ints(values: window) {
-      QualifiedOctetsRefused { observed: _ } => "withheld_not_octets"
-      QualifiedOctetsReady { value: qualified } => join(["from=", megarac_ui_count_text(from), " hex=", base16_encode_lower(octets: qualified)], "")
+    match std.integer.uint8_octets_of_ints(values: window) {
+      std.integer.QualifiedOctetsRefused { observed: _ } => "withheld_not_octets"
+      std.integer.QualifiedOctetsReady { value: qualified } => join(["from=", megarac_ui_count_text(from), " hex=", extdeps.numeric.base16.base16_encode_lower(octets: qualified)], "")
     }
   }
 }
 
-fn ui_window_or_withheld(withheld: Bool, octets: List<Int>, start: Int, token_length: Int, session_values: List<List<Int>>) -> String {
+fn ui_window_or_withheld(withheld: Bool, octets: std.types.List<Int>, start: Int, token_length: Int, session_values: std.types.List<std.types.List<Int>>) -> String {
   if withheld { "withheld_asset_holds_session_value" } else { ui_window_hex(octets: octets, start: start, token_length: token_length, session_values: session_values) }
 }
 
-fn ui_probe_lines(probe: MegaRacUiProbe, scan: MegaRacUiNeedleScan?, withheld: Bool, octets: List<Int>, session_values: List<List<Int>>) -> List<NonEmptyStr> {
+fn ui_probe_lines(probe: MegaRacUiProbe, scan: MegaRacUiNeedleScan?, withheld: Bool, octets: std.types.List<Int>, session_values: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.NonEmptyStr> {
   let found = match scan {
     null => 0
     s => s.count
@@ -367,18 +337,18 @@ fn ui_probe_lines(probe: MegaRacUiProbe, scan: MegaRacUiNeedleScan?, withheld: B
     s => s.starts
   }
   concat(
-    [join(["probe name=", probe.name as String, " count=", megarac_ui_count_text(found)], "") as NonEmptyStr],
+    [join(["probe name=", probe.name as String, " count=", megarac_ui_count_text(found)], "") as std.types.NonEmptyStr],
     at_list |> enumerate |> map(p =>
-      join(["probe_window name=", probe.name as String, " index=", megarac_ui_count_text(p.first), " at=", megarac_ui_count_text(p.second), " ", ui_window_or_withheld(withheld: withheld, octets: octets, start: p.second, token_length: count(probe.octets), session_values: session_values)], "") as NonEmptyStr),
+      join(["probe_window name=", probe.name as String, " index=", megarac_ui_count_text(p.first), " at=", megarac_ui_count_text(p.second), " ", ui_window_or_withheld(withheld: withheld, octets: octets, start: p.second, token_length: count(probe.octets), session_values: session_values)], "") as std.types.NonEmptyStr),
   )
 }
 
 type MegaRacUiNeedleScan {
   count: Int
-  starts: List<Int>
+  starts: std.types.List<Int>
 }
 
-fn ui_text_needle_scan(text: String, needle: List<Int>, limit: Int) -> MegaRacUiNeedleScan {
+fn ui_text_needle_scan(text: String, needle: std.types.List<Int>, limit: Int) -> MegaRacUiNeedleScan {
   let needle_text = ui_octets_text(needle)
   if count(needle) == 0 || !string_contains(s: text, pattern: needle_text) {
     MegaRacUiNeedleScan { count: 0, starts: [] }
@@ -389,9 +359,9 @@ fn ui_text_needle_scan(text: String, needle: List<Int>, limit: Int) -> MegaRacUi
   }
 }
 
-fn ui_split_starts(pieces: List<String>, needle_length: Int) -> List<Int> {
+fn ui_split_starts(pieces: std.types.List<String>, needle_length: Int) -> std.types.List<Int> {
   fold(pieces |> enumerate, init: [], f: (acc, p) =>
-    list_push(acc, if p.first == 0 {
+    std.algebra.list_push(acc, if p.first == 0 {
       count(ui_octets_of(p.second as String))
     } else {
       match acc |> get(p.first - 1) {
@@ -406,11 +376,11 @@ type MegaRacUiCatalogMember
   | CatalogMemberDuplicated { occurrences: Int }
   | CatalogMemberEscaped { value_offset: Int }
   | CatalogMemberUnterminated { value_offset: Int }
-  | CatalogMemberRead { value_offset: Int  value_octets: List<Int> }
+  | CatalogMemberRead { value_offset: Int  value_octets: std.types.List<Int> }
 
 data megarac_ui_catalog_open_text: String = "lmedia:\{"
 
-data megarac_ui_catalog_member_keys: List<String> = ["halted", "status_0", "status_1", "status_2", "status_3", "status_4", "status_5", "status_6", "status_7", "status_8", "status_9", "status_10", "status_11", "status_12", "status_13", "status_14", "status_15", "status_16", "status_17", "status_100"]
+data megarac_ui_catalog_member_keys: std.types.List<String> = ["halted", "status_0", "status_1", "status_2", "status_3", "status_4", "status_5", "status_6", "status_7", "status_8", "status_9", "status_10", "status_11", "status_12", "status_13", "status_14", "status_15", "status_16", "status_17", "status_100"]
 
 fn ui_first_piece(text: String, delimiter: String) -> String {
   match split(s: text, delimiter: delimiter) |> get(0) {
@@ -446,53 +416,53 @@ fn ui_catalog_member(body: String, body_offset: Int, key: String) -> MegaRacUiCa
   }
 }
 
-fn ui_catalog_member_hex(octets: List<Int>, withheld: Bool, session_values: List<List<Int>>) -> String {
+fn ui_catalog_member_hex(octets: std.types.List<Int>, withheld: Bool, session_values: std.types.List<std.types.List<Int>>) -> String {
   if withheld || count(session_values) == 0 {
     "withheld"
   } else {
-    match uint8_octets_of_ints(values: octets) {
-      QualifiedOctetsRefused { observed: _ } => "withheld_not_octets"
-      QualifiedOctetsReady { value: qualified } => base16_encode_lower(octets: qualified)
+    match std.integer.uint8_octets_of_ints(values: octets) {
+      std.integer.QualifiedOctetsRefused { observed: _ } => "withheld_not_octets"
+      std.integer.QualifiedOctetsReady { value: qualified } => extdeps.numeric.base16.base16_encode_lower(octets: qualified)
     }
   }
 }
 
-fn ui_catalog_member_line(index: Int, key: String, member: MegaRacUiCatalogMember, withheld: Bool, session_values: List<List<Int>>) -> NonEmptyStr {
+fn ui_catalog_member_line(index: Int, key: String, member: MegaRacUiCatalogMember, withheld: Bool, session_values: std.types.List<std.types.List<Int>>) -> std.types.NonEmptyStr {
   let head = join(["lmedia_member block=", megarac_ui_count_text(index), " key=", key], "")
   match member {
-    CatalogMemberAbsent => join([head, " state=absent"], "") as NonEmptyStr
-    CatalogMemberDuplicated { occurrences: n } => join([head, " state=duplicated occurrences=", megarac_ui_count_text(n)], "") as NonEmptyStr
-    CatalogMemberEscaped { value_offset: at } => join([head, " state=escaped value_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
-    CatalogMemberUnterminated { value_offset: at } => join([head, " state=unterminated value_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
-    CatalogMemberRead { value_offset: at, value_octets: octets } => join([head, " state=read value_offset=", megarac_ui_count_text(at), " value_length=", megarac_ui_count_text(count(octets)), " hex=", ui_catalog_member_hex(octets: octets, withheld: withheld, session_values: session_values)], "") as NonEmptyStr
+    CatalogMemberAbsent => join([head, " state=absent"], "") as std.types.NonEmptyStr
+    CatalogMemberDuplicated { occurrences: n } => join([head, " state=duplicated occurrences=", megarac_ui_count_text(n)], "") as std.types.NonEmptyStr
+    CatalogMemberEscaped { value_offset: at } => join([head, " state=escaped value_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
+    CatalogMemberUnterminated { value_offset: at } => join([head, " state=unterminated value_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
+    CatalogMemberRead { value_offset: at, value_octets: octets } => join([head, " state=read value_offset=", megarac_ui_count_text(at), " value_length=", megarac_ui_count_text(count(octets)), " hex=", ui_catalog_member_hex(octets: octets, withheld: withheld, session_values: session_values)], "") as std.types.NonEmptyStr
   }
 }
 
-fn ui_catalog_block_lines(index: Int, block_offset: Int, piece: String, withheld: Bool, session_values: List<List<Int>>) -> List<NonEmptyStr> {
+fn ui_catalog_block_lines(index: Int, block_offset: Int, piece: String, withheld: Bool, session_values: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.NonEmptyStr> {
   let head = join(["lmedia_block index=", megarac_ui_count_text(index), " block_offset=", megarac_ui_count_text(block_offset)], "")
   if !string_contains(s: piece, pattern: "}") {
-    [join([head, " refused=block_unclosed"], "") as NonEmptyStr]
+    [join([head, " refused=block_unclosed"], "") as std.types.NonEmptyStr]
   } else {
     let body = ui_first_piece(text: piece, delimiter: "}")
     if string_contains(s: body, pattern: "\{") {
-      [join([head, " refused=nested_object"], "") as NonEmptyStr]
+      [join([head, " refused=nested_object"], "") as std.types.NonEmptyStr]
     } else {
       let body_offset = block_offset + count(ui_octets_of(megarac_ui_catalog_open_text))
-      concat([join([head, " claim=raw_member_shaped_occurrence_not_binding"], "") as NonEmptyStr], megarac_ui_catalog_member_keys |> map(k => ui_catalog_member_line(index: index, key: k, member: ui_catalog_member(body: body, body_offset: body_offset, key: k), withheld: withheld, session_values: session_values)))
+      concat([join([head, " claim=raw_member_shaped_occurrence_not_binding"], "") as std.types.NonEmptyStr], megarac_ui_catalog_member_keys |> map(k => ui_catalog_member_line(index: index, key: k, member: ui_catalog_member(body: body, body_offset: body_offset, key: k), withheld: withheld, session_values: session_values)))
     }
   }
 }
 
-fn ui_catalog_lines(asset_text: String, withheld: Bool, session_values: List<List<Int>>) -> List<NonEmptyStr> {
+fn ui_catalog_lines(asset_text: String, withheld: Bool, session_values: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.NonEmptyStr> {
   let scan = ui_text_needle_scan(text: asset_text, needle: ui_octets_of(megarac_ui_catalog_open_text), limit: megarac_ui_occurrence_window_limit)
   let pieces = if scan.count == 0 { [] } else { split(s: asset_text, delimiter: megarac_ui_catalog_open_text) |> skip(1) |> take(count(scan.starts)) }
   concat(
-    [join(["lmedia_blocks total=", megarac_ui_count_text(scan.count), " read=", megarac_ui_count_text(count(pieces))], "") as NonEmptyStr],
+    [join(["lmedia_blocks total=", megarac_ui_count_text(scan.count), " read=", megarac_ui_count_text(count(pieces))], "") as std.types.NonEmptyStr],
     flat_map(pieces |> enumerate, p => ui_catalog_block_lines(index: p.first, block_offset: match scan.starts |> get(p.first) { null => 0  at => at }, piece: p.second as String, withheld: withheld, session_values: session_values)),
   )
 }
 
-fn ui_status_token_diagnostic_lines(asset_text: String, session_values: List<List<Int>>) -> List<NonEmptyStr> {
+fn ui_status_token_diagnostic_lines(asset_text: String, session_values: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.NonEmptyStr> {
   let octets = ui_octets_of(asset_text)
   let length = count(octets)
   let bare_length = count(megarac_ui_status_bare_token_octets)
@@ -513,9 +483,9 @@ fn ui_status_token_diagnostic_lines(asset_text: String, session_values: List<Lis
     s => s.starts
   }
   let asset_holds_secret = any(scans |> skip(2 + probe_count), s => s.count > 0)
-  let head = join(["status_token asset_octets=", megarac_ui_count_text(length), " dotted=", megarac_ui_count_text(dotted_count), " bare=", megarac_ui_count_text(bare_count)], "") as NonEmptyStr
+  let head = join(["status_token asset_octets=", megarac_ui_count_text(length), " dotted=", megarac_ui_count_text(dotted_count), " bare=", megarac_ui_count_text(bare_count)], "") as std.types.NonEmptyStr
   let status_lines = starts |> enumerate |> map(p =>
-    join(["status_window index=", megarac_ui_count_text(p.first), " at=", megarac_ui_count_text(p.second), " ", ui_window_or_withheld(withheld: asset_holds_secret, octets: octets, start: p.second, token_length: bare_length, session_values: session_values)], "") as NonEmptyStr)
+    join(["status_window index=", megarac_ui_count_text(p.first), " at=", megarac_ui_count_text(p.second), " ", ui_window_or_withheld(withheld: asset_holds_secret, octets: octets, start: p.second, token_length: bare_length, session_values: session_values)], "") as std.types.NonEmptyStr)
   let probe_lines = flat_map(megarac_ui_probes |> enumerate, q =>
     ui_probe_lines(probe: q.second, scan: scans |> get(2 + q.first), withheld: asset_holds_secret, octets: octets, session_values: session_values))
   concat(concat(concat([head], status_lines), probe_lines), ui_catalog_lines(asset_text: asset_text, withheld: asset_holds_secret, session_values: session_values))
@@ -523,23 +493,23 @@ fn ui_status_token_diagnostic_lines(asset_text: String, session_values: List<Lis
 
 type MegaRacUiStatusExcerpt
   = ExcerptFound {
-      asset_path: NonEmptyStr
-      served_release: NonEmptyStr
-      read_release: NonEmptyStr
-      asset_sha256: Sha256Digest
-      excerpt_sha256: Sha256Digest
-      excerpt_byte_offset: ByteSize
-      excerpt_byte_length: ByteSize
-      excerpt_text: NonEmptyStr
-      excerpt_octets: QualifiedOctets
-      marker_token: NonEmptyStr
-      marker_offset: ByteSize
-      marker_gap: ByteSize
-      context_start: ByteSize
-      context_length: ByteSize
-      label_text: NonEmptyStr
-      feeding_site_offset: ByteSize
-      zero_key_offset: ByteSize
+      asset_path: std.types.NonEmptyStr
+      served_release: std.types.NonEmptyStr
+      read_release: std.types.NonEmptyStr
+      asset_sha256: std.content_hash.Sha256Digest
+      excerpt_sha256: std.content_hash.Sha256Digest
+      excerpt_byte_offset: std.measure.ByteSize
+      excerpt_byte_length: std.measure.ByteSize
+      excerpt_text: std.types.NonEmptyStr
+      excerpt_octets: std.integer.QualifiedOctets
+      marker_token: std.types.NonEmptyStr
+      marker_offset: std.measure.ByteSize
+      marker_gap: std.measure.ByteSize
+      context_start: std.measure.ByteSize
+      context_length: std.measure.ByteSize
+      label_text: std.types.NonEmptyStr
+      feeding_site_offset: std.measure.ByteSize
+      zero_key_offset: std.measure.ByteSize
     }
   | ExcerptRefused { cause: MegaRacUiStatusExcerptRefusal }
 
@@ -549,43 +519,43 @@ type MegaRacUiStatusExcerptRefusal
   | AssetTransportIncomplete { http_status: Int }
   | StatusBranchNotForMediaRows { property_name_present: Bool }
   | AssetNotFetchedPathRefused
-  | StatusLabelTableNamesNoZero { feeding_site_offset: ByteSize }
-  | StatusZeroValueIsNotALabel { zero_key_offset: ByteSize }
-  | StatusBranchTooFarApart { gap: ByteSize, bound: ByteSize }
-  | WindowOutsideAsset { window_start: ByteSize, label_after: ByteSize, asset_length: ByteSize }
-  | ExcerptDigestUnrenderable { window_start: ByteSize }
-  | CdRowMarkerAbsent { context_start: ByteSize, context_length: ByteSize }
-  | ExcerptCarriesNonAsciiOctet { window_start: ByteSize }
-  | ExcerptOctetOutsideByteRange { observed: Int, window_start: ByteSize }
+  | StatusLabelTableNamesNoZero { feeding_site_offset: std.measure.ByteSize }
+  | StatusZeroValueIsNotALabel { zero_key_offset: std.measure.ByteSize }
+  | StatusBranchTooFarApart { gap: std.measure.ByteSize, bound: std.measure.ByteSize }
+  | WindowOutsideAsset { window_start: std.measure.ByteSize, label_after: std.measure.ByteSize, asset_length: std.measure.ByteSize }
+  | ExcerptDigestUnrenderable { window_start: std.measure.ByteSize }
+  | CdRowMarkerAbsent { context_start: std.measure.ByteSize, context_length: std.measure.ByteSize }
+  | ExcerptCarriesNonAsciiOctet { window_start: std.measure.ByteSize }
+  | ExcerptOctetOutsideByteRange { observed: Int, window_start: std.measure.ByteSize }
   | AssetDigestUnreadable { hex: String }
 
 fn megarac_ui_excerpt_checkable_against_asset(
   excerpt_text: String,
-  excerpt_byte_offset: ByteSize,
-  excerpt_byte_length: ByteSize,
-  excerpt_sha256: Sha256Digest,
+  excerpt_byte_offset: std.measure.ByteSize,
+  excerpt_byte_length: std.measure.ByteSize,
+  excerpt_sha256: std.content_hash.Sha256Digest,
   asset_text: String,
-  asset_sha256: Sha256Digest
+  asset_sha256: std.content_hash.Sha256Digest
 ) -> Bool {
   let asset_octets = ui_octets_of(asset_text)
   let excerpt_octets = ui_octets_of(excerpt_text)
-  let slice = ui_octets_slice(asset_octets, byte_size_count(b: excerpt_byte_offset), byte_size_count(b: excerpt_byte_length))
-  let asset_digest_ok = match sha256_hex_digest(sha256_hex_of_text(asset_text)) {
-    Absent => false
-    Present { value: computed } => computed.hex == asset_sha256.hex
+  let slice = ui_octets_slice(asset_octets, std.measure.byte_size_count(b: excerpt_byte_offset), std.measure.byte_size_count(b: excerpt_byte_length))
+  let asset_digest_ok = match std.content_hash.sha256_hex_digest(std.content_hash.sha256_hex_of_text(asset_text)) {
+    std.optional.Absent => false
+    std.optional.Present { value: computed } => computed.hex == asset_sha256.hex
   }
-  let excerpt_digest_ok = match sha256_hex_digest(sha256_hex_of_text(excerpt_text)) {
-    Absent => false
-    Present { value: computed } => computed.hex == excerpt_sha256.hex
+  let excerpt_digest_ok = match std.content_hash.sha256_hex_digest(std.content_hash.sha256_hex_of_text(excerpt_text)) {
+    std.optional.Absent => false
+    std.optional.Present { value: computed } => computed.hex == excerpt_sha256.hex
   }
-  slice == excerpt_octets && count(excerpt_octets) == byte_size_count(b: excerpt_byte_length) && asset_digest_ok && excerpt_digest_ok
+  slice == excerpt_octets && count(excerpt_octets) == std.measure.byte_size_count(b: excerpt_byte_length) && asset_digest_ok && excerpt_digest_ok
 }
 
 fn megarac_ui_status_excerpt_of_asset(
   asset_text: String,
-  asset_path: NonEmptyStr,
-  served_release: NonEmptyStr,
-  read_release: NonEmptyStr,
+  asset_path: std.types.NonEmptyStr,
+  served_release: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr,
   http_status: Int,
   transport_ok: Bool
 ) -> MegaRacUiStatusExcerpt {
@@ -596,16 +566,16 @@ fn megarac_ui_status_excerpt_of_asset(
   } else if http_status != 200 {
     ExcerptRefused { cause: AssetHttpNotOkay { http_status: http_status } }
   } else {
-    let asset_digest_hex = sha256_hex_of_text(text: asset_text)
-    match sha256_hex_digest(hex: asset_digest_hex) {
-      Absent => ExcerptRefused { cause: AssetDigestUnreadable { hex: asset_digest_hex } }
-      Present { value: asset_sha256 } => {
+    let asset_digest_hex = std.content_hash.sha256_hex_of_text(text: asset_text)
+    match std.content_hash.sha256_hex_digest(hex: asset_digest_hex) {
+      std.optional.Absent => ExcerptRefused { cause: AssetDigestUnreadable { hex: asset_digest_hex } }
+      std.optional.Present { value: asset_sha256 } => {
         let asset_octets = ui_octets_of(asset_text)
         match ui_octets_index_of(asset_octets, ui_octets_of(megarac_ui_status_feeding_token)) {
-          Absent => ExcerptRefused { cause: StatusBranchNotForMediaRows {
-            property_name_present: (match ui_octets_index_of(asset_octets, ui_octets_of(megarac_ui_status_property_name)) { Present { value: _ } => true Absent => false })
+          std.optional.Absent => ExcerptRefused { cause: StatusBranchNotForMediaRows {
+            property_name_present: (match ui_octets_index_of(asset_octets, ui_octets_of(megarac_ui_status_property_name)) { std.optional.Present { value: _ } => true std.optional.Absent => false })
           } }
-          Present { value: feeding_site } => megarac_ui_zero_key_in_window(
+          std.optional.Present { value: feeding_site } => megarac_ui_zero_key_in_window(
             asset_octets,
             asset_path,
             served_release,
@@ -625,12 +595,12 @@ type MegaRacUiMarkerContext
 
 type MegaRacUiConstructedKey
   = ConstructedKeyCandidate {
-      asset_path: NonEmptyStr
-      asset_sha256: Sha256Digest
+      asset_path: std.types.NonEmptyStr
+      asset_sha256: std.content_hash.Sha256Digest
       marker_offset: Int
       key_prefix_offset: Int
-      key_prefix_text: NonEmptyStr
-      operand_text: NonEmptyStr
+      key_prefix_text: std.types.NonEmptyStr
+      operand_text: std.types.NonEmptyStr
       candidate_span_length: Int
       marker_context: MegaRacUiMarkerContext
     }
@@ -651,28 +621,28 @@ data megarac_ui_constructed_key_call_head_text: String = "a.t(\""
 
 data megarac_ui_constructed_key_call_text: String = join([megarac_ui_constructed_key_call_head_text, "lmedia:status_\"+r)"], "")
 
-data megarac_ui_constructed_key_prefix_text: NonEmptyStr = "lmedia:status_" as NonEmptyStr
+data megarac_ui_constructed_key_prefix_text: std.types.NonEmptyStr = "lmedia:status_" as std.types.NonEmptyStr
 
 data megarac_ui_branch_window_text_limit: Int = 400
 
 data megarac_ui_zero_branch_guard_text: String = "&&("
 
-fn megarac_ui_constructed_key_line(key: MegaRacUiConstructedKey) -> NonEmptyStr {
+fn megarac_ui_constructed_key_line(key: MegaRacUiConstructedKey) -> std.types.NonEmptyStr {
   match key {
     ConstructedKeyCandidate { asset_path: _, asset_sha256: _, marker_offset: branch, key_prefix_offset: at, key_prefix_text: prefix, operand_text: operand, candidate_span_length: window, marker_context: _ } =>
-      join(["constructed_key candidate marker_offset=", megarac_ui_count_text(branch), " key_prefix_offset=", megarac_ui_count_text(at), " prefix=", prefix as String, " operand=", operand as String, " candidate_span_length=", megarac_ui_count_text(window), " marker_context=not_established literal=false"], "") as NonEmptyStr
-    ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent } => "constructed_key refused zero_branch_absent" as NonEmptyStr
+      join(["constructed_key candidate marker_offset=", megarac_ui_count_text(branch), " key_prefix_offset=", megarac_ui_count_text(at), " prefix=", prefix as String, " operand=", operand as String, " candidate_span_length=", megarac_ui_count_text(window), " marker_context=not_established literal=false"], "") as std.types.NonEmptyStr
+    ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent } => "constructed_key refused zero_branch_absent" as std.types.NonEmptyStr
     ConstructedKeyRefused { cause: ConstructedKeyAbsentInBranch { marker_offset: at } } =>
-      join(["constructed_key refused absent_in_branch marker_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
+      join(["constructed_key refused absent_in_branch marker_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
     ConstructedKeyRefused { cause: ConstructedKeyUnsupportedLexicalForm { marker_offset: at } } =>
-      join(["constructed_key refused unsupported_lexical_form marker_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
+      join(["constructed_key refused unsupported_lexical_form marker_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
     ConstructedKeyRefused { cause: ConstructedKeyNoGuardGroup { marker_offset: at } } =>
-      join(["constructed_key refused no_guard_group marker_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
+      join(["constructed_key refused no_guard_group marker_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
     ConstructedKeyRefused { cause: ConstructedKeyGroupUnclosed { marker_offset: at } } =>
-      join(["constructed_key refused group_unclosed marker_offset=", megarac_ui_count_text(at)], "") as NonEmptyStr
+      join(["constructed_key refused group_unclosed marker_offset=", megarac_ui_count_text(at)], "") as std.types.NonEmptyStr
     ConstructedKeyRefused { cause: ConstructedKeyBranchExceedsWindow { marker_offset: at, window_limit: limit } } =>
-      join(["constructed_key refused branch_exceeds_window marker_offset=", megarac_ui_count_text(at), " window_limit=", megarac_ui_count_text(limit)], "") as NonEmptyStr
-    ConstructedKeyRefused { cause: ConstructedKeyDigestUnreadable { hex: _ } } => "constructed_key refused digest_unreadable" as NonEmptyStr
+      join(["constructed_key refused branch_exceeds_window marker_offset=", megarac_ui_count_text(at), " window_limit=", megarac_ui_count_text(limit)], "") as std.types.NonEmptyStr
+    ConstructedKeyRefused { cause: ConstructedKeyDigestUnreadable { hex: _ } } => "constructed_key refused digest_unreadable" as std.types.NonEmptyStr
   }
 }
 
@@ -681,10 +651,10 @@ type MegaRacUiGroupScan
   | GroupOpen
   | GroupUnsupported
 
-fn ui_group_scan(octets: List<Int>, call: List<Int>, at: Int, depth: Int, quote: Int, call_at: Int) -> MegaRacUiGroupScan {
+fn ui_group_scan(octets: std.types.List<Int>, call: std.types.List<Int>, at: Int, depth: Int, quote: Int, call_at: Int) -> MegaRacUiGroupScan {
   match octets |> get(at) {
-    Absent => GroupOpen
-    Present { value: c } => if quote != 0 {
+    std.optional.Absent => GroupOpen
+    std.optional.Present { value: c } => if quote != 0 {
       if c == 92 {
         ui_group_scan(octets, call, at + 2, depth, quote, call_at)
       } else if c == quote {
@@ -712,18 +682,18 @@ fn ui_group_scan(octets: List<Int>, call: List<Int>, at: Int, depth: Int, quote:
   }
 }
 
-fn megarac_ui_constructed_key_of_asset(asset_text: String, asset_path: NonEmptyStr) -> MegaRacUiConstructedKey {
-  let asset_digest_hex = sha256_hex_of_text(text: asset_text)
+fn megarac_ui_constructed_key_of_asset(asset_text: String, asset_path: std.types.NonEmptyStr) -> MegaRacUiConstructedKey {
+  let asset_digest_hex = std.content_hash.sha256_hex_of_text(text: asset_text)
   let marker_length = count(ui_octets_of(megarac_ui_zero_branch_text))
-  match sha256_hex_digest(hex: asset_digest_hex) {
-    Absent => ConstructedKeyRefused { cause: ConstructedKeyDigestUnreadable { hex: asset_digest_hex } }
-    Present { value: asset_sha256 } => {
+  match std.content_hash.sha256_hex_digest(hex: asset_digest_hex) {
+    std.optional.Absent => ConstructedKeyRefused { cause: ConstructedKeyDigestUnreadable { hex: asset_digest_hex } }
+    std.optional.Present { value: asset_sha256 } => {
       let pieces = split(s: asset_text, delimiter: megarac_ui_zero_branch_text)
       match pieces |> get(0) {
-        Absent => ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent }
-        Present { value: before } => match pieces |> get(1) {
-          Absent => ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent }
-          Present { value: after_text } => {
+        std.optional.Absent => ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent }
+        std.optional.Present { value: before } => match pieces |> get(1) {
+          std.optional.Absent => ConstructedKeyRefused { cause: ConstructedKeyZeroBranchAbsent }
+          std.optional.Present { value: after_text } => {
             let zero_branch_at = count(ui_octets_of(before))
             let room = string_length(s: after_text)
             let window = substring(s: after_text, start: 0, end: if room < megarac_ui_branch_window_text_limit { room } else { megarac_ui_branch_window_text_limit })
@@ -753,7 +723,7 @@ fn megarac_ui_constructed_key_of_asset(asset_text: String, asset_path: NonEmptyS
                   marker_offset: zero_branch_at,
                   key_prefix_offset: zero_branch_at + marker_length + call_at + count(ui_octets_of(megarac_ui_constructed_key_call_head_text)),
                   key_prefix_text: megarac_ui_constructed_key_prefix_text,
-                  operand_text: "r" as NonEmptyStr,
+                  operand_text: "r" as std.types.NonEmptyStr,
                   candidate_span_length: group_close + 1,
                   marker_context: MarkerContextNotEstablished,
                 }
@@ -794,63 +764,63 @@ fn ui_octet_opens_a_zero_key(octet: Int) -> Bool {
     || octet == megarac_ui_zero_key_colon_octets
 }
 
-fn megarac_ui_zero_key_in_slice(octets: List<Int>, zero_token: List<Int>) -> Int? {
+fn megarac_ui_zero_key_in_slice(octets: std.types.List<Int>, zero_token: std.types.List<Int>) -> Int? {
   let token_length = count(zero_token)
   let window_length = count(octets)
   if token_length == 0 || token_length > window_length {
-    Absent
+    std.optional.Absent
   } else {
     megarac_ui_zero_key_walk(octets, zero_token, token_length, window_length, 0, none)
   }
 }
 
 fn megarac_ui_zero_key_walk(
-  octets: List<Int>,
-  zero_token: List<Int>,
+  octets: std.types.List<Int>,
+  zero_token: std.types.List<Int>,
   token_length: Int,
   window_length: Int,
   at: Int,
   before: Int?
 ) -> Int? {
   if at + token_length > window_length {
-    Absent
-  } else if html_octets_match_at(octets, zero_token, token_length, at, 0) && megarac_ui_zero_key_preceded(before) {
-    Present { value: at }
+    std.optional.Absent
+  } else if extdeps.whatwg.html_attribute_tokenization.html_octets_match_at(octets, zero_token, token_length, at, 0) && megarac_ui_zero_key_preceded(before) {
+    std.optional.Present { value: at }
   } else {
-    megarac_ui_zero_key_walk(octets, zero_token, token_length, window_length, at + 1, html_octet_at(octets, at))
+    megarac_ui_zero_key_walk(octets, zero_token, token_length, window_length, at + 1, extdeps.whatwg.html_attribute_tokenization.html_octet_at(octets, at))
   }
 }
 
 fn megarac_ui_zero_key_preceded(before: Int?) -> Bool {
   match before {
-    Absent => true
-    Present { value: octet } => ui_octet_opens_a_zero_key(octet: octet)
+    std.optional.Absent => true
+    std.optional.Present { value: octet } => ui_octet_opens_a_zero_key(octet: octet)
   }
 }
 
 fn megarac_ui_zero_key_in_window(
-  asset_octets: List<Int>,
-  asset_path: NonEmptyStr,
-  served_release: NonEmptyStr,
-  read_release: NonEmptyStr,
+  asset_octets: std.types.List<Int>,
+  asset_path: std.types.NonEmptyStr,
+  served_release: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr,
   http_status: Int,
-  asset_sha256: Sha256Digest,
+  asset_sha256: std.content_hash.Sha256Digest,
   feeding_site: Int
 ) -> MegaRacUiStatusExcerpt {
   let length = count(asset_octets)
-  let window_end = if feeding_site + byte_size_count(b: megarac_ui_status_branch_window_octets) < length {
-    feeding_site + byte_size_count(b: megarac_ui_status_branch_window_octets)
+  let window_end = if feeding_site + std.measure.byte_size_count(b: megarac_ui_status_branch_window_octets) < length {
+    feeding_site + std.measure.byte_size_count(b: megarac_ui_status_branch_window_octets)
   } else {
     length
   }
   let zero_token = ui_octets_of(megarac_ui_status_zero_key_token)
   match megarac_ui_zero_key_in_slice(ui_octets_slice(asset_octets, feeding_site, window_end - feeding_site), zero_token) {
-    Absent => ExcerptRefused { cause: StatusLabelTableNamesNoZero { feeding_site_offset: byte_size(count: feeding_site) } }
-    Present { value: relative_zero } => {
+    std.optional.Absent => ExcerptRefused { cause: StatusLabelTableNamesNoZero { feeding_site_offset: std.measure.byte_size(count: feeding_site) } }
+    std.optional.Present { value: relative_zero } => {
       let zero_key = feeding_site + relative_zero
       match ui_quoted_value_after(asset_octets, zero_key + count(zero_token)) {
-        NoOpeningQuote { at: _ } => ExcerptRefused { cause: StatusZeroValueIsNotALabel { zero_key_offset: byte_size(count: zero_key) } }
-        UnterminatedQuote { at: _ } => ExcerptRefused { cause: StatusZeroValueIsNotALabel { zero_key_offset: byte_size(count: zero_key) } }
+        NoOpeningQuote { at: _ } => ExcerptRefused { cause: StatusZeroValueIsNotALabel { zero_key_offset: std.measure.byte_size(count: zero_key) } }
+        UnterminatedQuote { at: _ } => ExcerptRefused { cause: StatusZeroValueIsNotALabel { zero_key_offset: std.measure.byte_size(count: zero_key) } }
         QuotedLabel { label_octets: label_octets, after: label_after } => megarac_ui_window_receipt(
           asset_octets,
           asset_path,
@@ -869,15 +839,15 @@ fn megarac_ui_zero_key_in_window(
 }
 
 fn megarac_ui_window_receipt(
-  asset_octets: List<Int>,
-  asset_path: NonEmptyStr,
-  served_release: NonEmptyStr,
-  read_release: NonEmptyStr,
+  asset_octets: std.types.List<Int>,
+  asset_path: std.types.NonEmptyStr,
+  served_release: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr,
   http_status: Int,
-  asset_sha256: Sha256Digest,
+  asset_sha256: std.content_hash.Sha256Digest,
   feeding_site: Int,
   zero_key: Int,
-  label_octets: List<Int>,
+  label_octets: std.types.List<Int>,
   label_after: Int
 ) -> MegaRacUiStatusExcerpt {
   let window_start = zero_key
@@ -890,40 +860,40 @@ fn megarac_ui_window_receipt(
   let marker = ui_octets_of(megarac_ui_cd_row_marker_token)
   let marker_found = ui_octets_index_of(hay: context_octets, needle: marker)
   if window_length <= 0 || label_after > count(asset_octets) {
-    ExcerptRefused { cause: WindowOutsideAsset { window_start: byte_size(count: window_start), label_after: byte_size(count: label_after), asset_length: byte_size(count: count(asset_octets)) } }
-  } else if gap > byte_size_count(b: megarac_ui_status_branch_window_octets) || gap < 0 {
-    ExcerptRefused { cause: StatusBranchTooFarApart { gap: byte_size(count: gap), bound: megarac_ui_status_branch_window_octets } }
+    ExcerptRefused { cause: WindowOutsideAsset { window_start: std.measure.byte_size(count: window_start), label_after: std.measure.byte_size(count: label_after), asset_length: std.measure.byte_size(count: count(asset_octets)) } }
+  } else if gap > std.measure.byte_size_count(b: megarac_ui_status_branch_window_octets) || gap < 0 {
+    ExcerptRefused { cause: StatusBranchTooFarApart { gap: std.measure.byte_size(count: gap), bound: megarac_ui_status_branch_window_octets } }
   } else if !ui_octets_are_ascii(octets: window_octets) {
-    ExcerptRefused { cause: ExcerptCarriesNonAsciiOctet { window_start: byte_size(count: window_start) } }
+    ExcerptRefused { cause: ExcerptCarriesNonAsciiOctet { window_start: std.measure.byte_size(count: window_start) } }
   } else {
   match marker_found {
-    Absent => ExcerptRefused { cause: CdRowMarkerAbsent { context_start: byte_size(count: context_start), context_length: byte_size(count: context_length) } }
-    Present { value: marker_index } => {
+    std.optional.Absent => ExcerptRefused { cause: CdRowMarkerAbsent { context_start: std.measure.byte_size(count: context_start), context_length: std.measure.byte_size(count: context_length) } }
+    std.optional.Present { value: marker_index } => {
     let window_text = ui_octets_text(window_octets)
     let label_text = ui_octets_text(label_octets)
-    match sha256_hex_digest(sha256_hex_of_text(window_text)) {
-      Absent => ExcerptRefused { cause: ExcerptDigestUnrenderable { window_start: byte_size(count: window_start) } }
-      Present { value: computed_excerpt_digest } => match uint8_octets_of_ints(values: window_octets) {
-        QualifiedOctetsReady { value: window_bytes } => ExcerptFound {
+    match std.content_hash.sha256_hex_digest(std.content_hash.sha256_hex_of_text(window_text)) {
+      std.optional.Absent => ExcerptRefused { cause: ExcerptDigestUnrenderable { window_start: std.measure.byte_size(count: window_start) } }
+      std.optional.Present { value: computed_excerpt_digest } => match std.integer.uint8_octets_of_ints(values: window_octets) {
+        std.integer.QualifiedOctetsReady { value: window_bytes } => ExcerptFound {
         asset_path: asset_path,
         served_release: served_release,
         read_release: read_release,
         asset_sha256: asset_sha256,
         excerpt_sha256: computed_excerpt_digest,
-        excerpt_byte_offset: byte_size(count: window_start),
-        excerpt_byte_length: byte_size(count: window_length),
-        excerpt_text: window_text as NonEmptyStr,
+        excerpt_byte_offset: std.measure.byte_size(count: window_start),
+        excerpt_byte_length: std.measure.byte_size(count: window_length),
+        excerpt_text: window_text as std.types.NonEmptyStr,
         excerpt_octets: window_bytes,
         marker_token: megarac_ui_cd_row_marker_token,
-        marker_offset: byte_size(count: context_start + marker_index),
-        marker_gap: byte_size(count: marker_index),
-        context_start: byte_size(count: context_start),
-        context_length: byte_size(count: context_length),
-        label_text: label_text as NonEmptyStr,
-        feeding_site_offset: byte_size(count: feeding_site),
-        zero_key_offset: byte_size(count: zero_key),
+        marker_offset: std.measure.byte_size(count: context_start + marker_index),
+        marker_gap: std.measure.byte_size(count: marker_index),
+        context_start: std.measure.byte_size(count: context_start),
+        context_length: std.measure.byte_size(count: context_length),
+        label_text: label_text as std.types.NonEmptyStr,
+        feeding_site_offset: std.measure.byte_size(count: feeding_site),
+        zero_key_offset: std.measure.byte_size(count: zero_key),
       }
-        QualifiedOctetsRefused { observed: observed } => ExcerptRefused { cause: ExcerptOctetOutsideByteRange { observed: observed, window_start: byte_size(count: window_start) } }
+        std.integer.QualifiedOctetsRefused { observed: observed } => ExcerptRefused { cause: ExcerptOctetOutsideByteRange { observed: observed, window_start: std.measure.byte_size(count: window_start) } }
       }
       }
     }
@@ -932,18 +902,18 @@ fn megarac_ui_window_receipt(
 }
 
 
-data mtcollins1_ui_status_asset_observation_receipt_path: NonEmptyStr = "target/mtcollins1-ui-status-asset-observation.txt" as NonEmptyStr
+data mtcollins1_ui_status_asset_observation_receipt_path: std.types.NonEmptyStr = "target/mtcollins1-ui-status-asset-observation.txt" as std.types.NonEmptyStr
 
 data megarac_ui_asset_fetch_limit: Int = 8
 
-fn mtcollins1_ui_status_asset_probe_bound() -> Second {
-  let per_read_seconds = second_count(s: megarac_media_read_max_time) as Int
+fn mtcollins1_ui_status_asset_probe_bound() -> std.measure.Second {
+  let per_read_seconds = std.measure.second_count(s: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time) as Int
   let reads = 1 + count(mtcollins1_ui_page_candidates) + megarac_ui_asset_fetch_limit + 1
-  second(count: per_read_seconds * reads)
+  std.measure.second(count: per_read_seconds * reads)
 }
 
-fn megarac_ui_asset_cookie_jar(host: NonEmptyStr, run_label: NonEmptyStr) -> NonEmptyStr {
-  join(["/tmp/gunbc-", host as String, "-megarac-ui-asset-jar-", run_label as String], "") as NonEmptyStr
+fn megarac_ui_asset_cookie_jar(host: std.types.NonEmptyStr, run_label: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["/tmp/gunbc-", host as String, "-megarac-ui-asset-jar-", run_label as String], "") as std.types.NonEmptyStr
 }
 
 type MegaRacUiHttpGet {
@@ -953,21 +923,21 @@ type MegaRacUiHttpGet {
 }
 
 fn ui_http_of(get_body: String, get_succeeded: Bool) -> MegaRacUiHttpGet {
-  let status = match classify_curl_http_code_after_newline(stdout: get_body) {
-    CurlWroteHttpStatus { status: code } => code
-    CurlWroteNoHttpStatus { cause: _ } => 0
+  let status = match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: get_body) {
+    extdeps.tools.curl.CurlWroteHttpStatus { status: code } => code
+    extdeps.tools.curl.CurlWroteNoHttpStatus { cause: _ } => 0
   }
   MegaRacUiHttpGet { http_status: status, transport_ok: get_succeeded, body: ui_body_before_write_out(get_body) }
 }
 
-fn ui_lines_except_last(lines: List<String>, at: Int, acc: List<String>) -> List<String> {
+fn ui_lines_except_last(lines: std.types.List<String>, at: Int, acc: std.types.List<String>) -> std.types.List<String> {
   let length = count(lines)
   if at + 1 >= length {
     acc
   } else {
     match lines |> get(at) {
       null => acc
-      line => ui_lines_except_last(lines, at + 1, list_push(acc, line))
+      line => ui_lines_except_last(lines, at + 1, std.algebra.list_push(acc, line))
     }
   }
 }
@@ -976,9 +946,9 @@ fn ui_body_before_write_out(stdout: String) -> String {
   join(ui_lines_except_last(split(s: stdout, delimiter: "\n"), 0, []), "\n")
 }
 
-data megarac_ui_page_text_limit: ByteSize = byte_size(count: 4096)
+data megarac_ui_page_text_limit: std.measure.ByteSize = std.measure.byte_size(count: 4096)
 
-data megarac_ui_replacement_sequence_octets: List<Int> = [239, 191, 189]
+data megarac_ui_replacement_sequence_octets: std.types.List<Int> = [239, 191, 189]
 
 type MegaRacUiFirstTextOctet
   = FirstTextOctetNone
@@ -989,15 +959,15 @@ type MegaRacUiFirstTextOctet
 
 type MegaRacUiCapturedText
   = CapturedTextNotOwed
-  | CapturedTextWritten { text_utf8_length: ByteSize, text_sha256: Sha256Digest, hex: String, hex_sha256: Sha256Digest, first_text_octet: MegaRacUiFirstTextOctet, replacement_characters: Int }
-  | CapturedTextTooLarge { text_utf8_length: ByteSize, limit: ByteSize, text_sha256: Sha256Digest? }
+  | CapturedTextWritten { text_utf8_length: std.measure.ByteSize, text_sha256: std.content_hash.Sha256Digest, hex: String, hex_sha256: std.content_hash.Sha256Digest, first_text_octet: MegaRacUiFirstTextOctet, replacement_characters: Int }
+  | CapturedTextTooLarge { text_utf8_length: std.measure.ByteSize, limit: std.measure.ByteSize, text_sha256: std.content_hash.Sha256Digest? }
   | CapturedTextMatchSecret
   | CapturedTextNothingToCheckAgainst
   | CapturedTextNotRenderable { observed: Int }
   | CapturedTextHexDoesNotRoundTrip
   | CapturedTextDigestUnreadable
 
-fn ui_first_text_octet_of(octets: List<Int>) -> MegaRacUiFirstTextOctet {
+fn ui_first_text_octet_of(octets: std.types.List<Int>) -> MegaRacUiFirstTextOctet {
   if count(octets) == 0 {
     FirstTextOctetNone
   } else if ui_octets_starts_with(hay: octets, needle: [239, 187, 191]) {
@@ -1011,50 +981,50 @@ fn ui_first_text_octet_of(octets: List<Int>) -> MegaRacUiFirstTextOctet {
   }
 }
 
-fn ui_octets_contain(hay: List<Int>, needle: List<Int>) -> Bool {
+fn ui_octets_contain(hay: std.types.List<Int>, needle: std.types.List<Int>) -> Bool {
   match ui_octets_index_of(hay: hay, needle: needle) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn ui_cookie_values_of_jar(jar_text: String) -> List<List<Int>>? {
-  match curl_cookie_jar_read(jar_text: jar_text) {
-    CurlCookieJarMalformedRow { row_number: _, cause: _ } => none
-    CurlCookieJarParsed { rows: rows } => Present { value: rows |> map(row => ui_octets_of(row.value)) |> filter(value => count(value) > 0) }
+fn ui_cookie_values_of_jar(jar_text: String) -> std.types.List<std.types.List<Int>>? {
+  match extdeps.tools.curl.curl_cookie_jar_read(jar_text: jar_text) {
+    extdeps.tools.curl.CurlCookieJarMalformedRow { row_number: _, cause: _ } => none
+    extdeps.tools.curl.CurlCookieJarParsed { rows: rows } => std.optional.Present { value: rows |> map(row => ui_octets_of(row.value)) |> filter(value => count(value) > 0) }
   }
 }
 
-fn ui_captured_text_of(body: String, session_values: List<List<Int>>) -> MegaRacUiCapturedText {
+fn ui_captured_text_of(body: String, session_values: std.types.List<std.types.List<Int>>) -> MegaRacUiCapturedText {
   let octets = ui_octets_of(body)
   let length = count(octets)
   if count(session_values) == 0 {
     CapturedTextNothingToCheckAgainst
-  } else if length > byte_size_count(b: megarac_ui_page_text_limit) {
-    CapturedTextTooLarge { text_utf8_length: byte_size(count: length), limit: megarac_ui_page_text_limit, text_sha256: sha256_hex_digest(hex: sha256_hex_of_text(text: body)) }
+  } else if length > std.measure.byte_size_count(b: megarac_ui_page_text_limit) {
+    CapturedTextTooLarge { text_utf8_length: std.measure.byte_size(count: length), limit: megarac_ui_page_text_limit, text_sha256: std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: body)) }
   } else if any(session_values, value => ui_octets_contain(hay: octets, needle: value)) {
     CapturedTextMatchSecret
   } else {
-    match uint8_octets_of_ints(values: octets) {
-      QualifiedOctetsRefused { observed: observed } => CapturedTextNotRenderable { observed: observed }
-      QualifiedOctetsReady { value: qualified } => {
-        let hex = base16_encode_lower(octets: qualified)
-        match base16_decode_any(hex: hex) {
-          Absent => CapturedTextHexDoesNotRoundTrip
-          Present { value: decoded } => if qualified_octet_members(q: decoded) != octets {
+    match std.integer.uint8_octets_of_ints(values: octets) {
+      std.integer.QualifiedOctetsRefused { observed: observed } => CapturedTextNotRenderable { observed: observed }
+      std.integer.QualifiedOctetsReady { value: qualified } => {
+        let hex = extdeps.numeric.base16.base16_encode_lower(octets: qualified)
+        match extdeps.numeric.base16.base16_decode_any(hex: hex) {
+          std.optional.Absent => CapturedTextHexDoesNotRoundTrip
+          std.optional.Present { value: decoded } => if std.integer.qualified_octet_members(q: decoded) != octets {
             CapturedTextHexDoesNotRoundTrip
           } else {
-            match sha256_hex_digest(hex: sha256_hex_of_text(text: body)) {
-              Absent => CapturedTextDigestUnreadable
-              Present { value: body_digest } => match sha256_hex_digest(hex: sha256_hex_of_text(text: hex)) {
-                Absent => CapturedTextDigestUnreadable
-                Present { value: hex_digest } => CapturedTextWritten {
-                  text_utf8_length: byte_size(count: length),
+            match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: body)) {
+              std.optional.Absent => CapturedTextDigestUnreadable
+              std.optional.Present { value: body_digest } => match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: hex)) {
+                std.optional.Absent => CapturedTextDigestUnreadable
+                std.optional.Present { value: hex_digest } => CapturedTextWritten {
+                  text_utf8_length: std.measure.byte_size(count: length),
                   text_sha256: body_digest,
                   hex: hex,
                   hex_sha256: hex_digest,
                   first_text_octet: ui_first_text_octet_of(octets: octets),
-                  replacement_characters: html_octets_count_walk(octets, megarac_ui_replacement_sequence_octets, 3, length, 0, 0, 0),
+                  replacement_characters: extdeps.whatwg.html_attribute_tokenization.html_octets_count_walk(octets, megarac_ui_replacement_sequence_octets, 3, length, 0, 0, 0),
                 }
               }
             }
@@ -1075,48 +1045,48 @@ fn ui_first_text_octet_text(first: MegaRacUiFirstTextOctet) -> String {
   }
 }
 
-fn ui_page_text_lines(reading: MegaRacUiPageReading) -> List<NonEmptyStr> {
+fn ui_page_text_lines(reading: MegaRacUiPageReading) -> std.types.List<std.types.NonEmptyStr> {
   let head = join(["page_text wire_bytes=not_established path=", reading.path as String], "")
   match reading.captured_text {
     CapturedTextNotOwed => []
     CapturedTextWritten { text_utf8_length: n, text_sha256: d, hex: hex, hex_sha256: hd, first_text_octet: first, replacement_characters: r } => [join([
-      head, " text_utf8_length=", megarac_ui_count_text(byte_size_count(b: n)),
+      head, " text_utf8_length=", megarac_ui_count_text(std.measure.byte_size_count(b: n)),
       " text_sha256=", megarac_ui_digest_text(d),
       " first_text_octet=", ui_first_text_octet_text(first),
       " replacement_characters=", megarac_ui_count_text(r),
       " hex_sha256=", megarac_ui_digest_text(hd),
       " text_hex=", hex,
-    ], "") as NonEmptyStr]
+    ], "") as std.types.NonEmptyStr]
     CapturedTextTooLarge { text_utf8_length: n, limit: lim, text_sha256: d } => [join([
-      head, " refused=too_large text_utf8_length=", megarac_ui_count_text(byte_size_count(b: n)),
-      " limit=", megarac_ui_count_text(byte_size_count(b: lim)),
+      head, " refused=too_large text_utf8_length=", megarac_ui_count_text(std.measure.byte_size_count(b: n)),
+      " limit=", megarac_ui_count_text(std.measure.byte_size_count(b: lim)),
       " text_sha256=", match d {
-        Absent => "unrenderable"
-        Present { value: digest } => megarac_ui_digest_text(digest)
+        std.optional.Absent => "unrenderable"
+        std.optional.Present { value: digest } => megarac_ui_digest_text(digest)
       },
-    ], "") as NonEmptyStr]
-    CapturedTextMatchSecret => [join([head, " refused=matches_session_value"], "") as NonEmptyStr]
-    CapturedTextNothingToCheckAgainst => [join([head, " refused=session_values_unavailable_unreadable_or_malformed_jar"], "") as NonEmptyStr]
-    CapturedTextNotRenderable { observed: o } => [join([head, " refused=octet_outside_byte_range observed=", megarac_ui_count_text(o)], "") as NonEmptyStr]
-    CapturedTextHexDoesNotRoundTrip => [join([head, " refused=hex_does_not_round_trip"], "") as NonEmptyStr]
-    CapturedTextDigestUnreadable => [join([head, " refused=digest_unrenderable"], "") as NonEmptyStr]
+    ], "") as std.types.NonEmptyStr]
+    CapturedTextMatchSecret => [join([head, " refused=matches_session_value"], "") as std.types.NonEmptyStr]
+    CapturedTextNothingToCheckAgainst => [join([head, " refused=session_values_unavailable_unreadable_or_malformed_jar"], "") as std.types.NonEmptyStr]
+    CapturedTextNotRenderable { observed: o } => [join([head, " refused=octet_outside_byte_range observed=", megarac_ui_count_text(o)], "") as std.types.NonEmptyStr]
+    CapturedTextHexDoesNotRoundTrip => [join([head, " refused=hex_does_not_round_trip"], "") as std.types.NonEmptyStr]
+    CapturedTextDigestUnreadable => [join([head, " refused=digest_unrenderable"], "") as std.types.NonEmptyStr]
   }
 }
 
 type MegaRacUiPageReading {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   http_status: Int
   transport_ok: Bool
-  why: NonEmptyStr
-  asset_refs: List<NonEmptyStr>
+  why: std.types.NonEmptyStr
+  asset_refs: std.types.List<std.types.NonEmptyStr>
   shape: MegaRacUiPageShape
   captured_text: MegaRacUiCapturedText
-  diagnostic_lines: List<NonEmptyStr>
+  diagnostic_lines: std.types.List<std.types.NonEmptyStr>
 }
 
 type MegaRacUiPageShape {
-  body_length: ByteSize
-  body_sha256: Sha256Digest?
+  body_length: std.measure.ByteSize
+  body_sha256: std.content_hash.Sha256Digest?
   script_tags: Int
   ref_double_quoted: Int
   ref_single_quoted: Int
@@ -1132,27 +1102,27 @@ type MegaRacUiPageShape {
   require_markers: Int
 }
 
-fn ui_count_token(folded: List<Int>, folded_length: Int, token: String) -> Int {
+fn ui_count_token(folded: std.types.List<Int>, folded_length: Int, token: String) -> Int {
   let needle = ui_octets_of(token)
-  html_octets_count_walk(folded, needle, count(needle), folded_length, 0, 0, 0)
+  extdeps.whatwg.html_attribute_tokenization.html_octets_count_walk(folded, needle, count(needle), folded_length, 0, 0, 0)
 }
 
-fn ui_refs_with_style(refs: List<HtmlAttributeReference>, quoting: HtmlAttributeQuoting) -> Int {
+fn ui_refs_with_style(refs: std.types.List<extdeps.whatwg.html_attribute_tokenization.HtmlAttributeReference>, quoting: extdeps.whatwg.html_attribute_tokenization.HtmlAttributeQuoting) -> Int {
   count(refs |> filter(r => r.quoting == quoting))
 }
 
 fn ui_page_shape_of(body: String) -> MegaRacUiPageShape {
   let orig = ui_octets_of(body)
-  let folded = orig |> map(o => html_fold_ascii_octet(o))
+  let folded = orig |> map(o => extdeps.whatwg.html_attribute_tokenization.html_fold_ascii_octet(o))
   let length = count(folded)
-  let refs = html_attribute_references_folded(orig, folded, [megarac_ui_src_name_octets, megarac_ui_href_name_octets])
+  let refs = extdeps.whatwg.html_attribute_tokenization.html_attribute_references_folded(orig, folded, [megarac_ui_src_name_octets, megarac_ui_href_name_octets])
   MegaRacUiPageShape {
-    body_length: byte_size(count: length),
-    body_sha256: sha256_hex_digest(hex: sha256_hex_of_text(text: body)),
+    body_length: std.measure.byte_size(count: length),
+    body_sha256: std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: body)),
     script_tags: ui_count_token(folded, length, "<script"),
-    ref_double_quoted: ui_refs_with_style(refs, AttributeValueDoubleQuoted),
-    ref_single_quoted: ui_refs_with_style(refs, AttributeValueSingleQuoted),
-    ref_unquoted: ui_refs_with_style(refs, AttributeValueUnquoted),
+    ref_double_quoted: ui_refs_with_style(refs, extdeps.whatwg.html_attribute_tokenization.AttributeValueDoubleQuoted),
+    ref_single_quoted: ui_refs_with_style(refs, extdeps.whatwg.html_attribute_tokenization.AttributeValueSingleQuoted),
+    ref_unquoted: ui_refs_with_style(refs, extdeps.whatwg.html_attribute_tokenization.AttributeValueUnquoted),
     js_substrings: ui_count_token(folded, length, ".js"),
     refresh_markers: ui_count_token(folded, length, "refresh"),
     frames: ui_count_token(folded, length, "<frame") + ui_count_token(folded, length, "<iframe"),
@@ -1165,14 +1135,14 @@ fn ui_page_shape_of(body: String) -> MegaRacUiPageShape {
   }
 }
 
-fn ui_page_shape_line(reading: MegaRacUiPageReading) -> NonEmptyStr {
+fn ui_page_shape_line(reading: MegaRacUiPageReading) -> std.types.NonEmptyStr {
   let shape = reading.shape
   join([
     "page_shape basis=captured_text_utf8 path=", reading.path as String,
-    " body_length=", megarac_ui_count_text(byte_size_count(b: shape.body_length)),
+    " body_length=", megarac_ui_count_text(std.measure.byte_size_count(b: shape.body_length)),
     " body_sha256=", match shape.body_sha256 {
-      Absent => "unrenderable"
-      Present { value: d } => megarac_ui_digest_text(d)
+      std.optional.Absent => "unrenderable"
+      std.optional.Present { value: d } => megarac_ui_digest_text(d)
     },
     " script_tags=", megarac_ui_count_text(shape.script_tags),
     " ref_dq=", megarac_ui_count_text(shape.ref_double_quoted),
@@ -1187,7 +1157,7 @@ fn ui_page_shape_line(reading: MegaRacUiPageReading) -> NonEmptyStr {
     " module=", megarac_ui_count_text(shape.module_markers),
     " data_main=", megarac_ui_count_text(shape.data_main_markers),
     " require=", megarac_ui_count_text(shape.require_markers),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn ui_page_carries_scripts_without_a_reference(reading: MegaRacUiPageReading) -> Bool {
@@ -1198,7 +1168,7 @@ type MegaRacUiNoReferenceConclusion
   = ScriptTagsWithoutDerivedReference
   | NoPageNamingAScript
 
-fn ui_no_reference_conclusion(pages: List<MegaRacUiPageReading>) -> MegaRacUiNoReferenceConclusion {
+fn ui_no_reference_conclusion(pages: std.types.List<MegaRacUiPageReading>) -> MegaRacUiNoReferenceConclusion {
   if any(pages, p => ui_page_carries_scripts_without_a_reference(reading: p)) {
     ScriptTagsWithoutDerivedReference
   } else {
@@ -1206,17 +1176,17 @@ fn ui_no_reference_conclusion(pages: List<MegaRacUiPageReading>) -> MegaRacUiNoR
   }
 }
 
-fn ui_no_reference_conclusion_text(conclusion: MegaRacUiNoReferenceConclusion) -> NonEmptyStr {
+fn ui_no_reference_conclusion_text(conclusion: MegaRacUiNoReferenceConclusion) -> std.types.NonEmptyStr {
   match conclusion {
-    ScriptTagsWithoutDerivedReference => "a page answered 200 and carries script tags but no reference was derived from it (see page_shape above: this is an extractor or loader deficit, not an empty page); no asset was fetched" as NonEmptyStr
-    NoPageNamingAScript => "no page answered 200 while naming a script; the controller's own statuses are above, and no asset was fetched" as NonEmptyStr
+    ScriptTagsWithoutDerivedReference => "a page answered 200 and carries script tags but no reference was derived from it (see page_shape above: this is an extractor or loader deficit, not an empty page); no asset was fetched" as std.types.NonEmptyStr
+    NoPageNamingAScript => "no page answered 200 while naming a script; the controller's own statuses are above, and no asset was fetched" as std.types.NonEmptyStr
   }
 }
 
 fn ui_page_reading_of(
   candidate: MegaRacUiPageCandidate,
   response: MegaRacUiHttpGet,
-  session_values: List<List<Int>>
+  session_values: std.types.List<std.types.List<Int>>
 ) -> MegaRacUiPageReading {
   let refs = ui_asset_refs_of_page(response.body)
   let shape = ui_page_shape_of(body: response.body)
@@ -1244,29 +1214,29 @@ type MegaRacUiAssetAttempt {
 }
 
 type MegaRacUiRunOutcome {
-  lines: List<NonEmptyStr>
-  attempts: List<MegaRacUiAssetAttempt>
+  lines: std.types.List<std.types.NonEmptyStr>
+  attempts: std.types.List<MegaRacUiAssetAttempt>
   session_closed: Bool
 }
 
-fn ui_page_line(reading: MegaRacUiPageReading) -> NonEmptyStr {
+fn ui_page_line(reading: MegaRacUiPageReading) -> std.types.NonEmptyStr {
   join([
     "page ", reading.path as String,
     " status=", megarac_ui_status_text(reading.http_status),
     " refs=", megarac_ui_count_text(count(reading.asset_refs)),
     " why=", reading.why as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn ui_asset_line(attempt: MegaRacUiAssetAttempt) -> NonEmptyStr {
+fn ui_asset_line(attempt: MegaRacUiAssetAttempt) -> std.types.NonEmptyStr {
   let path_octets = ui_octets_of(attempt.path)
   let disposition = match attempt.path_refusal {
-    Present { value: cause } => ui_asset_path_refusal_category(cause),
-    Absent => "admitted" as NonEmptyStr,
+    std.optional.Present { value: cause } => ui_asset_path_refusal_category(cause),
+    std.optional.Absent => "admitted" as std.types.NonEmptyStr,
   }
   let subject = join([
     "asset_ref length=", megarac_ui_count_text(count(path_octets)),
-    " sha256=", sha256_hex_of_text(text: attempt.path),
+    " sha256=", std.content_hash.sha256_hex_of_text(text: attempt.path),
     " disposition=", disposition as String,
   ], "")
   let detail = match attempt.excerpt {
@@ -1278,24 +1248,24 @@ fn ui_asset_line(attempt: MegaRacUiAssetAttempt) -> NonEmptyStr {
       "EXCERPT release=", served as String,
       " asset_sha256=", megarac_ui_digest_text(asset_sha256),
       " excerpt_sha256=", megarac_ui_digest_text(excerpt_sha256),
-      " offset=", megarac_ui_count_text(byte_size_count(offset)),
-      " length=", megarac_ui_count_text(byte_size_count(length)),
+      " offset=", megarac_ui_count_text(std.measure.byte_size_count(offset)),
+      " length=", megarac_ui_count_text(std.measure.byte_size_count(length)),
       " label=", label as String,
-      " feeding_site=", megarac_ui_count_text(byte_size_count(feeding_site)),
-      " zero_key=", megarac_ui_count_text(byte_size_count(zero_key)),
+      " feeding_site=", megarac_ui_count_text(std.measure.byte_size_count(feeding_site)),
+      " zero_key=", megarac_ui_count_text(std.measure.byte_size_count(zero_key)),
       " marker_token=", marker_token as String,
-      " marker_offset=", megarac_ui_count_text(byte_size_count(marker_offset)),
-      " marker_gap=", megarac_ui_count_text(byte_size_count(marker_gap)),
-      " context_start=", megarac_ui_count_text(byte_size_count(context_start)),
-      " context_length=", megarac_ui_count_text(byte_size_count(context_length)),
-      " window_hex=", base16_encode_lower(octets: window_bytes),
+      " marker_offset=", megarac_ui_count_text(std.measure.byte_size_count(marker_offset)),
+      " marker_gap=", megarac_ui_count_text(std.measure.byte_size_count(marker_gap)),
+      " context_start=", megarac_ui_count_text(std.measure.byte_size_count(context_start)),
+      " context_length=", megarac_ui_count_text(std.measure.byte_size_count(context_length)),
+      " window_hex=", extdeps.numeric.base16.base16_encode_lower(octets: window_bytes),
     ], "")
     ExcerptRefused { cause: cause } => join(["refused: ", megarac_ui_refusal_text(cause)], "")
   }
-  join([subject, " status=", megarac_ui_status_text(attempt.http_status), " ", detail], "") as NonEmptyStr
+  join([subject, " status=", megarac_ui_status_text(attempt.http_status), " ", detail], "") as std.types.NonEmptyStr
 }
 
-fn megarac_ui_digest_text(digest: Sha256Digest) -> String {
+fn megarac_ui_digest_text(digest: std.content_hash.Sha256Digest) -> String {
   digest.hex as String
 }
 
@@ -1307,7 +1277,7 @@ fn megarac_ui_count_text(n: Int) -> String {
   to_string(value: n)
 }
 
-fn ui_asset_path_refusal_category(cause: MegaRacUiAssetPathRefusal) -> NonEmptyStr {
+fn ui_asset_path_refusal_category(cause: MegaRacUiAssetPathRefusal) -> std.types.NonEmptyStr {
   join([
     match cause {
       AssetPathDoesNotStartAtWebRoot { path: _ } => "not_at_web_root"
@@ -1318,10 +1288,10 @@ fn ui_asset_path_refusal_category(cause: MegaRacUiAssetPathRefusal) -> NonEmptyS
       AssetPathNotFromTheCommittedPage { path: _ } => "not_from_committed_page"
       AssetPathReferenceIsEmpty { path: _ } => "empty_reference"
     },
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn megarac_ui_refusal_text(cause: MegaRacUiStatusExcerptRefusal) -> NonEmptyStr {
+fn megarac_ui_refusal_text(cause: MegaRacUiStatusExcerptRefusal) -> std.types.NonEmptyStr {
   join([
     match cause {
       AssetReleaseNotTheReadRelease { served: served, read: read } => join(["the asset was served by ", served, " but the row was read on ", read, "; a label from another release is not this row's label"], "")
@@ -1333,53 +1303,53 @@ fn megarac_ui_refusal_text(cause: MegaRacUiStatusExcerptRefusal) -> NonEmptyStr 
         join(["the asset never mentions ", megarac_ui_status_property_name, " at all; there is no rendering branch to quote"], "")
       }
       AssetNotFetchedPathRefused => "the asset was never fetched, because its path was refused before any request was made; nothing is claimed about its contents"
-      StatusLabelTableNamesNoZero { feeding_site_offset: o } => join(["the status is read at octet ", megarac_ui_count_text(byte_size_count(b: o)), " but no 0: mapping with a quoted label was found in the window"], "")
-      StatusZeroValueIsNotALabel { zero_key_offset: o } => join(["the 0 entry at octet ", megarac_ui_count_text(byte_size_count(b: o)), " is not bound to a quoted label"], "")
-      WindowOutsideAsset { window_start: s, label_after: a, asset_length: n } => join(["the excerpt would start at octet ", megarac_ui_count_text(byte_size_count(b: s)), " and run past octet ", megarac_ui_count_text(byte_size_count(b: a)), ", while the asset ends at ", megarac_ui_count_text(byte_size_count(b: n)), "; there is no such span to quote"], "")
-      ExcerptDigestUnrenderable { window_start: s } => join(["the excerpt at octet ", megarac_ui_count_text(byte_size_count(b: s)), " could not be rendered as hex text, so no digest was compared and nothing is claimed about these bytes"], "")
-      StatusBranchTooFarApart { gap: g, bound: b } => join(["the status read and the 0 mapping are ", megarac_ui_count_text(byte_size_count(b: g)), " octets apart, beyond the ", megarac_ui_count_text(byte_size_count(b: b)), "-octet window; joining them would be a stray match"], "")
-      CdRowMarkerAbsent { context_start: s, context_length: l } => join(["the checked region at octet ", megarac_ui_count_text(byte_size_count(b: s)), " for ", megarac_ui_count_text(byte_size_count(b: l)), " octets never mentions media rows, so the mapping entry is not inside a media-row renderer"], "")
-      ExcerptCarriesNonAsciiOctet { window_start: s } => join(["the window at octet ", megarac_ui_count_text(byte_size_count(b: s)), " carries a non-ASCII octet; a byte offset into text that is not ASCII is not checkable"], "")
-      ExcerptOctetOutsideByteRange { observed: observed, window_start: s } => join(["the window at octet ", megarac_ui_count_text(byte_size_count(b: s)), " carries code point ", megarac_ui_count_text(observed), ", which is not a byte, so no octet offset into it is checkable"], "")
+      StatusLabelTableNamesNoZero { feeding_site_offset: o } => join(["the status is read at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: o)), " but no 0: mapping with a quoted label was found in the window"], "")
+      StatusZeroValueIsNotALabel { zero_key_offset: o } => join(["the 0 entry at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: o)), " is not bound to a quoted label"], "")
+      WindowOutsideAsset { window_start: s, label_after: a, asset_length: n } => join(["the excerpt would start at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: s)), " and run past octet ", megarac_ui_count_text(std.measure.byte_size_count(b: a)), ", while the asset ends at ", megarac_ui_count_text(std.measure.byte_size_count(b: n)), "; there is no such span to quote"], "")
+      ExcerptDigestUnrenderable { window_start: s } => join(["the excerpt at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: s)), " could not be rendered as hex text, so no digest was compared and nothing is claimed about these bytes"], "")
+      StatusBranchTooFarApart { gap: g, bound: b } => join(["the status read and the 0 mapping are ", megarac_ui_count_text(std.measure.byte_size_count(b: g)), " octets apart, beyond the ", megarac_ui_count_text(std.measure.byte_size_count(b: b)), "-octet window; joining them would be a stray match"], "")
+      CdRowMarkerAbsent { context_start: s, context_length: l } => join(["the checked region at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: s)), " for ", megarac_ui_count_text(std.measure.byte_size_count(b: l)), " octets never mentions media rows, so the mapping entry is not inside a media-row renderer"], "")
+      ExcerptCarriesNonAsciiOctet { window_start: s } => join(["the window at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: s)), " carries a non-ASCII octet; a byte offset into text that is not ASCII is not checkable"], "")
+      ExcerptOctetOutsideByteRange { observed: observed, window_start: s } => join(["the window at octet ", megarac_ui_count_text(std.measure.byte_size_count(b: s)), " carries code point ", megarac_ui_count_text(observed), ", which is not a byte, so no octet offset into it is checkable"], "")
       AssetDigestUnreadable { hex: h } => join(["the asset's own sha256 did not parse as 64 lowercase hex: ", h], "")
     },
     "; no excerpt committed",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 type MegaRacUiAssetTry {
   attempt: MegaRacUiAssetAttempt
-  diagnostic_lines: List<NonEmptyStr>
+  diagnostic_lines: std.types.List<std.types.NonEmptyStr>
 }
 
 fn ui_try_one_asset(
-  host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  derived: List<NonEmptyStr>,
+  host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  derived: std.types.List<std.types.NonEmptyStr>,
   base_path: String,
-  path: NonEmptyStr,
-  session_values: List<List<Int>>,
-  served_release: NonEmptyStr,
-  read_release: NonEmptyStr
+  path: std.types.NonEmptyStr,
+  session_values: std.types.List<std.types.List<Int>>,
+  served_release: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr
 ) -> MegaRacUiAssetTry {
   match ui_ref_admission(base_path: base_path, raw: path as String, derived: derived) {
     RefusedUiAssetPath { path: refused_path, cause: cause } => MegaRacUiAssetTry {
       attempt: MegaRacUiAssetAttempt {
         path: refused_path,
-        path_refusal: Present { value: cause },
+        path_refusal: std.optional.Present { value: cause },
         http_status: 0,
         excerpt: ExcerptRefused { cause: AssetNotFetchedPathRefused },
       },
       diagnostic_lines: [],
     }
     AdmittedUiAssetPath { path: admitted_path } => {
-      let response = megarac.Media.GetUiResource(
+      let response = extdeps.bmc.megarac.megarac.Media.GetUiResource(
         bmc_host: host,
         cookie_jar: cookie_jar,
         csrf_header_file: csrf_header_file,
         path: admitted_path,
-        max_time: megarac_media_read_max_time_operand(),
+        max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
       )
       let http = ui_http_of(get_body: response.body, get_succeeded: response.success)
       let excerpt = megarac_ui_status_excerpt_of_asset(
@@ -1394,7 +1364,7 @@ fn ui_try_one_asset(
       MegaRacUiAssetTry {
         attempt: MegaRacUiAssetAttempt {
           path: admitted_path as String,
-          path_refusal: Absent,
+          path_refusal: std.optional.Absent,
           http_status: http.http_status,
           excerpt: excerpt,
         },
@@ -1409,26 +1379,26 @@ fn ui_try_one_asset(
 }
 
 fn ui_page_ladder(
-  host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  session_values: List<List<Int>>,
-  candidates: List<MegaRacUiPageCandidate>,
+  host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  session_values: std.types.List<std.types.List<Int>>,
+  candidates: std.types.List<MegaRacUiPageCandidate>,
   at: Int,
-  acc: List<MegaRacUiPageReading>
-) -> List<MegaRacUiPageReading> {
+  acc: std.types.List<MegaRacUiPageReading>
+) -> std.types.List<MegaRacUiPageReading> {
   if at >= count(candidates) {
     acc
   } else {
     match candidates |> get(at) {
       null => acc
       candidate => {
-        let response = megarac.Media.GetUiResource(
+        let response = extdeps.bmc.megarac.megarac.Media.GetUiResource(
           bmc_host: host,
           cookie_jar: cookie_jar,
           csrf_header_file: csrf_header_file,
           path: candidate.path,
-          max_time: megarac_media_read_max_time_operand(),
+          max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
         )
         let http = ui_http_of(get_body: response.body, get_succeeded: response.success)
         ui_page_ladder(
@@ -1438,21 +1408,21 @@ fn ui_page_ladder(
           session_values: session_values,
           candidates: candidates,
           at: at + 1,
-          acc: list_push(acc, ui_page_reading_of(candidate: candidate, response: http, session_values: session_values)),
+          acc: std.algebra.list_push(acc, ui_page_reading_of(candidate: candidate, response: http, session_values: session_values)),
         )
       }
     }
   }
 }
 
-fn ui_first_page_reading(readings: List<MegaRacUiPageReading>, at: Int) -> MegaRacUiPageReading? {
+fn ui_first_page_reading(readings: std.types.List<MegaRacUiPageReading>, at: Int) -> MegaRacUiPageReading? {
   if at >= count(readings) {
-    Absent
+    std.optional.Absent
   } else {
     match readings |> get(at) {
-      null => Absent
+      null => std.optional.Absent
       reading => if reading.transport_ok && reading.http_status == 200 && count(reading.asset_refs) > 0 {
-        Present { value: reading }
+        std.optional.Present { value: reading }
       } else {
         ui_first_page_reading(readings: readings, at: at + 1)
       }
@@ -1460,30 +1430,30 @@ fn ui_first_page_reading(readings: List<MegaRacUiPageReading>, at: Int) -> MegaR
   }
 }
 
-fn ui_take_refs(refs: List<NonEmptyStr>, at: Int, limit: Int, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn ui_take_refs(refs: std.types.List<std.types.NonEmptyStr>, at: Int, limit: Int, acc: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   if at >= limit || at >= count(refs) {
     acc
   } else {
     match refs |> get(at) {
       null => acc
-      reference => ui_take_refs(refs: refs, at: at + 1, limit: limit, acc: list_push(acc, reference))
+      reference => ui_take_refs(refs: refs, at: at + 1, limit: limit, acc: std.algebra.list_push(acc, reference))
     }
   }
 }
 
 fn ui_attempt_assets(
-  host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  derived: List<NonEmptyStr>,
+  host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  derived: std.types.List<std.types.NonEmptyStr>,
   base_path: String,
-  session_values: List<List<Int>>,
-  refs: List<NonEmptyStr>,
+  session_values: std.types.List<std.types.List<Int>>,
+  refs: std.types.List<std.types.NonEmptyStr>,
   at: Int,
-  served_release: NonEmptyStr,
-  read_release: NonEmptyStr,
-  acc: List<MegaRacUiAssetTry>
-) -> List<MegaRacUiAssetTry> {
+  served_release: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr,
+  acc: std.types.List<MegaRacUiAssetTry>
+) -> std.types.List<MegaRacUiAssetTry> {
   if at >= count(refs) {
     acc
   } else {
@@ -1500,7 +1470,7 @@ fn ui_attempt_assets(
         at: at + 1,
         served_release: served_release,
         read_release: read_release,
-        acc: list_push(acc, ui_try_one_asset(
+        acc: std.algebra.list_push(acc, ui_try_one_asset(
           host: host,
           cookie_jar: cookie_jar,
           csrf_header_file: csrf_header_file,
@@ -1516,7 +1486,7 @@ fn ui_attempt_assets(
   }
 }
 
-fn ui_excerpt_window_count(attempts: List<MegaRacUiAssetAttempt>, at: Int) -> Int {
+fn ui_excerpt_window_count(attempts: std.types.List<MegaRacUiAssetAttempt>, at: Int) -> Int {
   if at >= count(attempts) {
     0
   } else {
@@ -1535,99 +1505,99 @@ fn ui_excerpt_window_count(attempts: List<MegaRacUiAssetAttempt>, at: Int) -> In
 }
 
 fn megarac_ui_asset_observation_run(
-  host: NonEmptyStr,
-  account: NonEmptyStr,
-  password_file: NonEmptyStr,
-  run_label: NonEmptyStr,
-  read_release: NonEmptyStr
+  host: std.types.NonEmptyStr,
+  account: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  run_label: std.types.NonEmptyStr,
+  read_release: std.types.NonEmptyStr
 ) -> MegaRacUiRunOutcome {
   let cookie_jar = megarac_ui_asset_cookie_jar(host: host, run_label: run_label)
-  let opened = megarac.Media.OpenSession(
+  let opened = extdeps.bmc.megarac.megarac.Media.OpenSession(
     bmc_host: host,
     username: account,
     password_file: password_file,
     cookie_jar: cookie_jar,
-    max_time: megarac_media_read_max_time_operand(),
+    max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
   )
   if !opened.success {
     MegaRacUiRunOutcome {
       lines: [
-        "session refused; no asset read; no session to close" as NonEmptyStr,
-        join(["session response octets: ", megarac_ui_count_text(count(ui_octets_of(opened.body)))], "") as NonEmptyStr,
+        "session refused; no asset read; no session to close" as std.types.NonEmptyStr,
+        join(["session response octets: ", megarac_ui_count_text(count(ui_octets_of(opened.body)))], "") as std.types.NonEmptyStr,
       ],
       attempts: [],
       session_closed: false,
     }
   } else {
-    match megarac_session_csrf(session_body: opened.body) {
-      Absent => {
-        match with_private_secret_file(
-          file_name: megarac_csrf_header_file_name,
-          content: megarac_csrf_header_content(token: "unreadable") as Secret,
+    match gunbc.machine_intake.megarac_media_attach.megarac_session_csrf(session_body: opened.body) {
+      std.optional.Absent => {
+        match gunbc.auth.private_secret_file.with_private_secret_file(
+          file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
+          content: extdeps.bmc.megarac.megarac_csrf_header_content(token: "unreadable") as Secret,
           use: fn(csrf_header_file) {
-            megarac.Media.CloseSession(
+            extdeps.bmc.megarac.megarac.Media.CloseSession(
               bmc_host: host,
               cookie_jar: cookie_jar,
               csrf_header_file: csrf_header_file,
-              max_time: megarac_media_read_max_time_operand(),
+              max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
             ).success
           },
         ) {
-          PrivateSecretFileCompleted { value: closed_ok } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: closed_ok } =>
             MegaRacUiRunOutcome {
               lines: [
-                "the session opened but its CSRF token was unreadable; closed with a sentinel token" as NonEmptyStr,
-                join(["sentinel close transport success=", to_string(value: if closed_ok { 1 } else { 0 })], "") as NonEmptyStr,
+                "the session opened but its CSRF token was unreadable; closed with a sentinel token" as std.types.NonEmptyStr,
+                join(["sentinel close transport success=", to_string(value: if closed_ok { 1 } else { 0 })], "") as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: closed_ok,
             }
-          PrivateSecretFileCompletedResidueRemains { value: closed_ok } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: closed_ok } =>
             MegaRacUiRunOutcome {
               lines: [
-                "the session opened but its CSRF token was unreadable; closed with a sentinel token" as NonEmptyStr,
-                join(["sentinel close transport success=", to_string(value: if closed_ok { 1 } else { 0 })], "") as NonEmptyStr,
-                "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as NonEmptyStr,
+                "the session opened but its CSRF token was unreadable; closed with a sentinel token" as std.types.NonEmptyStr,
+                join(["sentinel close transport success=", to_string(value: if closed_ok { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+                "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: closed_ok,
             }
-          PrivateSecretFileNotEntered { cause: c } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
             MegaRacUiRunOutcome {
               lines: [
-                concat("the CSRF header file could not be staged; the sentinel close was never attempted rather than sent with the token on argv: ", c as String) as NonEmptyStr,
+                concat("the CSRF header file could not be staged; the sentinel close was never attempted rather than sent with the token on argv: ", c as String) as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
             }
-          PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
             MegaRacUiRunOutcome {
               lines: [
-                concat("the CSRF header file could not be staged; the sentinel close was never attempted rather than sent with the token on argv: ", c as String) as NonEmptyStr,
-                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as NonEmptyStr,
+                concat("the CSRF header file could not be staged; the sentinel close was never attempted rather than sent with the token on argv: ", c as String) as std.types.NonEmptyStr,
+                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
             }
         }
       }
-      Present { value: csrf_token } => {
-        let jar_read = Filesystem.Read(path: cookie_jar as String)
-        let jar_values = match filesystem_read_outcome(
+      std.optional.Present { value: csrf_token } => {
+        let jar_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cookie_jar as String)
+        let jar_values = match extdeps.filesystem.filesystem_io.filesystem_read_outcome(
           content: jar_read.content,
           success: jar_read.success,
           error: jar_read.error,
         ) {
-          FilesystemReadSucceeded { content: jar_text } => match ui_cookie_values_of_jar(jar_text: jar_text) {
-            Present { value: values } => values
-            Absent => []
+          extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: jar_text } => match ui_cookie_values_of_jar(jar_text: jar_text) {
+            std.optional.Present { value: values } => values
+            std.optional.Absent => []
           }
-          FilesystemReadRefused { error: _ } => []
+          extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => []
         }
         let session_values = if count(jar_values) == 0 { [] } else { concat([ui_octets_of(csrf_token as String)], jar_values) }
-        match with_private_secret_file(
-          file_name: megarac_csrf_header_file_name,
-          content: megarac_csrf_header_content(token: csrf_token) as Secret,
+        match gunbc.auth.private_secret_file.with_private_secret_file(
+          file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
+          content: extdeps.bmc.megarac.megarac_csrf_header_content(token: csrf_token) as Secret,
           use: fn(csrf_header_file) {
         let pages = ui_page_ladder(
           host: host,
@@ -1639,12 +1609,12 @@ fn megarac_ui_asset_observation_run(
           acc: [],
         )
         match ui_first_page_reading(readings: pages, at: 0) {
-          Absent => {
-            let closed = megarac.Media.CloseSession(
+          std.optional.Absent => {
+            let closed = extdeps.bmc.megarac.megarac.Media.CloseSession(
               bmc_host: host,
               cookie_jar: cookie_jar,
               csrf_header_file: csrf_header_file,
-              max_time: megarac_media_read_max_time_operand(),
+              max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
             )
             MegaRacUiRunOutcome {
               lines: ui_pages_lines(pages: pages, at: 0, acc: []) |> list_push(
@@ -1654,9 +1624,9 @@ fn megarac_ui_asset_observation_run(
               session_closed: closed.success,
             }
           }
-          Present { value: page } => {
+          std.optional.Present { value: page } => {
             let refs = ui_take_refs(refs: page.asset_refs, at: 0, limit: megarac_ui_asset_fetch_limit, acc: [])
-            let partial = Filesystem.Write(
+            let partial = extdeps.filesystem.filesystem_io.Filesystem.Write(
               path: mtcollins1_ui_status_asset_observation_receipt_path,
               content: ui_partial_receipt_text(pages: pages, page: page),
             )
@@ -1673,21 +1643,21 @@ fn megarac_ui_asset_observation_run(
               read_release: read_release,
               acc: [],
             )
-            let closed = megarac.Media.CloseSession(
+            let closed = extdeps.bmc.megarac.megarac.Media.CloseSession(
               bmc_host: host,
               cookie_jar: cookie_jar,
               csrf_header_file: csrf_header_file,
-              max_time: megarac_media_read_max_time_operand(),
+              max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
             )
             let head = ui_pages_lines(pages: pages, at: 0, acc: []) |> list_push(
-              join(["page chosen: ", page.path as String], "") as NonEmptyStr
+              join(["page chosen: ", page.path as String], "") as std.types.NonEmptyStr
             )
             let attempts = tries |> map(t => t.attempt)
             let body = ui_try_lines(tries: tries)
             let tail = [
-              join(["partial_receipt_written=", to_string(value: if partial.success { 1 } else { 0 })], "") as NonEmptyStr,
-              join(["session closed=", to_string(value: if closed.success { 1 } else { 0 })], "") as NonEmptyStr,
-              join(["jar: ", cookie_jar as String], "") as NonEmptyStr,
+              join(["partial_receipt_written=", to_string(value: if partial.success { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+              join(["session closed=", to_string(value: if closed.success { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+              join(["jar: ", cookie_jar as String], "") as std.types.NonEmptyStr,
             ]
             MegaRacUiRunOutcome {
               lines: concat(concat(head, body), tail),
@@ -1698,26 +1668,26 @@ fn megarac_ui_asset_observation_run(
         }
           },
         ) {
-          PrivateSecretFileCompleted { value: o } => o
-          PrivateSecretFileCompletedResidueRemains { value: o } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: o } => o
+          gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: o } =>
             MegaRacUiRunOutcome {
-              lines: list_push(o.lines, "RECEIPT: the CSRF header file could not be removed after the run; residue remains on disk" as NonEmptyStr),
+              lines: std.algebra.list_push(o.lines, "RECEIPT: the CSRF header file could not be removed after the run; residue remains on disk" as std.types.NonEmptyStr),
               attempts: o.attempts,
               session_closed: o.session_closed,
             }
-          PrivateSecretFileNotEntered { cause: c } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
             MegaRacUiRunOutcome {
               lines: [
-                concat("the CSRF header file could not be staged; no page was read and the session was not closed rather than the token going on argv: ", c as String) as NonEmptyStr,
+                concat("the CSRF header file could not be staged; no page was read and the session was not closed rather than the token going on argv: ", c as String) as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
             }
-          PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+          gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
             MegaRacUiRunOutcome {
               lines: [
-                concat("the CSRF header file could not be staged; no page was read and the session was not closed rather than the token going on argv: ", c as String) as NonEmptyStr,
-                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as NonEmptyStr,
+                concat("the CSRF header file could not be staged; no page was read and the session was not closed rather than the token going on argv: ", c as String) as std.types.NonEmptyStr,
+                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
@@ -1728,65 +1698,65 @@ fn megarac_ui_asset_observation_run(
   }
 }
 
-fn ui_pages_lines(pages: List<MegaRacUiPageReading>, at: Int, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn ui_pages_lines(pages: std.types.List<MegaRacUiPageReading>, at: Int, acc: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   if at >= count(pages) {
     acc
   } else {
     match pages |> get(at) {
       null => acc
-      page => ui_pages_lines(pages: pages, at: at + 1, acc: concat(concat(list_push(list_push(acc, ui_page_line(reading: page)), ui_page_shape_line(reading: page)), page.diagnostic_lines), ui_page_text_lines(reading: page)))
+      page => ui_pages_lines(pages: pages, at: at + 1, acc: concat(concat(std.algebra.list_push(std.algebra.list_push(acc, ui_page_line(reading: page)), ui_page_shape_line(reading: page)), page.diagnostic_lines), ui_page_text_lines(reading: page)))
     }
   }
 }
 
-fn ui_try_lines(tries: List<MegaRacUiAssetTry>) -> List<NonEmptyStr> {
-  fold(tries, init: [], f: (acc, t) => concat(list_push(acc, ui_asset_line(attempt: t.attempt)), t.diagnostic_lines))
+fn ui_try_lines(tries: std.types.List<MegaRacUiAssetTry>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(tries, init: [], f: (acc, t) => concat(std.algebra.list_push(acc, ui_asset_line(attempt: t.attempt)), t.diagnostic_lines))
 }
 
-fn ui_refusal_receipt_text(stage: NonEmptyStr, reason: String) -> String {
+fn ui_refusal_receipt_text(stage: std.types.NonEmptyStr, reason: String) -> String {
   join(
     [
-      "mtcollins1 MegaRAC UI status-mapping observation" as NonEmptyStr,
-      join(["refused_at=", stage as String], "") as NonEmptyStr,
-      join(["reason=", reason], "") as NonEmptyStr,
-      "no host contacted; no credential read; nothing in this run may be cited as the controller's mapping" as NonEmptyStr,
+      "mtcollins1 MegaRAC UI status-mapping observation" as std.types.NonEmptyStr,
+      join(["refused_at=", stage as String], "") as std.types.NonEmptyStr,
+      join(["reason=", reason], "") as std.types.NonEmptyStr,
+      "no host contacted; no credential read; nothing in this run may be cited as the controller's mapping" as std.types.NonEmptyStr,
     ],
     "\n",
   )
 }
 
-fn ui_refuse_with_receipt(stage: NonEmptyStr, reason: String) -> ProcessExit {
-  let written = Filesystem.Write(
+fn ui_refuse_with_receipt(stage: std.types.NonEmptyStr, reason: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: mtcollins1_ui_status_asset_observation_receipt_path,
     content: ui_refusal_receipt_text(stage: stage, reason: reason),
   )
   if !written.success {
-    exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written.error))
+    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written.error))
   } else {
-    exit_failure(reason: reason)
+    std.process.exit_failure(reason: reason)
   }
 }
 
-fn ui_partial_receipt_text(pages: List<MegaRacUiPageReading>, page: MegaRacUiPageReading) -> String {
+fn ui_partial_receipt_text(pages: std.types.List<MegaRacUiPageReading>, page: MegaRacUiPageReading) -> String {
   join(
     concat(
-      ["mtcollins1 MegaRAC UI status-mapping observation" as NonEmptyStr, "partial=1 the run had not finished when this file was written; no asset had been read; this is not a full observation" as NonEmptyStr],
-      concat(ui_pages_lines(pages: pages, at: 0, acc: []), [join(["page chosen: ", page.path as String], "") as NonEmptyStr]),
+      ["mtcollins1 MegaRAC UI status-mapping observation" as std.types.NonEmptyStr, "partial=1 the run had not finished when this file was written; no asset had been read; this is not a full observation" as std.types.NonEmptyStr],
+      concat(ui_pages_lines(pages: pages, at: 0, acc: []), [join(["page chosen: ", page.path as String], "") as std.types.NonEmptyStr]),
     ),
     "\n",
   )
 }
 
-fn ui_receipt_text(outcome: MegaRacUiRunOutcome, credential_env: NonEmptyStr) -> String {
+fn ui_receipt_text(outcome: MegaRacUiRunOutcome, credential_env: std.types.NonEmptyStr) -> String {
   join(
     concat(
-      ["mtcollins1 MegaRAC UI status-mapping observation" as NonEmptyStr],
+      ["mtcollins1 MegaRAC UI status-mapping observation" as std.types.NonEmptyStr],
       concat(
         outcome.lines,
         [
-          join(["credential: read from the file named by ", credential_env as String, "; its contents never reach this file"], "") as NonEmptyStr,
+          join(["credential: read from the file named by ", credential_env as String, "; its contents never reach this file"], "") as std.types.NonEmptyStr,
           join(["excerpt windows=", to_string(value: ui_excerpt_window_count(attempts: outcome.attempts, at: 0)),
-                " session_closed=", to_string(value: if outcome.session_closed { 1 } else { 0 })], "") as NonEmptyStr,
+                " session_closed=", to_string(value: if outcome.session_closed { 1 } else { 0 })], "") as std.types.NonEmptyStr,
         ],
       ),
     ),
@@ -1794,39 +1764,39 @@ fn ui_receipt_text(outcome: MegaRacUiRunOutcome, credential_env: NonEmptyStr) ->
   )
 }
 
-fn mtcollins1_ui_status_asset_observation_wet() -> ProcessExit {
-  match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
-    FanObserveRefused { cause: cause } =>
-      ui_refuse_with_receipt(stage: "admission" as NonEmptyStr, reason: concat("mtcollins1 UI asset observation: ", fan_observe_refusal_text(cause: cause) as String))
-    FanObserveAdmitted { host: admitted } =>
-      match mtcollins1_fan_credential_path() {
-        FanCredentialPathUnset =>
-          ui_refuse_with_receipt(stage: "credential" as NonEmptyStr, reason: join(["mtcollins1 UI asset observation: no ", mtcollins1_fan_credential_path_env as String, " in the environment, so this run materialized no controller credential; contacting NO host"], ""))
-        FanCredentialPathEmpty =>
-          ui_refuse_with_receipt(stage: "credential" as NonEmptyStr, reason: join(["mtcollins1 UI asset observation: ", mtcollins1_fan_credential_path_env as String, " is set but empty, which is not a path - the prelude ran and materialized nothing; contacting NO host"], ""))
-        FanCredentialPathReady { path: password_file } =>
-          match mtcollins1_current_build_firmware {
-            Absent => ui_refuse_with_receipt(stage: "release" as NonEmptyStr, reason: "mtcollins1 UI asset observation: no committed firmware release identity for this controller, and a status label read against no release is not this row's label; contacting NO host")
-            Present { value: firmware } => {
+fn mtcollins1_ui_status_asset_observation_wet() -> std.process.ProcessExit {
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr)) {
+    gunbc.machine_intake.fan_observe.FanObserveRefused { cause: cause } =>
+      ui_refuse_with_receipt(stage: "admission" as std.types.NonEmptyStr, reason: concat("mtcollins1 UI asset observation: ", gunbc.machine_intake.fan_observe.fan_observe_refusal_text(cause: cause) as String))
+    gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: admitted } =>
+      match gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path() {
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathUnset =>
+          ui_refuse_with_receipt(stage: "credential" as std.types.NonEmptyStr, reason: join(["mtcollins1 UI asset observation: no ", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env as String, " in the environment, so this run materialized no controller credential; contacting NO host"], ""))
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathEmpty =>
+          ui_refuse_with_receipt(stage: "credential" as std.types.NonEmptyStr, reason: join(["mtcollins1 UI asset observation: ", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env as String, " is set but empty, which is not a path - the prelude ran and materialized nothing; contacting NO host"], ""))
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathReady { path: password_file } =>
+          match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+            std.optional.Absent => ui_refuse_with_receipt(stage: "release" as std.types.NonEmptyStr, reason: "mtcollins1 UI asset observation: no committed firmware release identity for this controller, and a status label read against no release is not this row's label; contacting NO host")
+            std.optional.Present { value: firmware } => {
               let outcome = megarac_ui_asset_observation_run(
-                host: mtcollins1_endpoint.host,
+                host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
                 account: admitted.account,
                 password_file: password_file,
                 run_label: "observe",
                 read_release: firmware.raw_version,
               )
-              let written = Filesystem.Write(
+              let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
                 path: mtcollins1_ui_status_asset_observation_receipt_path,
-                content: ui_receipt_text(outcome: outcome, credential_env: mtcollins1_fan_credential_path_env),
+                content: ui_receipt_text(outcome: outcome, credential_env: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env),
               )
               if !written.success {
-                exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written.error))
+                std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written.error))
               } else if ui_excerpt_window_count(attempts: outcome.attempts, at: 0) == 0 {
-                exit_failure(reason: "mtcollins1 UI asset observation: the receipt is written; no status-0 branch was found in the served JavaScript, so nothing may be cited")
+                std.process.exit_failure(reason: "mtcollins1 UI asset observation: the receipt is written; no status-0 branch was found in the served JavaScript, so nothing may be cited")
               } else if !outcome.session_closed {
-                exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
+                std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
               } else {
-                ExitSuccess
+                std.process.ExitSuccess
               }
             }
           }

@@ -1,16 +1,6 @@
 module v2.compiler.inferred_tree
 
-import v2.std.cardinality { LexicographicDescent }
-import std.types { List, Map }
 
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.algebra { list_snoc_item, PartialFunction, empty_map, map_insert, map_lookup }
-import std.optional { Absent, Optional, Present }
-import v2.std.constraints { CanonicalGrounding }
-import v2.std.node { node_same_occurrence, Node, Symbol }
-import std.optional { Optional, optional_absent }
-import v2.std.witness { Witness }
-import v2.std.inhabitance { TypeVariableInstance }
 
 type NotDerivedSite
   = BinderTypeNodeUnfacted
@@ -37,84 +27,84 @@ type NotDerivedSite
 
 type ConstructTypeAbsentCause
   = ObligationsUndecided
-  | InstanceMissing { binder: Symbol }
+  | InstanceMissing { binder: v2.std.node.Symbol }
 
 type NodeGrounding
-  = DerivedGrounding { grounding: CanonicalGrounding }
-  | GroundingNotDerived { node: Node, site: NotDerivedSite, cause: Optional<ConstructTypeAbsentCause> }
-  | GroundingNoValue { node: Node }
+  = DerivedGrounding { grounding: v2.std.constraints.CanonicalGrounding }
+  | GroundingNotDerived { node: v2.std.node.Node, site: NotDerivedSite, cause: std.optional.Optional<ConstructTypeAbsentCause> }
+  | GroundingNoValue { node: v2.std.node.Node }
 
 type InferredFacts {
   grounding: NodeGrounding
-  descent: Witness<v2.std.cardinality.LexicographicDescent>
-  denotation: Optional<Node>
-  type_instances: List<TypeVariableInstance>
-  refinement_carrier: Optional<Node>
+  descent: v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent>
+  denotation: std.optional.Optional<v2.std.node.Node>
+  type_instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>
+  refinement_carrier: std.optional.Optional<v2.std.node.Node>
 }
 
 type InferredTree {
-  root: Node
-  facts: PartialFunction<Node, InferredFacts>
+  root: v2.std.node.Node
+  facts: std.algebra.PartialFunction<v2.std.node.Node, InferredFacts>
 }
 
 type InferredFactsEntry {
-  node: Node
+  node: v2.std.node.Node
   facts: InferredFacts
 }
 
 type RefinementObligation {
-  site: Node
-  application: Node
-  target: Node
+  site: v2.std.node.Node
+  application: v2.std.node.Node
+  target: v2.std.node.Node
 }
 
 type ObligatedInferredTree {
-  root: Node
-  facts: PartialFunction<Node, InferredFacts>
-  obligations: List<RefinementObligation>
+  root: v2.std.node.Node
+  facts: std.algebra.PartialFunction<v2.std.node.Node, InferredFacts>
+  obligations: std.types.List<RefinementObligation>
 }
 
-fn no_inferred_facts() -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
+fn no_inferred_facts() -> std.algebra.PartialFunction<v2.std.node.Node, InferredFacts> {
+  std.algebra.PartialFunction {
     lookup: fn(_node) {
-      Absent
+      std.optional.Absent
     }
   }
 }
 
-fn authored_occurrence_id(n: Node) -> Optional<OccurrenceId> {
+fn authored_occurrence_id(n: v2.std.node.Node) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } => Present { value: id }
-    OccurrenceProjected { id: id, caused_by: _ } => Present { value: id }
-    OccurrenceSynthetic => Absent
-    OccurrencePending { caused_by: cause } => Present { value: cause }
+    std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.Present { value: id }
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => std.optional.Present { value: id }
+    std.occurrence_identity.OccurrenceSynthetic => std.optional.Absent
+    std.occurrence_identity.OccurrencePending { caused_by: cause } => std.optional.Present { value: cause }
   }
 }
 
 type AuthoredOccurrenceCollision {
-  occurrence: OccurrenceId
-  first: Node
-  second: Node
+  occurrence: std.occurrence_identity.OccurrenceId
+  first: v2.std.node.Node
+  second: v2.std.node.Node
 }
 
 type AuthoredOccurrenceCensus {
-  seen: Map<Int, Node>
-  collisions: List<AuthoredOccurrenceCollision>
+  seen: std.types.Map<Int, v2.std.node.Node>
+  collisions: std.types.List<AuthoredOccurrenceCollision>
 }
 
-fn authored_occurrence_census_step(acc: AuthoredOccurrenceCensus, n: Node) -> AuthoredOccurrenceCensus {
+fn authored_occurrence_census_step(acc: AuthoredOccurrenceCensus, n: v2.std.node.Node) -> AuthoredOccurrenceCensus {
   let here = match authored_occurrence_id(n: n) {
-    Absent => acc
-    Present { value: id } =>
-      match map_lookup(m: acc.seen, key: id.value) {
-        Absent => AuthoredOccurrenceCensus { seen: map_insert(m: acc.seen, key: id.value, value: n), collisions: acc.collisions }
-        Present { value: held } =>
-          if node_same_occurrence(a: held, b: n) {
+    std.optional.Absent => acc
+    std.optional.Present { value: id } =>
+      match std.algebra.map_lookup(m: acc.seen, key: id.value) {
+        std.optional.Absent => AuthoredOccurrenceCensus { seen: std.algebra.map_insert(m: acc.seen, key: id.value, value: n), collisions: acc.collisions }
+        std.optional.Present { value: held } =>
+          if v2.std.node.node_same_occurrence(a: held, b: n) {
             acc
           } else {
             AuthoredOccurrenceCensus {
               seen: acc.seen,
-              collisions: list_snoc_item(xs: acc.collisions, item: AuthoredOccurrenceCollision { occurrence: id, first: held, second: n })
+              collisions: std.algebra.list_snoc_item(xs: acc.collisions, item: AuthoredOccurrenceCollision { occurrence: id, first: held, second: n })
             }
           }
       }
@@ -122,9 +112,9 @@ fn authored_occurrence_census_step(acc: AuthoredOccurrenceCensus, n: Node) -> Au
   fold(n.children, init: here, f: fn(a, e) { authored_occurrence_census_step(acc: a, n: e.target) })
 }
 
-fn authored_occurrence_collisions(root: Node) -> List<AuthoredOccurrenceCollision> {
+fn authored_occurrence_collisions(root: v2.std.node.Node) -> std.types.List<AuthoredOccurrenceCollision> {
   authored_occurrence_census_step(
-    acc: AuthoredOccurrenceCensus { seen: empty_map(), collisions: [] },
+    acc: AuthoredOccurrenceCensus { seen: std.algebra.empty_map(), collisions: [] },
     n: root
   ).collisions
 }

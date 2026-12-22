@@ -1,19 +1,9 @@
 module product.printed_chassis.prepared_bundle_store
 
-import gunbc.durable_create_once { create_once_record, CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
-import std.types { String, NonEmptyStr, FilePath, List, Bool }
-import std.content_hash { sha256_hex_of_text, Sha256Digest }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_listing_entry_names, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, listed_entry_presence, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, json_array, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, json_field_string_list, FieldRead, FieldAbsent, FieldMalformed }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.process_hold_identity { text_at }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 
-type PreparedBundleDeclaration { member: NonEmptyStr }
+type PreparedBundleDeclaration { member: std.types.NonEmptyStr }
 
-data prepared_bundle_slots: PreparedBundleDeclaration = PreparedBundleDeclaration { member: "prepared-plans" as NonEmptyStr }
+data prepared_bundle_slots: PreparedBundleDeclaration = PreparedBundleDeclaration { member: "prepared-plans" as std.types.NonEmptyStr }
 
 data prepared_bundle_key_prefix: String = "prepared-"
 data prepared_attempt_prefix: String = "attempt-"
@@ -26,14 +16,14 @@ type PreparationInputs {
   recipe: String
   source_revision: String
   assembly_root: String
-  runtime_receipt_sha256: Sha256Digest
-  slicer_archive_sha256: Sha256Digest
-  profiles_sha256: Sha256Digest
+  runtime_receipt_sha256: std.content_hash.Sha256Digest
+  slicer_archive_sha256: std.content_hash.Sha256Digest
+  profiles_sha256: std.content_hash.Sha256Digest
 }
 
-type PreparedBundleStaging sole_constructor { index: NonEmptyStr, root: NonEmptyStr }
+type PreparedBundleStaging sole_constructor { index: std.types.NonEmptyStr, root: std.types.NonEmptyStr }
 
-type PreparedBundle sole_constructor { root: NonEmptyStr, attempt: String, identity: String }
+type PreparedBundle sole_constructor { root: std.types.NonEmptyStr, attempt: String, identity: String }
 
 data prepared_bundle_retirement_notice: String = "Deleting a published receipt by hand is OUTSIDE the modeled authority: it changes which preparation is authoritative. A typed retirement op (exact attempt, dependent inventory standing checked, refusing when unestablished) does not exist yet."
 
@@ -41,35 +31,35 @@ type PreparedBundleStagingReading = PreparedBundleStagingReady { staging: Prepar
 
 type PreparedBundleReading
   = PreparedBundleReady { bundle: PreparedBundle }
-  | PreparedBundleNotPrepared { residue: List<String> }
-  | PreparedBundleAmbiguous { published: List<String>, notice: String }
+  | PreparedBundleNotPrepared { residue: std.types.List<String> }
+  | PreparedBundleAmbiguous { published: std.types.List<String>, notice: String }
   | PreparedBundleCorrupt { detail: String }
   | PreparedBundleUnready { detail: String }
 
-fn prepared_plans_root(tree: HostStateTree) -> String {
-  join([host_state_tree_path(tree: tree) as String, "/", prepared_bundle_slots.member as String], "")
+fn prepared_plans_root(tree: gunbc.host_state_root.HostStateTree) -> String {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", prepared_bundle_slots.member as String], "")
 }
 
-fn prepared_plan_index(tree: HostStateTree, plan_text: String) -> String {
-  join([prepared_plans_root(tree: tree), "/", prepared_bundle_key_prefix, sha256_hex_of_text(text: plan_text)], "")
+fn prepared_plan_index(tree: gunbc.host_state_root.HostStateTree, plan_text: String) -> String {
+  join([prepared_plans_root(tree: tree), "/", prepared_bundle_key_prefix, std.content_hash.sha256_hex_of_text(text: plan_text)], "")
 }
 
-fn index_entries(index: String) -> List<String>? {
-  let listing = Filesystem.List(path: index)
-  match filesystem_listing_observation(directory: index, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(listed) => Present { value: filesystem_listing_entry_names(listing: listed) }
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => none
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => none
+fn index_entries(index: String) -> std.types.List<String>? {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: index)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: index, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => Present { value: extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed) }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => none
   }
 }
 
-fn prepared_bundle_stage(tree: HostStateTree, plan_text: String) -> PreparedBundleStagingReading {
+fn prepared_bundle_stage(tree: gunbc.host_state_root.HostStateTree, plan_text: String) -> PreparedBundleStagingReading {
   if plan_text == "" { return PreparedBundleStagingUnready { detail: "A prepared bundle is keyed by a plan, and the plan is empty" } }
   let index = prepared_plan_index(tree: tree, plan_text: plan_text)
-  if !shell.Mkdir.Parents(path: index as FilePath).success { return PreparedBundleStagingUnready { detail: concat("Cannot create the prepared plan index ", index) } }
-  let attempt = shell.Mktemp.DirWithTemplate(template: join([index, "/", prepared_attempt_prefix, "XXXXXX"], ""))
+  if !extdeps.shell.shell.Mkdir.Parents(path: index as std.types.FilePath).success { return PreparedBundleStagingUnready { detail: concat("Cannot create the prepared plan index ", index) } }
+  let attempt = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([index, "/", prepared_attempt_prefix, "XXXXXX"], ""))
   if !attempt.success { return PreparedBundleStagingUnready { detail: concat("Cannot create a staging attempt under ", index) } }
-  PreparedBundleStagingReady { staging: PreparedBundleStaging { index: index as NonEmptyStr, root: attempt.path as String as NonEmptyStr } }
+  PreparedBundleStagingReady { staging: PreparedBundleStaging { index: index as std.types.NonEmptyStr, root: attempt.path as String as std.types.NonEmptyStr } }
 }
 
 fn prepared_bundle_stage_directory(staging: PreparedBundleStaging) -> String { staging.root as String }
@@ -78,60 +68,60 @@ type PreparedQueuesWrite = PreparedQueuesWritten | PreparedQueuesRefused { cause
 
 fn prepared_bundle_stage_queues(staging: PreparedBundleStaging, content: String) -> PreparedQueuesWrite {
   let path = join([staging.root as String, "/", prepared_queues_receipt_name], "")
-  match create_once_record(path: path, content: content) {
-    CreateOnceRecorded { path: _ } => PreparedQueuesWritten
-    CreateOnceAlreadyRecorded { path: _ } => PreparedQueuesRefused { cause: "Prepared queue receipt already exists" }
-    CreateOnceRefused { path: _, cause: c } => PreparedQueuesRefused { cause: join(["Prepared queue receipt is not writable: ", c], "") }
+  match gunbc.durable_create_once.create_once_record(path: path, content: content) {
+    gunbc.durable_create_once.CreateOnceRecorded { path: _ } => PreparedQueuesWritten
+    gunbc.durable_create_once.CreateOnceAlreadyRecorded { path: _ } => PreparedQueuesRefused { cause: "Prepared queue receipt already exists" }
+    gunbc.durable_create_once.CreateOnceRefused { path: _, cause: c } => PreparedQueuesRefused { cause: join(["Prepared queue receipt is not writable: ", c], "") }
   }
 }
 
 fn file_sha(path: String) -> String? {
-  match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
-    Sha256FileDigest { digest: d } => Present { value: d.hex as String }
-    Sha256FileDigestUnavailable { path: _, reason: _ } => none
+  match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => Present { value: d.hex as String }
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => none
   }
 }
 
-fn tree_files(root: String) -> List<String>? {
-  let listed = shell.Find.FilesAndSymlinksWithMode(root: root as FilePath)
+fn tree_files(root: String) -> std.types.List<String>? {
+  let listed = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root as std.types.FilePath)
   if !listed.success { return none }
   let rows = split(s: listed.stdout, delimiter: "\n").filter(r => r != "")
   if !all(rows, r => starts_with(s: r, prefix: "f\t") && count(split(s: r, delimiter: "\t")) == 5) { return none }
-  let names = rows.map(r => text_at(xs: split(s: r, delimiter: "\t"), i: 2))
+  let names = rows.map(r => gunbc.process_hold_identity.text_at(xs: split(s: r, delimiter: "\t"), i: 2))
   if any(names, n => n == "") { none } else { Present { value: names } }
 }
 
-fn file_lines(root: String, names: List<String>) -> List<String> {
+fn file_lines(root: String, names: std.types.List<String>) -> std.types.List<String> {
   names.map(n => match file_sha(path: join([root, "/", n], "")) { Present { value: d } => join([d, " ", n], "") Absent => concat("unreadable ", n) })
 }
 
 fn inputs_text(inputs: PreparationInputs) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "recipe", value: json_string(s: inputs.recipe)),
-    json_kv(key: "source_revision", value: json_string(s: inputs.source_revision)),
-    json_kv(key: "assembly_root", value: json_string(s: inputs.assembly_root)),
-    json_kv(key: "runtime_receipt_sha256", value: json_string(s: inputs.runtime_receipt_sha256.hex as String)),
-    json_kv(key: "slicer_archive_sha256", value: json_string(s: inputs.slicer_archive_sha256.hex as String)),
-    json_kv(key: "profiles_sha256", value: json_string(s: inputs.profiles_sha256.hex as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "recipe", value: extdeps.languages.json.emit.json_string(s: inputs.recipe)),
+    extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: inputs.source_revision)),
+    extdeps.languages.json.emit.json_kv(key: "assembly_root", value: extdeps.languages.json.emit.json_string(s: inputs.assembly_root)),
+    extdeps.languages.json.emit.json_kv(key: "runtime_receipt_sha256", value: extdeps.languages.json.emit.json_string(s: inputs.runtime_receipt_sha256.hex as String)),
+    extdeps.languages.json.emit.json_kv(key: "slicer_archive_sha256", value: extdeps.languages.json.emit.json_string(s: inputs.slicer_archive_sha256.hex as String)),
+    extdeps.languages.json.emit.json_kv(key: "profiles_sha256", value: extdeps.languages.json.emit.json_string(s: inputs.profiles_sha256.hex as String)),
   ]))
 }
 
-type PublishedReceipt { attempt: String, plan: String, identity: String, files: List<String> }
+type PublishedReceipt { attempt: String, plan: String, identity: String, files: std.types.List<String> }
 
 fn read_published_receipt(index: String, name: String) -> PublishedReceipt? {
-  let read = Filesystem.Read(path: join([index, "/", name], ""))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([index, "/", name], ""))
   if !read.success { return none }
-  let v = match parse_json_document(s: read.content) { JsonDocumentParsed { value: j } => j JsonDocumentUnreadable { gap: _ } => return none }
-  let schema = match json_field_string(obj: v, key: "schema") { FieldRead { value: s } => s FieldAbsent => return none FieldMalformed { cause: _ } => return none }
-  let attempt = match json_field_string(obj: v, key: "attempt") { FieldRead { value: s } => s FieldAbsent => return none FieldMalformed { cause: _ } => return none }
-  let plan = match json_field_string(obj: v, key: "plan_sha256") { FieldRead { value: s } => s FieldAbsent => return none FieldMalformed { cause: _ } => return none }
-  let identity = match json_field_string(obj: v, key: "identity") { FieldRead { value: s } => s FieldAbsent => return none FieldMalformed { cause: _ } => return none }
-  let files = match json_field_string_list(obj: v, key: "files") { FieldRead { value: l } => l FieldAbsent => return none FieldMalformed { cause: _ } => return none }
+  let v = match extdeps.languages.json.parse.parse_json_document(s: read.content) { extdeps.languages.json.parse.JsonDocumentParsed { value: j } => j extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => return none }
+  let schema = match extdeps.languages.json.parse.json_field_string(obj: v, key: "schema") { extdeps.languages.json.parse.FieldRead { value: s } => s extdeps.languages.json.parse.FieldAbsent => return none extdeps.languages.json.parse.FieldMalformed { cause: _ } => return none }
+  let attempt = match extdeps.languages.json.parse.json_field_string(obj: v, key: "attempt") { extdeps.languages.json.parse.FieldRead { value: s } => s extdeps.languages.json.parse.FieldAbsent => return none extdeps.languages.json.parse.FieldMalformed { cause: _ } => return none }
+  let plan = match extdeps.languages.json.parse.json_field_string(obj: v, key: "plan_sha256") { extdeps.languages.json.parse.FieldRead { value: s } => s extdeps.languages.json.parse.FieldAbsent => return none extdeps.languages.json.parse.FieldMalformed { cause: _ } => return none }
+  let identity = match extdeps.languages.json.parse.json_field_string(obj: v, key: "identity") { extdeps.languages.json.parse.FieldRead { value: s } => s extdeps.languages.json.parse.FieldAbsent => return none extdeps.languages.json.parse.FieldMalformed { cause: _ } => return none }
+  let files = match extdeps.languages.json.parse.json_field_string_list(obj: v, key: "files") { extdeps.languages.json.parse.FieldRead { value: l } => l extdeps.languages.json.parse.FieldAbsent => return none extdeps.languages.json.parse.FieldMalformed { cause: _ } => return none }
   if schema != prepared_receipt_schema || name != join([prepared_published_prefix, attempt, prepared_published_suffix], "") { return none }
   Present { value: PublishedReceipt { attempt: attempt, plan: plan, identity: identity, files: files } }
 }
 
-fn receipt_names(entries: List<String>) -> List<String> {
+fn receipt_names(entries: std.types.List<String>) -> std.types.List<String> {
   entries.filter(e => starts_with(s: e, prefix: prepared_published_prefix) && ends_with(s: e, suffix: prepared_published_suffix))
 }
 
@@ -150,7 +140,7 @@ fn prepared_bundle_publish(staging: PreparedBundleStaging, inputs: PreparationIn
   }
   let index = staging.index as String
   let root = staging.root as String
-  let attempt = text_at(xs: split(s: root, delimiter: "/"), i: count(split(s: root, delimiter: "/")) - 1)
+  let attempt = gunbc.process_hold_identity.text_at(xs: split(s: root, delimiter: "/"), i: count(split(s: root, delimiter: "/")) - 1)
   let names = match tree_files(root: root) { Present { value: n } => n Absent => return PreparedPublishRefused { cause: "The staged bundle cannot be enumerated, or holds a symlink or other non-file entry" } }
   if count(names) == 0 { return PreparedPublishRefused { cause: "The staged bundle is empty" } }
   let lines = file_lines(root: root, names: names)
@@ -160,29 +150,29 @@ fn prepared_bundle_publish(staging: PreparedBundleStaging, inputs: PreparationIn
   if any(existing, n => match read_published_receipt(index: index, name: n) { Present { value: r } => r.identity == identity Absent => false }) {
     return PreparedPublishRefused { cause: "A preparation with this identity is already published for this plan" }
   }
-  let receipt = serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: prepared_receipt_schema)),
-    json_kv(key: "attempt", value: json_string(s: attempt)),
-    json_kv(key: "plan_sha256", value: json_string(s: text_at(xs: split(s: index, delimiter: "/"), i: count(split(s: index, delimiter: "/")) - 1))),
-    json_kv(key: "identity", value: json_string(s: identity)),
-    json_kv(key: "files", value: json_array(elements: lines.map(l => json_string(s: l)))),
+  let receipt = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: prepared_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt)),
+    extdeps.languages.json.emit.json_kv(key: "plan_sha256", value: extdeps.languages.json.emit.json_string(s: gunbc.process_hold_identity.text_at(xs: split(s: index, delimiter: "/"), i: count(split(s: index, delimiter: "/")) - 1))),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: identity)),
+    extdeps.languages.json.emit.json_kv(key: "files", value: extdeps.languages.json.emit.json_array(elements: lines.map(l => extdeps.languages.json.emit.json_string(s: l)))),
   ]))
   let path = join([index, "/", prepared_published_prefix, attempt, prepared_published_suffix], "")
-  if !Filesystem.WriteCreateNew(path: path, content: receipt).success { return PreparedPublishRefused { cause: "The publish receipt already exists or is not writable" } }
-  let back = Filesystem.Read(path: path)
+  if !extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: receipt).success { return PreparedPublishRefused { cause: "The publish receipt already exists or is not writable" } }
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if back.success && back.content == receipt { PreparedPublished } else { PreparedPublishRefused { cause: "The publish receipt read back differently from what was written" } }
 }
 
-fn prepared_bundle_published(tree: HostStateTree, plan_text: String) -> PreparedBundleReading {
+fn prepared_bundle_published(tree: gunbc.host_state_root.HostStateTree, plan_text: String) -> PreparedBundleReading {
   if plan_text == "" { return PreparedBundleUnready { detail: "A prepared bundle is keyed by a plan, and the plan is empty" } }
   let plans = prepared_plans_root(tree: tree)
-  if !shell.Mkdir.Parents(path: plans as FilePath).success { return PreparedBundleUnready { detail: concat("Cannot create the prepared plans directory ", plans) } }
-  let key = concat(prepared_bundle_key_prefix, sha256_hex_of_text(text: plan_text))
-  match listed_entry_presence(directory: plans, name: key) {
-    FilesystemEntryAbsent(_) => PreparedBundleNotPrepared { residue: [] }
-    FilesystemEntryPresenceIndeterminate { cause: c } => PreparedBundleUnready { detail: c }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => PreparedBundleUnready { detail: c }
-    FilesystemEntryListed { directory: _, name: _ } => {
+  if !extdeps.shell.shell.Mkdir.Parents(path: plans as std.types.FilePath).success { return PreparedBundleUnready { detail: concat("Cannot create the prepared plans directory ", plans) } }
+  let key = concat(prepared_bundle_key_prefix, std.content_hash.sha256_hex_of_text(text: plan_text))
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: plans, name: key) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => PreparedBundleNotPrepared { residue: [] }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => PreparedBundleUnready { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => PreparedBundleUnready { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
       let index = join([plans, "/", key], "")
       match index_entries(index: index) {
         Absent => PreparedBundleUnready { detail: concat("The plan index cannot be listed: ", index) }
@@ -191,7 +181,7 @@ fn prepared_bundle_published(tree: HostStateTree, plan_text: String) -> Prepared
           let residue = entries.filter(e => starts_with(s: e, prefix: prepared_attempt_prefix) && !any(receipts, r => r == join([prepared_published_prefix, e, prepared_published_suffix], "")))
           if count(receipts) == 0 { return PreparedBundleNotPrepared { residue: residue } }
           if count(receipts) > 1 { return PreparedBundleAmbiguous { published: receipts.map(r => receipt_summary(index: index, name: r)), notice: prepared_bundle_retirement_notice } }
-          let name = text_at(xs: receipts, i: 0)
+          let name = gunbc.process_hold_identity.text_at(xs: receipts, i: 0)
           match read_published_receipt(index: index, name: name) {
             Absent => PreparedBundleCorrupt { detail: concat("The publish receipt is unreadable or malformed: ", name) }
             Present { value: r } => {
@@ -206,7 +196,7 @@ fn prepared_bundle_published(tree: HostStateTree, plan_text: String) -> Prepared
                   if count(changed) != 0 || count(extra) != 0 {
                     PreparedBundleCorrupt { detail: join(["The published bundle differs from its receipt; changed or missing: [", join(changed, ", "), "] extra: [", join(extra, ", "), "]"], "") }
                   } else {
-                    PreparedBundleReady { bundle: PreparedBundle { root: root as NonEmptyStr, attempt: r.attempt, identity: r.identity } }
+                    PreparedBundleReady { bundle: PreparedBundle { root: root as std.types.NonEmptyStr, attempt: r.attempt, identity: r.identity } }
                   }
                 }
               }

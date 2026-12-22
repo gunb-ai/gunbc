@@ -1,108 +1,11 @@
 module v2.compiler.occurrence_role
 
-import std.types { List, Map }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length, list_map, list_snoc_item, empty_map, map_insert, map_lookup }
-import std.occurrence_identity {
-  CallableOccurrence,
-  DeclarationRole,
-  FieldOccurrence,
-  LexicalValueOccurrence,
-  OccurrenceCategory,
-  OccurrenceId,
-  OccurrenceMinted,
-  OccurrencePending,
-  OccurrenceProjected,
-  OccurrenceRole,
-  OccurrenceSynthetic,
-  ReferenceRole,
-  ReferencePosition,
-  ValuePosition,
-  ReturnPosition,
-  TypeAnnotationPosition,
-  LabelPosition,
-  PatternTagPosition,
-  TypeOccurrence
-}
-import v2.compiler.parse { ParseArtifact }
-import v2.compiler.body_lowering_fold {
-  body_lower_field_decl_block_binder_atoms,
-  body_lower_generic_params_binder_atoms,
-  body_lower_io_block_binder_atoms,
-  body_lower_let_in_key_binding_atom_optional,
-  body_lower_param_binding_atom_optional,
-  body_lower_param_list_binder_atoms
-}
-import v2.compiler.fold_lowering { ArrowLambdaValue, FnLiteralValue, FunctionValueKind, function_value_parts_optional }
-import v2.compiler.lexical_scope { arrow_slot, node_value_frame, ArrowValueFrame, ArrowAuthoredSlot, ArrowBodyOrNamedSlot, ArrowCarriedSlot, ArrowCodomainSlot, ArrowDomainSlot, ArrowResourceRequirementsSlot, ArrowSlot, ArrowTypeParamsSlot }
-import v2.extdeps.languages.dag {
-  dag_grammar_root,
-  dag_named_arg_name_node_optional,
-  dag_surface_kw_then_ident_node_from_captured,
-  parse_production_captured_child_optional
-}
-import v2.std.integer { Int }
 
-import v2.std.compilers.sugar { sugar_deep_unwrap_optional, sugar_sequence_pair_optional }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.grammar { GrammarExpr, GrammarExprFold, GrammarRoot, node_atom_identity_optional, StampBinding, StampClass, StampLexeme, fold_grammar_expr, parse_production_emitted_identity_optional }
-import v2.std.node {
-  Node,
-  Symbol,
-  EdgeLabel,
-  Authored,
-  CoreEdgeLabel,
-  CoreMarker,
-  Positional,
-  ProductionEdge,
-  StructuralLabel,
-  AdmitCallersEdge,
-  ArrowBodyEdge,
-  ArrowEffectClaimsEdge,
-  ArrowExecutionModeClaimEdge,
-  ArrowResourceRequirementsEdge,
-  ArrowSignatureOrderEdge,
-  BinderDefaultEdge,
-  BinderStructureEdge,
-  BinderTypeEdge,
-  BodyTermLoweredEdge,
-  CastTargetEdge,
-  ConstantMemberEdge,
-  ConstructTagEdge,
-  ConstructTagElidedEdge,
-  DeclarationReferenceEdge,
-  FieldProjectionBaseEdge,
-  FieldProjectionFieldEdge,
-  LexicalReferenceEdge,
-  LoopBoundEdge,
-  LoopCarrierEdge,
-  LoopDomainEdge,
-  LoopRealizedDeclarationEdge,
-  MapLiteralEntriesEdge,
-  MapLiteralEntryEdge,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  MatchArmScopeExitEdge,
-  ParameterReferenceEdge,
-  PendingOwnerReferenceEdge,
-  TypeAliasEdge,
-  TypeAnnotationEdge,
-  TypeBodyEdge,
-  TypeParamsEdge,
-  TypeNode,
-  ComputationNode,
-  Arrow,
-  Conj,
-  Disj,
-  Atom,
-  Instantiation,
-  Edge
-}
-import std.optional { Absent, Optional, Present }
 
 type AtomOccurrenceRole {
-  occurrence: OccurrenceId
-  role: OccurrenceRole
-  category: OccurrenceCategory
+  occurrence: std.occurrence_identity.OccurrenceId
+  role: std.occurrence_identity.OccurrenceRole
+  category: std.occurrence_identity.OccurrenceCategory
 }
 
 type NameReader
@@ -114,118 +17,118 @@ type NameReader
   | ReadFieldDeclBinders
   | ReadGenericParamBinders
   | ReadLetBinder
-  | ReadFunctionValueBinders { kind: FunctionValueKind }
+  | ReadFunctionValueBinders { kind: v2.compiler.fold_lowering.FunctionValueKind }
   | ReadIoFieldBinders
 
 type NameProductionDisposition
   = NamesAreReferences
   | NamesAreImportChannel
   | NamesAreMarkers
-  | NameRoleRead { role: OccurrenceRole, category: OccurrenceCategory, reader: NameReader }
+  | NameRoleRead { role: std.occurrence_identity.OccurrenceRole, category: std.occurrence_identity.OccurrenceCategory, reader: NameReader }
   | NameRoleNotYetRead
 
 type NameProductionRow {
-  production: Symbol
+  production: v2.std.node.Symbol
   disposition: NameProductionDisposition
 }
 
-fn name_row(production: Symbol, disposition: NameProductionDisposition) -> NameProductionRow {
+fn name_row(production: v2.std.node.Symbol, disposition: NameProductionDisposition) -> NameProductionRow {
   NameProductionRow { production: production, disposition: disposition }
 }
 
 type NameRead
-  = NamesFound { atoms: FreeMonoid<Node> }
+  = NamesFound { atoms: std.algebra.FreeMonoid<v2.std.node.Node> }
   | NoNameHere
   | NameReadRefused
 
-fn one_name(atom: Optional<Node>) -> NameRead {
+fn one_name(atom: std.optional.Optional<v2.std.node.Node>) -> NameRead {
   match atom {
-    Present { value: a } => NamesFound { atoms: Cons { head: a, tail: Empty } }
-    Absent => NameReadRefused
+    std.optional.Present { value: a } => NamesFound { atoms: std.algebra.Cons { head: a, tail: std.algebra.Empty } }
+    std.optional.Absent => NameReadRefused
   }
 }
 
-fn read_kw_then_ident(captured: Node) -> NameRead {
-  match dag_surface_kw_then_ident_node_from_captured(captured: captured) {
-    Rejected { diagnostics: _ } => NameReadRefused
-    Accepted { value: ident, diagnostics: _ } => one_name(atom: body_lower_param_binding_atom_optional(node: ident))
+fn read_kw_then_ident(captured: v2.std.node.Node) -> NameRead {
+  match v2.extdeps.languages.dag.dag_surface_kw_then_ident_node_from_captured(captured: captured) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => NameReadRefused
+    v2.std.diagnostic.Accepted { value: ident, diagnostics: _ } => one_name(atom: v2.compiler.body_lowering_fold.body_lower_param_binding_atom_optional(node: ident))
   }
 }
 
-fn read_field_init_label(captured: Node) -> NameRead {
-  let item = sugar_deep_unwrap_optional(node: captured)
-  match parse_production_emitted_identity_optional(node: item) {
-    Present { value: id } =>
+fn read_field_init_label(captured: v2.std.node.Node) -> NameRead {
+  let item = v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: captured)
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: item) {
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_field_init_string_key {
         NoNameHere
       } else {
         read_field_init_name_label(item: item)
       }
-    Absent => read_field_init_name_label(item: item)
+    std.optional.Absent => read_field_init_name_label(item: item)
   }
 }
 
-fn read_field_init_name_label(item: Node) -> NameRead {
-  match sugar_sequence_pair_optional(node: item) {
-    Absent => NameReadRefused
-    Present { value: pair } => one_name(atom: body_lower_param_binding_atom_optional(node: pair.left))
+fn read_field_init_name_label(item: v2.std.node.Node) -> NameRead {
+  match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: item) {
+    std.optional.Absent => NameReadRefused
+    std.optional.Present { value: pair } => one_name(atom: v2.compiler.body_lowering_fold.body_lower_param_binding_atom_optional(node: pair.left))
   }
 }
 
-fn read_named_arg_label(captured: Node) -> NameRead {
-  match dag_named_arg_name_node_optional(arg_capture: captured) {
-    Absent => NoNameHere
-    Present { value: name_node } => one_name(atom: body_lower_param_binding_atom_optional(node: name_node))
+fn read_named_arg_label(captured: v2.std.node.Node) -> NameRead {
+  match v2.extdeps.languages.dag.dag_named_arg_name_node_optional(arg_capture: captured) {
+    std.optional.Absent => NoNameHere
+    std.optional.Present { value: name_node } => one_name(atom: v2.compiler.body_lowering_fold.body_lower_param_binding_atom_optional(node: name_node))
   }
 }
 
-fn read_field_pattern_name(captured: Node) -> NameRead {
-  match sugar_sequence_pair_optional(node: sugar_deep_unwrap_optional(node: captured)) {
-    Absent => NameReadRefused
-    Present { value: pair } => one_name(atom: body_lower_param_binding_atom_optional(node: pair.left))
+fn read_field_pattern_name(captured: v2.std.node.Node) -> NameRead {
+  match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: captured)) {
+    std.optional.Absent => NameReadRefused
+    std.optional.Present { value: pair } => one_name(atom: v2.compiler.body_lowering_fold.body_lower_param_binding_atom_optional(node: pair.left))
   }
 }
 
-fn many_names(atoms: Optional<List<Node>>) -> NameRead {
+fn many_names(atoms: std.optional.Optional<std.types.List<v2.std.node.Node>>) -> NameRead {
   match atoms {
-    Present { value: xs } => NamesFound { atoms: xs }
-    Absent => NameReadRefused
+    std.optional.Present { value: xs } => NamesFound { atoms: xs }
+    std.optional.Absent => NameReadRefused
   }
 }
 
-fn read_function_value_binders(captured: Node, kind: FunctionValueKind) -> NameRead {
-  match function_value_parts_optional(captured: captured, kind: kind) {
-    Absent => NameReadRefused
-    Present { value: parts } => NamesFound { atoms: list_map(xs: parts.binders, f: fn(b) { b.at }) }
+fn read_function_value_binders(captured: v2.std.node.Node, kind: v2.compiler.fold_lowering.FunctionValueKind) -> NameRead {
+  match v2.compiler.fold_lowering.function_value_parts_optional(captured: captured, kind: kind) {
+    std.optional.Absent => NameReadRefused
+    std.optional.Present { value: parts } => NamesFound { atoms: std.algebra.list_map(xs: parts.binders, f: fn(b) { b.at }) }
   }
 }
 
-fn read_names(reader: NameReader, captured: Node) -> NameRead {
+fn read_names(reader: NameReader, captured: v2.std.node.Node) -> NameRead {
   match reader {
     ReadKwThenIdent => read_kw_then_ident(captured: captured)
     ReadFieldInitLabel => read_field_init_label(captured: captured)
     ReadNamedArgLabel => read_named_arg_label(captured: captured)
     ReadFieldPatternName => read_field_pattern_name(captured: captured)
-    ReadParamListBinders => many_names(atoms: body_lower_param_list_binder_atoms(param_list: captured))
-    ReadFieldDeclBinders => many_names(atoms: body_lower_field_decl_block_binder_atoms(captured: captured))
-    ReadGenericParamBinders => many_names(atoms: body_lower_generic_params_binder_atoms(generic_params: captured))
-    ReadLetBinder => one_name(atom: body_lower_let_in_key_binding_atom_optional(captured: captured))
+    ReadParamListBinders => many_names(atoms: v2.compiler.body_lowering_fold.body_lower_param_list_binder_atoms(param_list: captured))
+    ReadFieldDeclBinders => many_names(atoms: v2.compiler.body_lowering_fold.body_lower_field_decl_block_binder_atoms(captured: captured))
+    ReadGenericParamBinders => many_names(atoms: v2.compiler.body_lowering_fold.body_lower_generic_params_binder_atoms(generic_params: captured))
+    ReadLetBinder => one_name(atom: v2.compiler.body_lowering_fold.body_lower_let_in_key_binding_atom_optional(captured: captured))
     ReadFunctionValueBinders { kind: kind } => read_function_value_binders(captured: captured, kind: kind)
-    ReadIoFieldBinders => many_names(atoms: body_lower_io_block_binder_atoms(captured: captured))
+    ReadIoFieldBinders => many_names(atoms: v2.compiler.body_lowering_fold.body_lower_io_block_binder_atoms(captured: captured))
   }
 }
 
-fn dag_name_production_rows() -> List<NameProductionRow> {
+fn dag_name_production_rows() -> std.types.List<NameProductionRow> {
   [
-    name_row(production: ^dag_production_fn_decl, disposition: NameRoleRead { role: DeclarationRole, category: CallableOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_data_decl, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_type_decl, disposition: NameRoleRead { role: DeclarationRole, category: TypeOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_alias_decl, disposition: NameRoleRead { role: DeclarationRole, category: TypeOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_field_init, disposition: NameRoleRead { role: ReferenceRole, category: FieldOccurrence, reader: ReadFieldInitLabel }),
+    name_row(production: ^dag_production_fn_decl, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.CallableOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_data_decl, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_type_decl, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_alias_decl, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_field_init, disposition: NameRoleRead { role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.FieldOccurrence, reader: ReadFieldInitLabel }),
     name_row(production: ^dag_production_field_init_string_key, disposition: NamesAreReferences),
     name_row(production: ^dag_production_field_init_pun, disposition: NamesAreReferences),
-    name_row(production: ^dag_production_arg, disposition: NameRoleRead { role: ReferenceRole, category: LexicalValueOccurrence, reader: ReadNamedArgLabel }),
-    name_row(production: ^dag_production_field_pattern, disposition: NameRoleRead { role: DeclarationRole, category: FieldOccurrence, reader: ReadFieldPatternName }),
+    name_row(production: ^dag_production_arg, disposition: NameRoleRead { role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadNamedArgLabel }),
+    name_row(production: ^dag_production_field_pattern, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence, reader: ReadFieldPatternName }),
     name_row(production: ^dag_production_test_fn_decl, disposition: NamesAreMarkers),
     name_row(production: ^dag_production_import_block, disposition: NamesAreImportChannel),
     name_row(production: ^dag_production_qualified_name, disposition: NamesAreReferences),
@@ -235,30 +138,30 @@ fn dag_name_production_rows() -> List<NameProductionRow> {
     name_row(production: ^dag_production_condition_primary_expr, disposition: NamesAreReferences),
     name_row(production: ^dag_production_where_predicate, disposition: NamesAreReferences),
     name_row(production: ^dag_production_status_pattern_name, disposition: NamesAreMarkers),
-    name_row(production: ^dag_production_param_list, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadParamListBinders }),
-    name_row(production: ^dag_production_field_decl_block, disposition: NameRoleRead { role: DeclarationRole, category: FieldOccurrence, reader: ReadFieldDeclBinders }),
-    name_row(production: ^dag_production_generic_params, disposition: NameRoleRead { role: DeclarationRole, category: TypeOccurrence, reader: ReadGenericParamBinders }),
-    name_row(production: ^dag_production_let_expr, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadLetBinder }),
-    name_row(production: ^dag_production_fn_literal, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadFunctionValueBinders { kind: FnLiteralValue } }),
-    name_row(production: ^dag_production_arrow_lambda, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadFunctionValueBinders { kind: ArrowLambdaValue } }),
-    name_row(production: ^dag_production_operation, disposition: NameRoleRead { role: DeclarationRole, category: CallableOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_input_block, disposition: NameRoleRead { role: DeclarationRole, category: FieldOccurrence, reader: ReadIoFieldBinders }),
-    name_row(production: ^dag_production_output_block, disposition: NameRoleRead { role: DeclarationRole, category: FieldOccurrence, reader: ReadIoFieldBinders }),
-    name_row(production: ^dag_production_resource_decl, disposition: NameRoleRead { role: DeclarationRole, category: TypeOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_param_list, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadParamListBinders }),
+    name_row(production: ^dag_production_field_decl_block, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence, reader: ReadFieldDeclBinders }),
+    name_row(production: ^dag_production_generic_params, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence, reader: ReadGenericParamBinders }),
+    name_row(production: ^dag_production_let_expr, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadLetBinder }),
+    name_row(production: ^dag_production_fn_literal, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadFunctionValueBinders { kind: v2.compiler.fold_lowering.FnLiteralValue } }),
+    name_row(production: ^dag_production_arrow_lambda, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadFunctionValueBinders { kind: v2.compiler.fold_lowering.ArrowLambdaValue } }),
+    name_row(production: ^dag_production_operation, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.CallableOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_input_block, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence, reader: ReadIoFieldBinders }),
+    name_row(production: ^dag_production_output_block, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence, reader: ReadIoFieldBinders }),
+    name_row(production: ^dag_production_resource_decl, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence, reader: ReadKwThenIdent }),
     name_row(production: ^dag_production_resource_kind, disposition: NamesAreMarkers),
     name_row(production: ^dag_production_resource_mode, disposition: NamesAreMarkers),
-    name_row(production: ^dag_production_capability, disposition: NameRoleRead { role: DeclarationRole, category: CallableOccurrence, reader: ReadKwThenIdent }),
-    name_row(production: ^dag_production_uses_entry, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadFieldInitLabel })
+    name_row(production: ^dag_production_capability, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.CallableOccurrence, reader: ReadKwThenIdent }),
+    name_row(production: ^dag_production_uses_entry, disposition: NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence, reader: ReadFieldInitLabel })
   ]
 }
 
-fn production_holds_name_terminal(expr: GrammarExpr) -> Bool {
-  fold_grammar_expr(expr: expr, algebra: GrammarExprFold {
+fn production_holds_name_terminal(expr: v2.std.grammar.GrammarExpr) -> Bool {
+  v2.std.grammar.fold_grammar_expr(expr: expr, algebra: v2.std.grammar.GrammarExprFold {
     terminal: fn(token_class, stamp) {
       match stamp {
-        StampLexeme => token_class == ^dag_token_ident
-        StampClass => false
-        StampBinding { binding: _ } => false
+        v2.std.grammar.StampLexeme => token_class == ^dag_token_ident
+        v2.std.grammar.StampClass => false
+        v2.std.grammar.StampBinding { binding: _ } => false
       }
     },
     literal_terminal: fn(token_class, lexeme) { false },
@@ -276,49 +179,49 @@ fn production_holds_name_terminal(expr: GrammarExpr) -> Bool {
 }
 
 type NameProductionTableAdmission
-  = NameProductionTableAdmitted { by_emitted: Map<Symbol, NameProductionDisposition> }
-  | NameProductionTableRefused { unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol> }
+  = NameProductionTableAdmitted { by_emitted: std.types.Map<v2.std.node.Symbol, NameProductionDisposition> }
+  | NameProductionTableRefused { unlisted: std.types.List<v2.std.node.Symbol>, unknown: std.types.List<v2.std.node.Symbol>, unkeyed: std.types.List<v2.std.node.Symbol> }
 
 type KeyedRows {
-  by_emitted: Map<Symbol, NameProductionDisposition>
-  unkeyed: FreeMonoid<Symbol>
+  by_emitted: std.types.Map<v2.std.node.Symbol, NameProductionDisposition>
+  unkeyed: std.algebra.FreeMonoid<v2.std.node.Symbol>
 }
 
-fn key_rows_by_emitted(root: GrammarRoot, rows: List<NameProductionRow>) -> KeyedRows {
-  let by_production = fold(rows, init: empty_map(), f: fn(acc, row) { map_insert(m: acc, key: row.production, value: row.disposition) })
-  fold(root.productions, init: KeyedRows { by_emitted: empty_map(), unkeyed: Empty }, f: fn(acc, p) {
-    match map_lookup(m: by_production, key: p.name) {
-      Absent => acc
-      Present { value: disposition } =>
-        match node_atom_identity_optional(node: p.emitted) {
-          Present { value: emitted } => KeyedRows { by_emitted: map_insert(m: acc.by_emitted, key: emitted, value: disposition), unkeyed: acc.unkeyed }
-          Absent => KeyedRows { by_emitted: acc.by_emitted, unkeyed: list_snoc_item(xs: acc.unkeyed, item: p.name) }
+fn key_rows_by_emitted(root: v2.std.grammar.GrammarRoot, rows: std.types.List<NameProductionRow>) -> KeyedRows {
+  let by_production = fold(rows, init: std.algebra.empty_map(), f: fn(acc, row) { std.algebra.map_insert(m: acc, key: row.production, value: row.disposition) })
+  fold(root.productions, init: KeyedRows { by_emitted: std.algebra.empty_map(), unkeyed: std.algebra.Empty }, f: fn(acc, p) {
+    match std.algebra.map_lookup(m: by_production, key: p.name) {
+      std.optional.Absent => acc
+      std.optional.Present { value: disposition } =>
+        match v2.std.grammar.node_atom_identity_optional(node: p.emitted) {
+          std.optional.Present { value: emitted } => KeyedRows { by_emitted: std.algebra.map_insert(m: acc.by_emitted, key: emitted, value: disposition), unkeyed: acc.unkeyed }
+          std.optional.Absent => KeyedRows { by_emitted: acc.by_emitted, unkeyed: std.algebra.list_snoc_item(xs: acc.unkeyed, item: p.name) }
         }
     }
   })
 }
 
-fn name_production_table_admission(root: GrammarRoot, rows: List<NameProductionRow>) -> NameProductionTableAdmission {
-  let listed = fold(rows, init: empty_map(), f: fn(acc, row) { map_insert(m: acc, key: row.production, value: true) })
-  let declared = fold(root.productions, init: empty_map(), f: fn(acc, p) { map_insert(m: acc, key: p.name, value: true) })
-  let unlisted = fold(root.productions, init: Empty, f: fn(acc, p) {
+fn name_production_table_admission(root: v2.std.grammar.GrammarRoot, rows: std.types.List<NameProductionRow>) -> NameProductionTableAdmission {
+  let listed = fold(rows, init: std.algebra.empty_map(), f: fn(acc, row) { std.algebra.map_insert(m: acc, key: row.production, value: true) })
+  let declared = fold(root.productions, init: std.algebra.empty_map(), f: fn(acc, p) { std.algebra.map_insert(m: acc, key: p.name, value: true) })
+  let unlisted = fold(root.productions, init: std.algebra.Empty, f: fn(acc, p) {
     if production_holds_name_terminal(expr: p.expression) {
-      match map_lookup(m: listed, key: p.name) {
-        Present { value: _ } => acc
-        Absent => list_snoc_item(xs: acc, item: p.name)
+      match std.algebra.map_lookup(m: listed, key: p.name) {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => std.algebra.list_snoc_item(xs: acc, item: p.name)
       }
     } else {
       acc
     }
   })
-  let unknown = fold(rows, init: Empty, f: fn(acc, row) {
-    match map_lookup(m: declared, key: row.production) {
-      Present { value: _ } => acc
-      Absent => list_snoc_item(xs: acc, item: row.production)
+  let unknown = fold(rows, init: std.algebra.Empty, f: fn(acc, row) {
+    match std.algebra.map_lookup(m: declared, key: row.production) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => std.algebra.list_snoc_item(xs: acc, item: row.production)
     }
   })
   let keyed = key_rows_by_emitted(root: root, rows: rows)
-  if length(xs: unlisted) == 0 && length(xs: unknown) == 0 && length(xs: keyed.unkeyed) == 0 {
+  if std.algebra.length(xs: unlisted) == 0 && std.algebra.length(xs: unknown) == 0 && std.algebra.length(xs: keyed.unkeyed) == 0 {
     NameProductionTableAdmitted { by_emitted: keyed.by_emitted }
   } else {
     NameProductionTableRefused { unlisted: unlisted, unknown: unknown, unkeyed: keyed.unkeyed }
@@ -326,151 +229,151 @@ fn name_production_table_admission(root: GrammarRoot, rows: List<NameProductionR
 }
 
 type OccurrenceRoles {
-  roles: FreeMonoid<AtomOccurrenceRole>
-  not_yet_read: Map<Symbol, Int>
-  reader_refused: Map<Symbol, Int>
+  roles: std.algebra.FreeMonoid<AtomOccurrenceRole>
+  not_yet_read: std.types.Map<v2.std.node.Symbol, Int>
+  reader_refused: std.types.Map<v2.std.node.Symbol, Int>
   unminted: Int
   derived: Int
 }
 
 type OccurrenceRoleOutcome
   = OccurrenceRolesRead { roles: OccurrenceRoles }
-  | OccurrenceRoleTableRefused { unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol> }
+  | OccurrenceRoleTableRefused { unlisted: std.types.List<v2.std.node.Symbol>, unknown: std.types.List<v2.std.node.Symbol>, unkeyed: std.types.List<v2.std.node.Symbol> }
 
 fn occurrence_roles_empty() -> OccurrenceRoles {
-  OccurrenceRoles { roles: Empty, not_yet_read: empty_map(), reader_refused: empty_map(), unminted: 0, derived: 0 }
+  OccurrenceRoles { roles: std.algebra.Empty, not_yet_read: std.algebra.empty_map(), reader_refused: std.algebra.empty_map(), unminted: 0, derived: 0 }
 }
 
-fn position_under_marker(marker: CoreEdgeLabel) -> Optional<ReferencePosition> {
+fn position_under_marker(marker: v2.std.node.CoreEdgeLabel) -> std.optional.Optional<std.occurrence_identity.ReferencePosition> {
   match marker {
-    TypeAnnotationEdge => Present { value: TypeAnnotationPosition }
-    BinderTypeEdge => Present { value: TypeAnnotationPosition }
-    TypeBodyEdge => Present { value: TypeAnnotationPosition }
-    TypeAliasEdge => Present { value: TypeAnnotationPosition }
-    TypeParamsEdge => Present { value: TypeAnnotationPosition }
-    CastTargetEdge => Present { value: TypeAnnotationPosition }
-    FieldProjectionFieldEdge => Present { value: LabelPosition }
-    ParameterReferenceEdge => Present { value: LabelPosition }
-    ArrowSignatureOrderEdge => Present { value: LabelPosition }
-    ConstructTagEdge => Present { value: PatternTagPosition }
-    ConstructTagElidedEdge => Present { value: PatternTagPosition }
-    MatchArmPatternEdge => Present { value: PatternTagPosition }
-    ArrowBodyEdge => Present { value: ValuePosition }
-    MatchArmBodyEdge => Present { value: ValuePosition }
-    LoopDomainEdge => Present { value: ValuePosition }
-    LoopCarrierEdge => Present { value: ValuePosition }
-    FieldProjectionBaseEdge => Present { value: ValuePosition }
-    LexicalReferenceEdge => Present { value: ValuePosition }
-    BodyTermLoweredEdge { seal: _ } => Present { value: ValuePosition }
-    MapLiteralEntryEdge => Present { value: ValuePosition }
-    MapLiteralEntriesEdge => Present { value: ValuePosition }
-    LoopBoundEdge => Absent
-    LoopRealizedDeclarationEdge => Absent
-    DeclarationReferenceEdge => Absent
-    ArrowEffectClaimsEdge => Absent
-    ArrowExecutionModeClaimEdge => Absent
-    ArrowResourceRequirementsEdge => Absent
-    AdmitCallersEdge => Absent
-    BinderStructureEdge => Absent
-    BinderDefaultEdge => Absent
-    MatchArmScopeExitEdge => Absent
-    ConstantMemberEdge => Absent
-    PendingOwnerReferenceEdge => Absent
+    v2.std.node.TypeAnnotationEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.BinderTypeEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.TypeBodyEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.TypeAliasEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.TypeParamsEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.CastTargetEdge => std.optional.Present { value: std.occurrence_identity.TypeAnnotationPosition }
+    v2.std.node.FieldProjectionFieldEdge => std.optional.Present { value: std.occurrence_identity.LabelPosition }
+    v2.std.node.ParameterReferenceEdge => std.optional.Present { value: std.occurrence_identity.LabelPosition }
+    v2.std.node.ArrowSignatureOrderEdge => std.optional.Present { value: std.occurrence_identity.LabelPosition }
+    v2.std.node.ConstructTagEdge => std.optional.Present { value: std.occurrence_identity.PatternTagPosition }
+    v2.std.node.ConstructTagElidedEdge => std.optional.Present { value: std.occurrence_identity.PatternTagPosition }
+    v2.std.node.MatchArmPatternEdge => std.optional.Present { value: std.occurrence_identity.PatternTagPosition }
+    v2.std.node.ArrowBodyEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.MatchArmBodyEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.LoopDomainEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.LoopCarrierEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.FieldProjectionBaseEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.LexicalReferenceEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.BodyTermLoweredEdge { seal: _ } => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.MapLiteralEntryEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.MapLiteralEntriesEdge => std.optional.Present { value: std.occurrence_identity.ValuePosition }
+    v2.std.node.LoopBoundEdge => std.optional.Absent
+    v2.std.node.LoopRealizedDeclarationEdge => std.optional.Absent
+    v2.std.node.DeclarationReferenceEdge => std.optional.Absent
+    v2.std.node.ArrowEffectClaimsEdge => std.optional.Absent
+    v2.std.node.ArrowExecutionModeClaimEdge => std.optional.Absent
+    v2.std.node.ArrowResourceRequirementsEdge => std.optional.Absent
+    v2.std.node.AdmitCallersEdge => std.optional.Absent
+    v2.std.node.BinderStructureEdge => std.optional.Absent
+    v2.std.node.BinderDefaultEdge => std.optional.Absent
+    v2.std.node.MatchArmScopeExitEdge => std.optional.Absent
+    v2.std.node.ConstantMemberEdge => std.optional.Absent
+    v2.std.node.PendingOwnerReferenceEdge => std.optional.Absent
   }
 }
 
-fn reference_position_step(inherited: ReferencePosition, parent: Node, edge: Edge, ordinal: Int) -> ReferencePosition {
-  match node_value_frame(n: parent) {
-    ArrowValueFrame { params: _ } => match arrow_slot(e: edge, ordinal: ordinal) {
-      ArrowCodomainSlot => ReturnPosition
-      ArrowTypeParamsSlot => TypeAnnotationPosition
-      ArrowDomainSlot => position_of_marker_or(inherited: inherited, edge: edge)
-      ArrowBodyOrNamedSlot => position_of_marker_or(inherited: inherited, edge: edge)
-      ArrowAuthoredSlot => position_of_marker_or(inherited: inherited, edge: edge)
-      ArrowCarriedSlot => LabelPosition
-      ArrowResourceRequirementsSlot => position_of_marker_or(inherited: inherited, edge: edge)
+fn reference_position_step(inherited: std.occurrence_identity.ReferencePosition, parent: v2.std.node.Node, edge: v2.std.node.Edge, ordinal: Int) -> std.occurrence_identity.ReferencePosition {
+  match v2.compiler.lexical_scope.node_value_frame(n: parent) {
+    v2.compiler.lexical_scope.ArrowValueFrame { params: _ } => match v2.compiler.lexical_scope.arrow_slot(e: edge, ordinal: ordinal) {
+      v2.compiler.lexical_scope.ArrowCodomainSlot => std.occurrence_identity.ReturnPosition
+      v2.compiler.lexical_scope.ArrowTypeParamsSlot => std.occurrence_identity.TypeAnnotationPosition
+      v2.compiler.lexical_scope.ArrowDomainSlot => position_of_marker_or(inherited: inherited, edge: edge)
+      v2.compiler.lexical_scope.ArrowBodyOrNamedSlot => position_of_marker_or(inherited: inherited, edge: edge)
+      v2.compiler.lexical_scope.ArrowAuthoredSlot => position_of_marker_or(inherited: inherited, edge: edge)
+      v2.compiler.lexical_scope.ArrowCarriedSlot => std.occurrence_identity.LabelPosition
+      v2.compiler.lexical_scope.ArrowResourceRequirementsSlot => position_of_marker_or(inherited: inherited, edge: edge)
     }
     _ => position_of_marker_or(inherited: inherited, edge: edge)
   }
 }
 
-fn position_of_marker_or(inherited: ReferencePosition, edge: Edge) -> ReferencePosition {
+fn position_of_marker_or(inherited: std.occurrence_identity.ReferencePosition, edge: v2.std.node.Edge) -> std.occurrence_identity.ReferencePosition {
   match edge.label {
-    StructuralLabel { label: CoreMarker { marker: m } } =>
+    v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: m } } =>
       match position_under_marker(marker: m) {
-        Present { value: p } => p
-        Absent => inherited
+        std.optional.Present { value: p } => p
+        std.optional.Absent => inherited
       }
-    Authored { name: _ } => inherited
-    Positional => inherited
-    StructuralLabel { label: ProductionEdge { language: _, edge: _ } } => inherited
+    v2.std.node.Authored { name: _ } => inherited
+    v2.std.node.Positional => inherited
+    v2.std.node.StructuralLabel { label: v2.std.node.ProductionEdge { language: _, edge: _ } } => inherited
   }
 }
 
-fn count_symbol(m: Map<Symbol, Int>, key: Symbol) -> Map<Symbol, Int> {
-  match map_lookup(m: m, key: key) {
-    Present { value: n } => map_insert(m: m, key: key, value: n + 1)
-    Absent => map_insert(m: m, key: key, value: 1)
+fn count_symbol(m: std.types.Map<v2.std.node.Symbol, Int>, key: v2.std.node.Symbol) -> std.types.Map<v2.std.node.Symbol, Int> {
+  match std.algebra.map_lookup(m: m, key: key) {
+    std.optional.Present { value: n } => std.algebra.map_insert(m: m, key: key, value: n + 1)
+    std.optional.Absent => std.algebra.map_insert(m: m, key: key, value: 1)
   }
 }
 
-fn record_name(acc: OccurrenceRoles, atom: Node, role: OccurrenceRole, category: OccurrenceCategory) -> OccurrenceRoles {
+fn record_name(acc: OccurrenceRoles, atom: v2.std.node.Node, role: std.occurrence_identity.OccurrenceRole, category: std.occurrence_identity.OccurrenceCategory) -> OccurrenceRoles {
   match atom.occurrence_id {
-    OccurrenceMinted { id: id } =>
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
       OccurrenceRoles {
-        roles: list_snoc_item(xs: acc.roles, item: AtomOccurrenceRole { occurrence: id, role: role, category: category }),
+        roles: std.algebra.list_snoc_item(xs: acc.roles, item: AtomOccurrenceRole { occurrence: id, role: role, category: category }),
         not_yet_read: acc.not_yet_read,
         reader_refused: acc.reader_refused,
         unminted: acc.unminted,
         derived: acc.derived
       }
-    OccurrenceProjected { id: _, caused_by: _ } => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted, derived: acc.derived + 1 }
-    OccurrencePending { caused_by: _ } => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted, derived: acc.derived + 1 }
-    OccurrenceSynthetic => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted + 1, derived: acc.derived }
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted, derived: acc.derived + 1 }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted, derived: acc.derived + 1 }
+    std.occurrence_identity.OccurrenceSynthetic => OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: acc.reader_refused, unminted: acc.unminted + 1, derived: acc.derived }
   }
 }
 
-fn roles_at_production(acc: OccurrenceRoles, node: Node, emitted: Symbol, by_emitted: Map<Symbol, NameProductionDisposition>) -> OccurrenceRoles {
-  match map_lookup(m: by_emitted, key: emitted) {
-    Absent => acc
-    Present { value: disposition } =>
+fn roles_at_production(acc: OccurrenceRoles, node: v2.std.node.Node, emitted: v2.std.node.Symbol, by_emitted: std.types.Map<v2.std.node.Symbol, NameProductionDisposition>) -> OccurrenceRoles {
+  match std.algebra.map_lookup(m: by_emitted, key: emitted) {
+    std.optional.Absent => acc
+    std.optional.Present { value: disposition } =>
       match disposition {
         NamesAreReferences => acc
         NamesAreImportChannel => acc
         NamesAreMarkers => acc
         NameRoleNotYetRead => OccurrenceRoles { roles: acc.roles, not_yet_read: count_symbol(m: acc.not_yet_read, key: emitted), reader_refused: acc.reader_refused, unminted: acc.unminted, derived: acc.derived }
         NameRoleRead { role: role, category: category, reader: reader } =>
-          match parse_production_captured_child_optional(node: node) {
-            Absent => roles_count_refused(acc: acc, emitted: emitted)
-            Present { value: captured } =>
+          match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+            std.optional.Absent => roles_count_refused(acc: acc, emitted: emitted)
+            std.optional.Present { value: captured } =>
               match read_names(reader: reader, captured: captured) {
                 NameReadRefused => roles_count_refused(acc: acc, emitted: emitted)
                 NoNameHere => acc
                 NamesFound { atoms: atoms } =>
-                  fold_list(xs: atoms, empty: acc, cons: fn(inner, atom) { record_name(acc: inner, atom: atom, role: role, category: category) })
+                  std.algebra.fold_list(xs: atoms, empty: acc, cons: fn(inner, atom) { record_name(acc: inner, atom: atom, role: role, category: category) })
               }
           }
       }
   }
 }
 
-fn roles_count_refused(acc: OccurrenceRoles, emitted: Symbol) -> OccurrenceRoles {
+fn roles_count_refused(acc: OccurrenceRoles, emitted: v2.std.node.Symbol) -> OccurrenceRoles {
   OccurrenceRoles { roles: acc.roles, not_yet_read: acc.not_yet_read, reader_refused: count_symbol(m: acc.reader_refused, key: emitted), unminted: acc.unminted, derived: acc.derived }
 }
 
-fn roles_walk(acc: OccurrenceRoles, node: Node, by_emitted: Map<Symbol, NameProductionDisposition>) -> OccurrenceRoles {
-  let here = match parse_production_emitted_identity_optional(node: node) {
-    Present { value: emitted } => roles_at_production(acc: acc, node: node, emitted: emitted, by_emitted: by_emitted)
-    Absent => acc
+fn roles_walk(acc: OccurrenceRoles, node: v2.std.node.Node, by_emitted: std.types.Map<v2.std.node.Symbol, NameProductionDisposition>) -> OccurrenceRoles {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: emitted } => roles_at_production(acc: acc, node: node, emitted: emitted, by_emitted: by_emitted)
+    std.optional.Absent => acc
   }
   fold(node.children, init: here, f: fn(inner, edge) { roles_walk(acc: inner, node: edge.target, by_emitted: by_emitted) })
 }
 
-fn occurrence_roles_of_tree(tree: Node, root: GrammarRoot, rows: List<NameProductionRow>) -> OccurrenceRoleOutcome {
+fn occurrence_roles_of_tree(tree: v2.std.node.Node, root: v2.std.grammar.GrammarRoot, rows: std.types.List<NameProductionRow>) -> OccurrenceRoleOutcome {
   occurrence_roles_of_admitted(tree: tree, admission: name_production_table_admission(root: root, rows: rows))
 }
 
-fn occurrence_roles_of_admitted(tree: Node, admission: NameProductionTableAdmission) -> OccurrenceRoleOutcome {
+fn occurrence_roles_of_admitted(tree: v2.std.node.Node, admission: NameProductionTableAdmission) -> OccurrenceRoleOutcome {
   match admission {
     NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => OccurrenceRoleTableRefused { unlisted: u, unknown: k, unkeyed: x }
     NameProductionTableAdmitted { by_emitted: by_emitted } =>
@@ -478,8 +381,8 @@ fn occurrence_roles_of_admitted(tree: Node, admission: NameProductionTableAdmiss
   }
 }
 
-fn occurrence_role_index(roles: OccurrenceRoles) -> Map<OccurrenceId, AtomOccurrenceRole> {
-  fold_list(xs: roles.roles, empty: empty_map(), cons: fn(acc, r) { map_insert(m: acc, key: r.occurrence, value: r) })
+fn occurrence_role_index(roles: OccurrenceRoles) -> std.types.Map<std.occurrence_identity.OccurrenceId, AtomOccurrenceRole> {
+  std.algebra.fold_list(xs: roles.roles, empty: std.algebra.empty_map(), cons: fn(acc, r) { std.algebra.map_insert(m: acc, key: r.occurrence, value: r) })
 }
 
 
@@ -488,24 +391,24 @@ fn occurrence_role_index(roles: OccurrenceRoles) -> Map<OccurrenceId, AtomOccurr
 
 
 
-fn dag_name_production_emitted_symbols() -> List<Symbol> {
-  let listed = fold(dag_name_production_rows(), init: empty_map(), f: fn(acc, row) { map_insert(m: acc, key: row.production, value: true) })
-  fold(dag_grammar_root().productions, init: Empty, f: fn(acc, p) {
-    match map_lookup(m: listed, key: p.name) {
-      Absent => acc
-      Present { value: _ } =>
-        match node_atom_identity_optional(node: p.emitted) {
-          Present { value: e } => list_snoc_item(xs: acc, item: e)
-          Absent => acc
+fn dag_name_production_emitted_symbols() -> std.types.List<v2.std.node.Symbol> {
+  let listed = fold(dag_name_production_rows(), init: std.algebra.empty_map(), f: fn(acc, row) { std.algebra.map_insert(m: acc, key: row.production, value: true) })
+  fold(v2.extdeps.languages.dag.dag_grammar_root().productions, init: std.algebra.Empty, f: fn(acc, p) {
+    match std.algebra.map_lookup(m: listed, key: p.name) {
+      std.optional.Absent => acc
+      std.optional.Present { value: _ } =>
+        match v2.std.grammar.node_atom_identity_optional(node: p.emitted) {
+          std.optional.Present { value: e } => std.algebra.list_snoc_item(xs: acc, item: e)
+          std.optional.Absent => acc
         }
     }
   })
 }
 
 fn dag_name_table_admission() -> NameProductionTableAdmission {
-  name_production_table_admission(root: dag_grammar_root(), rows: dag_name_production_rows())
+  name_production_table_admission(root: v2.extdeps.languages.dag.dag_grammar_root(), rows: dag_name_production_rows())
 }
 
-fn dag_occurrence_roles(artifact: ParseArtifact) -> OccurrenceRoleOutcome {
+fn dag_occurrence_roles(artifact: v2.compiler.parse.ParseArtifact) -> OccurrenceRoleOutcome {
   occurrence_roles_of_admitted(tree: artifact.tree, admission: dag_name_table_admission())
 }

@@ -1,18 +1,14 @@
 module gunbc.jurisdiction_drop_accounting
 
-import std.types { Bool, List }
-import std.decl_ref { DeclarationRef }
-import product.fabric.provider_route { JurisdictionDropEnrollment, CompliancePostureRevision }
-import gunbc.rung_drop.standing { standing_rung_drops }
 
 type EnrollmentAccountingStanding
-  = EnrollmentAccounted { drop: DeclarationRef }
-  | EnrollmentDropUnrostered { drop: DeclarationRef }
+  = EnrollmentAccounted { drop: std.decl_ref.DeclarationRef }
+  | EnrollmentDropUnrostered { drop: std.decl_ref.DeclarationRef }
 
 fn enrollment_accounting(
-  enrollment: JurisdictionDropEnrollment,
+  enrollment: product.fabric.provider_route.JurisdictionDropEnrollment,
 ) -> EnrollmentAccountingStanding {
-  let rostered = filter(standing_rung_drops(), d => d.identity == enrollment.drop.decl_name)
+  let rostered = filter(gunbc.rung_drop.standing.standing_rung_drops(), d => d.identity == enrollment.drop.decl_name)
   if count(rostered) > 0 {
     EnrollmentAccounted { drop: enrollment.drop }
   } else {
@@ -21,8 +17,8 @@ fn enrollment_accounting(
 }
 
 fn unaccounted_enrollments(
-  enrollments: List<JurisdictionDropEnrollment>,
-) -> List<DeclarationRef> {
+  enrollments: std.types.List<product.fabric.provider_route.JurisdictionDropEnrollment>,
+) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(
     enrollments,
     init: [],
@@ -35,6 +31,6 @@ fn unaccounted_enrollments(
   )
 }
 
-fn posture_unaccounted_enrollments(posture: CompliancePostureRevision) -> List<DeclarationRef> {
+fn posture_unaccounted_enrollments(posture: product.fabric.provider_route.CompliancePostureRevision) -> std.types.List<std.decl_ref.DeclarationRef> {
   unaccounted_enrollments(enrollments: posture.jurisdiction_drop_enrollments)
 }

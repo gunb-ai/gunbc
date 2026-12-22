@@ -1,6 +1,5 @@
 module gunbc.test_module_hygiene
 
-import std.types { String, Bool, List }
 
 fn is_file_grain_function(function: String) -> Bool {
   function == ""
@@ -37,7 +36,7 @@ fn witness_verdict_diagnostic_companion(function: String) -> String {
 type ExplicitExpandInput {
   entry: String
   function: String
-  marked: List<String>
+  marked: std.types.List<String>
 }
 
 type ExplicitEntryPair {
@@ -49,13 +48,13 @@ fn pair_key(entry: String, function: String) -> String {
   concat(entry, "\0", function)
 }
 
-type ExpandExplicitPairsOutcome = Expanded { pairs: List<ExplicitEntryPair> } | Refused { reason: String }
+type ExpandExplicitPairsOutcome = Expanded { pairs: std.types.List<ExplicitEntryPair> } | Refused { reason: String }
 
 fn file_grain_empty_refusal(entry: String) -> String {
   concat("file-grain enumerate: entry ", concat(entry, " has no test fn / test data declarations"))
 }
 
-fn expand_pair_into(acc_pairs: List<ExplicitEntryPair>, entry: String, name: String) -> List<ExplicitEntryPair> {
+fn expand_pair_into(acc_pairs: std.types.List<ExplicitEntryPair>, entry: String, name: String) -> std.types.List<ExplicitEntryPair> {
   let key = pair_key(entry: entry, function: name)
   if any(xs: acc_pairs, predicate: fn(p) { pair_key(entry: p.entry, function: p.function) == key }) {
     acc_pairs
@@ -64,7 +63,7 @@ fn expand_pair_into(acc_pairs: List<ExplicitEntryPair>, entry: String, name: Str
   }
 }
 
-fn expand_explicit_pairs_or_refuse(inputs: List<ExplicitExpandInput>) -> ExpandExplicitPairsOutcome {
+fn expand_explicit_pairs_or_refuse(inputs: std.types.List<ExplicitExpandInput>) -> ExpandExplicitPairsOutcome {
   fold(
     inputs,
     init: Expanded { pairs: [] },

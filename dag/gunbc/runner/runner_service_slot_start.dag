@@ -1,80 +1,38 @@
 module gunbc.runner.runner_service_slot_start
 
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { Bool, Int, List, NonEmptyStr, String, CommitSha, Secret, FilePath }
-import extdeps.git.object_store { git_object_id_wire_hex }
-import gunbc.auth.github_apps { gunbai_ci_declared_installation_id }
-import gunbc.github_effect_perform {
-  stage_controller_app_key, ControllerKeyStaged, ControllerKeyNotStaged, remove_staged_controller_key,
-  mint_controller_installation_token, ControllerTokenMinted, ControllerTokenNotMinted,
-}
-import gunbc.fleet.fleet_revision_acceptance { AcceptedFleetRevision }
-import gunbc.runner.runner_qualification_revision_admission {
-  QualificationRevisionAdmission, observe_qualification_revision, QualificationRevisionAccepted, QualificationRevisionRefused, qualification_revision_refusal_message,
-}
-import std.decl_ref { decl_ref }
-import std.integer { int_to_decimal_string }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.systemd { SystemdUnitActiveState, Active, ActiveState, WorkingDirectoryProperty, ExecStopProperty, TimeoutStopSecProperty, RestartProperty, EnvironmentProperty, parse_systemd_unit_active_state, systemd_time_span_of_seconds }
-import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_transient_retained_unit_command, systemd_run_option_words_refused_cause_detail }
-import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value }
-import product.host_identity { HostIdentity }
-import gunbc.actions_run_binding { actions_variable_trimmed, fleet_converge_subject_host_env_name }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.host.host_effect_realize { run_argv_over_host_effect_transport, run_argv_posix_quoted_over_host_effect_transport, RunArgvTransportObserved, RunArgvTransportRefused }
-import gunbc.host.anchored_host_transport { AnchoredBindingBound, anchored_host_binding_refusal_reason }
-import gunbc.runner.runner_initialization { runner_host_pinned_binding }
-import extdeps.shell.credentials { env_credential }
-import gunbc.host.host_boot_id { HostBootId }
-import gunbc.runner.runner_host_unit_slot { current_service_population, CurrentServicePopulationDerived, CurrentServicePopulationRefused }
-import gunbc.runner.runner_lost_boot_sweep_run {
-  lost_boot_observe_current_boot, CurrentBootObserved, CurrentBootUnobserved,
-  sweep_host_standing, SweepHostBound, SweepHostNotManaged, population_refusal_text,
-  lost_boot_sweep_per_registration_allowance,
-}
-import gunbc.runner.runner_host_medium { runner_host_release_root }
-import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmission }
-import gunbc.runner.runner_service_slot_controller {
-  service_slot_controller_execstart, service_slot_controller_execstop, service_slot_unit_env_name, service_slot_accepted_revision_env_name,
-}
 
 data service_slot_start_attempt_prefix: String = "service-slot-start"
 data service_slot_start_receipt_path: String = "artifacts/service-slot-start-receipt.txt"
 data service_slot_start_artifact_glob: String = "artifacts/service-slot-start-*"
-data service_slot_restart_policy: NonEmptyStr = "always"
+data service_slot_restart_policy: std.types.NonEmptyStr = "always"
 
-fn service_slot_release_locus(revision: CommitSha) -> String {
-  release_locus_dir(root: runner_host_release_root, revision: RevisionBoundAtEmission { revision: revision })
+fn service_slot_release_locus(revision: std.types.CommitSha) -> String {
+  gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_host_medium.runner_host_release_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision })
 }
 
-fn service_slot_unit_properties(unit: NonEmptyStr, revision: CommitSha) -> List<SystemdRunProperty> {
+fn service_slot_unit_properties(unit: std.types.NonEmptyStr, revision: std.types.CommitSha) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   let locus = service_slot_release_locus(revision: revision)
   [
-    NamedUnitSetting { property: WorkingDirectoryProperty, value: locus as NonEmptyStr },
-    NamedUnitSetting { property: ExecStopProperty, value: service_slot_controller_execstop(release_dir: locus) },
-    NamedUnitSetting { property: TimeoutStopSecProperty, value: systemd_time_span_of_seconds(d: lost_boot_sweep_per_registration_allowance) },
-    NamedUnitSetting { property: RestartProperty, value: service_slot_restart_policy },
-    NamedUnitSetting { property: EnvironmentProperty, value: join([service_slot_unit_env_name, "=", unit as String, " ", service_slot_accepted_revision_env_name, "=", revision as String], "") as NonEmptyStr },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: locus as std.types.NonEmptyStr },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.ExecStopProperty, value: gunbc.runner.runner_service_slot_controller.service_slot_controller_execstop(release_dir: locus) },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.TimeoutStopSecProperty, value: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_sweep_per_registration_allowance) },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RestartProperty, value: service_slot_restart_policy },
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.EnvironmentProperty, value: join([gunbc.runner.runner_service_slot_controller.service_slot_unit_env_name, "=", unit as String, " ", gunbc.runner.runner_service_slot_release_admission.service_slot_accepted_revision_env_name, "=", revision as String], "") as std.types.NonEmptyStr },
   ]
 }
 
-fn service_slot_unit_start_command(unit: NonEmptyStr, revision: CommitSha) -> SystemdRunCommandReading {
-  systemd_run_transient_retained_unit_command(
+fn service_slot_unit_start_command(unit: std.types.NonEmptyStr, revision: std.types.CommitSha) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_transient_retained_unit_command(
     unit: unit,
     properties: service_slot_unit_properties(unit: unit, revision: revision),
-    command_argv: split(s: service_slot_controller_execstart(release_dir: service_slot_release_locus(revision: revision)) as String, delimiter: " "),
+    command_argv: split(s: gunbc.runner.runner_service_slot_controller.service_slot_controller_execstart(release_dir: service_slot_release_locus(revision: revision)) as String, delimiter: " "),
   )
 }
 
 type ServiceSlotUnitStart
-  = ServiceSlotUnitActive { unit: NonEmptyStr }
-  | ServiceSlotUnitNotStarted { unit: NonEmptyStr, cause: String }
-  | ServiceSlotUnitNotActive { unit: NonEmptyStr, state: String }
+  = ServiceSlotUnitActive { unit: std.types.NonEmptyStr }
+  | ServiceSlotUnitNotStarted { unit: std.types.NonEmptyStr, cause: String }
+  | ServiceSlotUnitNotActive { unit: std.types.NonEmptyStr, state: String }
 
 fn service_slot_unit_start_line(s: ServiceSlotUnitStart) -> String {
   match s {
@@ -92,42 +50,42 @@ fn service_slot_unit_started(s: ServiceSlotUnitStart) -> Bool {
   }
 }
 
-fn service_slot_unit_start_of(unit: NonEmptyStr, started: Bool, start_detail: String, show_stdout: String?) -> ServiceSlotUnitStart {
+fn service_slot_unit_start_of(unit: std.types.NonEmptyStr, started: Bool, start_detail: String, show_stdout: String?) -> ServiceSlotUnitStart {
   if !started {
     ServiceSlotUnitNotStarted { unit: unit, cause: start_detail }
   } else {
     match show_stdout {
-      Absent => ServiceSlotUnitNotActive { unit: unit, state: "unread" }
-      Present { value: out } =>
-        match systemctl_show_property_value(text: out, key: "ActiveState") {
-          Absent => ServiceSlotUnitNotActive { unit: unit, state: "unread" }
-          Present { value: raw } =>
-            match parse_systemd_unit_active_state(raw: trim(s: raw)) {
-              Present { value: Active } => ServiceSlotUnitActive { unit: unit }
-              _ => ServiceSlotUnitNotActive { unit: unit, state: trim(s: raw) }
+      std.optional.Absent => ServiceSlotUnitNotActive { unit: unit, state: "unread" }
+      std.optional.Present { value: out } =>
+        match extdeps.systemd.systemctl.systemctl_show_property_value(text: out, key: "ActiveState") {
+          std.optional.Absent => ServiceSlotUnitNotActive { unit: unit, state: "unread" }
+          std.optional.Present { value: raw } =>
+            match extdeps.systemd.parse_systemd_unit_active_state(raw: std.algebra.trim(s: raw)) {
+              std.optional.Present { value: extdeps.systemd.Active } => ServiceSlotUnitActive { unit: unit }
+              _ => ServiceSlotUnitNotActive { unit: unit, state: std.algebra.trim(s: raw) }
             }
         }
     }
   }
 }
 
-fn service_slot_start_unit(unit: NonEmptyStr, revision: CommitSha, transport: HostEffectTransport) -> ServiceSlotUnitStart
+fn service_slot_start_unit(unit: std.types.NonEmptyStr, revision: std.types.CommitSha, transport: gunbc.host.host_effect.HostEffectTransport) -> ServiceSlotUnitStart
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over")]
 {
   match service_slot_unit_start_command(unit: unit, revision: revision) {
-    SystemdRunCommandRefused { cause: c } => ServiceSlotUnitNotStarted { unit: unit, cause: systemd_run_option_words_refused_cause_detail(cause: c) }
-    SystemdRunCommandReady { command: command } =>
-      match run_argv_posix_quoted_over_host_effect_transport(command: command, transport: transport) {
-        RunArgvTransportRefused { reason: r } => ServiceSlotUnitNotStarted { unit: unit, cause: r }
-        RunArgvTransportObserved { observed: o } =>
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: c } => ServiceSlotUnitNotStarted { unit: unit, cause: extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: c) }
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      match gunbc.host.host_effect_realize.run_argv_posix_quoted_over_host_effect_transport(command: command, transport: transport) {
+        gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => ServiceSlotUnitNotStarted { unit: unit, cause: r }
+        gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
           if !o.success {
-            service_slot_unit_start_of(unit: unit, started: false, start_detail: join(["systemd-run exited ", int_to_decimal_string(value: o.exit_code), ": ", o.stderr], ""), show_stdout: none)
+            service_slot_unit_start_of(unit: unit, started: false, start_detail: join(["systemd-run exited ", std.integer.int_to_decimal_string(value: o.exit_code), ": ", o.stderr], ""), show_stdout: none)
           } else {
-            match run_argv_over_host_effect_transport(command: systemctl_show_properties_command(unit: unit, properties: [ActiveState]), transport: transport) {
-              RunArgvTransportRefused { reason: _ } => service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: none)
-              RunArgvTransportObserved { observed: shown } =>
-                service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: if shown.success { Present { value: shown.stdout } } else { none })
+            match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState]), transport: transport) {
+              gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: none)
+              gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: shown } =>
+                service_slot_unit_start_of(unit: unit, started: true, start_detail: "", show_stdout: if shown.success { std.optional.Present { value: shown.stdout } } else { none })
             }
           }
       }
@@ -136,7 +94,7 @@ fn service_slot_start_unit(unit: NonEmptyStr, revision: CommitSha, transport: Ho
 
 type ServiceSlotStartRun
   = ServiceSlotStartRefused { cause: String }
-  | ServiceSlotStartRan { host: String, boot: HostBootId, revision: CommitSha, units: List<ServiceSlotUnitStart> }
+  | ServiceSlotStartRan { host: String, boot: gunbc.host.host_boot_id.HostBootId, revision: std.types.CommitSha, units: std.types.List<ServiceSlotUnitStart> }
 
 fn service_slot_start_held(run: ServiceSlotStartRun) -> Bool {
   match run {
@@ -145,7 +103,7 @@ fn service_slot_start_held(run: ServiceSlotStartRun) -> Bool {
   }
 }
 
-fn service_slot_start_lines(run: ServiceSlotStartRun) -> List<String> {
+fn service_slot_start_lines(run: ServiceSlotStartRun) -> std.types.List<String> {
   match run {
     ServiceSlotStartRefused { cause: c } => [concat("service-slot-start refused: ", c)]
     ServiceSlotStartRan { host: h, boot: b, revision: r, units: us } =>
@@ -154,94 +112,94 @@ fn service_slot_start_lines(run: ServiceSlotStartRun) -> List<String> {
 }
 
 type ServiceSlotRevision
-  = ServiceSlotRevisionAccepted { accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr> }
+  = ServiceSlotRevisionAccepted { accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr> }
   | ServiceSlotRevisionRefused { cause: String }
 
-fn service_slot_revision_of_admission(admission: QualificationRevisionAdmission) -> ServiceSlotRevision {
+fn service_slot_revision_of_admission(admission: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission) -> ServiceSlotRevision {
   match admission {
-    QualificationRevisionAccepted { accepted: a } => ServiceSlotRevisionAccepted { accepted: a }
-    QualificationRevisionRefused { refusal: r } => ServiceSlotRevisionRefused { cause: qualification_revision_refusal_message(refusal: r) }
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAccepted { accepted: a } => ServiceSlotRevisionAccepted { accepted: a }
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: r } => ServiceSlotRevisionRefused { cause: gunbc.runner.runner_qualification_revision_admission.qualification_revision_refusal_message(refusal: r) }
   }
 }
 
-fn service_slot_start_admitted(revision: ServiceSlotRevision, start: fn(CommitSha) -> ServiceSlotStartRun) -> ServiceSlotStartRun {
+fn service_slot_start_admitted(revision: ServiceSlotRevision, start: fn(std.types.CommitSha) -> ServiceSlotStartRun) -> ServiceSlotStartRun {
   match revision {
     ServiceSlotRevisionRefused { cause: c } => ServiceSlotStartRefused { cause: concat("the run's revision is not an accepted fleet revision, so no unit is started: ", c) }
-    ServiceSlotRevisionAccepted { accepted: a } => start(git_object_id_wire_hex(oid: a.revision) as CommitSha)
+    ServiceSlotRevisionAccepted { accepted: a } => start(extdeps.git.object_store.git_object_id_wire_hex(oid: a.revision) as std.types.CommitSha)
   }
 }
 
-fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: NonEmptyStr) -> ServiceSlotRevision
+fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: std.types.NonEmptyStr) -> ServiceSlotRevision
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
 {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause } => ServiceSlotRevisionRefused { cause: cause }
-    ControllerKeyStaged { key } => {
-      let admitted = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => ServiceSlotRevisionRefused { cause: "the gunbai-ci installation token was not minted" }
-        ControllerTokenMinted { token } => service_slot_revision_of_admission(admission: observe_qualification_revision(revision_text: revision_text, repo: "." as FilePath, token: token))
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause } => ServiceSlotRevisionRefused { cause: cause }
+    gunbc.github_effect_perform.ControllerKeyStaged { key } => {
+      let admitted = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => ServiceSlotRevisionRefused { cause: "the gunbai-ci installation token was not minted" }
+        gunbc.github_effect_perform.ControllerTokenMinted { token } => service_slot_revision_of_admission(admission: gunbc.runner.runner_qualification_revision_admission.observe_qualification_revision(revision_text: revision_text, repo: "." as std.types.FilePath, token: token))
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => ServiceSlotRevisionRefused { cause: cause }
-        Absent => admitted
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => ServiceSlotRevisionRefused { cause: cause }
+        std.optional.Absent => admitted
       }
     }
   }
 }
 
-fn service_slot_start_over(host: String, revision: CommitSha, token: Secret) -> ServiceSlotStartRun
+fn service_slot_start_over(host: String, revision: std.types.CommitSha, token: Secret) -> ServiceSlotStartRun
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
 {
-  match sweep_host_standing(host: host as NonEmptyStr) {
-    SweepHostNotManaged { host: h } => ServiceSlotStartRefused { cause: concat("host is not a managed_host row: ", h) }
-    SweepHostBound { host: identity, standing: standing } =>
-      match runner_host_pinned_binding(host: identity, prefix: service_slot_start_attempt_prefix, token: token) {
-        AnchoredBindingBound { bound: b, anchor: _ } =>
-          match lost_boot_observe_current_boot(transport: Present { value: b }) {
-            CurrentBootUnobserved { cause: c } => ServiceSlotStartRefused { cause: concat("the current boot is unobserved: ", c) }
-            CurrentBootObserved { evidence: e } =>
-              match current_service_population(host: standing, boot: e.boot, receipt: runner_user_session_receipt_observed(host: identity)) {
-                CurrentServicePopulationRefused { refusal: r } => ServiceSlotStartRefused { cause: population_refusal_text(refusal: r) }
-                CurrentServicePopulationDerived { population: p } =>
+  match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: host as std.types.NonEmptyStr) {
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: h } => ServiceSlotStartRefused { cause: concat("host is not a managed_host row: ", h) }
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: identity, standing: standing } =>
+      match gunbc.runner.runner_initialization.runner_host_pinned_binding(host: identity, prefix: service_slot_start_attempt_prefix, token: token) {
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: b, anchor: _ } =>
+          match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: (std.optional.Present { value: b })) {
+            gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => ServiceSlotStartRefused { cause: concat("the current boot is unobserved: ", c) }
+            gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } =>
+              match gunbc.runner.runner_host_unit_slot.current_service_population(host: standing, boot: e.boot, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: identity)) {
+                gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: r } => ServiceSlotStartRefused { cause: gunbc.runner.runner_lost_boot_sweep_run.population_refusal_text(refusal: r) }
+                gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } =>
                   ServiceSlotStartRan { host: host, boot: e.boot, revision: revision, units: p.units |> map(u => service_slot_start_unit(unit: u, revision: revision, transport: b.transport)) }
               }
           }
-        other => ServiceSlotStartRefused { cause: concat("no host-authenticated transport: ", anchored_host_binding_refusal_reason(b: other)) }
+        other => ServiceSlotStartRefused { cause: concat("no host-authenticated transport: ", gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: other)) }
       }
   }
 }
 
-data service_slot_start_wif_env_name: NonEmptyStr = "WIF_ACCESS_TOKEN"
-data service_slot_start_runner_temp_env_name: NonEmptyStr = "RUNNER_TEMP"
-data service_slot_start_github_token_env_name: NonEmptyStr = "GITHUB_TOKEN"
+data service_slot_start_wif_env_name: std.types.NonEmptyStr = "WIF_ACCESS_TOKEN"
+data service_slot_start_runner_temp_env_name: std.types.NonEmptyStr = "RUNNER_TEMP"
+data service_slot_start_github_token_env_name: std.types.NonEmptyStr = "GITHUB_TOKEN"
 data service_slot_start_key_file_name: String = "service-slot-start-app-key"
 
-fn service_slot_start_wet() -> ProcessExit
+fn service_slot_start_wet() -> std.process.ProcessExit
   uses net: Network
 {
-  let host = actions_variable_trimmed(name: fleet_converge_subject_host_env_name)
-  let revision = actions_variable_trimmed(name: "GITHUB_SHA")
-  let wif = actions_variable_trimmed(name: service_slot_start_wif_env_name)
-  let temp = actions_variable_trimmed(name: service_slot_start_runner_temp_env_name)
-  let github_token = env_credential(env_var: service_slot_start_github_token_env_name).token
+  let host = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name)
+  let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA")
+  let wif = gunbc.actions_run_binding.actions_variable_trimmed(name: service_slot_start_wif_env_name)
+  let temp = gunbc.actions_run_binding.actions_variable_trimmed(name: service_slot_start_runner_temp_env_name)
+  let github_token = extdeps.shell.credentials.env_credential(env_var: service_slot_start_github_token_env_name).token
   if host == "" || revision == "" || wif == "" || temp == "" {
-    exit_failure(reason: "service-slot start: the subject host, GITHUB_SHA, the run's federation token or RUNNER_TEMP is unset")
+    std.process.exit_failure(reason: "service-slot start: the subject host, GITHUB_SHA, the run's federation token or RUNNER_TEMP is unset")
   } else {
     match github_token {
-      Absent => exit_failure(reason: concat("service-slot start: ", concat(service_slot_start_github_token_env_name as String, " is unset, so the host's running-OS receipt, which carries its per-boot pin, cannot be read")))
-      Present { value: gt } => {
-        let admitted = service_slot_revision_observed(revision_text: revision, wif: wif as Secret, key_path: join([temp, "/", service_slot_start_key_file_name], "") as NonEmptyStr)
+      std.optional.Absent => std.process.exit_failure(reason: concat("service-slot start: ", concat(service_slot_start_github_token_env_name as String, " is unset, so the host's running-OS receipt, which carries its per-boot pin, cannot be read")))
+      std.optional.Present { value: gt } => {
+        let admitted = service_slot_revision_observed(revision_text: revision, wif: wif as Secret, key_path: join([temp, "/", service_slot_start_key_file_name], "") as std.types.NonEmptyStr)
         let run = service_slot_start_admitted(revision: admitted, start: r => service_slot_start_over(host: host, revision: r, token: gt))
         let lines = service_slot_start_lines(run: run)
-        let kept = Filesystem.Write(path: service_slot_start_receipt_path, content: concat(join(lines, "\n"), "\n"))
+        let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: service_slot_start_receipt_path, content: concat(join(lines, "\n"), "\n"))
         if !kept.success {
-          exit_failure(reason: concat("service-slot start: receipt write refused: ", kept.error))
+          std.process.exit_failure(reason: concat("service-slot start: receipt write refused: ", kept.error))
         } else if service_slot_start_held(run: run) {
-          ExitSuccess
+          std.process.ExitSuccess
         } else {
-          exit_failure(reason: concat("service-slot start: not every slot is active; see the receipt:\n", join(lines, "\n")))
+          std.process.exit_failure(reason: concat("service-slot start: not every slot is active; see the receipt:\n", join(lines, "\n")))
         }
       }
     }

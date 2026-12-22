@@ -1,35 +1,16 @@
 module product.printed_chassis.measurement
 
-import std.types { Bool, Int, List, NonEmptyStr, brand }
-import std.measure { Millimeter }
-import std.claim_evidence { EvidenceLink, InferenceRuleId }
-import product.spatial_dimension { LengthInterval, length_uncertainty_admissible }
-import std.spatial_knowledge {
-  SpatialKnowledge,
-  SpatialMeasured,
-  SpatialEstimated,
-  SpatialHypothesis,
-  SpatialUnknown,
-  SpatialRequirement,
-  SpatialAdmission,
-  SpatialRefused,
-  SpatialGeometryUnknown,
-  MinimumSpatialStanding,
-  MeasuredOnly,
-  MeasuredOrEstimated,
-  admit_spatial_decision_input,
-}
 
-type MeasurementObligationId = NonEmptyStr where brand("MeasurementObligationId")
+type MeasurementObligationId = std.types.NonEmptyStr where brand("MeasurementObligationId")
 
 type ChassisMeasurementEvidence =
-  EvidenceLink<NonEmptyStr, NonEmptyStr, NonEmptyStr, NonEmptyStr, NonEmptyStr>
+  std.claim_evidence.EvidenceLink<std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr>
 
 type ChassisLengthStanding =
-  SpatialKnowledge<Millimeter, LengthInterval, ChassisMeasurementEvidence, InferenceRuleId, MeasurementObligationId>
+  std.spatial_knowledge.SpatialKnowledge<std.measure.Millimeter, product.spatial_dimension.LengthInterval, ChassisMeasurementEvidence, std.claim_evidence.InferenceRuleId, MeasurementObligationId>
 
 type ChassisLengthAdmission =
-  SpatialAdmission<Millimeter, LengthInterval, InferenceRuleId, MeasurementObligationId>
+  std.spatial_knowledge.SpatialAdmission<std.measure.Millimeter, product.spatial_dimension.LengthInterval, std.claim_evidence.InferenceRuleId, MeasurementObligationId>
 
 type FabricationSubject
   = Altrad8udBoard
@@ -81,11 +62,11 @@ type RosterScan sole_constructor {
 }
 
 fn scan_roster(
-  roster: List<FabricationMeasurement>,
+  roster: std.types.List<FabricationMeasurement>,
   key: FabricationMeasurementKey,
   obligation: MeasurementObligationId,
 ) -> RosterScan {
-  fold(roster, init: RosterScan { count: 0, standing: SpatialUnknown { obligation: obligation } }, f: fn(acc, row) {
+  fold(roster, init: RosterScan { count: 0, standing: std.spatial_knowledge.SpatialUnknown { obligation: obligation } }, f: fn(acc, row) {
     match fabrication_measurement_key_eq(a: row.key, b: key) {
       true => RosterScan { count: acc.count + 1, standing: row.standing }
       false => acc
@@ -98,23 +79,23 @@ type ChassisMeasurementOutcome
   | ChassisRosterConflict { key: FabricationMeasurementKey, count: Int }
 
 fn required_chassis_length(
-  roster: List<FabricationMeasurement>,
+  roster: std.types.List<FabricationMeasurement>,
   key: FabricationMeasurementKey,
   obligation: MeasurementObligationId,
-  requirement: SpatialRequirement<LengthInterval>,
+  requirement: std.spatial_knowledge.SpatialRequirement<product.spatial_dimension.LengthInterval>,
 ) -> ChassisMeasurementOutcome {
   let scan = scan_roster(roster: roster, key: key, obligation: obligation)
   if scan.count > 1 {
     ChassisRosterConflict { key: key, count: scan.count }
   } else {
     ChassisMeasurementJudged {
-      admission: admit_spatial_decision_input(
+      admission: std.spatial_knowledge.admit_spatial_decision_input(
         knowledge: scan.standing,
         requirement: requirement,
-        uncertainty_admissible: length_uncertainty_admissible,
+        uncertainty_admissible: product.spatial_dimension.length_uncertainty_admissible,
       )
     }
   }
 }
 
-data mvp_measurement_roster: List<FabricationMeasurement> = []
+data mvp_measurement_roster: std.types.List<FabricationMeasurement> = []

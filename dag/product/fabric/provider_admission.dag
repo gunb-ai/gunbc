@@ -1,26 +1,13 @@
 module product.fabric.provider_admission
 
-import std.types { Bool, List, String }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.content_hash { ContentHash }
-import std.access { AccessDecision, access_policy_refusal }
-import product.fabric.identity { FabricIdentity, DemandKey, WorkKey, OfferKey, fabric_identity_eq }
-import product.fabric.provider_route {
-  ProviderRoute, provider_route_eq, CompliancePostureRevision, ProviderRouteFacts,
-  ProviderPathStanding, ProviderPathLocated, ProviderPathAbsent, ProviderPathUnread,
-  PermittedJurisdictionPopulation, PermittedJurisdictionsEnumerated, PermittedJurisdictionsUnread,
-  JurisdictionDropEnrollment, jurisdiction_drop_enrolled,
-  data_bearing_paths, provider_access_paths,
-  first_unread_standing, downstream_obligation,
-}
 
 type DispositionStanding
-  = DispositionCleared { evidence: DeclarationRef }
-  | DispositionNotEngaged { basis: DeclarationRef }
-  | DispositionRefused { cause: DeclarationRef }
-  | DispositionUnresolved { obligation: DeclarationRef }
+  = DispositionCleared { evidence: std.decl_ref.DeclarationRef }
+  | DispositionNotEngaged { basis: std.decl_ref.DeclarationRef }
+  | DispositionRefused { cause: std.decl_ref.DeclarationRef }
+  | DispositionUnresolved { obligation: std.decl_ref.DeclarationRef }
 
-fn disposition_obligation(d: DispositionStanding) -> List<DeclarationRef> {
+fn disposition_obligation(d: DispositionStanding) -> std.types.List<std.decl_ref.DeclarationRef> {
   match d {
     DispositionCleared { evidence } => [],
     DispositionNotEngaged { basis } => [],
@@ -30,70 +17,70 @@ fn disposition_obligation(d: DispositionStanding) -> List<DeclarationRef> {
 }
 
 type RouteScopeSanction {
-  route: ProviderRoute
-  posture: CompliancePostureRevision
-  customer_profile: DeclarationRef
-  data_handling_profile: DeclarationRef
-  requires_agreement: DeclarationRef
+  route: product.fabric.provider_route.ProviderRoute
+  posture: product.fabric.provider_route.CompliancePostureRevision
+  customer_profile: std.decl_ref.DeclarationRef
+  data_handling_profile: std.decl_ref.DeclarationRef
+  requires_agreement: std.decl_ref.DeclarationRef
 }
 
 type ProviderUseScope<P> {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  customer_profile: DeclarationRef
-  data_handling_profile: DeclarationRef
-  agreement: DeclarationRef
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  customer_profile: std.decl_ref.DeclarationRef
+  data_handling_profile: std.decl_ref.DeclarationRef
+  agreement: std.decl_ref.DeclarationRef
   prohibited_use_disposition: DispositionStanding
   sanctions_disposition: DispositionStanding
   export_disposition: DispositionStanding
 }
 
 type ProviderUseEvidence {
-  posture_revision: ContentHash
-  route_facts_revision: ContentHash
-  customer_profile: DeclarationRef
-  agreement: DeclarationRef
+  posture_revision: std.content_hash.ContentHash
+  route_facts_revision: std.content_hash.ContentHash
+  customer_profile: std.decl_ref.DeclarationRef
+  agreement: std.decl_ref.DeclarationRef
   prohibited_use_standing: DispositionStanding
   sanctions_standing: DispositionStanding
   export_standing: DispositionStanding
-  decision_receipt: DeclarationRef
+  decision_receipt: std.decl_ref.DeclarationRef
 }
 
 type ProviderUsePermit<P> sole_constructor {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  offer: FabricIdentity<P, OfferKey>
-  route: ProviderRoute
-  posture: CompliancePostureRevision
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  route: product.fabric.provider_route.ProviderRoute
+  posture: product.fabric.provider_route.CompliancePostureRevision
   evidence: ProviderUseEvidence
 }
 
 type ProviderUseRefusal
-  = ProviderRouteUnclassified { route: ProviderRoute }
+  = ProviderRouteUnclassified { route: product.fabric.provider_route.ProviderRoute }
   | ProviderRouteFactsIncomplete {
-      route: ProviderRoute,
-      obligation: DeclarationRef,
-      consulted: List<DeclarationRef>,
+      route: product.fabric.provider_route.ProviderRoute,
+      obligation: std.decl_ref.DeclarationRef,
+      consulted: std.types.List<std.decl_ref.DeclarationRef>,
     }
-  | DownstreamProviderUnassessed { obligation: DeclarationRef }
-  | PostureJurisdictionsUnread { obligation: DeclarationRef }
-  | TransferOrLocationUnresolved { route: ProviderRoute, jurisdiction: DeclarationRef }
+  | DownstreamProviderUnassessed { obligation: std.decl_ref.DeclarationRef }
+  | PostureJurisdictionsUnread { obligation: std.decl_ref.DeclarationRef }
+  | TransferOrLocationUnresolved { route: product.fabric.provider_route.ProviderRoute, jurisdiction: std.decl_ref.DeclarationRef }
   | ProviderAccessPathUnsupported {
-      route: ProviderRoute,
-      operator: DeclarationRef,
-      jurisdiction: DeclarationRef,
+      route: product.fabric.provider_route.ProviderRoute,
+      operator: std.decl_ref.DeclarationRef,
+      jurisdiction: std.decl_ref.DeclarationRef,
     }
-  | PostureRevisionStale { evaluated: List<ContentHash>, active: ContentHash }
-  | CustomerScopeUnsupported { cause: DeclarationRef }
-  | DataHandlingUnsupported { cause: DeclarationRef }
-  | RequiredAgreementAuthorityAbsent { accepted: List<DeclarationRef> }
-  | ProhibitedUseNotCleared { obligation: DeclarationRef }
-  | SanctionsNotCleared { obligation: DeclarationRef }
-  | ExportNotCleared { obligation: DeclarationRef }
+  | PostureRevisionStale { evaluated: std.types.List<std.content_hash.ContentHash>, active: std.content_hash.ContentHash }
+  | CustomerScopeUnsupported { cause: std.decl_ref.DeclarationRef }
+  | DataHandlingUnsupported { cause: std.decl_ref.DeclarationRef }
+  | RequiredAgreementAuthorityAbsent { accepted: std.types.List<std.decl_ref.DeclarationRef> }
+  | ProhibitedUseNotCleared { obligation: std.decl_ref.DeclarationRef }
+  | SanctionsNotCleared { obligation: std.decl_ref.DeclarationRef }
+  | ExportNotCleared { obligation: std.decl_ref.DeclarationRef }
 
 type ProviderUseAdmission<P>
   = ProviderUseAdmitted { permit: ProviderUsePermit<P> }
-  | ProviderUseDenied { decision: AccessDecision, cause: ProviderUseRefusal }
+  | ProviderUseDenied { decision: std.access.AccessDecision, cause: ProviderUseRefusal }
 
 fn refusal_reason(c: ProviderUseRefusal) -> String {
   match c {
@@ -113,8 +100,8 @@ fn refusal_reason(c: ProviderUseRefusal) -> String {
   }
 }
 
-fn provider_use_denial(reason: String) -> AccessDecision {
-  access_policy_refusal(
+fn provider_use_denial(reason: String) -> std.access.AccessDecision {
+  std.access.access_policy_refusal(
     profile: "provider-use",
     subject: "provider-route",
     action: "execute",
@@ -128,45 +115,45 @@ fn deny<P>(cause: ProviderUseRefusal) -> ProviderUseAdmission<P> {
 }
 
 fn sanctions_for_route_and_customer<P>(
-  roster: List<RouteScopeSanction>,
-  route: ProviderRoute,
+  roster: std.types.List<RouteScopeSanction>,
+  route: product.fabric.provider_route.ProviderRoute,
   scope: ProviderUseScope<P>,
-) -> List<RouteScopeSanction> {
+) -> std.types.List<RouteScopeSanction> {
   filter(roster, s =>
-    provider_route_eq(a: s.route, b: route)
-      && declaration_ref_eq(a: s.customer_profile, b: scope.customer_profile))
+    product.fabric.provider_route.provider_route_eq(a: s.route, b: route)
+      && std.decl_ref.declaration_ref_eq(a: s.customer_profile, b: scope.customer_profile))
 }
 
 fn sanctions_for_route<P>(
-  roster: List<RouteScopeSanction>,
-  route: ProviderRoute,
+  roster: std.types.List<RouteScopeSanction>,
+  route: product.fabric.provider_route.ProviderRoute,
   scope: ProviderUseScope<P>,
-) -> List<RouteScopeSanction> {
+) -> std.types.List<RouteScopeSanction> {
   filter(
     sanctions_for_route_and_customer(roster: roster, route: route, scope: scope),
-    s => declaration_ref_eq(a: s.data_handling_profile, b: scope.data_handling_profile),
+    s => std.decl_ref.declaration_ref_eq(a: s.data_handling_profile, b: scope.data_handling_profile),
   )
 }
 
-fn route_is_classified(roster: List<RouteScopeSanction>, route: ProviderRoute) -> Bool {
-  count(filter(roster, s => provider_route_eq(a: s.route, b: route))) > 0
+fn route_is_classified(roster: std.types.List<RouteScopeSanction>, route: product.fabric.provider_route.ProviderRoute) -> Bool {
+  count(filter(roster, s => product.fabric.provider_route.provider_route_eq(a: s.route, b: route))) > 0
 }
 
-fn posture_is_current(evaluated: CompliancePostureRevision, active: CompliancePostureRevision) -> Bool {
+fn posture_is_current(evaluated: product.fabric.provider_route.CompliancePostureRevision, active: product.fabric.provider_route.CompliancePostureRevision) -> Bool {
   evaluated.revision == active.revision
 }
 
 fn stale_revisions(
-  matched: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-) -> List<ContentHash> {
+  matched: std.types.List<RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+) -> std.types.List<std.content_hash.ContentHash> {
   map(
     filter(matched, s => !posture_is_current(evaluated: s.posture, active: active)),
     s => s.posture.revision,
   )
 }
 
-fn accepted_agreements(sanctions: List<RouteScopeSanction>) -> List<DeclarationRef> {
+fn accepted_agreements(sanctions: std.types.List<RouteScopeSanction>) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(sanctions, s => s.requires_agreement)
 }
 
@@ -175,7 +162,7 @@ type DispositionProgram
   | SanctionsProgram
   | ExportProgram
 
-fn disposition_program_refusal(p: DispositionProgram, obligation: DeclarationRef) -> ProviderUseRefusal {
+fn disposition_program_refusal(p: DispositionProgram, obligation: std.decl_ref.DeclarationRef) -> ProviderUseRefusal {
   match p {
     ProhibitedUseProgram => ProhibitedUseNotCleared { obligation: obligation },
     SanctionsProgram => SanctionsNotCleared { obligation: obligation },
@@ -183,15 +170,15 @@ fn disposition_program_refusal(p: DispositionProgram, obligation: DeclarationRef
   }
 }
 
-fn path_refusals(facts: ProviderRouteFacts) -> List<ProviderUseRefusal> {
+fn path_refusals(facts: product.fabric.provider_route.ProviderRouteFacts) -> std.types.List<ProviderUseRefusal> {
   fold(
-    first_unread_standing(c: facts.data_paths),
+    product.fabric.provider_route.first_unread_standing(c: facts.data_paths),
     init: [],
     f: fn(acc, p) {
       match p {
-        ProviderPathLocated { operator, jurisdiction, evidence } => acc,
-        ProviderPathAbsent { evidence } => acc,
-        ProviderPathUnread { obligation, consulted } =>
+        product.fabric.provider_route.ProviderPathLocated { operator, jurisdiction, evidence } => acc,
+        product.fabric.provider_route.ProviderPathAbsent { evidence } => acc,
+        product.fabric.provider_route.ProviderPathUnread { obligation, consulted } =>
           [ProviderRouteFactsIncomplete {
             route: facts.route,
             obligation: obligation,
@@ -202,8 +189,8 @@ fn path_refusals(facts: ProviderRouteFacts) -> List<ProviderUseRefusal> {
   )
 }
 
-fn downstream_refusals(facts: ProviderRouteFacts) -> List<ProviderUseRefusal> {
-  map(downstream_obligation(d: facts.downstream), o => DownstreamProviderUnassessed { obligation: o })
+fn downstream_refusals(facts: product.fabric.provider_route.ProviderRouteFacts) -> std.types.List<ProviderUseRefusal> {
+  map(product.fabric.provider_route.downstream_obligation(d: facts.downstream), o => DownstreamProviderUnassessed { obligation: o })
 }
 
 type JurisdictionSubject
@@ -212,9 +199,9 @@ type JurisdictionSubject
 
 fn jurisdiction_subject_refusal(
   s: JurisdictionSubject,
-  route: ProviderRoute,
-  operator: DeclarationRef,
-  jurisdiction: DeclarationRef,
+  route: product.fabric.provider_route.ProviderRoute,
+  operator: std.decl_ref.DeclarationRef,
+  jurisdiction: std.decl_ref.DeclarationRef,
 ) -> ProviderUseRefusal {
   match s {
     DataBearingPaths => TransferOrLocationUnresolved { route: route, jurisdiction: jurisdiction },
@@ -223,17 +210,17 @@ fn jurisdiction_subject_refusal(
   }
 }
 
-fn jurisdiction_is_permitted(permitted: List<DeclarationRef>, jurisdiction: DeclarationRef) -> Bool {
-  count(filter(permitted, j => declaration_ref_eq(a: j, b: jurisdiction))) > 0
+fn jurisdiction_is_permitted(permitted: std.types.List<std.decl_ref.DeclarationRef>, jurisdiction: std.decl_ref.DeclarationRef) -> Bool {
+  count(filter(permitted, j => std.decl_ref.declaration_ref_eq(a: j, b: jurisdiction))) > 0
 }
 
 fn nonpermitted_jurisdiction_refusals(
-  paths: List<ProviderPathStanding>,
-  permitted: List<DeclarationRef>,
-  enrollments: List<JurisdictionDropEnrollment>,
+  paths: std.types.List<product.fabric.provider_route.ProviderPathStanding>,
+  permitted: std.types.List<std.decl_ref.DeclarationRef>,
+  enrollments: std.types.List<product.fabric.provider_route.JurisdictionDropEnrollment>,
   subject: JurisdictionSubject,
-  route: ProviderRoute,
-) -> List<ProviderUseRefusal> {
+  route: product.fabric.provider_route.ProviderRoute,
+) -> std.types.List<ProviderUseRefusal> {
   fold(
     paths,
     init: [],
@@ -242,17 +229,17 @@ fn nonpermitted_jurisdiction_refusals(
         acc
       } else {
         match p {
-          ProviderPathLocated { operator, jurisdiction, evidence } =>
+          product.fabric.provider_route.ProviderPathLocated { operator, jurisdiction, evidence } =>
             if jurisdiction_is_permitted(permitted: permitted, jurisdiction: jurisdiction)
-              || jurisdiction_drop_enrolled(
+              || product.fabric.provider_route.jurisdiction_drop_enrolled(
                    enrollments: enrollments, path_evidence: evidence, jurisdiction: jurisdiction) {
               acc
             } else {
               [jurisdiction_subject_refusal(
                 s: subject, route: route, operator: operator, jurisdiction: jurisdiction)]
             },
-          ProviderPathAbsent { evidence } => acc,
-          ProviderPathUnread { obligation, consulted } => acc,
+          product.fabric.provider_route.ProviderPathAbsent { evidence } => acc,
+          product.fabric.provider_route.ProviderPathUnread { obligation, consulted } => acc,
         }
       }
     },
@@ -260,22 +247,22 @@ fn nonpermitted_jurisdiction_refusals(
 }
 
 fn jurisdiction_refusals(
-  facts: ProviderRouteFacts,
-  active: CompliancePostureRevision,
-) -> List<ProviderUseRefusal> {
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+) -> std.types.List<ProviderUseRefusal> {
   match active.permitted_jurisdictions {
-    PermittedJurisdictionsUnread { obligation } => [PostureJurisdictionsUnread { obligation: obligation }],
-    PermittedJurisdictionsEnumerated { first, further } =>
+    product.fabric.provider_route.PermittedJurisdictionsUnread { obligation } => [PostureJurisdictionsUnread { obligation: obligation }],
+    product.fabric.provider_route.PermittedJurisdictionsEnumerated { first, further } =>
       concat(
         nonpermitted_jurisdiction_refusals(
-          paths: data_bearing_paths(c: facts.data_paths),
+          paths: product.fabric.provider_route.data_bearing_paths(c: facts.data_paths),
           permitted: concat([first], further),
           enrollments: active.jurisdiction_drop_enrollments,
           subject: DataBearingPaths,
           route: facts.route,
         ),
         nonpermitted_jurisdiction_refusals(
-          paths: provider_access_paths(c: facts.data_paths),
+          paths: product.fabric.provider_route.provider_access_paths(c: facts.data_paths),
           permitted: concat([first], further),
           enrollments: active.jurisdiction_drop_enrollments,
           subject: ProviderAccessPaths,
@@ -285,14 +272,14 @@ fn jurisdiction_refusals(
   }
 }
 
-fn program_refusals(d: DispositionStanding, program: DispositionProgram) -> List<ProviderUseRefusal> {
+fn program_refusals(d: DispositionStanding, program: DispositionProgram) -> std.types.List<ProviderUseRefusal> {
   map(disposition_obligation(d: d), o => disposition_program_refusal(p: program, obligation: o))
 }
 
 fn unclassified_refusals(
-  roster: List<RouteScopeSanction>,
-  facts: ProviderRouteFacts,
-) -> List<ProviderUseRefusal> {
+  roster: std.types.List<RouteScopeSanction>,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+) -> std.types.List<ProviderUseRefusal> {
   if route_is_classified(roster: roster, route: facts.route) {
     []
   } else {
@@ -301,10 +288,10 @@ fn unclassified_refusals(
 }
 
 fn scope_refusals<P>(
-  by_customer: List<RouteScopeSanction>,
-  matched: List<RouteScopeSanction>,
+  by_customer: std.types.List<RouteScopeSanction>,
+  matched: std.types.List<RouteScopeSanction>,
   scope: ProviderUseScope<P>,
-) -> List<ProviderUseRefusal> {
+) -> std.types.List<ProviderUseRefusal> {
   if count(by_customer) == 0 {
     [CustomerScopeUnsupported { cause: scope.customer_profile }]
   } else if count(matched) == 0 {
@@ -315,10 +302,10 @@ fn scope_refusals<P>(
 }
 
 fn posture_refusals(
-  matched: List<RouteScopeSanction>,
-  current: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-) -> List<ProviderUseRefusal> {
+  matched: std.types.List<RouteScopeSanction>,
+  current: std.types.List<RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+) -> std.types.List<ProviderUseRefusal> {
   if count(matched) > 0 && count(current) == 0 {
     [PostureRevisionStale {
       evaluated: stale_revisions(matched: matched, active: active),
@@ -330,9 +317,9 @@ fn posture_refusals(
 }
 
 fn agreement_refusals(
-  current: List<RouteScopeSanction>,
-  bound: List<RouteScopeSanction>,
-) -> List<ProviderUseRefusal> {
+  current: std.types.List<RouteScopeSanction>,
+  bound: std.types.List<RouteScopeSanction>,
+) -> std.types.List<ProviderUseRefusal> {
   if count(current) > 0 && count(bound) == 0 {
     [RequiredAgreementAuthorityAbsent { accepted: accepted_agreements(sanctions: current) }]
   } else {
@@ -341,17 +328,17 @@ fn agreement_refusals(
 }
 
 fn admit_provider_use<P>(
-  roster: List<RouteScopeSanction>,
-  facts: ProviderRouteFacts,
-  active: CompliancePostureRevision,
+  roster: std.types.List<RouteScopeSanction>,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  active: product.fabric.provider_route.CompliancePostureRevision,
   scope: ProviderUseScope<P>,
-  offer: FabricIdentity<P, OfferKey>,
-  decision_receipt: DeclarationRef,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  decision_receipt: std.decl_ref.DeclarationRef,
 ) -> ProviderUseAdmission<P> {
   let by_customer = sanctions_for_route_and_customer(roster: roster, route: facts.route, scope: scope)
   let matched = sanctions_for_route(roster: roster, route: facts.route, scope: scope)
   let current = filter(matched, s => posture_is_current(evaluated: s.posture, active: active))
-  let bound = filter(current, s => declaration_ref_eq(a: s.requires_agreement, b: scope.agreement))
+  let bound = filter(current, s => std.decl_ref.declaration_ref_eq(a: s.requires_agreement, b: scope.agreement))
   let refusals = concat(
     unclassified_refusals(roster: roster, facts: facts),
     concat(
@@ -413,31 +400,31 @@ fn admit_provider_use<P>(
 
 type PermitStanding<P>
   = PermitAuthorizesUse
-  | PermitNamesAnotherOfferThan { permit_names: FabricIdentity<P, OfferKey> }
+  | PermitNamesAnotherOfferThan { permit_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
   | PermitNamesAnotherRouteThan
   | PermitNamesAnotherWorkThan {
-      permit_work: FabricIdentity<P, WorkKey>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      permit_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | PermitNamesAnotherDemandThan {
-      permit_demand: FabricIdentity<P, DemandKey>,
-      subject_demand: FabricIdentity<P, DemandKey>,
+      permit_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+      subject_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
     }
 
 fn permit_standing<P>(
   permit: ProviderUsePermit<P>,
-  offer: FabricIdentity<P, OfferKey>,
-  route: ProviderRoute,
-  demand: FabricIdentity<P, DemandKey>,
-  work: FabricIdentity<P, WorkKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  route: product.fabric.provider_route.ProviderRoute,
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
 ) -> PermitStanding<P> {
-  if !fabric_identity_eq(left: offer, right: permit.offer) {
+  if !product.fabric.identity.fabric_identity_eq(left: offer, right: permit.offer) {
     PermitNamesAnotherOfferThan { permit_names: permit.offer }
-  } else if !provider_route_eq(a: route, b: permit.route) {
+  } else if !product.fabric.provider_route.provider_route_eq(a: route, b: permit.route) {
     PermitNamesAnotherRouteThan
-  } else if !fabric_identity_eq(left: work, right: permit.work) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: work, right: permit.work) {
     PermitNamesAnotherWorkThan { permit_work: permit.work, subject_work: work }
-  } else if !fabric_identity_eq(left: demand, right: permit.demand) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: demand, right: permit.demand) {
     PermitNamesAnotherDemandThan { permit_demand: permit.demand, subject_demand: demand }
   } else {
     PermitAuthorizesUse
