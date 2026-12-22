@@ -4126,6 +4126,76 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&base);
     }
+
+    /// The admission's containment observation is one fact: a directory that moves after the decision
+    /// is still replayed with the observation the decision made, never with a fresh resolve.
+    #[test]
+    fn a_retargeted_directory_cannot_be_admitted_under_one_identity_and_recorded_under_another() {
+        let ws = fixture_dir();
+        let pkg = ws.join("dag").join("pkg");
+        fs::create_dir_all(&pkg).expect("the directory the source sits in");
+        fs::write(pkg.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("a source inside the root");
+        let moved = ws.join("moved").join("pkg");
+        fs::create_dir_all(&moved).expect("the directory it moves to");
+        fs::write(moved.join("x.dag"), "module tc.retarget.entry\n")
+            .expect("the source outside the root");
+        let root = ws.join("dag").to_string_lossy().into_owned();
+        let candidate = pkg.join("x.dag");
+        let (admitted, cold) =
+            super::with_read_facts(|| super::under_source_roots(&[root.clone()], &candidate));
+        assert!(
+            admitted,
+            "the directory lies inside the root, so the admission holds it"
+        );
+        let rel = cold
+            .facts
+            .iter()
+            .find(|(kind, path)| kind == "contain" && path.ends_with("pkg/x.dag"))
+            .map(|(_, path)| path.clone())
+            .expect("the containment decision is recorded beside the read");
+        let decided = cold
+            .observed("contain", &rel)
+            .expect("the admission records the observation it decided from")
+            .to_string();
+        let observed = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &cold,
+            &Default::default(),
+        )
+        .expect("the cold resolve observes what it read");
+
+        fs::remove_dir_all(&pkg).expect("the directory is removed");
+        std::os::unix::fs::symlink(&moved, &pkg)
+            .expect("the directory is retargeted out of the root");
+
+        let replayed = super::super::resolved_program_store::acquired_reads(observed);
+        assert_eq!(
+            replayed.observed("contain", &rel),
+            Some(decided.as_str()),
+            "the warm answer replays the containment observation the decision made, so it cannot be \
+             published against the identity the decision never compared"
+        );
+        assert!(
+            !super::with_read_facts(|| super::under_source_roots(&[root], &candidate)).0,
+            "a fresh acquisition over the retargeted directory refuses it"
+        );
+        let refused = super::super::resolved_program_store::observe_read_set(
+            &repo_root(),
+            &replayed,
+            &Default::default(),
+        );
+        match refused {
+            Err(cause) => assert!(
+                cause.contains(&rel),
+                "the moved directory is refused by name, got {cause}"
+            ),
+            Ok(_) => panic!(
+                "a program keyed by the identity the decision compared is never validated \
+             against the tree the directory moved to"
+            ),
+        }
+    }
 }
 
 #[cfg(test)]
