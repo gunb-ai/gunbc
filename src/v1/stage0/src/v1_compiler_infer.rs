@@ -19363,7 +19363,7 @@ match data_value_gate.clone() {
                                                 },
     _ => SelectedCalleeKind::ModuleData,
 },
-    span: span.clone(),
+    span: SourceSpan::generated("r11spanmove"),
 }), scope.module_name.clone())]))),
 }),
     std::option::Option::None => {
@@ -19409,7 +19409,7 @@ let call_diags = match type_match.clone() {
     Some(_) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
     name: func_name.clone(),
     selected_kind: SelectedCalleeKind::ModuleData,
-    span: span.clone(),
+    span: SourceSpan::generated("r11spanmove"),
 }), scope.module_name.clone())]),
     std::option::Option::None => match global_bare_callable.clone() {
     Some(_) => Rc::new(vec![]),
