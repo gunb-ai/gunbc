@@ -1,24 +1,21 @@
 module gunbc.site.element.relation_table
 
-import std.types { Int, List, String }
+import std.types { List, String }
 import std.markup { Fragment, attr }
 import gunbc.site.markup { el_attrs, txt }
 import gunbc.roadmap.roadmap_hierarchy_view {
-  NodeRelation, RelationRow, RelationKind, RelationParent, RelationSubIssues, RelationBlockedBy, RelationBlocking,
-  RelationRowChildren, RowChildrenNotCarried, RowChildrenExpandable,
-  RelationCount, RelationCountTotal, RelationCountClosedOfTotal, relation_count,
-  relation_kind_label, relation_empty_text, relation_undeclared_text,
+  NodeRelation, RelationRow, RelationKind, RelationBlockedBy, RelationBlocking,
+  relation_summary, relation_kind_label, relation_empty_text, relation_undeclared_text,
 }
 import gunbc.design.material { BuildRule, StaticRule, decl }
 import gunbc.design.scale { scale_var, scale_pair, scale_border, space_0, space_8 }
 import gunbc.site.element.tokens { height_relation_row, relation_cell_padding, relation_row_line }
 import gunbc.site.element.palette { palette_var, SlotTextDim, SlotBorder }
 import gunbc.site.element.text { element_text_decls, ElementBody }
-import gunbc.site.element.section_heading { SectionHeading, SectionCount, SectionCounted, SectionCountedOfTotal, section_heading }
+import gunbc.site.element.section_heading { SectionHeading, SectionCounted, section_heading }
 import gunbc.site.element.chip { Chip, chip }
 import gunbc.site.element.node_row {
-  NodeRow, NodeRowPlace, NodeRowFlat, NodeRowInTree,
-  NodeRowDensityTable, node_row, node_row_header, node_row_column_count,
+  NodeRow, NodeRowDensityTable, node_row, node_row_header, node_row_column_count,
 }
 import extdeps.languages.css.selectors { ClassSelector }
 import extdeps.languages.css.properties {
@@ -27,7 +24,6 @@ import extdeps.languages.css.properties {
 
 type RelationTable {
   relation: NodeRelation
-  depth: Int
 }
 
 data relation_table_class: String = "el-relation-table"
@@ -40,24 +36,8 @@ data relation_table_kind_attribute: String = "data-relation-kind"
 
 fn relation_table_kind_key(kind: RelationKind) -> String {
   match kind {
-    RelationParent => "parent"
-    RelationSubIssues => "sub-issues"
     RelationBlockedBy => "blocked-by"
     RelationBlocking => "blocking"
-  }
-}
-
-fn relation_table_section_count(c: RelationCount) -> SectionCount {
-  match c {
-    RelationCountTotal { total } => SectionCounted { n: total }
-    RelationCountClosedOfTotal { closed, total } => SectionCountedOfTotal { n: closed, total: total }
-  }
-}
-
-fn relation_table_row_place(children: RelationRowChildren, depth: Int) -> NodeRowPlace {
-  match children {
-    RowChildrenNotCarried => NodeRowFlat
-    RowChildrenExpandable { count: _ } => NodeRowInTree { depth: depth, children: children }
   }
 }
 
@@ -84,7 +64,6 @@ fn relation_table_body(input: RelationTable) -> List<Fragment> {
         el_attrs("tbody", [], concat(
           map(relation.rows, row => node_row(input: NodeRow {
             node: row.node,
-            place: relation_table_row_place(children: row.children, depth: input.depth),
             density: NodeRowDensityTable,
           })),
           map(relation.undeclared, id => relation_table_undeclared_row(kind: relation.kind, id: id)))),
@@ -100,7 +79,7 @@ fn relation_table(input: RelationTable) -> Fragment {
   ], concat([
     section_heading(input: SectionHeading {
       text: relation_kind_label(kind: input.relation.kind),
-      count: relation_table_section_count(c: relation_count(relation: input.relation)),
+      count: SectionCounted { n: relation_summary(relation: input.relation).total },
     }),
   ], relation_table_body(input: input)))
 }
