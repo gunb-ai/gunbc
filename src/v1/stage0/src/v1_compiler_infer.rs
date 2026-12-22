@@ -242,23 +242,24 @@ pub use crate::v1_compiler_infer_env::{
     declaration_ref_of_type_node, declaration_substitution_basis, declared_module_owner,
     effective_visible_binding, empty_symbol_index, empty_type_env_cache,
     env_with_type_variable_bindings, generic_actual_position_type, global_bare_is_ambiguous,
-    global_bare_lookup_candidates, global_bare_strict_ambiguity_candidates,
-    host_text_into_structural_sequence, inductive_fields_for, inductive_fields_list_to_map,
-    is_recursive_type, is_recursive_type_by_name, is_unsolved_type_variable,
-    is_where_refinement_node, kernel_settled_name, listed_import_required_bare_call_blocked,
-    lookup_binding_by_name, lookup_binding_on_chain, lookup_type, lookup_type_by_name,
-    lookup_type_for, lookup_unit_variant_phantom_type, merge_inductive_fields,
-    merge_type_env_cache, merge_type_env_cache_guarded, node_is_kernel_mint_named,
-    node_with_children, node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs,
-    put_inductive_field, put_inductive_field_cross, qualified_all_but_last,
-    qualify_borrowed_inferred, qualify_borrowed_type_names, qualify_decl_reference_positions,
-    settled_head_of_declaration, settled_type, settled_type_of_declaration,
-    str_bindings_from_bindings, symbol_index_insert, symbol_index_insert_decl,
-    symbol_index_insert_service, symbol_index_lookup, text_crossing_by_identity,
-    text_identity_std_algebra_free_monoid, text_representation_by_identity,
-    text_representation_is_text_arm, text_representation_is_unidentified,
-    text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
-    type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
+    global_bare_lookup_candidates, global_bare_owner_module,
+    global_bare_strict_ambiguity_candidates, host_text_into_structural_sequence,
+    inductive_fields_for, inductive_fields_list_to_map, is_recursive_type,
+    is_recursive_type_by_name, is_unsolved_type_variable, is_where_refinement_node,
+    kernel_settled_name, listed_import_required_bare_call_blocked, lookup_binding_by_name,
+    lookup_binding_on_chain, lookup_type, lookup_type_by_name, lookup_type_for,
+    lookup_unit_variant_phantom_type, merge_inductive_fields, merge_type_env_cache,
+    merge_type_env_cache_guarded, node_is_kernel_mint_named, node_with_children,
+    node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs, put_inductive_field,
+    put_inductive_field_cross, qualified_all_but_last, qualify_borrowed_inferred,
+    qualify_borrowed_type_names, qualify_decl_reference_positions, settled_head_of_declaration,
+    settled_type, settled_type_of_declaration, str_bindings_from_bindings, symbol_index_insert,
+    symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
+    text_crossing_by_identity, text_identity_std_algebra_free_monoid,
+    text_representation_by_identity, text_representation_is_text_arm,
+    text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
+    type_env_with_equality_by_target, type_reference_declaration,
+    type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
     GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
     TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
@@ -19346,7 +19347,26 @@ match data_callable.clone() {
     std::option::Option::None => Some(true),
 }
 },
+    std::option::Option::None => match crate::v1_compiler_infer_env::lookup_binding_by_name(scope.type_env.clone(), func_name.clone()) {
+    Some(b) => if (b.resolved.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
+                                                    {
+                                                        let b_owner = match crate::v1_compiler_infer_env::global_bare_owner_module(scope.type_env.clone(), scope.module_name.clone(), func_name.clone()) {
+    Some(o) => o.clone(),
+    std::option::Option::None => scope.module_name.clone(),
+};
+match data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: b_owner.clone(),
+    node: b.resolved.clone(),
+})) {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
+}
+}
+                                                } else {
+                                                    std::option::Option::None
+                                                },
     std::option::Option::None => std::option::Option::None,
+},
 },
 };
 match data_value_gate.clone() {
@@ -22486,7 +22506,7 @@ pub fn sole_constructor_construction_diags(
 pub fn payload_arm_tag_reference_waiver_pairs() -> Rc<Vec<Rc<DeclarationRef>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
-            Rc::new(vec![crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "CanonicalOperation".to_string(), "AlgebraPrimitive".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "CanonicalOperation".to_string(), "AlgebraInverseCompose".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "CanonicalOperation".to_string(), "OrderingComparison".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "CanonicalOperation".to_string(), "EqualityComparison".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "CanonicalOperation".to_string(), "CoercionCrossing".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "InfixToken".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "PrefixToken".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "CallIdent".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "MethodIdent".to_string())])
+            Rc::new(vec![crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "InfixToken".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "PrefixToken".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "CallIdent".to_string()), crate::std_decl_ref::decl_field_ref("v2.std.compilers.target_model".to_string(), "TargetOperatorShape".to_string(), "MethodIdent".to_string())])
         };
     }
     CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())

@@ -7596,7 +7596,7 @@ pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         typed,
         std::option::Option::None,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        generated_partition_crate_rows(),
         RustEmitOutputForm::StandaloneAssembly,
     )
 }
